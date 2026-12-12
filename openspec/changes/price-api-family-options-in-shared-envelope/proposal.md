@@ -17,19 +17,23 @@ through a JSON number; and the buyer scales prices through a float.
   rates per million tokens, an image rate and any per-request charge go in the
   settlement option's `price`, as an optional `usage` list of `{per, value}`
   beside `asset` and `rates`, `value` exact decimal text in base units of the
-  option's asset with fractions admitted. An option without usage rates
+  option's asset with fractions admitted, stated on each settlement clause and
+  hashed by each mechanism's option builder. An option without usage rates
   serializes and hashes as today.
 - **One asset per option.** The model card's `rate_card` is removed, its asset
   with it; each option's asset is the only statement of what it is priced in,
   and one listing's options may name different assets. Inference prices only
-  through settlement options; its accepted-escrow path is retired.
+  through settlement options; its accepted-escrow path is retired, and its
+  storefront publishes no escrow a clause compiles.
 - **Exact charges.** A charge is one exact ceiling over the whole sum, in whole
-  base units; a grant pins the selected option's price.
+  base units; a grant pins the selected option's price, which the delivery hands
+  the issuance projection.
 - **Exact quantities.** Quantities, balances, amounts and the pinned request
-  charge are uint256 values: decimal-digit text in responses, an integer or text
-  in requests, a JSON integer within 2^53-1 and text beyond in canonical digests,
-  `TEXT` columns at rest with a uint256 guard, exact arithmetic in the gate ports
-  and the buyer.
+  charge are uint256 values: wherever the family writes one — responses, signed
+  request bodies, digests, evidence, provision terms — a JSON integer within
+  2^53-1 and text beyond, and either form accepted wherever it reads one;
+  `TEXT` columns at the authority with a uint256 guard, credits held in the quota
+  ledger's exact dimensions, exact arithmetic in the gate ports and the buyer.
 - **Filtering.** The inference filter specification's version 3 bounds the
   prompt and completion usage rates through the option, co-requiring
   `option_asset` so the bound and the asset hold in one option.
@@ -44,8 +48,10 @@ through a JSON number; and the buyer scales prices through a float.
 - `api-family`: quantities, balances and charges are exact beyond 2^53 on the
   wire, in digests, at rest and in the gate ports.
 - `negotiation-protocol`: an option's price may carry usage rates, covered by its
-  identity.
-- `site-capacity`: the scalar unit mirrors hold any uint256 value.
+  identity, which are not negotiated rates.
+- `deal-lifecycle`: a settlement option's price may carry a `usage` list.
+- `settlement-configuration`: an option's price may carry a `usage` list, which
+  a publication clause carries to the mechanism that compiles it.
 - `test-compatibility`: the inference deal's materialization carries the
   selected option's price.
 
@@ -69,39 +75,46 @@ through a JSON number; and the buyer scales prices through a float.
 
 ## Impact
 
-- Touched: core's settlement price model and option identity; the Alkahest
-  kit's option-identity payload; the inference domain's listing models, codec,
+- Touched: core's settlement price model and option identity; the settlement
+  publication clause (`kit/settlement-runtime`); the Alkahest kit's
+  option-identity payload and the Arkhai-payments kit's option price; the family
+  selling library's escrow publication and issuance projection; the inference domain's listing models, codec,
   charge derivation, materialization, filter specification, storefront offers,
   gateway and buyer plugin; the api family's purchase shape, contracts, issuance
   digest and evidence, authority and its migrations, gate ports and buying
-  library; `kit/site`'s ledger migrations.
+  library; the authority's and the Arkhai-payments stage's quota claims, which
+  hold credits as a ledger dimension, leaving `kit/site`'s schema unchanged.
 - Wire: an inference listing's prices move into each option's `price.usage`;
-  quantities and balances become decimal-digit text in responses.
+  quantities and balances beyond 2^53-1 become decimal-digit text, values within
+  it unchanged.
 - Database: the api-family authority's balance, quantity, amount and
-  request-charge columns, and `kit/site`'s unit mirrors, become `TEXT` by
-  appended migrations, which run at every api-family authority and every
-  compute site.
+  request-charge columns become `TEXT` by an appended migration, which runs at
+  every api-family authority; no compute site migrates.
 - Compatibility: read against `marketplace-v0.4.0`, which carries the
   API-credits wheels and nothing of inference or `domains/api`. API credits'
-  persisted state rolls forward, its released middleware and buyer read the new
-  responses, and its released digests stay byte-identical; inference owes none.
+  persisted state rolls forward, its released middleware, buyer and storefront
+  read the new responses, and its released digests stay byte-identical; inference owes none.
 
 ## Permanent documentation impact
 
 - [x] Existing subsystem specification — `inference`, `api-family`,
-      `negotiation-protocol`, `site-capacity` and `test-compatibility`; the
+      `negotiation-protocol`, `deal-lifecycle`, `settlement-configuration` and
+      `test-compatibility`; at promotion, the `inference` Purpose's "rate card"
+      and the api-family scenario title "Metering reads the accepted card",
+      which a delta cannot rename, are reworded to the accepted terms; the
       `inference` and `api-family` companions.
 - [x] `docs/development/ARCHITECTURE.md` — the rate card term gives way to
       usage rates; the configured offer's row.
 - [x] `docs/development/ROADMAP.md` — the inference goal's gap row and current
       state.
-- [x] `docs/operator-handbook.md` — the authority's and compute site's
-      migrations at upgrade.
+- [x] `docs/operator-handbook.md` — the authority's migration at upgrade.
 
 ### Knowledge to promote
 
 - D1: usage rates sit in an optional `usage` list in the option's price —
-  `openspec/specs/negotiation-protocol/spec.md`; the term in
+  `openspec/specs/negotiation-protocol/spec.md`,
+  `openspec/specs/deal-lifecycle/spec.md`,
+  `openspec/specs/settlement-configuration/spec.md`; the term in
   `docs/development/ARCHITECTURE.md`, "Shared vocabulary and identities"; why
   not `price.rates` in the `inference` companion's "One pricing layer".
 - D2: a usage rate is in base units, fractions admitted —
@@ -113,25 +126,28 @@ through a JSON number; and the buyer scales prices through a float.
   companion's limits.
 - D5: each option carries its own asset and usage rates —
   `openspec/specs/inference/spec.md` and its companion.
-- D6: inference prices only through settlement options —
-  `openspec/specs/inference/spec.md`; the offer's usage table in the
-  `inference` companion.
+- D6: inference prices only through settlement options, publishing no compiled
+  escrow, its usage rates stated per clause —
+  `openspec/specs/inference/spec.md`, `openspec/specs/settlement-configuration/spec.md`;
+  the offer's clause usage in the `inference` companion.
 - D7: one exact ceiling over the whole charge; the flat-charge guard reads the
   option — `openspec/specs/inference/spec.md`.
-- D8: decimal-digit text in responses, an integer or text in requests —
-  `openspec/specs/api-family/spec.md`.
-- D9: canonical forms keep a JSON integer within range —
-  `openspec/specs/api-family/spec.md` and its companion.
-- D10: storage holds any uint256 value; the site mirrors' rebuild —
-  `openspec/specs/api-family/spec.md`, `openspec/specs/site-capacity/spec.md`;
-  the upgrade in `docs/operator-handbook.md`.
+- D8: every family writer uses D9's rule, and every reader accepts both forms
+  permanently — `openspec/specs/api-family/spec.md`.
+- D9: canonical forms, signed request bodies included, keep a JSON integer
+  within range — `openspec/specs/api-family/spec.md` and its companion.
+- D10: storage holds any uint256 value, the one-step rebuild's contract, and
+  credits held as a quota-ledger dimension — `openspec/specs/api-family/spec.md`
+  and its companion; the upgrade in `docs/operator-handbook.md`.
 - D11: the gate ports and the buyer compute exactly —
   `openspec/specs/api-family/spec.md`.
 - D12: the filter specification's version 3 and `option_asset` —
   `openspec/specs/inference/spec.md`.
 - D13: no permanent destination — where a model lives in code is the code's.
-- D14: a grant pins the selected option's price —
-  `openspec/specs/inference/spec.md`, `openspec/specs/test-compatibility/spec.md`.
+- D14: a grant pins the selected option's price, which the delivery hands the
+  projection; the gateway charges each key its pinned rate —
+  `openspec/specs/inference/spec.md`, `openspec/specs/api-family/spec.md`,
+  `openspec/specs/test-compatibility/spec.md`.
 - D15: no permanent destination — it records that API credits' own
   requirements do not change.
 - D16: no permanent destination — a coordination note on another change's row.

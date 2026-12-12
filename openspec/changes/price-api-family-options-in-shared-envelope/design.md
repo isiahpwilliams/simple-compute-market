@@ -9,7 +9,7 @@ settlement option's own (`domains/inference/src/arkhai_inference/listings/models
 (`listings/pricing.py`, `validate_listing_rates`). Whole base units cannot name a
 fraction of one: on a two-decimal currency (`USD/2`, a cent as its base unit)
 $0.075 per million tokens is 7.5 base units and is unrepresentable
-(`openspec/specs/inference/architecture.md`, "Recorded limits").
+(`openspec/specs/inference/architecture.md`, "Current limits").
 
 One credit is one base unit of the settlement asset, and the purchased quantity
 enters the issuance request digest, which is RFC 8785 canonical JSON and refuses
@@ -94,9 +94,11 @@ usage entry is not in `rates`, so `RateValue`'s uint256 check, Alkahest's
 obligation filling, `amount_rate_quote`'s and the bare-metal stages' refusal of a
 non-amount rate, the direct dictionary readers and the "has rates" checks of the
 contact-exchange mechanism and the buyer's terms all read what they read today.
-The edits are `SettlementPrice`, the Alkahest kit's own option-identity payload
-(`settlement_config.py`, which hashes `price` itself) and the new readers. The
-option identity covers `usage` when present (negotiation-protocol, "Deterministic
+The edits are `SettlementPrice`, the publication clause that carries an offer's
+usage rates to the option builders (D6), the Alkahest kit's own option-identity
+payload (`settlement_config.py`, which hashes `price` itself), the Arkhai-payments
+builder's `SettlementPrice`, and the new readers. The option identity covers
+`usage` when present (negotiation-protocol, "Deterministic
 option identity"), so a buyer's selection pins the usage rates with the rest of the
 price.
 
@@ -165,17 +167,39 @@ path is retired for inference, as is the codec's escrow branch. The codec refuse
 listing carrying an accepted escrow. API credits keeps its escrow path. Inference
 was never released, so nothing is owed to the retired path.
 
-The offer states the usage rates in base units of each option's asset, beside its
-clauses (provisional; planning may place it):
+The Alkahest builder returns the escrow wire it compiles from a clause beside the
+option (`alkahest_option_builder`), and the family selling library's
+`OfferSettlementTerms` adds those wires, and their demands, to the listing
+(`domains/api/selling/src/arkhai_api_selling/listings.py`). The library already
+reads `escrow_mechanism=None` as "this storefront publishes no accepted escrows",
+for escrows an offer supplies; with `None` it also drops the escrow wires a clause
+compiles and their demands, and the inference storefront's container passes
+`None`. Each option keeps its demand under its own `settlement.accepted_escrow`,
+and the seller's selection matches options alone, so nothing is lost. API credits
+and the VMs' storefronts, which name a mechanism, publish as today. Rejected:
+the Alkahest builder dropping escrow wires for every clause-compiled option (it
+changes the released API-credits listings, which read them); the codec admitting
+the compiled escrow (a price-less escrow stays beside the option). (03 F1)
+
+An offer states its usage rates on each settlement clause, in base units of that
+clause's asset. `kit/settlement-runtime`'s `SettlementPublicationClause` gains an
+optional `usage` list of the core model's entries, and each mechanism's builder
+copies it into the `price` it hashes into `option_id`: the Alkahest builder into
+its identity payload, the Arkhai-payments builder into its `SettlementPrice`. Usage
+is stated per clause, which is per option, as D5 requires, so two options in one
+asset (one token on two chains) may differ. Rejected: a per-offer usage map in the
+builder's resources (keyed by asset, so two options in one asset cannot differ);
+adding `usage` after building and re-deriving `option_id` in the domain (the
+Alkahest builder's hand-built hash and core's would have to agree byte for byte
+after the fact). (03 F2) Provisional configuration; planning may place it:
 
 ```toml
 [[offers]]
 served_model_name = "stub-instruct"
 display_name      = "Arkhai stub instruct"
 settlement_clauses = [
-  { mechanism = "alkahest.v1", asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", rate = "0.000000000000000001", per = "credit", mechanism_input = { chain = "anvil", escrow_kind = "erc20_escrow_obligation_default" } },
+  { mechanism = "alkahest.v1", asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", rate = "0.000000000000000001", per = "credit", usage = [{ per = "million_prompt_tokens", value = "0" }, { per = "million_completion_tokens", value = "0" }, { per = "request", value = "1" }], mechanism_input = { chain = "anvil", escrow_kind = "erc20_escrow_obligation_default" } },
 ]
-usage = { "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0" = { million_prompt_tokens = "0", million_completion_tokens = "0", request = "1" } }
 ```
 
 The purchase rate stays the codec's one base unit per credit: each option carries
@@ -193,24 +217,40 @@ token and image rates and a request rate that is a whole number of base units of
 least one; the request charge the grant pins and the gateway charges is that rate,
 and its cap rises from 2^53 − 1 to the uint256 domain (D3).
 
-### D8 — Responses carry decimal-digit text; requests accept an integer or text
+### D8 — Every family writer uses D9's rule; every reader accepts both forms
 
-The authority's responses carry every quantity, balance, consumed amount and
-charge as decimal-digit text. Its requests — issuance, consume, batched consume,
-adjust — and the purchase shape's `quantity` accept a JSON integer or decimal-digit
-text, refusing a boolean, a fraction, a sign, an exponent or surrounding space. The
-released middleware reads `int(...)` of the text and sends integers the authority
-keeps accepting. A sender that may meet a released receiver — the buyer's provision
-terms, read by a released storefront — sends a JSON integer within 2^53 − 1 and
-decimal-digit text beyond it, the canonical rule of D9. Accepting text only was
-rejected: it refuses the released middleware. A JSON integer within range on every
-response was rejected: two wire forms for one field.
+The authority's responses, like every form the family writes (D9), carry each
+quantity, balance, consumed amount and charge as a JSON integer within 2^53 − 1 and
+as decimal-digit text beyond it. Every response a released reader can meet is
+therefore byte-identical to today's: the released API-credits storefront reads the
+issuance result through a `strict=True` model with integer `quantity` and
+`balance` (`marketplace-v0.4.0:domains/apicredits/src/arkhai_apicredits/settlement/credits_client.py`,
+`CreditIssuanceResult`), and no released database holds a value beyond 2^63 − 1.
+The authority's requests — issuance, consume, batched consume, adjust — the
+purchase shape's `quantity`, and every family client, gate and buyer reading a
+response accept a JSON integer or decimal-digit text, refusing a boolean, a
+fraction, a sign, an exponent or surrounding space. Rejected: always-text responses
+(the released storefront refuses them, against the compatibility Context owes it);
+always-text with the storefront and service upgraded together (drops that
+compatibility); loosening only the authority's own client contract (leaves the
+released storefront broken). (03 F4)
+
+Accepting both forms is permanent behaviour, not a compatibility path: it is the
+family's reading of the two forms its own canonical rule writes, so no retirement
+is owed (`docs/guidance/engineering/retiring-compatibility.md`). (03 F9)
 
 ### D9 — Canonical forms keep a JSON integer within range and use text beyond
 
-In the issuance request digest, the signed issuance evidence and the provision
-terms, a value within RFC 8785's integer domain stays a JSON integer, and a value
-beyond it is decimal-digit text. Every digest a released stack computed, and every
+In every canonical form the family computes — the issuance request digest, the
+signed issuance evidence, the provision terms, the accepted-terms digest's input,
+and every request body a family party signs over RFC 8785 (the storefront client's
+issuance and adjust requests, `domains/api/client/src/arkhai_api_client/client.py`;
+the gates' verify, consume and batched consume bodies,
+`domains/api/gate/src/arkhai_api_gate/signing.py`) — a value within RFC 8785's
+integer domain stays a JSON integer, and a value beyond it is decimal-digit text.
+Without the signed bodies, an issuance of 10^20 credits or a consume of D7's
+10^16-base-unit request charge would fail at signing before the authority's
+acceptance is reached (03 F5). Every digest a released stack computed, and every
 pin in `domains/api/tests/fixtures/pins/issuance_pins.json`, stays byte-identical,
 as the api family's rule that an absent field leaves digests byte-identical keeps
 them. Always-text was rejected: every digest changes, and a released stack's
@@ -227,17 +267,39 @@ that rebuilds their tables, carrying every released row's value unchanged.
 Arithmetic stays in Python under the authority's existing lock, and issuance,
 top-up and `adjust` refuse a result beyond the uint256 domain, naming it.
 
-`kit/site`'s `capacity_buckets.total_units` and `capacity_reservations.units` are
-service-maintained mirrors of one dimension; the `capacity`/`dimensions` JSON is
-the ledger's source of truth (`kit/site/src/market_site/ledger.py`). Their migration
-is a mirror rebuild to `TEXT` that leaves the ledger's semantics, and the compute
-ledger's, unchanged; the dimension values a JSON body carries are already exact.
-Each service runs its own copy of the `kit/site` schema, so the migration runs at
-every deployed compute site as well as at each api-family authority: it is planned
-under `docs/guidance/repository/migrations-at-startup.md` with a migration-chain
-test from the released schema. A SQL aggregate over a mirror moves into Python only
-as far as the mirrors need. Keeping `INTEGER` with a bound was rejected: it caps an
-18-decimal purchase at about 9.2 tokens.
+The rebuild is non-additive, which `docs/guidance/engineering/persistence.md`,
+"Schema changes", admits only through expand and contract or an explicit contract.
+Expand and contract exists so that two versions of a service can share a database
+while one replaces the other; here none can: no two versions of a service share its
+database, a deployment stopping the old before the new opens it
+(`docs/guidance/engineering/migrations.md`, "No two versions share a database"),
+and the migrations after a chain's baseline fail forward with a backup taken before
+every upgrade (`docs/guidance/repository/migrations-at-startup.md`, "Migrations fail
+forward"). That contract admits the one-step rebuild. The authority's
+migration-chain test runs it from the released API-credits schema's floor fixture
+and proves every key's balance, grant's quantity and result balance, consumption
+event's amount and pinned request charge reads back unchanged. Rejected: expand and
+contract (doubled migrations and a retirement row, guarding against a shared
+database the repository rules out). (03 F7)
+
+The quota ledger keeps its schema. `kit/site`'s `capacity_buckets.total_units` and
+`capacity_reservations.units` are service-maintained mirrors of one dimension the
+composition root names; the `capacity`/`dimensions` JSON is the ledger's source of
+truth, and its values serialize as Python integers, exact at any magnitude
+(`kit/site/src/market_site/ledger.py`). The api-family authority's quota
+composition holds credits only as a dimension: it names a mirror dimension it never
+declares, so its buckets carry no `total_units` and its reservations no mirrored
+units, and it, and the Arkhai-payments stage's purchase-time hold
+(`domains/api/selling-arkhai-payments/src/arkhai_api_selling_arkhai_payments/stage.py`),
+claim and read credits through `dimensions` and `capacity` where they read `units`
+today. A row whose `dimensions` or `capacity` is null is read through the mirror
+(`ledger.py`, the fallbacks to `{mirror: units}`), so the plan proves from the
+released schema's fixture that every released authority's quota rows carry them
+before the mirror is renamed. No compute site migrates, and `site-capacity` takes
+no delta. Rejected: widening the mirrors to `TEXT` (a released-schema rebuild at
+every compute site for a value no compute site holds); keeping `INTEGER` mirrors
+that carry credits with a bound (caps an 18-decimal purchase at about 9.2 tokens).
+(03 F6)
 
 ### D11 — The gate ports and the buyer compute exactly
 
@@ -278,7 +340,17 @@ decimal-text clause parsers already live in `kit/settlement-runtime` and
 
 The issuance projection fills the subject's accepted terms with the canonical JSON
 of the selected option's `price`, the listing's attestation and their digest, and
-its request charge with that option's request rate. The materialization carries the
+its request charge with that option's request rate. The family's projection
+receives the option: `Delivery` carries the settlement option the accepted
+Agreement selected, which the settlement stage fills from the Agreement its
+evidence names, and `IssuanceProjection` takes it beside the listing resource; API
+credits' projection ignores it. The inference gateway no longer reads a charge or
+terms from one option: each inference key is charged the request charge its grant
+pins, which every inference issuance pins, so the offering's default charge is
+zero, as the gateway service's unlisted path already sets it, and its
+`current_terms` is absent, which the default verification hook admits. Rejected:
+the projection reading the Agreement by digest itself (it gains I/O); a set of
+every option's terms as `current_terms` (no proof format reads it). (03 F3) The materialization carries the
 accepted listing and the selected option, and its codec refuses a price other than
 that option's. A top-up whose selected option's price differs from the pinned one
 is refused by the existing rule that a key is scoped to its first grant's terms
@@ -315,25 +387,35 @@ inference is that change's.
 Two rounds, each one session, each reviewed before the next:
 
 1. **The envelope** (D1, D2, D5–D7, D12–D14): core's `usage` list and option
-   identity, the Alkahest kit's identity payload, the inference codec, offer
+   identity, the publication clause's `usage` and both mechanisms' builders, the
+   selling library's dropping of compiled escrows, the projection's selected
+   option and the gateway's offering, the inference codec, offer
    configuration and retired escrow path, the charge derivation and flat-charge
    guard, the pinned terms, the filter specification's version 3, the buyer
    plugin's bounds, and the documents. All of it is unreleased form.
 2. **Exactness** (D3, D4, D8–D11): the authority's and purchase shape's wire
-   forms, the canonical digests, the authority's and `kit/site`'s migrations with
-   their migration-chain tests, the gate ports and the buyer's arithmetic. These
-   touch released forms.
+   forms, the canonical digests and signed bodies, the authority's migration with
+   its migration-chain test, the authority's credits-as-dimension quota
+   composition, the gate ports and the buyer's arithmetic. These touch released
+   forms. The two rounds stay one change, as the design session settled: the
+   dependent `settle-inference-through-arkhai-payments` needs only round 1, and
+   can be designed meanwhile, so its implementation waits on round 2's closeout;
+   splitting at this boundary was weighed (03 F10) and declined as a second
+   closeout for no change in what either half delivers.
 
 ## Notes for planning
 
 - The raw readers of `price.rates` the owner's check found stay unchanged under D1;
   a test proves an option with `usage` reaches each mechanism reader with the same
   `rates` it had.
-- Under D10, the `kit/site` migration is appended to its own chain, so every host's
-  chain carries it; the compute provisioner's migration-chain test runs it from the
-  released schema.
-- A compatibility test proves the released API-credits buyer and middleware read
-  the authority's and storefront's new responses (D8).
+- Under D10, no `kit/site` migration is appended; a migration-chain test from the
+  released API-credits schema proves its quota rows carry `capacity` and
+  `dimensions` before the authority's mirror dimension is renamed.
+- A compatibility test proves the released API-credits buyer, middleware and
+  storefront read the authority's and storefront's new responses (D8).
+- An option compiled from a clause carrying `usage` hashes it in both builders;
+  a test proves the Alkahest builder's hand-built identity and core's
+  `derive_settlement_option_id` agree on it.
 
 ## Open Questions
 

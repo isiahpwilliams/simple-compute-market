@@ -97,7 +97,11 @@ price"); options on one listing MAY name different assets. Provision intent's
 MUST equal that quantity, exactly at any magnitude in the uint256 domain. The
 domain's listing codec MUST refuse, before publication, a listing carrying an
 accepted escrow, or an option advertising no amount rate, more than one, or a
-per-credit rate other than one.
+per-credit rate other than one. The inference storefront MUST publish no accepted
+escrow: an option compiled from a settlement clause is published without the
+escrow wire, or the demand, its mechanism compiles beside it. An offer MUST state
+its usage rates on each settlement clause, so each option's rates are its own
+clause's, and the option's identity covers them.
 
 #### Scenario: Buyer purchases a balance
 
@@ -129,6 +133,22 @@ per-credit rate other than one.
 
 - **WHEN** an inference listing candidate carries an accepted escrow
 - **THEN** the listing codec rejects the listing before publication
+
+#### Scenario: A clause-compiled listing publishes no escrow
+
+- **WHEN** the inference storefront derives a listing from an offer whose
+  Alkahest settlement clause compiles an option and an escrow wire
+- **THEN** the listing carries the option, with its demand under its own
+  settlement parameters, and no accepted escrow or top-level demand, and the
+  listing codec accepts it
+
+#### Scenario: Two options in one asset carry different usage rates
+
+- **WHEN** an offer states two settlement clauses in one asset on different
+  chains, each with its own usage rates
+- **THEN** each published option carries its own clause's usage rates, and the
+  two options' identities differ from each other and from the same options
+  without usage rates
 
 #### Scenario: Listing takes payment in a second asset
 
@@ -309,6 +329,13 @@ authority resolves from the route at issuance.
 - **THEN** the two grants' digested service identities differ, and each
   credential's base URL is the address its own seller's route registers
 
+#### Scenario: Two options of one listing are purchased
+
+- **WHEN** two buyers purchase from one listing, one selecting an option whose
+  request rate is 1 and the other one whose request rate is 3
+- **THEN** the projection, given the option each Agreement selected, pins each
+  grant to its own option's price and request rate
+
 ### Requirement: The delivery's public result carries the accepted card
 
 The inference storefront MUST extend the delivery's public result with the
@@ -351,6 +378,13 @@ gateway MUST serve exactly one model, charging each key its own pinned request
 rate, and its model list MUST contain only that model. The inference authority MUST refuse a
 verification or charge, batched or not, that names no key scope, so no caller
 can reach a key except through the offering it was bought for.
+
+#### Scenario: A listing's options charge different request rates
+
+- **WHEN** the gateway fronts a listing whose two options state request rates
+  of 1 and 3, and keys issued under each are presented
+- **THEN** each key is charged its own grant's pinned request rate; the
+  offering states no charge or current terms read from one option
 
 #### Scenario: A key bought for another model is presented
 
@@ -502,8 +536,9 @@ MUST be one the seller charges and the issuance digest and ledger can take.
 
 - **WHEN** a seller configures an eighteen-decimal-token option whose request rate
   is 10,000,000,000,000,000 base units (0.01 tokens)
-- **THEN** the listing publishes, the grant pins that charge, and a request
-  lowers the key's balance by exactly that amount
+- **THEN** the listing publishes, the grant pins that charge, the gate signs its
+  consume of that amount canonically with the amount as decimal-digit text, and a
+  request lowers the key's balance by exactly that amount
 
 #### Scenario: A request-priced listing is consumed
 

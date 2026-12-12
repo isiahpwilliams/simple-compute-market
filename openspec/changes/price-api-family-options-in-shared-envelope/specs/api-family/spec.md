@@ -31,7 +31,8 @@ shape inherits these refusals unchanged.
 
 The family issuance subject MAY carry the accepted terms as canonical JSON,
 their digest, and a per-request charge, which the domain's projection reads
-from the accepted listing; the charge is an integer of at least one in the
+from the accepted listing and the settlement option the accepted Agreement
+selected, both of which the delivery carries to it; the charge is an integer of at least one in the
 uint256 domain, carried in canonical forms as "Quantities and balances are exact
 beyond 2^53" states. When present, the digest and charge MUST enter the issuance request
 digest and the signed evidence, the authority MUST verify the
@@ -83,17 +84,25 @@ are byte-identical to their form before the fields existed.
 A purchased quantity, a key's balance, a grant's quantity and resulting balance,
 a consumed amount, an adjustment and a pinned request charge MUST be integers in
 the uint256 domain, carried without rounding, truncation or binary floating point
-by every api-family party. The authority's responses MUST carry each as
-decimal-digit text; its issuance, consume, batched consume and adjust requests
-MUST accept each as a JSON integer or decimal-digit text and refuse a boolean,
-fraction, sign, exponent or surrounding space. In the issuance request digest,
-the signed issuance evidence and the provision terms, a value within the
-canonical JSON integer domain (`2^53 - 1`) MUST be a JSON integer and a value
-beyond it decimal-digit text, so every digest and signature computed before this
-requirement stays byte-identical. The authority MUST store each value without
+by every api-family party. Wherever the family writes one — the authority's
+responses, the request bodies its parties sign canonically (the storefront's
+issuance and adjust requests, the gates' verify, consume and batched consume
+bodies), the issuance request digest, the signed issuance evidence, the provision
+terms and the accepted-terms digest's input — a value within the canonical JSON
+integer domain (`2^53 - 1`) MUST be a JSON integer and a value beyond it
+decimal-digit text, so every response, digest and signature over a value within
+that domain stays byte-identical to its form before this requirement. Wherever
+the family reads one — the authority's issuance, consume, batched consume and
+adjust requests, and a response read by a family client, gate or buyer — it MUST
+accept either form, as permanent behaviour rather than a compatibility path, and
+refuse a boolean, fraction, sign, exponent or surrounding space. The authority MUST store each value without
 loss whatever its magnitude, carrying every stored row's value unchanged through
 the migration that does so, and MUST refuse, naming it, an issuance, top-up or
-adjustment whose resulting balance would leave the uint256 domain. The gate ports
+adjustment whose resulting balance would leave the uint256 domain. The
+authority's quota composition MUST hold a purchase's credits only in the site
+ledger's `dimensions` and `capacity`, which carry them exactly, naming a mirror
+dimension it never declares, so the ledger's scalar `units` and `total_units`
+mirrors never carry credits and the site schema is unchanged. The gate ports
 and the buying library MUST compute balances, amounts and scaled prices exactly,
 refusing a value they cannot carry rather than rounding it.
 
@@ -102,12 +111,28 @@ refusing a value they cannot carry rather than rounding it.
 - **WHEN** a key is issued with a quantity of 100,000,000,000,000,000,000 and
   then consumed by 10,000,000,000,000,000
 - **THEN** the authority stores and reports a balance of
-  `"99990000000000000000"`, exactly
+  `"99990000000000000000"`, exactly, as decimal-digit text because it is beyond
+  `2^53 - 1`
+
+#### Scenario: A released storefront reads an issuance result
+
+- **WHEN** the released API-credits storefront's client, which reads `quantity`
+  and `balance` as strict integers, receives an issuance result whose values are
+  within `2^53 - 1`
+- **THEN** it reads the result, whose quantity and balance are JSON integers
+
+#### Scenario: A signed request beyond the canonical integer domain
+
+- **WHEN** a gate signs a consume of 10,000,000,000,000,000,000 base units, or the
+  storefront's client signs an issuance request for 100,000,000,000,000,000,000
+  credits
+- **THEN** the signed body carries the value as decimal-digit text, and the
+  authority verifies the signature and reads the value exactly
 
 #### Scenario: A released middleware consumes
 
 - **WHEN** a gate built from the released `apicredits-middleware` sends a consume
-  whose `amount` is a JSON integer and reads the response's text balance
+  whose `amount` is a JSON integer and reads the response's balance
 - **THEN** the authority charges that amount and the middleware reads the
   balance it reports
 
@@ -129,6 +154,21 @@ refusing a value they cannot carry rather than rounding it.
   released API-credits service, holding keys, grants and consumption events
 - **THEN** every balance, quantity and amount reads back unchanged, and a
   balance beyond `2^63 - 1` can be stored afterwards
+
+#### Scenario: A purchase beyond 2^63 reserves quota
+
+- **WHEN** the authority, or the Arkhai-payments stage's purchase-time hold,
+  reserves 100,000,000,000,000,000,000 credits against a quota resource that
+  declares more
+- **THEN** the reservation's `dimensions` and the resource's remaining capacity
+  are exact, and its scalar mirrors carry no credits
+
+#### Scenario: A released authority's quota rows are read
+
+- **WHEN** an authority starts against a database the released API-credits
+  service built, holding quota buckets and reservations
+- **THEN** every bucket's capacity and every reservation's held credits read
+  back unchanged from their `capacity` and `dimensions`
 
 #### Scenario: A balance would leave the uint256 domain
 

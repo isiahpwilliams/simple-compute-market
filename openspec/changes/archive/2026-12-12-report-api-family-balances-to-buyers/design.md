@@ -408,6 +408,60 @@ Provisional, for planning and review to confirm or move:
   "A buyer's key reads", for D1–D5 and D8, with "Conceptual model", "The
   gate" and "Current limits" as `tasks.md`'s closeout promotion names them.
 
+## Implementation choices
+
+Alternatives implementation and its fresh-context checks weighed and declined,
+kept here from the section notes:
+
+- **`run_storefront` mirrors `load_deal_context` rather than calling it.**
+  That reader always refreshes over the network and requires the whole deal;
+  the command calls it, unchanged, only on its refresh path. A shared run-log
+  reader in `core_buyer` would change a reader the plan keeps unchanged.
+  `run_storefront` takes the latest principals where `load_deal_context`
+  refuses conflicting ones, so a conflicting log fails only on the refresh
+  path.
+- **`delivery_runs` reads each run log on its own**, not through
+  `list_runs`, which fails on the first bad log; an incomplete migration still
+  blocks.
+- **The storefronts' doubles.** Each storefront suite keeps its own scripted
+  authority, since they share no test package; a double answering an owner's
+  keys mirrors the producer's API and re-implements no decision. The selling
+  unit double follows that file's hand-written doubles rather than
+  `AsyncMock`.
+- **`storefront_transport` stays the command's network seam** rather than a
+  builder factory; the typed call already takes the transport.
+- **The typed call's two unit tests stay unit tests**, as 3.1 asks; both
+  storefronts' integration tests hold the client ↔ route contract.
+- **The per-language gate refusal tests** repeat what the trace pins; 4.2 asks
+  for them.
+- **The gateway's lower bound on the gate is not raised**: its code does not
+  read the field, and a bound change would bump a package otherwise
+  unchanged.
+- **The owner read's `400` control**: the services' tests send only the
+  rejected raw request; a raw happy-path control is not admitted by
+  `integration-tests.md`, "No raw calls: the typed client is the contract"
+  (14 F4).
+
+## Design-promotion record
+
+| Accepted decision | Permanent location |
+|---|---|
+| D1 — a buyer reads its keys through its storefront, which relays the authority | `openspec/specs/api-family/spec.md#requirement-a-buyer-reads-its-own-keys-through-its-storefront`; `openspec/specs/api-family/architecture.md#a-buyers-key-reads`; the relayed account in `openspec/specs/api-family/architecture.md#current-limits`, citing the unowned gap in `openspec/changes/README.md` |
+| D2 — the keys listed are the authority's, by exact owner; an unreachable authority refuses the read | `openspec/specs/api-family/spec.md#requirement-the-authority-answers-an-owners-keys` and `#requirement-a-buyer-reads-its-own-keys-through-its-storefront`; `openspec/specs/api-family/architecture.md#a-buyers-key-reads`; a buyer without a run log in `#current-limits` |
+| D3 — the authority's owner read, its signed owner segment and its snapshot | `openspec/specs/api-family/spec.md#requirement-the-authority-answers-an-owners-keys`; `openspec/specs/api-family/architecture.md#a-buyers-key-reads` |
+| D4 — what each key reports | `openspec/specs/api-family/spec.md#requirement-the-authority-answers-an-owners-keys`; `openspec/specs/api-family/architecture.md#a-buyers-key-reads`, with the strict model's rollout order (14 F2) |
+| D5 — the storefront route, its declaration in `contracts`, `buying`'s dependency on `contracts` | `openspec/specs/api-family/spec.md#requirement-a-buyer-reads-its-own-keys-through-its-storefront`; `openspec/specs/api-family/architecture.md#a-buyers-key-reads` and `#conceptual-model` (the distribution table's `contracts` row and the dependency paragraph) |
+| D6 — a refusal's balance in every gate | `openspec/specs/api-family/spec.md#requirement-a-refusal-for-exhausted-credit-states-the-authoritys-balance`; `openspec/specs/api-family/architecture.md#the-gate`; `domains/api/gate-ports/conformance/README.md#what-a-step-asserts`; `docs/guidance/repository/contract-conformance.md#cross-language-contract-conformance` |
+| D7 — no balance header on an admitted request | none: the absence of a behaviour, recorded in the proposal's non-goals |
+| D8 — the buyer command `keys` | `openspec/specs/api-family/spec.md#requirement-the-buying-library-reports-a-principals-keys`; `openspec/specs/api-family/architecture.md#a-buyers-key-reads` |
+| D9 — the route states today's source alone | none: the specification states the current source, which D1 and D2 promote |
+| D10 — wire changes additive; the gate libraries' result type is not | none: held by the version bumps |
+| Roadmap currency | `docs/development/ROADMAP.md#goal-10--sell-metered-inference-as-its-own-market-domain`: the gap row "A buyer learns its balance only from a refusal" removed; the current state says how a buyer reads its keys and that a refusal for exhausted credit states the authority's balance |
+| Campaign index currency | `openspec/changes/README.md`, the inference campaign: this change's row `in closeout`, its notes current and its link at the archive; graph and dependents unchanged until archive cleanup |
+
+The capability index and `docs/development/ARCHITECTURE.md` are unchanged: no
+capability is added and no authority moves.
+
 ## Open Questions
 
 None.

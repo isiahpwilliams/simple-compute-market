@@ -17,7 +17,8 @@ TypeScript and Rust middlewares — all replay
 `domains/api/gate-ports/conformance/session.json` — one recorded
 session of requests against the gate, with each step asserting the
 allow/deny decision, the deny body's machine-readable error code,
-whether a `purchase` pointer is present, and call counts against the
+whether a `purchase` pointer is present, the `balance` the body must
+carry or that it must carry none (`expect.balance`), and call counts against the
 stateful collaborators the step is meant to exercise (cache-hit
 skipping, zero-calls-on-known-exhaustion). See
 `domains/api/gate-ports/conformance/README.md` for what each step

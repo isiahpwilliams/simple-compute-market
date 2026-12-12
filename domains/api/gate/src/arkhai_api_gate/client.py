@@ -99,6 +99,23 @@ def _whole(data: dict[str, Any], name: str) -> int:
     return value
 
 
+def _refusal_balance(data: dict[str, Any]) -> int | None:
+    """The balance a refusal states, or ``None`` where it states no whole number.
+
+    An omitted or malformed balance states nothing, so it is carried as absent
+    rather than read as ``0``, which would state a balance the authority never
+    gave; the refusal itself still stands, settled by its reason. A number
+    written with a zero fraction, ``3.0``, is whole, as every gate port reads
+    it: a JavaScript port cannot tell it from ``3``.
+    """
+    value = data.get("balance")
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
 def _text(data: dict[str, Any], name: str) -> str | None:
     value = data.get(name)
     if value is not None and not isinstance(value, str):
@@ -118,8 +135,11 @@ def scope_fields(service: str | None, resource_id: str | None) -> dict[str, str]
 
 @dataclass(frozen=True)
 class ConsumeResult:
+    """A consumption's result, or its refusal; ``balance`` is ``None`` when a
+    refusal stated no whole number, or when there was no readable answer."""
+
     ok: bool
-    balance: int
+    balance: int | None
     consumed: int = 0
     duplicate: bool = False
     reason: str | None = None  # set when ok is False
@@ -261,7 +281,7 @@ class TokensClient:
             "idempotency_key": idempotency_key or _new_idempotency_key(),
         }
         body.update(scope_fields(service, resource_id))
-        unavailable = ConsumeResult(ok=False, balance=0, reason=CREDITS_UNAVAILABLE)
+        unavailable = ConsumeResult(ok=False, balance=None, reason=CREDITS_UNAVAILABLE)
         call = self._sign(body, operation=CONSUME_OPERATION, resource=key_id, request_id=request_id)
         try:
             resp = await self._post(CONSUME_PATH.format(key_id=key_id), body, call)
@@ -278,12 +298,12 @@ class TokensClient:
             reason = data.get("error") or data.get("reason")
             if not (400 <= resp.status_code < 500 and isinstance(reason, str) and reason):
                 return unavailable
-            return ConsumeResult(ok=False, balance=_whole(data, "balance"), reason=reason)
+            return ConsumeResult(ok=False, balance=_refusal_balance(data), reason=reason)
         except ResponseAuthenticationError:
             # Fails closed, and says which kind of closed: an unverifiable
             # answer is not evidence the key is out of credits.
             return ConsumeResult(
-                ok=False, balance=0, reason=UNAUTHENTICATED_SERVICE,
+                ok=False, balance=None, reason=UNAUTHENTICATED_SERVICE,
             )
         except (httpx.TransportError, ValueError):
             return unavailable
@@ -308,7 +328,7 @@ class TokensClient:
         except ResponseAuthenticationError:
             return [
                 ConsumeResult(
-                    ok=False, balance=0, reason=UNAUTHENTICATED_SERVICE,
+                    ok=False, balance=None, reason=UNAUTHENTICATED_SERVICE,
                 )
                 for _ in items
             ]
@@ -316,7 +336,7 @@ class TokensClient:
             # The whole flush failed at the transport/auth layer; report
             # every item as a soft failure so the caller can retry.
             return [
-                ConsumeResult(ok=False, balance=0, reason=BATCH_UNAVAILABLE)
+                ConsumeResult(ok=False, balance=None, reason=BATCH_UNAVAILABLE)
                 for _ in items
             ]
         try:
@@ -336,11 +356,11 @@ class TokensClient:
                         duplicate=_flag(r, "duplicate"),
                     ))
                 elif isinstance(reason := r.get("reason") or r.get("error"), str) and reason:
-                    out.append(ConsumeResult(ok=False, balance=_whole(r, "balance"), reason=reason))
+                    out.append(ConsumeResult(ok=False, balance=_refusal_balance(r), reason=reason))
                 else:
                     raise ValueError("neither a result nor a refusal")
             except ValueError:
-                out.append(ConsumeResult(ok=False, balance=0, reason=BATCH_UNAVAILABLE))
+                out.append(ConsumeResult(ok=False, balance=None, reason=BATCH_UNAVAILABLE))
         return out
 
 

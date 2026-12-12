@@ -129,6 +129,17 @@ AUTHORITY_ROUTES: tuple[dict, ...] = (
         "path_resource": "key_id",
         "exact_retry": _RERUN,
     },
+    # The owner is one segment, ``<scheme>:<identifier>``, so the signed
+    # resource is the whole principal: a request signs its resource and never
+    # its path, and two segments would sign the identifier alone.
+    {
+        "method": "GET",
+        "path": r"/api/v1/owners/(?P<owner>[^/]+)/keys",
+        "operation": operations.OWNER_KEYS_LIST,
+        "roles": _SELLER,
+        "path_resource": "owner",
+        "exact_retry": _RERUN,
+    },
     {
         "method": "POST",
         "path": r"/api/v1/routes/definitions/import",

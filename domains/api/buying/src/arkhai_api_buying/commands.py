@@ -1,6 +1,7 @@
 """The domain's command group.
 
-Listing, buy, negotiate, settle, delivered credentials, and settlement readiness.
+Listing, buy, negotiate, settle, delivered credentials, each key's current
+balance, and settlement readiness.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from core_buyer.run_log import (
 from rich.console import Console
 from rich.panel import Panel
 
-from arkhai_api_buying import buy, common, negotiate, settle
+from arkhai_api_buying import buy, common, keys, negotiate, settle
 from arkhai_api_buying.credentials import CredentialStoreError, checked_run_id
 from arkhai_api_buying.listing import listing_app
 from arkhai_api_buying.settlement_composition import BuyerSettlementComposition
@@ -220,5 +221,6 @@ def command_group(settlement: BuyerSettlementComposition) -> typer.Typer:
     negotiate.register(group, settlement=settlement)
     settle.register(group, settlement=settlement)
     group.add_typer(_credentials_app(settlement), name="credentials")
+    keys.register(group, settlement=settlement)
     group.add_typer(_settlement_app(settlement), name="settlement")
     return group

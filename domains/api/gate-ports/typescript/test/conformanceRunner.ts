@@ -33,6 +33,7 @@ interface SessionStep {
     status: number;
     error?: string;
     purchase?: boolean;
+    balance?: number | null;
   };
   verify_calls: number;
   consume_calls: number;
@@ -91,6 +92,13 @@ export async function runSession(session: Session): Promise<void> {
       if (exp.purchase !== undefined) {
         const hasPurchase = Boolean(decision.body && "purchase" in decision.body);
         assert.equal(hasPurchase, exp.purchase, `[${step.name}] purchase pointer`);
+      }
+      if (exp.balance !== undefined) {
+        // `null` states that the body carries no balance at all, so an absent
+        // field and a stated one are told apart.
+        const body = decision.body ?? {};
+        const got = "balance" in body ? body.balance : "none";
+        assert.deepEqual(got, exp.balance ?? "none", `[${step.name}] balance`);
       }
       assert.equal(madeV, step.verify_calls, `[${step.name}] verify calls`);
       assert.equal(madeC, step.consume_calls, `[${step.name}] consume calls`);

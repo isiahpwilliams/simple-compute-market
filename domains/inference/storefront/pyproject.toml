@@ -1,6 +1,6 @@
 [project]
 name = "arkhai-inference-storefront"
-version = "0.2.0"
+version = "0.3.0"
 license = "MIT"
 description = "Seller-side storefront for the inference domain: quota-backed model-card listings, sync negotiation, Alkahest-settled issuance pinned to the accepted terms."
 requires-python = ">=3.12,<3.14"
@@ -8,7 +8,9 @@ dependencies = [
     "arkhai-core>=0.5.0",
     "arkhai-api>=0.3.0",
     "arkhai-api-client>=0.2.0",
-    "arkhai-api-selling>=0.8.0",
+    # The buyer key route's declaration and answer.
+    "arkhai-api-contracts>=0.7.0",
+    "arkhai-api-selling>=0.9.0",
     "arkhai-api-selling-alkahest>=0.3.0",
     # The projection state and derivation log the storefront composes its listing derivation over.
     "arkhai-kit-capacity-publication>=0.11.0",
@@ -48,11 +50,12 @@ dev = [
     # The wheel-requirement and model-validation assertions. Test-only.
     "packaging>=24",
     "pydantic>=2",
-    "arkhai-api-contracts>=0.5.0",
     # The registry client's listing models the publication tests plant. Test-only.
     "arkhai-core-registry-client>=0.12.1",
     # The double-dispatch harness the exact-retry tests prove re-run routes with.
     "arkhai-request-replay>=0.1.0",
+    # The buyer's typed read of its keys, which the key route's tests drive. Test-only.
+    "arkhai-api-buying>=0.5.0",
 ]
 
 [tool.uv]

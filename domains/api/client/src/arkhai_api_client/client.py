@@ -37,6 +37,7 @@ from urllib.parse import quote
 import httpx
 import injected_time
 from market_identity import (
+    Identity,
     MarketRequest,
     RequestBinding,
     Signer,
@@ -44,6 +45,7 @@ from market_identity import (
     VerificationCode,
     canonical_json,
     encode_query,
+    principal_text,
     sign_market_request,
     verify_market_response,
 )
@@ -53,6 +55,7 @@ from arkhai_api_contracts.models import (
     IssuanceLabel,
     IssuanceRequest,
     IssuanceResult,
+    OwnerKeysResponse,
     Route,
     RouteDefinitionsExportResponse,
     RouteDefinitionsImportRequest,
@@ -301,6 +304,11 @@ def _key_get(key_id: str, timeout: float) -> _Call:
 def _keys_list(status: str | None, owner_id: str | None, timeout: float) -> _Call:
     params = {k: v for k, v in (("status", status), ("owner_id", owner_id)) if v is not None}
     return _call(operations.KEYS_LIST, params=params or None, timeout=timeout)
+
+
+def _owner_keys_list(owner: Identity, timeout: float) -> _Call:
+    # The owner is the one segment the declaration signs as its resource.
+    return _call(operations.OWNER_KEYS_LIST, owner=principal_text(owner), timeout=timeout)
 
 
 def _key_grants_list(key_id: str, timeout: float) -> _Call:
@@ -566,6 +574,14 @@ class AuthorityClient:
     ) -> dict[str, Any]:
         return _json(await self._request(_keys_list(status, owner_id, timeout), request_id))
 
+    async def list_owner_keys(
+        self, owner: Identity, *, timeout: float = 10.0, request_id: str | None = None
+    ) -> OwnerKeysResponse:
+        """Every key ``owner`` holds, with its balance, scope, route and recent usage."""
+        return OwnerKeysResponse.model_validate(
+            _answered(await self._request(_owner_keys_list(owner, timeout), request_id))
+        )
+
     async def list_key_grants(
         self, key_id: str, *, timeout: float = 10.0, request_id: str | None = None
     ) -> dict[str, Any]:
@@ -767,6 +783,12 @@ class SyncAuthorityClient:
         request_id: str | None = None
     ) -> dict[str, Any]:
         return _json(self._request(_keys_list(status, owner_id, timeout), request_id))
+
+    def list_owner_keys(
+        self, owner: Identity, *, timeout: float = 10.0, request_id: str | None = None
+    ) -> OwnerKeysResponse:
+        """Every key ``owner`` holds, with its balance, scope, route and recent usage."""
+        return OwnerKeysResponse.model_validate(_answered(self._request(_owner_keys_list(owner, timeout), request_id)))
 
     def list_key_grants(
         self, key_id: str, *, timeout: float = 10.0, request_id: str | None = None

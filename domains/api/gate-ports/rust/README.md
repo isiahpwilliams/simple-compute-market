@@ -21,14 +21,15 @@ middlewares and pinned by `../conformance/session.json`.
   trait the gate depends on.
 - `src/gate.rs` — framework-neutral `TokenGate` (verify cache, balance
   estimate, batched-charge accumulator), `parse_bearer`,
-  `key_id_from_secret`, plus unit tests for the batched-charge path.
+  `key_id_from_secret`, plus unit tests for the batched-charge path and
+  the `402`'s balance.
 - `src/tower_layer.rs` — the tower/axum binding (`TokenGateLayer`),
   operating on `axum::body::Body` so it drops into any `Router`.
 
 ## Develop
 
 ```sh
-cargo test       # unit + adapter + conformance suites
+cargo test       # unit + client + adapter + conformance suites
 cargo clippy --all-targets
 ```
 
@@ -37,6 +38,7 @@ stands up an in-process scripted credits service with `axum`, and the
 test drives the **real** `reqwest` client against it, replaying
 `../conformance/session.json` step for step and asserting the decision
 plus the per-step verify/consume call counts — mirroring the Python
-runner at the HTTP layer. `tests/adapter.rs` exercises the tower layer
+runner at the HTTP layer. `tests/client.rs` drives the client over HTTP
+for how it reads a refusal's balance. `tests/adapter.rs` exercises the tower layer
 end to end (valid key → app, exhausted key → 402, excluded path, missing
 key → 401).

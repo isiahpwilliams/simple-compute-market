@@ -1188,6 +1188,78 @@ class CreditClient(AuthorityStateClient):
         return super()._answer(amount)
 
 
+class SilentCreditClient(AuthorityStateClient):
+    """An authority whose refusal for credit states no balance."""
+
+    def _answer(self, amount: int) -> ConsumeResult:
+        if self.refusal:
+            return ConsumeResult(ok=False, balance=None, reason=self.refusal)
+        return super()._answer(amount)
+
+
+async def test_the_authority_s_refusal_of_the_charge_states_its_balance():
+    client = CreditClient(balance=2)
+    gate = TokenGate(_cfg(amount_per_request=3), client)
+
+    decision = await gate.authorize("Bearer ak_live.s")
+
+    assert (decision.status, decision.body) == (
+        402, {"error": "insufficient_credits", "balance": 2, "purchase": {"listing_id": "lst-1"}},
+    )
+
+
+async def test_a_refusal_stating_no_balance_is_a_402_with_none():
+    client = SilentCreditClient(balance=50)
+    gate = TokenGate(_cfg(), client)
+    assert (await gate.authorize("Bearer ak_live.s")).allowed
+    client.refusal = "insufficient_credits"
+
+    decision = await gate.authorize("Bearer ak_live.s")
+
+    assert (decision.status, decision.body) == (
+        402, {"error": "insufficient_credits", "purchase": {"listing_id": "lst-1"}},
+    )
+    # Nothing was stated, so the estimate keeps resting on the last balance answered.
+    assert gate._states["ak_live"].estimated_balance == 49
+
+
+async def test_a_refusal_inside_the_recheck_window_states_no_balance_and_asks_no_one():
+    now = [0.0]
+    client = CreditClient(balance=2)
+    gate = TokenGate(_cfg(amount_per_request=3, exhausted_recheck_seconds=5.0), client, clock=lambda: now[0])
+    assert (await gate.authorize("Bearer ak_live.s")).body["balance"] == 2
+
+    now[0] = 4.0
+    decision = await gate.authorize("Bearer ak_live.s")
+
+    assert (decision.status, decision.body) == (
+        402, {"error": "insufficient_credits", "purchase": {"listing_id": "lst-1"}},
+    )
+    assert len(client.consume_calls) == 1
+
+
+async def test_a_batched_charge_refused_after_it_was_served_states_no_balance_later():
+    now = [0.0]
+    client = CreditClient(balance=5)
+    gate = TokenGate(
+        _cfg(amount_per_request=3, flush_interval_seconds=60.0, exhausted_recheck_seconds=5.0),
+        client, clock=lambda: now[0],
+    )
+    # 5 - 3 stays above the threshold, so the charge is queued and served.
+    assert (await gate.authorize("Bearer ak_live.s")).allowed
+    client._balance = 1
+    await gate.flush()
+    assert gate._states["ak_live"].exhausted is True
+
+    decision = await gate.authorize("Bearer ak_live.s")
+
+    # The batch's refusal reached no request; the next is refused inside the window.
+    assert (decision.status, decision.body) == (
+        402, {"error": "insufficient_credits", "purchase": {"listing_id": "lst-1"}},
+    )
+    assert client.consume_calls == []
+
+
 async def test_a_synchronous_charge_settles_the_older_queued_charges_first():
     client = CreditClient(balance=10)
     gate = TokenGate(

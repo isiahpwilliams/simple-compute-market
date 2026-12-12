@@ -129,6 +129,14 @@ async def run_session(fixture: dict[str, Any]) -> None:
                 assert has_purchase == exp["purchase"], (
                     f"[{name}] purchase pointer: got {has_purchase}, want {exp['purchase']}"
                 )
+            if "balance" in exp:
+                # `null` states that the body carries no balance at all, so an
+                # absent field and a stated one are told apart.
+                body = decision.body or {}
+                got_balance = body["balance"] if "balance" in body else None
+                assert ("balance" in body, got_balance) == (exp["balance"] is not None, exp["balance"]), (
+                    f"[{name}] balance: got {body.get('balance', 'none')!r}, want {exp['balance']!r}"
+                )
             assert made_v == step["verify_calls"], (
                 f"[{name}] verify calls: got {made_v}, want {step['verify_calls']}"
             )

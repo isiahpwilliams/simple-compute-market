@@ -18,6 +18,7 @@ from arkhai_api_contracts.models import (
     RouteDocument,
 )
 from arkhai_api_contracts.refusals import (
+    OWNER_INVALID,
     RESULT_VERSION_UNSUPPORTED,
     ROUTE_NOT_REGISTERED,
     ROUTE_POOL_UNKNOWN,
@@ -38,6 +39,7 @@ from arkhai_api_authority.keys_service import (
     KEY_REVOKED,
     QUOTA_EXHAUSTED,
     TERMS_DIGEST_MISMATCH,
+    InvalidOwner,
     IssuanceError,
     KeysService,
 )
@@ -189,6 +191,14 @@ class AuthorityRouteService:
     def list_keys(self, *, status: str | None, owner_id: str | None) -> dict[str, Any]:
         keys = self._keys.list_keys(status=status, owner_id=owner_id)
         return {"keys": keys, "total": len(keys)}
+
+    def list_owner_keys(self, owner: str) -> dict[str, Any]:
+        """Every key ``owner`` holds; an owner not written as a principal is refused 400, naming it."""
+        try:
+            keys = self._keys.list_owner_keys(owner)
+        except InvalidOwner as exc:
+            raise RouteRefusal(400, {"error": OWNER_INVALID, "detail": exc.message}) from exc
+        return {"keys": keys}
 
     def get_key(self, key_id: str) -> dict[str, Any]:
         key = self._keys.get_key(key_id)

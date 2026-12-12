@@ -20,9 +20,12 @@ export interface VerifyResult {
   balance: number;
 }
 
+/** A consumption's result, or its refusal; `balance` is `null` when a
+ * refusal stated no whole number or named no reason, or when there was no
+ * answer. */
 export interface ConsumeResult {
   ok: boolean;
-  balance: number;
+  balance: number | null;
   consumed: number;
   duplicate: boolean;
   reason: string | null; // set when ok is false
@@ -54,6 +57,18 @@ export interface TokensApi {
 function toInt(value: unknown): number {
   const n = Number(value);
   return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+/**
+ * The balance a refusal states, or `null` where it states no whole number.
+ * An omitted or malformed balance states nothing, so it is carried as absent
+ * rather than read as `0`, which would state a balance the service never
+ * gave; the refusal itself still stands, settled by its reason. A JSON number
+ * written with a zero fraction, `3.0`, parses to the same value as `3`, so it
+ * is whole, as every gate port reads it.
+ */
+function refusalBalance(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 /**
@@ -155,12 +170,13 @@ export class TokensClient implements TokensApi {
       };
     }
     // Refusals carry {error: reason, balance: B}; an unexpected status
-    // with no error maps to insufficient_credits so the gate fails closed.
-    const reason =
-      (data.error as string) ?? (data.reason as string) ?? INSUFFICIENT_CREDITS;
+    // with no error maps to insufficient_credits so the gate fails closed,
+    // stating no balance, since the service refused nothing it named.
+    const named = (data.error as string) ?? (data.reason as string);
+    const reason = named ?? INSUFFICIENT_CREDITS;
     return {
       ok: false,
-      balance: toInt(data.balance),
+      balance: named === undefined ? null : refusalBalance(data.balance),
       consumed: 0,
       duplicate: false,
       reason,
@@ -174,7 +190,7 @@ export class TokensClient implements TokensApi {
       // item as a soft failure so the caller can retry.
       return items.map(() => ({
         ok: false,
-        balance: 0,
+        balance: null,
         consumed: 0,
         duplicate: false,
         reason: "batch_unavailable",
@@ -193,7 +209,10 @@ export class TokensClient implements TokensApi {
           }
         : {
             ok: false,
-            balance: toInt(r.balance),
+            balance:
+              ((r.reason as string) ?? (r.error as string)) === undefined
+                ? null
+                : refusalBalance(r.balance),
             consumed: 0,
             duplicate: false,
             reason:

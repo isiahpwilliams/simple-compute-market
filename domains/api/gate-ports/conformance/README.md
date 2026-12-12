@@ -23,6 +23,14 @@ checks:
   pointer (present on exhaustion/revocation so a client can re-enter the
   buy loop; absent on missing/invalid-key denials, which are not a
   credit problem).
+- `expect.balance` — the deny body's `balance`, where a step states it: a
+  whole number the body must carry, the balance the service's refusal of
+  that request's charge carried, or `null` for a body that must carry
+  none — a refusal the gate made without calling the service, as for a key
+  already known to be exhausted, or one whose service refusal stated no
+  whole number. A runner tells an absent `expect.balance` from a stated
+  `null` and checks every stated one, so a gate that drops the balance, or
+  invents one, fails the step.
 - `verify_calls` / `consume_calls` — how many calls to the tokens
   service this single step triggered. These pin the two stateful
   behaviors: a repeat of a verified secret skips `verify` (the short-TTL

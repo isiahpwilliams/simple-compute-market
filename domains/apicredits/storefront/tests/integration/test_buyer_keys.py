@@ -3,9 +3,8 @@
 The payment-settlement harness's real routes, admission and SQLite persistence,
 with the buyer key route mounted beside the settle routes and the storefront's
 own domain fulfillment in place of the harness's issuer. The buyer settles
-through the canonical typed client, and reads its keys through the storefront
-client's signed request built from the route's shared declaration, which a
-storefront and a buyer both sign from. The API-credits authority is scripted
+through the canonical typed client, and reads its keys through the buying
+library's typed call, which signs the route's shared declaration. The API-credits authority is scripted
 at its HTTP boundary, behind a real authority client; a consumption, a top-up,
 a moved route and a fault are programmed at it. That the administrator's
 signature is not admitted as the buyer is the party-route sweep in
@@ -26,9 +25,9 @@ from urllib.parse import unquote
 import httpx
 import pytest
 from arkhai_api.issuance import issuance_request_model, issuance_result_model
+from arkhai_api_buying.keys import read_storefront_keys
 from arkhai_api_client import AuthorityClient
 from arkhai_api_contracts.models import OwnerKeysResponse
-from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
 from arkhai_apicredits.label import API_CREDITS_LABEL
 from fastapi import FastAPI
 from market_identity import Ed25519Signer, TrustedIdentitySet
@@ -130,7 +129,7 @@ class KeyAuthority:
 @asynccontextmanager
 async def storefront(harness, authority: KeyAuthority) -> AsyncIterator[Any]:  # noqa: F811
     """The harness's storefront with the buyer key route mounted, the authority
-    behind its settlement composition, and a buyer and another principal."""
+    behind its settlement composition, and the buyer's client over it."""
     h = await harness()
     composition = _container.resolved_settlement_composition
     composition.domain = get_market_domain_contract()
@@ -141,27 +140,16 @@ async def storefront(harness, authority: KeyAuthority) -> AsyncIterator[Any]:  #
     transport = httpx.ASGITransport(app=admitted(app))
     publishers = TrustedIdentitySet(identities=(SELLER.identity,))
 
-    def signed(signer: Ed25519Signer) -> StorefrontClient:
-        return StorefrontClient(
-            "http://test", signer=signer, caller_role="buyer",
-            expected_publishers=publishers, transport=transport,
-        )
-
-    async with signed(BUYER) as buyer, signed(OTHER) as other:
-        h.buyer, h.other = buyer, other
+    async with StorefrontClient(
+        "http://test", signer=BUYER, caller_role="buyer", expected_publishers=publishers, transport=transport,
+    ) as buyer:
+        h.buyer, h.transport, h.publishers = buyer, transport, publishers
         yield h
 
 
-async def read_keys(client: StorefrontClient) -> OwnerKeysResponse:
-    # No typed client method reads this route yet, so the request is signed
-    # from the route's shared declaration, which the storefront admits by.
-    return OwnerKeysResponse.model_validate(
-        await client.authenticated_request(
-            BUYER_KEYS_LIST.method,
-            BUYER_KEYS_LIST.path,
-            role=BUYER_KEYS_LIST.role,
-            operation=BUYER_KEYS_LIST.operation,
-        )
+async def read_keys(h: Any, signer: Ed25519Signer = BUYER) -> OwnerKeysResponse:
+    return await read_storefront_keys(
+        "http://test", signer=signer, publishers=h.publishers, transport=h.transport
     )
 
 
@@ -176,11 +164,11 @@ async def test_a_buyer_reads_its_key_after_a_purchase_and_the_authoritys_balance
     authority = KeyAuthority()
     async with storefront(harness, authority) as h:
         delivered_balance = await purchase(h)
-        bought = await read_keys(h.buyer)
+        bought = await read_keys(h)
         authority.consume("ak_new", 3)
-        charged = await read_keys(h.buyer)
+        charged = await read_keys(h)
         authority.top_up("ak_new", delivered_balance)
-        topped_up = await read_keys(h.buyer)
+        topped_up = await read_keys(h)
 
     (key,) = bought.keys
     assert (key.key_id, key.status, key.balance) == ("ak_new", "active", delivered_balance)
@@ -204,7 +192,7 @@ async def test_a_moved_route_is_answered_at_its_new_address_while_the_delivery_k
     async with storefront(harness, authority) as h:
         await purchase(h)
         authority.route_address = moved
-        keys = await read_keys(h.buyer)
+        keys = await read_keys(h)
         delivered = await h.buyer.settle_agreement(NEGOTIATION)
 
     assert [k.route.base_url for k in keys.keys if k.route is not None] == [moved]
@@ -215,8 +203,8 @@ async def test_another_principal_is_answered_none_of_the_buyers_keys(harness):  
     authority = KeyAuthority()
     async with storefront(harness, authority) as h:
         await purchase(h)
-        others = await read_keys(h.other)
-        buyers = await read_keys(h.buyer)
+        others = await read_keys(h, OTHER)
+        buyers = await read_keys(h)
 
     assert others.keys == []
     assert [k.key_id for k in buyers.keys] == ["ak_new"]
@@ -237,7 +225,7 @@ async def test_an_authority_with_no_readable_answer_is_refused_unavailable(harne
     authority.fault = fault
     async with storefront(harness, authority) as h:
         with pytest.raises(StorefrontClientError) as refused:
-            await read_keys(h.buyer)
+            await read_keys(h)
 
     assert refused.value.status_code == 503
     assert refused.value.body["detail"]["error"] == "key_authority_unavailable"
@@ -249,7 +237,7 @@ async def test_an_authority_refusing_the_storefronts_read_is_a_bad_gateway(harne
     authority.fault = httpx.Response(403, json={"detail": "Marketplace role is not authorized"})
     async with storefront(harness, authority) as h:
         with pytest.raises(StorefrontClientError) as refused:
-            await read_keys(h.buyer)
+            await read_keys(h)
 
     assert refused.value.status_code == 502
     assert refused.value.body["detail"]["error"] == "key_authority_refused"

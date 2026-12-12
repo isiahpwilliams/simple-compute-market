@@ -151,23 +151,26 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-buying"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
+    { name = "arkhai-api-contracts" },
     { name = "arkhai-core" },
     { name = "arkhai-core-buyer" },
+    { name = "arkhai-core-storefront-client" },
     { name = "arkhai-injected-time" },
     { name = "arkhai-kit-config" },
     { name = "arkhai-kit-deal-lifecycle" },
     { name = "arkhai-kit-identity" },
     { name = "arkhai-kit-policy" },
     { name = "arkhai-kit-settlement-runtime" },
+    { name = "httpx" },
     { name = "rich" },
     { name = "typer" },
 ]
 wheels = [
-    { path = "arkhai_api_buying-0.4.0-py3-none-any.whl" },
+    { path = "arkhai_api_buying-0.5.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -206,6 +209,20 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8.0" }]
+
+[[package]]
+name = "arkhai-api-contracts"
+version = "0.7.0"
+source = { registry = "../../../.dist" }
+dependencies = [
+    { name = "arkhai-api" },
+    { name = "arkhai-core" },
+    { name = "arkhai-kit-identity" },
+    { name = "pydantic" },
+]
+wheels = [
+    { path = "arkhai_api_contracts-0.7.0-py3-none-any.whl" },
+]
 
 [[package]]
 name = "arkhai-core"
@@ -252,6 +269,19 @@ dependencies = [
 ]
 wheels = [
     { path = "arkhai_core_registry_client-0.16.0-py3-none-any.whl" },
+]
+
+[[package]]
+name = "arkhai-core-storefront-client"
+version = "0.31.2"
+source = { registry = "../../../.dist" }
+dependencies = [
+    { name = "arkhai-injected-time" },
+    { name = "arkhai-kit-identity" },
+    { name = "httpx" },
+]
+wheels = [
+    { path = "arkhai_core_storefront_client-0.31.2-py3-none-any.whl" },
 ]
 
 [[package]]

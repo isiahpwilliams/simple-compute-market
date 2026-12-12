@@ -1,9 +1,8 @@
 """A buyer reads its own keys through the storefront, which relays the authority's owner read.
 
 The buyer buys through the storefront's typed client and a raw signed settle,
-as the suite's other purchases do, and reads its keys through the storefront
-client's signed request built from the route's shared declaration, which a
-storefront and a buyer both sign from. The inference authority is scripted at
+as the suite's other purchases do, and reads its keys through the buying
+library's typed call, which signs the route's shared declaration. The inference authority is scripted at
 its HTTP boundary, behind the storefront's real authority client; a
 consumption, a top-up, a moved route and a fault are programmed at it. That the
 administrator's signature is not admitted as the buyer is the party-route sweep
@@ -17,11 +16,10 @@ from typing import Any
 
 import httpx
 import pytest
+from arkhai_api_buying.keys import read_storefront_keys
 from arkhai_api_contracts.models import OwnerKeysResponse
-from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
 from market_identity import Ed25519Signer, TrustedIdentitySet
 from market_identity.records import principal_text
-from storefront_client import StorefrontClient
 from storefront_client.client import StorefrontClientError
 from storefront_client.settlement_routes import SETTLE
 
@@ -42,16 +40,12 @@ from tests.integration.issuance_authority import ESCROW_UID, ROUTE_ADDRESS, Scri
 OTHER_SIGNER = Ed25519Signer(bytes.fromhex("12" * 32))
 
 
-async def read_keys(client: StorefrontClient) -> OwnerKeysResponse:
-    # No typed client method reads this route yet, so the request is signed
-    # from the route's shared declaration, which the storefront admits by.
-    return OwnerKeysResponse.model_validate(
-        await client.authenticated_request(
-            BUYER_KEYS_LIST.method,
-            BUYER_KEYS_LIST.path,
-            role=BUYER_KEYS_LIST.role,
-            operation=BUYER_KEYS_LIST.operation,
-        )
+async def read_keys(parties: Parties, signer: Ed25519Signer = BUYER_SIGNER) -> OwnerKeysResponse:
+    return await read_storefront_keys(
+        "http://seller",
+        signer=signer,
+        publishers=TrustedIdentitySet(identities=(SELLER_SIGNER.identity,)),
+        transport=httpx.ASGITransport(app=parties.app),
     )
 
 
@@ -75,27 +69,17 @@ async def purchase(parties: Parties) -> None:
     assert settled.ready
 
 
-def other_buyer(parties: Parties) -> StorefrontClient:
-    return StorefrontClient(
-        "http://seller",
-        signer=OTHER_SIGNER,
-        caller_role="buyer",
-        expected_publishers=TrustedIdentitySet(identities=(SELLER_SIGNER.identity,)),
-        transport=httpx.ASGITransport(app=parties.app),
-    )
-
-
 async def test_a_buyer_reads_its_key_after_a_purchase_and_the_authoritys_balance_at_each_read(
     storefront, registries, monkeypatch
 ):
     authority = ScriptedAuthority()
     async with running(monkeypatch, ScriptedChain(), authority) as parties:
         await purchase(parties)
-        bought = await read_keys(parties.buyer)
+        bought = await read_keys(parties)
         authority.consume("ik_new", 3)
-        charged = await read_keys(parties.buyer)
+        charged = await read_keys(parties)
         authority.top_up("ik_new", QUANTITY)
-        topped_up = await read_keys(parties.buyer)
+        topped_up = await read_keys(parties)
 
     (key,) = bought.keys
     assert (key.key_id, key.status, key.balance) == ("ik_new", "active", QUANTITY)
@@ -121,7 +105,7 @@ async def test_a_moved_route_is_answered_at_its_new_address_while_the_delivery_k
     async with running(monkeypatch, ScriptedChain(), authority) as parties:
         await purchase(parties)
         authority.route_address = moved
-        keys = await read_keys(parties.buyer)
+        keys = await read_keys(parties)
         delivered = await parties.buyer.get_settle_status(ESCROW_UID)
 
     assert [k.route.base_url for k in keys.keys if k.route is not None] == [moved]
@@ -132,9 +116,8 @@ async def test_another_principal_is_answered_none_of_the_buyers_keys(storefront,
     authority = ScriptedAuthority()
     async with running(monkeypatch, ScriptedChain(), authority) as parties:
         await purchase(parties)
-        async with other_buyer(parties) as other:
-            others = await read_keys(other)
-        buyers = await read_keys(parties.buyer)
+        others = await read_keys(parties, OTHER_SIGNER)
+        buyers = await read_keys(parties)
 
     assert others.keys == []
     assert [k.key_id for k in buyers.keys] == ["ik_new"]
@@ -160,7 +143,7 @@ async def test_an_authority_with_no_readable_answer_is_refused_unavailable(
     authority.fault = fault
     async with running(monkeypatch, ScriptedChain(), authority) as parties:
         with pytest.raises(StorefrontClientError) as refused:
-            await read_keys(parties.buyer)
+            await read_keys(parties)
 
     assert refused.value.status_code == 503
     assert _detail(refused.value)["error"] == "key_authority_unavailable"
@@ -172,7 +155,7 @@ async def test_an_authority_refusing_the_storefronts_read_is_a_bad_gateway(store
     authority.fault = httpx.Response(403, json={"detail": "Marketplace role is not authorized"})
     async with running(monkeypatch, ScriptedChain(), authority) as parties:
         with pytest.raises(StorefrontClientError) as refused:
-            await read_keys(parties.buyer)
+            await read_keys(parties)
 
     assert refused.value.status_code == 502
     assert _detail(refused.value)["error"] == "key_authority_refused"

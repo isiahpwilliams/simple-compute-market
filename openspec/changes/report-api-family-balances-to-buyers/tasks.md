@@ -395,13 +395,13 @@ the keys read and its rendering), and the run-log readers it reuses
 (`arkhai_api_buying.common.make_run_publisher_principals_refresh`,
 `core_buyer.deal_helpers.load_deal_context`), unchanged.
 
-- [ ] 3.1 Add `arkhai-api-contracts` to `arkhai-api-buying`'s dependencies,
+- [x] 3.1 Add `arkhai-api-contracts` to `arkhai-api-buying`'s dependencies,
       with its lower bound, and the buyer's typed call for the storefront
       route built on the shared declaration (section 2), signing as the
       buyer and verifying the answer against a given principal set (D5).
       `make check-architecture` passes the new edge; a unit test that the
       call signs the shared operation and parses `OwnerKeysResponse`.
-- [ ] 3.2 Choose the storefronts and their principals from the buyer's
+- [x] 3.2 Choose the storefronts and their principals from the buyer's
       delivery run logs for the domain (D8): each run's agreed attempt's
       `seller_url`, read as `load_deal_context` reads it, so a `market buy`
       run that negotiated with several storefronts gives only the one it
@@ -410,7 +410,7 @@ the keys read and its rendering), and the run-log readers it reuses
       replacing the agreed ones; no storefront the buyer has no run for;
       `--seller-url` narrowing to one recorded storefront and refusing one
       no run records. Unit tests over run logs for each rule.
-- [ ] 3.3 Register `keys` in the buying library's command group beside
+- [x] 3.3 Register `keys` in the buying library's command group beside
       `credentials show` (`commands.py`). Read each chosen storefront once;
       on an answer that does not authenticate, refresh its principals once
       through the run's signed listing refresh, recording
@@ -429,12 +429,244 @@ the keys read and its rendering), and the run-log readers it reuses
       recorded; an answer neither principal set verifies falling back;
       `502 key_authority_refused` reported by its code; the group carrying
       `keys` for both domains' plugins; no secret in the output.
-- [ ] 3.4 Verify the section: `make -C domains/api/buying test`, `make -C
+- [x] 3.4 Verify the section: `make -C domains/api/buying test`, `make -C
       domains/inference test-buyer` and `make -C domains/apicredits
       test-buyer`; `make check-architecture`; and `change-workflow run pre-commit
       report-api-family-balances-to-buyers`.
       End-to-end: none runs `keys`; it is `strengthen-inference-end-to-end`'s
       to assert balances in the lane. None owed here.
+
+### Section 3 notes
+
+- **3.1.** `arkhai-api-buying` 0.5.0 gains these dependencies:
+  - `arkhai-api-contracts>=0.7.0`;
+  - `arkhai-core-storefront-client>=0.31.0`, a repository-wide client kit;
+  - `httpx>=0.27`.
+
+  `make check-architecture` passes. `arkhai_api_buying.keys.read_storefront_keys(seller_url, *, signer,
+  publishers, transport=None)` is async, so a storefront's in-process tests
+  can drive it over `ASGITransport`. It signs `BUYER_KEYS_LIST` as the buyer
+  with no resource, through `StorefrontClient`'s generic signed request,
+  which that client documents for a typed method over a route it has none
+  for. It accepts the answer only from `publishers` and parses
+  `OwnerKeysResponse`. A signed refusal raises `StorefrontClientError` with
+  its verified body, and an answer that does not authenticate raises it with
+  none. An authenticated answer that is not the model raises
+  `ValidationError`.
+
+  Unit (`domains/api/buying/tests/unit/test_keys.py`, over a storefront
+  double that verifies each request with `verify_market_request` and signs
+  its answer):
+  - the request is `GET /api/v1/keys`, role `buyer`, operation
+    `buyer_keys_list`, no resource, principal the buyer, and the answer
+    parses;
+  - an answer a stranger signed raises with no body.
+- **3.2.** `run_storefront(events)` reads a run's storefront as
+  `load_deal_context` reads it:
+  - the URL from `run_started`, or from the agreed `negotiation_completed`
+    when the run is a `buy` that negotiated with several storefronts, or
+    from `escrow_create_start`'s terms;
+  - the principals recorded with the start, the agreed attempt or the end;
+  - a later `publisher_trust_refreshed` replacing them.
+
+  It mirrors those rules rather than calling `load_deal_context`, which
+  always runs the network refresh and requires the whole deal. That reader
+  is reused, unchanged, on the refresh path (3.3).
+
+  `recorded_storefronts(runs, command_path=…)` keeps:
+  - runs whose `run_started.command` is the domain's `command_path`
+    followed by a space;
+  - runs that record a delivered key, either `credentials_delivered` or
+    `credentials_unsaved`. In the second, the key was shown once when the
+    private store refused it, and the buyer holds a key there too.
+
+  It groups them by URL. The run whose last delivery has the latest `ts`
+  gives each storefront's principals.
+
+  A reading of D8 that its text leaves implicit, for the round's review and
+  the owner: D8 reads once per storefront URL, and that same run gives the
+  identity the read is signed as. So the buyer's record shown for a
+  storefront holds only that identity's deliveries, each key at its last
+  delivery: the keys its read answers for. A buyer that bought from one
+  storefront under two profiles sees the other profile's keys at that
+  storefront from neither the read nor the record. Reading per
+  (storefront, principal) instead would amend D8; whether to record this
+  reading as a decision is the triage's.
+
+  Unit tests over event lists:
+  - a `buy` run that negotiated with two storefronts gives only the agreed
+    one, with its trailing `/` stripped;
+  - a refreshed trust replaces the agreed one;
+  - the later delivery run gives the principals although it is listed
+    first, and a top-up's balance is the key's;
+  - an `escrow_create_start`'s terms name the storefront, and a run's end
+    its principals;
+  - a storefront's record holds only the chosen identity's keys, not
+    another profile's;
+  - a `credentials_unsaved` key names its storefront;
+  - another domain's run, and a run with no delivery, give none;
+  - a run whose records do not parse (a delivery's `ts` here) is skipped
+    with a warning, and the other runs are still read.
+
+  `--seller-url` narrows to one recorded storefront and refuses, exit 1,
+  one no run records (command level, in 3.3's suite).
+- **3.3.** `keys.register` is called in `command_group` beside
+  `credentials`. The command module's seams are its factories:
+  - `delivery_runs`, which reads each run log under `runs_dir()` with
+    `read_run` on its own;
+  - `run_signer`, the run's recovery identity;
+  - `publisher_refresh`, `make_run_publisher_principals_refresh`;
+  - `storefront_transport`, the network by default.
+
+  Each chosen storefront is read once. An answer that does not
+  authenticate is read again after `core_buyer.deal_helpers.
+  load_deal_context` (unchanged) runs with the run's refresh. That records
+  `publisher_trust_refreshed` when the principals changed, and the second
+  read uses what it returns.
+
+  These fall back to the buyer's record:
+  - any signed `503`: `key_authority_unavailable`, or a storefront not yet
+    serving. This is wider than the task's text, as D8 states it;
+  - an unreachable storefront;
+  - an answer that still does not authenticate;
+  - a refresh that fails;
+  - an identity that cannot be resolved.
+
+  An authenticated answer that is not the model falls back as well. A run
+  log that cannot be read, or whose records do not parse in
+  `recorded_storefronts`, is skipped with a warning. `delivery_runs` reads each log on its own, not through
+  `list_runs`, which fails on the first bad log; an incomplete migration
+  still blocks.
+
+  The record shows each key's last delivery: key id, delivered address,
+  balance at delivery and run. It is marked "The buyer's
+  record, not current: <why>". A legacy record's nested `credentials` is
+  read for those fields only.
+
+  Any other signed refusal is reported by its code (`detail.error`, then
+  `error` or `code`, else `http_<status>`). The command exits 1 unless
+  every storefront asked was read. When a refresh changed the principals,
+  the note saying so is kept whatever the second read gives: a read, a
+  refusal or a fallback. Every text the storefront or a run log supplies is
+  escaped before Rich renders it.
+
+  Output:
+  - text is a panel per storefront, titled with the domain's `noun`, each
+    key a label/value grid (wide tables wrap at 80 columns): balance,
+    scope, route (marked withdrawn), and the five newest usages;
+  - `--json` is `{"storefronts": [{"seller_url", "keys": …D4…} |
+    {"seller_url", "refusal"?, "unreadable", "recorded"} | {"seller_url",
+    "refusal"}]}`, each with `"notes"` when it has any.
+
+  Unit tests (`test_keys.py`, through the factories):
+  - two storefronts listed, in text and in JSON, with no refresh;
+  - a signed `503 key_authority_unavailable` falls back, exits 1, and
+    names the code;
+  - a `502 key_authority_refused` is reported by its code and exits 1;
+  - a refusal code holding Rich markup is shown as written;
+  - a signed answer that is not the model falls back with no refresh;
+  - an unreachable storefront falls back;
+  - a legacy record's secret is shown in neither text nor JSON.
+
+  Over real run logs in a temporary state directory, with the run's
+  identity (`run_signer`), its refresh builder (`publisher_refresh`) and
+  the storefront transport replaced through the command's factories. The
+  run-log reading, `load_deal_context` and its `publisher_trust_refreshed`
+  write are real:
+  - a rotated principal is read after one refresh, with
+    `publisher_trust_refreshed` recorded in the run log;
+  - an answer that neither principal set verifies, and a refresh that
+    fails, each fall back and exit 1, with one refresh asked;
+  - a refusal after a refresh that changed the principals keeps the note,
+    in JSON;
+  - `delivery_runs` skips a torn log beside a good one, with its warning.
+
+  Not tested: an identity that cannot be resolved, the five-usage cap in
+  text, the changed-principals note in text, and an `OSError` from the
+  refresh's run-log write, which falls back as a failed refresh.
+
+  `test_commands.py`'s group carries `credentials` and `keys`. Each
+  domain's plugin test runs `<group> keys --help`:
+  - `domains/inference/buyer/tests/test_plugin_export.py`;
+  - `domains/apicredits/buyer/tests/test_plugin_export.py`.
+
+  `arkhai-inference-buyer` 0.2.0 and `arkhai-apicredits-buyer` 0.12.0 raise
+  `arkhai-api-buying>=0.5.0`.
+
+  Outside the plan, from section 2's handoff: both storefronts'
+  `test_buyer_keys.py` now read through `read_storefront_keys` over the
+  in-process app, so the client ↔ route contract is application
+  integration. The storefronts' dev groups carry `arkhai-api-buying>=0.5.0`:
+  - inference newly;
+  - API credits raised from `>=0.1.0`.
+
+  Their package versions stay at section 2's bump.
+- **3.4.** These passed:
+
+  | Command | Result |
+  |---|---|
+  | `make -C domains/api/buying test` | 93 passed |
+  | `make -C domains/api/buying-alkahest test` | 29 passed |
+  | `make -C domains/api/buying-arkhai-payments test` | 10 passed |
+  | `make -C domains/inference test-buyer` | 23 passed |
+  | `make -C domains/apicredits test-buyer` | 74 passed |
+  | `make -C domains/inference test-storefront` | 116 passed |
+  | `make -C domains/apicredits test-storefront` | 307 passed |
+  | `make check-architecture` | passes |
+
+  `change-workflow run pre-commit` failed as in sections 1 and 2:
+  - `make test` stopped at the bare-metal iac `/proc` tests on this macOS
+    host;
+  - the default checks failed only on the skills check and the change-names
+    check;
+  - `make check-repository` passes, the version bumps included.
+
+  The relock touched the locks of buying, the two buying stages, both
+  domain buyers and both storefronts.
+
+  End-to-end: none, as planned.
+- **Fresh-context check.** It found:
+  - an uncaught `ValidationError` on an answer that is not the model;
+  - `list_runs` refusing the whole command over one bad log;
+  - the record holding other profiles' keys;
+  - the notes overstating what the refresh tests replace;
+  - 3.4 checked before its pre-commit was recorded;
+  - no test of the `escrow_create_start` and `run_ended` rules.
+
+  Each is fixed above. A second check confirmed those fixes and found no
+  code defect. Its nits are taken: Rich markup escaped, the refresh note
+  kept on a second read that does not succeed, `OSError` caught on the
+  refresh, a run whose records do not parse skipped, long lines wrapped,
+  and these notes corrected.
+
+  Nits taken:
+  - the module docstring now says a legacy secret is never shown, rather
+    than never read;
+  - `publisher_refresh` has a return annotation;
+  - `_attempt`'s return is typed;
+  - the retry is unrolled, with no unreachable guard;
+  - `credentials_unsaved` deliveries count;
+  - tests cover the unreachable storefront.
+
+  Declined:
+  - A builder factory in place of `storefront_transport`. The transport is
+    the network seam the typed call already takes.
+  - Moving the typed call's two unit tests to integration. Task 3.1 asks
+    for them, and both storefronts' integration tests now hold the
+    contract.
+  - A shared run-log reader in `core_buyer`. That would change a reader the
+    plan keeps unchanged. `run_storefront` takes the latest principals
+    where `load_deal_context` refuses conflicting ones; a conflicting log
+    then fails only on the refresh path.
+
+  Known: a signed answer that is not JSON, or is JSON but not an object,
+  reaches the buyer as one that did not authenticate, since the storefront
+  client raises either with no body, so it is refreshed once before
+  falling back.
+- **Handoff.** Section 4 is the gates' `402` balance and touches nothing
+  here. A buyer reads balances with `market <domain> keys`, and
+  `strengthen-inference-end-to-end` can drive it, or its typed call
+  `read_storefront_keys`.
 
 ## 4. A refusal's balance in every gate
 

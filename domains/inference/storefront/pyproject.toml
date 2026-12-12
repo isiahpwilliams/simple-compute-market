@@ -54,6 +54,8 @@ dev = [
     "arkhai-core-registry-client>=0.12.1",
     # The double-dispatch harness the exact-retry tests prove re-run routes with.
     "arkhai-request-replay>=0.1.0",
+    # The buyer's typed read of its keys, which the key route's tests drive. Test-only.
+    "arkhai-api-buying>=0.5.0",
 ]
 
 [tool.uv]

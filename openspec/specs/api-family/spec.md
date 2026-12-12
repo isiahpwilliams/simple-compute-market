@@ -1676,9 +1676,10 @@ refreshed trust when it changed, and verify again; an answer that still cannot
 be authenticated, or whose refresh fails, MUST be treated as a `503
 key_authority_unavailable` is. It MUST show each key's balance, scope, route and
 recent usage under the domain's label, and with `--json` emit each
-storefront's answer, each naming the buyer principal it was read as. Where a
+storefront's answer, each naming the buyer principal its run recorded. Where a
 storefront answers `503 key_authority_unavailable` or another `503`, cannot be
-reached, or answers what is not the key read, it MUST show that storefront's
+reached, answers what is not the key read, or the run's identity cannot be
+resolved, it MUST show that storefront's
 keys from the buyer's own delivery records — key id, delivered address and
 balance at delivery — marked as the buyer's record and not current; any other
 refusal MUST be reported by its code; a command that could not read every

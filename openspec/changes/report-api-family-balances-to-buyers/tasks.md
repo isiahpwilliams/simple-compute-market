@@ -684,19 +684,19 @@ Touches `domains/api/gate` (`client.py`, `gate.py`,
 `tests/conformance.rs`, `tests/adapter.rs`), and
 `domains/api/gate-ports/conformance/session.json`.
 
-- [ ] 4.1 Carry a consume refusal's balance as absent when the refusal
+- [x] 4.1 Carry a consume refusal's balance as absent when the refusal
       carries none or none that is a whole number, rather than `0`, in each
       client: `_whole` in the Python client, `toInt` in the TypeScript port,
       the `as_i64` read in the Rust port (D6). Unit tests in each language:
       a refusal with a balance, with none, and with a non-integer.
-- [ ] 4.2 In each gate, put `balance` in the `402 insufficient_credits` body
+- [x] 4.2 In each gate, put `balance` in the `402 insufficient_credits` body
       when the authority refused that request's charge with a balance, and
       none when it carried none or when the gate refused inside its recheck
       window without calling the authority; the code, status and purchase
       pointer unchanged, and a batched item refused after its request was
       served still producing no body (D6). Unit tests in each gate's own
       suite for the three refusals.
-- [ ] 4.3 Add `expect.balance` to the trace (`session.json`): a whole number
+- [x] 4.3 Add `expect.balance` to the trace (`session.json`): a whole number
       the body must carry, or `null` for a body that must carry none, stated
       on the authority's refusal with a balance, on a refusal carrying none,
       and on the window's refusal; every runner (Python, TypeScript, Rust)
@@ -704,7 +704,7 @@ Touches `domains/api/gate` (`client.py`, `gate.py`,
       (D6). Proven by each gate replaying the trace, and by a runner unit
       test that a body differing from a stated `expect.balance` fails the
       step.
-- [ ] 4.4 Verify the section: `make -C domains/api/gate test`, which runs the
+- [x] 4.4 Verify the section: `make -C domains/api/gate test`, which runs the
       Python gate's suites and its trace replay, and `make -C domains/api
       test-middleware`, which
       runs the TypeScript port's `npm run check` and the Rust port's
@@ -715,6 +715,184 @@ Touches `domains/api/gate` (`client.py`, `gate.py`,
       the gate — and assert its error, which is unchanged; neither asserts
       the new field, which is `strengthen-inference-end-to-end`'s. None owed
       here.
+
+### Section 4 notes
+
+- **4.1.** A whole number is a non-negative integer, not a boolean. A
+  number with a zero fraction, `3.0`, is whole in every port, since
+  TypeScript cannot tell it from `3`. Each client reads a refusal's balance
+  with its own reader, and a success's balance as before:
+  - Python: `_refusal_balance`;
+  - TypeScript: `refusalBalance`;
+  - Rust: `refusal_balance`, which reads `as_u64`.
+
+  Each applies it to a single consume's refusal and to a batch item's.
+  `ConsumeResult.balance` is now optional in all three: `int | None`,
+  `number | null` and `Option<i64>`. These carry none:
+  - a result with no readable answer: unavailable or unauthenticated in
+    Python, and an unanswered batch in all three;
+  - in TypeScript and Rust, an answer naming no reason, which those clients
+    map to `insufficient_credits` to fail closed. The service refused
+    nothing it named. Python answers that `503`.
+
+  Before this, a Python refusal whose balance was not an integer raised in
+  `_whole`. It was answered `503 credits_unavailable`, or `batch_unavailable`
+  in a batch. It is now a refusal with no balance.
+
+  Tests, at unit level, run each client over HTTP for a single consume and
+  a batch. The cases are 3, 0, 3.0, absent, `null`, `"3"`, 2.5, `true` and
+  −1. TypeScript and Rust add an answer naming no reason.
+  - Python: `test_client.py`, through the signed authority double.
+  - TypeScript: `test/client.test.ts`, a new file, through an injected
+    `fetch`. `JSON.stringify` writes 3.0 as `3`, so its 3.0 case shows only
+    the parse.
+  - Rust: `tests/client.rs`, a new file, through an in-process axum service.
+
+  The plan named no client test files. The `test-before` run at the round's
+  base, Python only, failed the six cases whose answer changed: absent,
+  `null`, text, fraction, boolean and negative. Rust's could not compile
+  there, since `balance` was `i64`.
+- **4.2.** Each gate's `402 insufficient_credits` carries `balance` only
+  when the authority refused that request's own charge for credit with a
+  balance. The body keeps its error, then gains `balance`, then the purchase
+  pointer:
+  - Python: `TokenGate._deny(…, balance=)`;
+  - TypeScript: `deny(…, balance)`;
+  - Rust: `deny_with_balance`.
+
+  A balance the refusal did not state leaves the estimate where it was.
+  Before, the estimate rested on `0`. The key is marked exhausted either
+  way, and its next charge goes to the authority.
+
+  A refusal inside the window carries no balance:
+  - Python: `exhausted_recheck_seconds`;
+  - TypeScript and Rust: the exhausted flag, which a valid verification
+    clears.
+
+  Outside the plan, from the fresh-context check: the TypeScript and Rust
+  gates map any named refusal other than revoked or not-found to `402
+  insufficient_credits`. That mapping predates the change. Each now states a
+  balance there only when the reason is `insufficient_credits`, so
+  `charge_mismatch` or `key_out_of_scope` states none. Python never reaches
+  that `402` for another reason.
+
+  Unit tests:
+  - Python (`test_gate.py`), each body compared whole:
+    - the authority's refusal with its balance;
+    - a refusal stating none, with the estimate kept;
+    - the window's refusal, with no consume;
+    - a batched charge refused after it was served: no body for it, and the
+      next request is refused inside the window with no balance. This case
+      passes at the base too, since the behaviour is unchanged.
+  - TypeScript (`gate.test.ts`) and Rust (`gate.rs`'s tests) cover:
+    - the refusal with its balance;
+    - the refusal stating none;
+    - the exhausted key's refusal, with no consume;
+    - another reason mapped to the `402`, stating none.
+
+  Their doubles hold two credits and refuse a three-credit charge, as the
+  authority would. `test-before` failed the three new refusal tests in
+  Python.
+
+  Outside the plan's file list: the gateway's two unit assertions and one
+  integration assertion of the exact `402` body (`domains/api/gateway/tests`)
+  now carry the authority's balance. The gateway serves the gate's decision
+  unchanged, and its own code is untouched, so it takes no bump.
+- **4.3.** In `session.json`:
+  - The fourth `ak_live` step states `balance: 0`, the refusal's.
+  - The exhausted short-circuit states `null`.
+  - Two new keys each refuse their first charge:
+    - `ak_silent` with no balance;
+    - `ak_garbled` with `"3"`.
+
+    Each step states `null`.
+  - The description says what `expect.balance` asserts.
+
+  Each runner checks it when a step states it, and tells an absent field
+  from a stated one:
+  - Python: `conformance_runner.py`;
+  - TypeScript: `conformanceRunner.ts`;
+  - Rust: `tests/conformance.rs`, whose replay moved into `replay(&Value)`.
+
+  Each runner has tests replaying the session with one step restated, which
+  must fail on `] balance`:
+  - another number;
+  - `null` where the body carries one;
+  - a number where it carries none.
+
+  They are `test_conformance.py`, `conformance.test.ts` and three
+  `#[should_panic]` tests in `conformance.rs`. At the base, Python's three
+  failed, so the old runner ignored the field. Outside the plan:
+  `conformance.rs`'s doc comment named a stale path for the Python runner,
+  now corrected.
+- **4.4.** These passed:
+
+  | Command | Result |
+  |---|---|
+  | `make -C domains/api/gate test` | 137 passed, trace replay included |
+  | `make -C domains/api test-middleware` (TypeScript `npm run check`) | typecheck and 26 tests pass |
+  | `make -C domains/api test-middleware` (Rust `cargo test`) | 19 tests pass, no warnings; `cargo clippy --all-targets` clean |
+  | `make -C domains/api/gateway test` | 50 passed |
+  | `make -C domains/apicredits test-service` | 165 passed |
+  | `make -C domains/apicredits test-sample-app` | 13 passed |
+  | `make -C domains/inference test-service` | 69 passed |
+  | `make -C domains/inference test-gateway-service` | 45 passed |
+
+  The last five suites were run by hand against the rebuilt gate wheel.
+  They take the new gate through the relock, and `make test` stopped
+  before reaching them.
+
+  Versions:
+  - `arkhai-api-gate` 0.3.0;
+  - `@arkhai/apicredits-middleware` 0.2.0, in `package.json` and its lock;
+  - the `arkhai-apicredits-middleware` crate 0.2.0, in `Cargo.toml` and its
+    lock.
+
+  Each is a minor bump, since `ConsumeResult.balance` is now optional.
+  `make check-version-bumps` reads `pyproject.toml` alone. No dependent's
+  code reads the field, so none raises its lower bound. The gateway's tests
+  assert the new body, and they run against its lock, which holds 0.3.0. The relock touched the
+  gate's lock and those of the gateway, the inference gateway service, the
+  inference and API-credits services, and the sample app.
+
+  `change-workflow run pre-commit` failed as in sections 1–3:
+  - `make test` stopped at `domains/bare_metal/provisioning/iac`'s `/proc`
+    tests on this macOS host;
+  - the default checks failed only on the skills check and the
+    change-names check;
+  - packaging passed;
+  - `make check-repository` passed, version bumps included.
+
+  End-to-end: as planned. `e2e_inference_deal` and `e2e_credits_deal`
+  drain a key through the gate to `insufficient_credits` and assert only
+  its `error`. Checked: `test_inference_deal_buyer_cli.py` and
+  `test_credits_deal_buyer_cli.py`. Neither asserts `balance`. None owed.
+- **Fresh-context check.** The first check found these, each fixed:
+  - the TypeScript and Rust balance on another reason's `402`;
+  - the `3.0` difference;
+  - Rust's client test, which read only its helper and now goes through the
+    client;
+  - doubles that refused a charge their balance covered, now realistic;
+  - `ConsumeResult` comments that promised absence on a success.
+
+  A second check found these, each fixed:
+  - the `3.0` difference, which TypeScript cannot avoid. It is now whole in
+    Python and Rust too, so the ports agree;
+  - the TypeScript and Rust balance on an answer naming no reason;
+  - the relocked dependents untested, now run by hand above;
+  - nits: the Rust README, the doubles' and window comments, and these
+    notes.
+
+  Declined:
+  - The per-language refusal tests repeat what the trace pins. Task 4.2
+    asks for them.
+  - Raising the gateway's lower bound on the gate. The gateway's code does
+    not read the field, and a bound change would bump a package whose
+    contents are otherwise unchanged.
+- **Handoff.** The `402` balance is a gate field, the authority's. Closeout
+  writes `expect.balance` into the conformance README's "What a step
+  asserts" and `contract-conformance.md` (5.9). Both still list the older
+  assertions; the description in `session.json` is current.
 
 ## 5. Closeout
 

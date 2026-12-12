@@ -1,0 +1,92 @@
+//! The client's reading of a consume refusal's balance: carried when the
+//! service states a whole number, absent otherwise, through the real
+//! `TokensClient` over HTTP, on both the single and the batched consume.
+
+use arkhai_apicredits_middleware::client::{ConsumeItem, TokensApi};
+use arkhai_apicredits_middleware::TokensClient;
+use axum::http::StatusCode;
+use axum::{Json, Router};
+use serde_json::{json, Value};
+
+/// A service answering every request `status` with `body`; its base URL.
+async fn answering(status: u16, body: Value) -> String {
+    let app = Router::new().fallback(move || {
+        let body = body.clone();
+        async move { (StatusCode::from_u16(status).unwrap(), Json(body)) }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn a_refusal_carries_its_balance_only_when_it_states_a_whole_number() {
+    let cases = [
+        (json!({ "balance": 3 }), Some(3)),
+        (json!({ "balance": 0 }), Some(0)),
+        (json!({}), None),
+        (json!({ "balance": null }), None),
+        (json!({ "balance": "3" }), None),
+        (json!({ "balance": 2.5 }), None),
+        (json!({ "balance": 3.0 }), Some(3)),
+        (json!({ "balance": true }), None),
+        (json!({ "balance": -1 }), None),
+    ];
+    for (stated, balance) in cases {
+        let mut refusal = json!({ "error": "insufficient_credits" });
+        let mut item = json!({ "ok": false, "reason": "insufficient_credits" });
+        if let Some(value) = stated.get("balance") {
+            refusal["balance"] = value.clone();
+            item["balance"] = value.clone();
+        }
+        let single = TokensClient::new(&answering(402, refusal).await, "", 10.0)
+            .consume("ak_live", 1, Some("i-1"))
+            .await;
+        let batched = TokensClient::new(&answering(200, json!({ "results": [item] })).await, "", 10.0)
+            .consume_batch(&[ConsumeItem {
+                key_id: "ak_live".to_string(),
+                amount: 1,
+                idempotency_key: "i-1".to_string(),
+            }])
+            .await;
+
+        assert_eq!(
+            (single.ok, single.reason.as_deref(), single.balance),
+            (false, Some("insufficient_credits"), balance),
+            "{stated}"
+        );
+        assert_eq!(batched.len(), 1, "{stated}");
+        assert_eq!(
+            (batched[0].ok, batched[0].reason.as_deref(), batched[0].balance),
+            (false, Some("insufficient_credits"), balance),
+            "{stated}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_answer_naming_no_reason_states_no_balance() {
+    let single = TokensClient::new(&answering(500, json!({ "balance": 3 })).await, "", 10.0)
+        .consume("ak_live", 1, Some("i-1"))
+        .await;
+    let batched = TokensClient::new(
+        &answering(200, json!({ "results": [{ "ok": false, "balance": 3 }] })).await,
+        "",
+        10.0,
+    )
+    .consume_batch(&[ConsumeItem {
+        key_id: "ak_live".to_string(),
+        amount: 1,
+        idempotency_key: "i-1".to_string(),
+    }])
+    .await;
+
+    assert_eq!((single.reason.as_deref(), single.balance), (Some("insufficient_credits"), None));
+    assert_eq!(
+        (batched[0].reason.as_deref(), batched[0].balance),
+        (Some("insufficient_credits"), None)
+    );
+}

@@ -147,6 +147,70 @@ test("connect middleware allows valid and 402s exhausted", async () => {
   assert.ok(r3.nexted);
 });
 
+/** A service holding two credits that refuses a three-credit charge with
+ * `reason`, stating `balance` as its refusal states the key's. */
+function refusingClient(
+  balance: number | null,
+  reason = "insufficient_credits",
+): TokensApi & { consumeCalls: number } {
+  return {
+    consumeCalls: 0,
+    async verify() {
+      return { valid: true, status: "active", balance: 2 };
+    },
+    async consume() {
+      this.consumeCalls += 1;
+      return { ok: false, balance, consumed: 0, duplicate: false, reason };
+    },
+    async consumeBatch() {
+      return [];
+    },
+  };
+}
+
+test("the service's refusal of the charge states its balance", async () => {
+  const gate = new TokenGate(cfg({ amountPerRequest: 3 }), refusingClient(2));
+
+  const decision = await gate.authorize("Bearer ak_live.s");
+
+  assert.equal(decision.status, 402);
+  assert.deepEqual(decision.body, {
+    error: "insufficient_credits",
+    balance: 2,
+    purchase: { listing_id: "lst-1" },
+  });
+});
+
+test("a refusal stating no balance is a 402 with none", async () => {
+  const gate = new TokenGate(cfg({ amountPerRequest: 3 }), refusingClient(null));
+
+  const decision = await gate.authorize("Bearer ak_live.s");
+
+  assert.equal(decision.status, 402);
+  assert.deepEqual(decision.body, { error: "insufficient_credits", purchase: { listing_id: "lst-1" } });
+});
+
+test("a refusal of a key known to be exhausted states no balance and asks no one", async () => {
+  const client = refusingClient(2);
+  const gate = new TokenGate(cfg({ amountPerRequest: 3 }), client);
+  assert.equal((await gate.authorize("Bearer ak_live.s")).body?.balance, 2);
+
+  const decision = await gate.authorize("Bearer ak_live.s");
+
+  assert.equal(decision.status, 402);
+  assert.deepEqual(decision.body, { error: "insufficient_credits", purchase: { listing_id: "lst-1" } });
+  assert.equal(client.consumeCalls, 1);
+});
+
+test("another refusal mapped to a 402 states no balance", async () => {
+  const gate = new TokenGate(cfg({ amountPerRequest: 3 }), refusingClient(2, "charge_mismatch"));
+
+  const decision = await gate.authorize("Bearer ak_live.s");
+
+  assert.equal(decision.status, 402);
+  assert.deepEqual(decision.body, { error: "insufficient_credits", purchase: { listing_id: "lst-1" } });
+});
+
 test("fetch adapter returns 401 on a missing key", async () => {
   const client: TokensApi = {
     async verify() {

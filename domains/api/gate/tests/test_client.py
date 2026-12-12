@@ -162,6 +162,37 @@ async def test_a_signed_refusal_is_read_as_the_authoritys_decision() -> None:
     assert (result.ok, result.reason) == (False, "insufficient_credits")
 
 
+@pytest.mark.parametrize(
+    ("refusal", "balance"),
+    [
+        ({"balance": 3}, 3),
+        ({"balance": 0}, 0),
+        ({}, None),
+        ({"balance": None}, None),
+        ({"balance": "3"}, None),
+        ({"balance": 3.0}, 3),
+        ({"balance": 2.5}, None),
+        ({"balance": True}, None),
+        ({"balance": -1}, None),
+    ],
+    ids=["whole", "zero", "absent", "null", "text", "zero-fraction", "fraction", "boolean", "negative"],
+)
+async def test_a_refusal_carries_its_balance_only_when_it_states_a_whole_number(
+    refusal: dict[str, Any], balance: int | None,
+) -> None:
+    authority = Authority({
+        CONSUME_OPERATION: (402, {"error": "insufficient_credits", **refusal}),
+        CONSUME_BATCH_OPERATION: (200, {"results": [{"ok": False, "reason": "insufficient_credits", **refusal}]}),
+    })
+    client = _signed_client(authority)
+
+    single = await client.consume(key_id="key-1", amount=1)
+    (batched,) = await client.consume_batch([{"key_id": "key-1", "amount": 1}])
+
+    assert (single.ok, single.reason, single.balance) == (False, "insufficient_credits", balance)
+    assert (batched.ok, batched.reason, batched.balance) == (False, "insufficient_credits", balance)
+
+
 async def test_a_signed_verify_states_its_key_and_reads_the_answer() -> None:
     authority = Authority({VERIFY_OPERATION: (200, {"valid": True, "status": "active", "balance": 9})})
 

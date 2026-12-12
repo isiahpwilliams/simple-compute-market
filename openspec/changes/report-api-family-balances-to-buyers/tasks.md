@@ -718,8 +718,8 @@ the keys read and its rendering), and the run-log readers it reuses
   change-names check (exit 1)":
   - `make validate-local` passed `check-packaging`, but its `make test`
     stopped at the bare-metal iac `/proc` tests on this macOS host;
-  - the skills check reported `.codex/skills/engineering-guidance-intake`'s
-    missing link;
+  - the skills check reported the `engineering-guidance-intake` skill's
+    missing link under `.codex/skills/`;
   - the change-names check reported only `ARCHITECTURE.toml`'s exception
     rows (5.1);
   - every check of the change passed, the version bumps included. The
@@ -1010,7 +1010,20 @@ edit returns the change to implementation.
       pipeline run, naming `e2e_inference_deal` and `e2e_credits_deal` as
       the scenarios that exercise the changed `402`, and that no scenario
       exercises the owner read, the buyer key route or `keys`, which
-      `strengthen-inference-end-to-end` owns.
+      `strengthen-inference-end-to-end` owns. Record helm by its evidence,
+      not as waived (pre-closeout review 21 F1): cite the hand-gathered
+      helm attempt at the commit closeout validates (`change-workflow
+      gather --kind helm --lapsed`, Foundry on `PATH`), naming its summary
+      path. Where no such attempt passed, cite the passing attempt at
+      `c530289db` (tree `e398937588ea`, attempt `20261212T213349.849080Z`)
+      and say why it covers what followed: `git diff c530289db 814e312ba`
+      touches only `domains/api/buying`'s `keys.py` and unit test, the two
+      services' `test_owner_keys.py`, the change index and this change's
+      documents, none of which a chart renders or deploys. Note that
+      validation 20's "helm: waived" rests on the waiver of workflow log
+      seq 25, whose helm half seq 26 withdrew; the engine keeps every
+      logged waiver, so the record names the withdrawal rather than a
+      later log line.
 - [ ] 5.9 **Promotion.** Write and record in a design-promotion record in
       `design.md`:
       - `openspec/specs/api-family/spec.md` — the archive merges the four

@@ -27,6 +27,7 @@ from arkhai_api_selling.offers import Offers, read_offers
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from arkhai_api_selling.publication import QuotaPublication, RegistryPublication
 from arkhai_api_selling.route_services import (
+    KeyRoutes,
     ListingRoutes,
     NegotiateRoutes,
     NegotiationRoutes,
@@ -292,6 +293,14 @@ SETTLE_ROUTES = SettleRoutes(
     composition=lambda: resolved_settlement_composition,
     coordinator=lambda: resolved_settlement_coordinator,
     signer=lambda: resolved_marketplace_signer,
+)
+# The buyer's key read relays the owner read through the authority client the
+# settlement composition issues keys with, so both speak to one authority as
+# one seller.
+KEY_ROUTES = KeyRoutes(
+    authority=lambda: None
+    if resolved_settlement_composition is None
+    else resolved_settlement_composition.credits_client,
 )
 
 resolved_market_domain: "MarketDomainContract | None" = None

@@ -2,7 +2,7 @@
 name = "arkhai-api-contracts"
 version = "0.7.0"
 license = "MIT"
-description = "The api family's wire models and negotiation carriers and its authority's route declarations, without the authority."
+description = "The api family's wire models and negotiation carriers, its authority's route declarations, and the storefront routes its selling and buying sides share, without the authority."
 requires-python = ">=3.12,<3.14"
 # Models and plain-data declarations only, so a client signs a request and a
 # service root assembles its authentication table without the authority kit.

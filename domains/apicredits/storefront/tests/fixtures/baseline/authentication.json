@@ -84,6 +84,18 @@
     "role": "admin"
   },
   {
+    "admitted_roles": [
+      "buyer"
+    ],
+    "method": "GET",
+    "name": "KeysController.list_keys",
+    "operation": "buyer_keys_list",
+    "path": "/api/v1/keys",
+    "probe": "unsigned request answered 400",
+    "resource": null,
+    "role": "buyer"
+  },
+  {
     "method": "GET",
     "name": "ListingsController.list_listings",
     "operation": null,

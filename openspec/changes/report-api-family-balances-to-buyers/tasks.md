@@ -188,14 +188,14 @@ both sides share), `domains/api/selling` (`admission.py`,
 `domains/inference/storefront/src/inference_storefront/controllers/`, a keys
 controller each, registered as their other routers are).
 
-- [ ] 2.1 Declare the storefront operation `buyer_keys_list` and its path,
+- [x] 2.1 Declare the storefront operation `buyer_keys_list` and its path,
       `GET /api/v1/keys`, once in `arkhai_api_contracts`, in a module of its
       own beside the authority's declarations and not among
       `AUTHORITY_ROUTES`, as `storefront_client.settlement_routes` declares
       the settlement operations both sides share (D5); its response is
       `OwnerKeysResponse` (section 1). Unit test that the declaration is not
       an authority route and names the buyer role.
-- [ ] 2.2 Add the route's admission to `selling`'s `ROUTES`
+- [x] 2.2 Add the route's admission to `selling`'s `ROUTES`
       (`arkhai_api_selling.admission`), `Declaration(_BUYER, RERUN)` with no
       target, read from the shared declaration's operation (D5); add the
       route service to `route_services.py`: read the authority's owner read
@@ -210,7 +210,7 @@ controller each, registered as their other routers are).
       other routes answer (D5). Unit tests in
       `domains/api/selling/tests/unit` for each answer over a stubbed
       authority client, and that the route stores nothing.
-- [ ] 2.3 Bind the route in both storefronts' controllers, as each binds its
+- [x] 2.3 Bind the route in both storefronts' controllers, as each binds its
       settle routes. Application integration tests in each storefront's
       `tests/integration` over a stubbed authority, through a signed buyer
       request: a buyer reads its keys after a purchase; a second read after
@@ -221,7 +221,7 @@ controller each, registered as their other routers are).
       key_authority_unavailable`; the authority refusing answers `502
       key_authority_refused`; and the operator's signature is not admitted
       as the buyer.
-- [ ] 2.4 Verify the section: `make -C domains/api/contracts test`, `make -C
+- [x] 2.4 Verify the section: `make -C domains/api/contracts test`, `make -C
       domains/api/selling test`, `make -C domains/inference test-storefront`
       and `make -C domains/apicredits test-storefront`; `make
       check-architecture`; `change-workflow run
@@ -229,6 +229,161 @@ controller each, registered as their other routers are).
       End-to-end: none exercises the buyer key route; the lanes are
       unchanged, and asserting balances through it is
       `strengthen-inference-end-to-end`'s. None owed here.
+
+### Section 2 notes
+
+- **2.1.** `arkhai_api_contracts.storefront_routes`: a frozen
+  `StorefrontRoute(method, path, operation, role)`, `BUYER_KEYS_LIST =
+  ("GET", "/api/v1/keys", "buyer_keys_list", "buyer")`, and
+  `STOREFRONT_ROUTES`, beside the route's two refusal codes,
+  `KEY_AUTHORITY_UNAVAILABLE` and `KEY_AUTHORITY_REFUSED`, so a buyer
+  matches them without importing `selling`. It is a module of its own because every upper-case name
+  in `operations.py` must be an authority operation (`test_routes.py`). Unit
+  (`domains/api/contracts/tests/unit/test_storefront_routes.py`): the
+  declaration field for field; no storefront route's operation is an
+  authority declaration's or an `operations.py` name; every one admits the
+  buyer alone. The contracts' description and package docstring name the
+  module. 132 passed. The contracts were already at 0.7.0 from section 1.
+- **2.2.** `ROUTES[BUYER_KEYS_LIST.operation] = Declaration(_BUYER, RERUN)`,
+  with no target. `KeyRoutes(authority=…)` in `route_services.py`:
+  - `list(principal)` returns `list_owner_keys(principal)` unchanged.
+  - With no authority client it answers `503 "storefront is not initialized"`
+    (`_required`).
+  - These answer `503 {"error": "key_authority_unavailable", "hint": …}` and
+    are logged:
+    - `AuthorityAuthenticationError`;
+    - an `AuthorityError` with status `>= 500`;
+    - an `httpx.HTTPError`;
+    - a `json.JSONDecodeError` or a pydantic `ValidationError`. For these
+      only the error's type is logged, since a validation error quotes the
+      answer.
+  - Any other `AuthorityError` answers `502 {"error": "key_authority_refused",
+    "authority_error": <reason>, "hint": …}`.
+  - Neither refusal carries a key.
+
+  Unit (`domains/api/selling/tests/unit/test_route_services.py`, over a
+  stubbed client with `list_owner_keys`):
+  - the answer is unchanged and was asked for the signer;
+  - two reads reflect a changed authority answer, then a fault, and the
+    instance holds nothing but its accessor;
+  - seven failures answer `503`: unreachable, a timeout, a `500`, a `503`,
+    unauthenticated, not JSON, and not the model;
+  - three refusals answer `502` naming the authority's reason: `403`, `404`,
+    and `400 owner_invalid`;
+  - an uninitialized storefront answers `503`;
+  - the admission row's roles are the declaration's role, with no target.
+
+  386 passed. `arkhai-api-selling` 0.9.0, raising `arkhai-api-client>=0.3.0`
+  and `arkhai-api-contracts>=0.7.0`.
+- **2.3.** Each storefront has `controllers/keys_controller.py`: a GET on
+  `BUYER_KEYS_LIST.path` with `response_model=OwnerKeysResponse`, admitted by
+  `BUYER_KEYS_LIST.operation` and served through `serve`. Its router is
+  registered beside the settle routers in `server.py`. Each container's
+  `KEY_ROUTES` reads the authority client from
+  `resolved_settlement_composition.credits_client`, the client issuance uses.
+  Both storefronts now depend directly on `arkhai-api-contracts>=0.7.0` and
+  raise `arkhai-api-selling>=0.9.0`. Inference's stale test-only
+  `arkhai-api-contracts>=0.5.0` dev entry is removed. `arkhai-inference-storefront` is 0.3.0
+  and `arkhai-apicredits-storefront` 0.26.0.
+
+  Application integration (`tests/integration/test_buyer_keys.py` in each
+  storefront):
+  - The buyer reads through the storefront client's generic signed request,
+    built from `BUYER_KEYS_LIST`, since no typed client method reads the
+    route until `buying`'s (section 3). That is a raw call the integration
+    rule does not admit on a happy path. Section 3 moves these reads onto
+    the typed call (see the handoff below).
+  - The authority is scripted at its HTTP boundary behind a real
+    `AuthorityClient`:
+    - inference extends `tests/integration/issuance_authority.py`'s
+      `ScriptedAuthority`, behind `running`'s lifespan;
+    - API credits has a `KeyAuthority` in the test, set as the payment
+      harness's `credits_client`, over an app mounting the settle routers and
+      the keys router.
+  - It answers the owner read from the keys it issued. A consumption, a
+    top-up, a moved route and a fault are controls.
+  - Cases:
+    - after a purchase, the key with the issued balance, the issued
+      request's service and resource as its scope, the route's address, and
+      no usage;
+    - after a charge and after a top-up, each read carries the authority's
+      balance;
+    - each read asked for the signer's `principal_text`;
+    - a moved route is answered at its new address, while the delivery keeps
+      the issued one: inference's settle status, and API credits' repeated
+      settle;
+    - another principal is answered no keys;
+    - unreachable, `500` and not JSON answer `503 key_authority_unavailable`
+      with no keys;
+    - `403` answers `502 key_authority_refused` naming `http_403`.
+  - "The operator's signature is not admitted as the buyer" is a new
+    `PartyRoute` row in each `test_administrator_reach.py`. It signs under
+    `admin` and is refused `403`. The API-credits harness there now mounts the
+    keys router.
+  - The route enumeration tests classify the route:
+    - `test_route_declarations.py`'s expected table and router list in both
+      storefronts;
+    - `_NOT_MUTATIONS` in both `test_exact_retries.py`, since the route is a
+      read;
+    - the API-credits `test_compat_baseline.py` `ROLES`.
+  - The API-credits storefront's recorded baselines (`routes.json`,
+    `openapi.json`, `authentication.json`) were re-recorded through that
+    module's own `Probe` and `capture_all`, rewriting only the records that
+    changed. Its `--write` refuses to overwrite. The changes are additions
+    only: the route, admitted to `buyer` alone, with no resource.
+  - Inference: 116 passed. API credits: 307 passed.
+- **2.4.** These passed:
+
+  | Command | Result |
+  |---|---|
+  | `make -C domains/api/contracts test` | 132 passed |
+  | `make -C domains/api/selling test` | 386 passed |
+  | `make -C domains/api/selling-alkahest test` | 41 passed |
+  | `make -C domains/api/selling-arkhai-payments test` | 9 passed |
+  | `make -C domains/inference test-storefront` | 116 passed |
+  | `make -C domains/apicredits test-storefront` | 307 passed |
+  | `make check-architecture` | passes |
+
+  The relock touched the locks of selling, the two selling stages and both
+  storefronts. `change-workflow run pre-commit` failed as in section 1:
+  - `make test` stopped at `domains/bare_metal/provisioning/iac`'s `/proc`
+    tests, on this macOS host;
+  - the default checks failed only on the skills check and the change-names
+    check;
+  - `make check-repository` passes, the version bumps included.
+
+  End-to-end: none, as planned.
+- **Fresh-context check.** It found:
+  - the raw happy-path reads, which the corrected note above records;
+  - inference's stale dev entry;
+  - the scope claim, which overstated what the tests asserted;
+  - the moved-route wording.
+
+  Each is fixed. It also suggested these, now done:
+  - put the refusal codes in contracts;
+  - test that the admission row's role is the declaration's;
+  - narrow the parse catch, which had been `ValueError` and would also have
+    caught the client's own request-building errors;
+  - stop logging the answer.
+
+  Declined:
+  - Sharing one scripted authority between the two storefronts' suites.
+    They share no test package, and each suite keeps its own doubles.
+  - The claim that the doubles re-implement the authority's owner filter.
+    Answering an owner's keys is the producer's API, which a double mirrors;
+    no decision logic is re-implemented.
+  - `AsyncMock` for the selling unit double, which follows that file's own
+    hand-written doubles.
+- **Handoff.** Section 3's typed call signs `BUYER_KEYS_LIST` as the buyer
+  with no resource and parses `OwnerKeysResponse`. Once it exists, both
+  storefronts' `test_buyer_keys.py` `read_keys` move onto it. API credits
+  already has `arkhai-api-buying` in its dev group; inference gains it. That
+  takes the client ↔ route contract to the integration level, and buying's
+  unit tests prove only its own logic. A refusal reaches the
+  client as `{"detail": {"error": …}}`, since `serve` raises an
+  `HTTPException`. The `503` body is `{"error": "key_authority_unavailable",
+  "hint": …}`. The `502` body is `{"error": "key_authority_refused",
+  "authority_error": …, "hint": …}`.
 
 ## 3. The buyer command `keys`
 

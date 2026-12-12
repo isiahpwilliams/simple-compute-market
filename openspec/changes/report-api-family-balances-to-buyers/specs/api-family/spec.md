@@ -1,0 +1,167 @@
+## ADDED Requirements
+
+### Requirement: The authority answers an owner's keys
+
+The authority MUST serve `GET /api/v1/owners/{owner_scheme}/{owner_id}/keys`
+to the `seller` role, beside the operator, binding the request to `owner_id`
+and running an exact retry again. It MUST answer every key whose stored owner
+is that scheme and that identifier exactly, and MUST NOT answer a key with no
+recorded owner. Each key MUST carry its id, its status, its balance, its scope
+— the service and resource of the grant that created it — its route, and its
+twenty most recent consumptions, newest first, each with its amount and its
+time; its route MUST be the endpoint record's `base_url` and the route's
+`enabled` for the scope's resource, or `null` where that resource has no
+endpoint record. A consumption's idempotency key MUST NOT be answered. The
+answer MUST be read from one database session.
+
+#### Scenario: An owner's keys are read
+
+- **WHEN** the storefront reads the keys of a principal holding an inference
+  key bought for one route and an API-credits key bought for another
+- **THEN** the authority answers both keys, each with its balance, its first
+  grant's service and resource, its route's address and enabled state, and its
+  most recent consumptions with no idempotency key
+
+#### Scenario: Another scheme shares the identifier
+
+- **WHEN** a key is owned by a principal of one scheme and the read names
+  another scheme with the same identifier
+- **THEN** the key is not answered
+
+#### Scenario: A key has no recorded owner
+
+- **WHEN** a key with no recorded owner exists and any principal's keys are
+  read
+- **THEN** that key is not answered
+
+#### Scenario: A key's route was withdrawn
+
+- **WHEN** a key's route has been registered `enabled: false`
+- **THEN** the key is answered with the route's address and `enabled` false
+
+#### Scenario: A key's resource has no route
+
+- **WHEN** a key's resource has no endpoint record
+- **THEN** the key is answered with its route `null`
+
+#### Scenario: A buyer calls the owner read
+
+- **WHEN** a principal holding neither the `seller` role nor the operator's
+  signs the owner read
+- **THEN** the authority refuses it and answers no key
+
+### Requirement: A buyer reads its own keys through its storefront
+
+Every api-family storefront MUST serve `GET /api/v1/keys`, under the operation
+`buyer_keys_list`, to any principal whose signature verifies, as the buyer
+role, running an exact retry again, and MUST answer it with the authority's
+owner read for the signer's canonical principal, unchanged. The storefront
+MUST NOT keep any part of the answer. It MUST refuse the read `503
+key_authority_unavailable` when the authority gives no readable answer —
+none, a `5xx`, or one that does not parse or cannot be authenticated as the
+authority's — and `502 key_authority_refused`, naming the authority's error,
+when the authority refuses the storefront's call; neither refusal carries any
+key. The operation's name and path MUST be declared once, where both the
+selling and the buying library read them.
+
+#### Scenario: A buyer reads its balance after a purchase
+
+- **WHEN** a buyer that has bought credits reads its keys from the storefront
+- **THEN** it is answered its key with the balance the authority holds, its
+  scope and the current address of its route
+
+#### Scenario: A buyer reads its balance after use and after a top-up
+
+- **WHEN** a buyer's key is charged for a request, then topped up, and the
+  buyer reads its keys after each
+- **THEN** each answer carries the balance the authority held at that read
+
+#### Scenario: A route's address changed after delivery
+
+- **WHEN** the operator registers a new address for a key's route after the
+  key was delivered and the buyer reads its keys
+- **THEN** the key is answered with the new address, while the delivery's
+  record keeps the address issued
+
+#### Scenario: Another principal reads
+
+- **WHEN** a principal that owns none of a buyer's keys reads its keys from the
+  same storefront
+- **THEN** it is answered none of the buyer's keys
+
+#### Scenario: The authority cannot be reached
+
+- **WHEN** a buyer reads its keys while the storefront's authority gives no
+  answer
+- **THEN** the storefront answers `503 key_authority_unavailable` carrying no
+  key
+
+#### Scenario: The authority refuses the storefront
+
+- **WHEN** the authority refuses the storefront's owner read
+- **THEN** the storefront answers `502 key_authority_refused` naming the
+  authority's error and carrying no key
+
+### Requirement: The buying library reports a principal's keys
+
+The api family's buying library MUST register a `keys` command in every
+domain's command group. It MUST read keys from each storefront the buyer's
+delivery run logs for the domain record, once per storefront, verifying each
+answer against the publisher principals the run log recorded, and MUST NOT ask
+a storefront no run of the buyer's records; `--seller-url` MUST narrow it to
+one recorded storefront. It MUST show each key's balance, scope, route and
+recent usage under the domain's label, and with `--json` emit each
+storefront's answer. Where a storefront answers `503
+key_authority_unavailable`, it MUST show that storefront's keys from the
+buyer's own delivery records — key id, delivered address and balance at
+delivery — marked as the buyer's record and not current; a command that could
+not read every storefront it asked MUST exit non-zero. It MUST NOT print a
+delivered secret.
+
+#### Scenario: A buyer lists its keys
+
+- **WHEN** a buyer that bought from two storefronts of one domain runs `keys`
+- **THEN** it is shown each storefront's keys with their balances, verified
+  against the principals its run logs recorded
+
+#### Scenario: A storefront cannot reach its authority
+
+- **WHEN** a buyer runs `keys` and a storefront answers `503
+  key_authority_unavailable`
+- **THEN** that storefront's keys are shown from the buyer's delivery records,
+  marked not current, and the command exits non-zero
+
+#### Scenario: A domain registers its buyer commands
+
+- **WHEN** a buyer plugin registers the buying library's command group
+- **THEN** the group carries the `keys` command
+
+### Requirement: A refusal for exhausted credit states the authority's balance
+
+A bearer gate's `402 insufficient_credits` MUST carry `balance`, the balance
+the authority's refusal carried, when the authority refused that request's
+charge, and MUST NOT carry a balance when the gate refused without asking the
+authority, as it does inside its recheck window. The Python gate and its
+TypeScript and Rust ports MUST answer alike, and the shared conformance trace
+MUST hold both refusals.
+
+#### Scenario: The authority refuses a charge for credit
+
+- **WHEN** the authority refuses a request's charge as `insufficient_credits`
+  with a balance of three
+- **THEN** the gate answers `402` with `error` `insufficient_credits`,
+  `balance` three, and the purchase pointer
+
+#### Scenario: The gate refuses inside its recheck window
+
+- **WHEN** a key exhausted at the authority is presented again before the
+  recheck window ends
+- **THEN** the gate answers `402 insufficient_credits` with the purchase
+  pointer and no balance, without calling the authority
+
+#### Scenario: Every gate replays the refusals
+
+- **WHEN** the conformance trace is replayed against the Python, TypeScript
+  and Rust gates
+- **THEN** each answers the authority's refusal with its balance and the
+  window's refusal without one

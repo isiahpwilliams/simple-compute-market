@@ -4,58 +4,105 @@ A key's balance lives on the provider's authority, whose routes that read a
 key admit the seller and an administrator, never the buyer. A buyer sees a
 balance only in the credentials delivered at a purchase or top-up; after that,
 a refusal for an exhausted balance says only that it is exhausted, because the
-gate drops the balance the authority's refusal carries. A test proves a charge
-by counting requests until one is refused.
+gate drops the balance the authority's refusal carries. A delivery records the
+address issued with the key, which a later change of the route's address
+leaves stale, and a buyer cannot learn that its key's route was withdrawn. A
+test proves a charge by counting requests until one is refused.
 
 ## What Changes
 
-- **A buyer balance route.** A storefront route, signed by the buyer's
-  principal, lists that principal's keys with each key's remaining balance,
-  listing scope, recent usage, and the current address of the key's route,
-  read from the authority and reported as unknown when the authority cannot be
-  reached. A delivery records the address issued with the key, which a later
-  change of the route's address leaves stale. It reads the storefront's own ledger once
-  `meter-inference-usage` places the ledger there, and the authority until
-  then.
-- **A buyer command** that shows the same.
-- **Balance on refusal.** A refusal for an exhausted balance states the
-  remaining balance; a metering service may also report it in response
-  headers.
+- **An owner's keys at the authority.** A `seller`-role authority read answers
+  every key a canonical principal owns, matched exactly on scheme and
+  identifier, each with its status, balance, scope, its route's current
+  address and whether the route is enabled, and its twenty most recent
+  consumptions, in one snapshot. A key with no recorded owner is never listed.
+- **A buyer key route.** Each api-family storefront serves `GET
+  /api/v1/keys`, signed by the buyer, answering the authority's read for the
+  signer unchanged and keeping nothing of it; an authority that gives no
+  readable answer refuses it `503 key_authority_unavailable`, one that refuses
+  the storefront `502 key_authority_refused`.
+- **A buyer command**, `keys`, in every api-family domain's command group,
+  asking each storefront its delivery run logs record and showing the buyer's
+  own record, marked not current, where a storefront cannot answer.
+- **Balance on refusal.** The gate's `402 insufficient_credits` states the
+  balance the authority's refusal carried, in the Python gate and its
+  TypeScript and Rust ports, held by the shared conformance trace; a refusal
+  inside the gate's recheck window, made without asking the authority, states
+  none.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `api-family`: a buyer reads its own keys' balances and usage through the
-  storefront.
-- `buyer-orchestration`: a buyer command reports balances.
+- `api-family`: the authority's owner read, the storefront's buyer key route,
+  the buying library's `keys` command, and a refusal's balance.
 
 ## Non-Goals
 
 - No seller-side reporting change.
 - No balance reads by a principal other than the key's owner.
+- No balance in response headers: the metering service that would send them is
+  `meter-inference-usage`'s.
+- No read by bearer key alone, and no authority route a buyer calls.
+- No storefront ledger: where a key's balance lives once metering prices
+  usage is `meter-inference-usage`'s.
 
 ## Dependencies and Related Changes
 
 - **Depends on** nothing open.
-- `meter-inference-usage` moves the ledger the route reads.
-- `inventory-api-family-routes` lets a route's address change in place; this
-  change is how a buyer learns the current one.
+- `meter-inference-usage` may move the balance the route reads; it amends the
+  route's source when it does.
+- `inventory-api-family-routes` (archived) lets a route's address change in
+  place and a route be withdrawn; this change is how a buyer learns either.
 - `strengthen-inference-end-to-end` asserts every charge through this route.
 
 ## Impact
 
-- Touched: the api family's contracts, selling library, client and buying
-  library; the inference and API-credits storefronts and buyer plugins.
-- Wire: one new signed storefront route; refusal bodies gain a balance.
-  Database: none.
+- Touched: the api family's contracts (the owner read's declaration, the
+  shared key-listing model, the buyer route's operation), authority, client,
+  selling library, buying library, the bearer gate and its TypeScript and Rust
+  ports with the conformance trace; the API-credits and inference storefronts'
+  controllers.
+- Wire: one new `seller`-role authority route; one new buyer-signed storefront
+  route; an optional `balance` in the gate's `402` body. Database: none.
+- Dependencies: `arkhai-api-buying` depends on `arkhai-api-contracts`.
+- Compatibility: read against `marketplace-v0.4.0`; every change is additive
+  and no path is owed (design D10).
 
 ## Permanent documentation impact
 
-- [x] Existing subsystem specification — `api-family`,
-      `buyer-orchestration`.
+- [x] Existing subsystem specification — `api-family` and its companion.
+- [x] `docs/development/ROADMAP.md` — Goal 10's gap row "A buyer learns its
+      balance only from a refusal" leaves its table, and the current state
+      says how a buyer reads its balance.
+
+### Knowledge to promote
+
+- D1: a buyer reads its keys through its storefront, which relays the
+  authority — `openspec/specs/api-family/spec.md`; the companion's
+  conceptual model, and its "Current limits" for the relayed account and the
+  signed pass-through that would remedy it.
+- D2: the keys listed are the authority's by exact owner, and an unreachable
+  authority refuses the read — `openspec/specs/api-family/spec.md`; the
+  companion's "Current limits" for a buyer without a run log.
+- D3: the authority's owner read — `openspec/specs/api-family/spec.md`; the
+  companion's route-contract description.
+- D4: what each key reports — `openspec/specs/api-family/spec.md`.
+- D5: the storefront route, its declaration's placement, and `buying`'s
+  dependency on `contracts` — `openspec/specs/api-family/spec.md`; the
+  companion's distribution table and dependency paragraph.
+- D6: a refusal's balance in every gate — `openspec/specs/api-family/spec.md`;
+  the companion's "The gate".
+- D7: no permanent destination — that no component reports a balance in
+  headers is the absence of a behaviour, recorded in this change's non-goals.
+- D8: the buyer command `keys` — `openspec/specs/api-family/spec.md`; the
+  companion's buyer-side paragraph.
+- D9: no permanent destination — the specification states the route's
+  current source, which D1 and D2 promote.
+- D10: no permanent destination — compatibility of an additive change, held
+  by the version bumps.
 
 ## Status
 
-Design phase. Starter proposal taken from the SCM maintainers' design review
+Design settled. Starter proposal taken from the SCM maintainers' design review
 of the inference fork (2026-11-11).

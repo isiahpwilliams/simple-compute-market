@@ -81,27 +81,33 @@ requests until one is refused; the buyer route this change adds is what
 ### Knowledge to promote
 
 - D1: a buyer reads its keys through its storefront, which relays the
-  authority — `openspec/specs/api-family/spec.md`; the companion's
-  conceptual model, and its "Current limits" for the relayed account, citing
-  the unowned gap in `openspec/changes/README.md` (Goal 10's campaign) for the
+  authority — `openspec/specs/api-family/spec.md`; the companion
+  (`openspec/specs/api-family/architecture.md`), a new section "A buyer's key
+  reads", and its "Current limits" for the relayed account, citing the
+  unowned gap in `openspec/changes/README.md` (Goal 10's campaign) for the
   signed pass-through that would remedy it.
 - D2: the keys listed are the authority's by exact owner, and an unreachable
   authority refuses the read — `openspec/specs/api-family/spec.md`; the
-  companion's "Current limits" for a buyer without a run log.
-- D3: the authority's owner read — `openspec/specs/api-family/spec.md`; the
-  companion's route-contract description.
-- D4: what each key reports — `openspec/specs/api-family/spec.md`.
+  companion's "A buyer's key reads", and its "Current limits" for a buyer
+  without a run log.
+- D3: the authority's owner read, its signed owner segment and its snapshot
+  — `openspec/specs/api-family/spec.md`; the companion's "A buyer's key
+  reads".
+- D4: what each key reports — `openspec/specs/api-family/spec.md`; the
+  companion's "A buyer's key reads".
 - D5: the storefront route, its declaration's placement, and `buying`'s
   dependency on `contracts` — `openspec/specs/api-family/spec.md`; the
-  companion's distribution table and dependency paragraph.
+  companion's "A buyer's key reads", and in its "Conceptual model" the
+  distribution table's `contracts` row and the dependency paragraph.
 - D6: a refusal's balance in every gate — `openspec/specs/api-family/spec.md`;
   the companion's "The gate"; the trace's `expect.balance` in
   `domains/api/gate-ports/conformance/README.md`, "What a step asserts", and
-  `docs/guidance/repository/contract-conformance.md`.
+  `docs/guidance/repository/contract-conformance.md`, "Cross-language
+  contract conformance".
 - D7: no permanent destination — that no component reports a balance in
   headers is the absence of a behaviour, recorded in this change's non-goals.
 - D8: the buyer command `keys` — `openspec/specs/api-family/spec.md`; the
-  companion's buyer-side paragraph.
+  companion's "A buyer's key reads".
 - D9: no permanent destination — the specification states the route's
   current source, which D1 and D2 promote.
 - D10: no permanent destination — compatibility of an additive change, held
@@ -109,5 +115,5 @@ requests until one is refused; the buyer route this change adds is what
 
 ## Status
 
-Design settled. Starter proposal taken from the SCM maintainers' design review
+Planned. Starter proposal taken from the SCM maintainers' design review
 of the inference fork (2026-11-11).

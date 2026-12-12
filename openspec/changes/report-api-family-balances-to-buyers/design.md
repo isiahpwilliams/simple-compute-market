@@ -395,7 +395,9 @@ Provisional, for planning and review to confirm or move:
   gap for its remedy, and D2's buyer without a run log. The conformance
   README's "What a step asserts" and `contract-conformance.md` for D6's
   `expect.balance`. The roadmap's Goal 10 gap row leaves its table at
-  closeout.
+  closeout. Planning settled the companion's destinations: a new section,
+  "A buyer's key reads", for D1–D5 and D8, with "Conceptual model", "The
+  gate" and "Current limits" as `tasks.md`'s closeout promotion names them.
 
 ## Open Questions
 

@@ -6,8 +6,10 @@ balance only in the credentials delivered at a purchase or top-up; after that,
 a refusal for an exhausted balance says only that it is exhausted, because the
 gate drops the balance the authority's refusal carries. A delivery records the
 address issued with the key, which a later change of the route's address
-leaves stale, and a buyer cannot learn that its key's route was withdrawn. A
-test proves a charge by counting requests until one is refused.
+leaves stale, and a buyer cannot learn that its key's route was withdrawn.
+With no route to read a balance through, a test proves a charge by counting
+requests until one is refused; the buyer route this change adds is what
+`strengthen-inference-end-to-end` asserts every charge through.
 
 ## What Changes
 
@@ -27,8 +29,8 @@ test proves a charge by counting requests until one is refused.
 - **Balance on refusal.** The gate's `402 insufficient_credits` states the
   balance the authority's refusal carried, in the Python gate and its
   TypeScript and Rust ports, held by the shared conformance trace; a refusal
-  inside the gate's recheck window, made without asking the authority, states
-  none.
+  inside the gate's recheck window, made without asking the authority, or one
+  whose refusal carried no balance, states none.
 
 ## Capabilities
 
@@ -50,8 +52,8 @@ test proves a charge by counting requests until one is refused.
 ## Dependencies and Related Changes
 
 - **Depends on** nothing open.
-- `meter-inference-usage` may move the balance the route reads; it amends the
-  route's source when it does.
+- `meter-inference-usage` may move the balance the route and the gate's `402`
+  state; it amends both when it does.
 - `inventory-api-family-routes` (archived) lets a route's address change in
   place and a route be withdrawn; this change is how a buyer learns either.
 - `strengthen-inference-end-to-end` asserts every charge through this route.
@@ -80,7 +82,8 @@ test proves a charge by counting requests until one is refused.
 
 - D1: a buyer reads its keys through its storefront, which relays the
   authority — `openspec/specs/api-family/spec.md`; the companion's
-  conceptual model, and its "Current limits" for the relayed account and the
+  conceptual model, and its "Current limits" for the relayed account, citing
+  the unowned gap in `openspec/changes/README.md` (Goal 10's campaign) for the
   signed pass-through that would remedy it.
 - D2: the keys listed are the authority's by exact owner, and an unreachable
   authority refuses the read — `openspec/specs/api-family/spec.md`; the
@@ -92,7 +95,9 @@ test proves a charge by counting requests until one is refused.
   dependency on `contracts` — `openspec/specs/api-family/spec.md`; the
   companion's distribution table and dependency paragraph.
 - D6: a refusal's balance in every gate — `openspec/specs/api-family/spec.md`;
-  the companion's "The gate".
+  the companion's "The gate"; the trace's `expect.balance` in
+  `domains/api/gate-ports/conformance/README.md`, "What a step asserts", and
+  `docs/guidance/repository/contract-conformance.md`.
 - D7: no permanent destination — that no component reports a balance in
   headers is the absence of a behaviour, recorded in this change's non-goals.
 - D8: the buyer command `keys` — `openspec/specs/api-family/spec.md`; the

@@ -50,7 +50,8 @@ carries no distribution under `domains/api` or `domains/inference`.
 The owner settled every decision through the orchestrating session under a
 standing delegation, conforming each to `docs/development/ARCHITECTURE.md` and
 the maintainers' review, and preferring the smallest conforming option where
-alternatives were close.
+alternatives were close. The triage of design review 06 settled its findings
+the same way; what each changed carries its label, `06 F<n>`.
 
 ### D1 — A buyer reads its keys through its storefront, which relays the authority
 
@@ -65,10 +66,14 @@ and the authority stays off the buyer-facing surface, deployed seller-side.
 The buyer reads the storefront's account of the authority's record. No
 balance signed by the authority reaches anyone today: the storefront keeps no
 copy of the authority's signed answer, as it keeps none of an issuance's. The
-limit is stated in the companion as it stands, with its later remedy: the
-storefront passing the authority's signed answer through verbatim and naming
-the authority's principal to the buyer, a record the buyer could verify
-without exposing the authority or adding an admission role.
+relay departs from `adversarial-design.md`, "An authority speaks for its own
+records and nothing else", and this repository records such a departure as
+deferred work (06 F4): its remedy — the storefront passing the authority's
+signed answer through verbatim and naming the authority's principal to the
+buyer, a record the buyer could verify without exposing the authority or
+adding an admission role — is an unowned gap under Goal 10's campaign in
+`openspec/changes/README.md`, and the companion's "Current limits" states the
+limit and cites it.
 
 Rejected:
 
@@ -117,24 +122,51 @@ directory, and a buyer that lost it has usually lost its credential store too.
 
 ### D3 — The authority answers an owner's keys in one read
 
-The authority serves `GET /api/v1/owners/{owner_scheme}/{owner_id}/keys`,
+The authority serves `GET /api/v1/owners/{owner}/keys`, `owner` the principal
+as the identity profile writes it, `<scheme>:<identifier>` (`principal_text`),
 declared in `AUTHORITY_ROUTES` as plain data: operation `owner_keys_list`,
-roles `seller`, `path_resource: owner_id`, `exact_retry` rerun. The operator
-is admitted, as on every authority route. It is answered from one database
-session, so a key's balance, its usage and its route's address are one
-snapshot.
+roles `seller`, `path_resource: owner`, `exact_retry` rerun. The operator is
+admitted, as on every authority route. The authority reads the owner with
+`principal_identity`, and refuses `400`, naming the owner, one that is not a
+marketplace principal written as the profile writes it — an unknown scheme, an
+identifier its scheme does not admit, or a non-canonical form (06 F5).
+
+The whole owner is the request's signed resource (06 F1). A request to an
+authority signs its operation, its `Market-Resource` and its query, never its
+path (`market_identity.http_profile`, `sign_market_request`), and the typed
+client makes one path parameter, the declaration's `path_resource`, the signed
+resource (`arkhai_api_client.client._call`). A path carrying the scheme and the
+identifier as two segments would sign the identifier alone; one segment
+carrying both signs the owner whole, with no change to the client or to
+admission. No identifier of either scheme contains `/`, and the client escapes
+the segment.
 
 It matches the stored owner's scheme and identifier exactly, so a key with no
 recorded owner matches no principal and is never listed.
 
+The answer is one snapshot of each key's balance, usage and route against
+consumption and a route's registration (06 F3). It is read holding
+`MUTATION_LOCK`, which a consume and a route's registration hold, and then the
+capacity ledger's serialization, which a registration holds through its commit
+and under which the ledger's read of the declarations runs — the order a
+registration takes them in (`RouteLedger.register_resource`), and the
+serialization `route_resource_inventory` reads a route and its endpoint record
+under. A route's `enabled` is the ledger's declaration, which the authority's
+own tables do not hold, so no one database session could give the snapshot.
+
 A route of its own, rather than an owner filter added to `GET /api/v1/keys`:
-the owner is then the request's signed resource, which a query parameter is
-not, and one read replaces a key listing, two reads per key and a route
-listing, read at different moments. Nothing is served under `/api/v1/owners`.
+the owner is then the route's own signed resource, bound as every other
+authority read binds the object it reads, and one read replaces a key listing,
+two reads per key and a route listing, read at different moments. Nothing is
+served under `/api/v1/owners`.
 
 Rejected: composing the existing `seller` reads with a scheme filter added to
-`GET /api/v1/keys`, for the reasons above; and composing them as they are,
-whose owner filter is not an exact match.
+`GET /api/v1/keys`, for the reasons above; composing them as they are, whose
+owner filter is not an exact match; the scheme and identifier as two path
+segments, which signs the identifier alone; a composite resource built from
+two segments, which needs the client and the declaration to learn composite
+resources; and the owner as a signed query on a dedicated route, which loses
+the per-object resource binding every other authority read has (06 F1).
 
 ### D4 — Each key reports its status, balance, scope, route and recent usage
 
@@ -161,11 +193,16 @@ it through unchanged and keeps nothing of it.
 ```
 
 - `scope` is the key's first grant's service and resource: a key's scope, not
-  a listing's, since top-ups from any listing in that scope land on it.
-- `route` is the endpoint record's `base_url` and the route's `enabled` for
-  the scope's resource, and `null` where the resource has no endpoint record.
-  A withdrawn route keeps its address, so `enabled` tells a buyer its key has
-  nowhere to be served.
+  a listing's, since top-ups from any listing in that scope land on it. It is
+  `null` where that grant records no service or no resource, as a grant a
+  v0.3.0 authority wrote may (06 F5).
+- `route` is the endpoint record's `base_url` and the route's declared
+  `enabled` for the scope's resource — the ledger's own stored value, which
+  `enabled: false` withdraws, as `list_resources` reads it, not whether the
+  site offers it now (06 F3). It is `null` where the scope is `null`, the
+  resource has no endpoint record, or the resource has no declaration in the
+  ledger (06 F5). A withdrawn route keeps its address, so `enabled` tells a
+  buyer its key has nowhere to be served.
 - `recent_usage` is the key's twenty most recent consumption events, newest
   first, each its amount and time.
 - Keys are ordered by creation, then key id, as `list_keys` orders them.
@@ -228,10 +265,25 @@ window, without asking the authority, carries none.
 {"error": "insufficient_credits", "purchase": {"storefront": "…", "registry": "…"}}
 ```
 
+A refusal by the authority that carries no balance, or one that is not a
+whole number, yields a `402` with no `balance`: an omitted balance states
+nothing, and no gate states a number the authority did not (06 F6). Each
+port's client carries the refusal's balance as absent rather than reading it
+as `0`, as each does today (`_whole` in the Python client, `toInt` in the
+TypeScript port, `as_i64` in the Rust port). The refusal stays a `402
+insufficient_credits`: what the gate refuses is settled by the refusal's code,
+as now.
+
 The rule holds for the Python gate and its TypeScript and Rust ports, and the
 shared conformance trace (`domains/api/gate-ports/conformance/session.json`)
-pins the field on refusals the authority answered and its absence inside the
-window. A batched item refused after its request was served produces no body,
+pins the field on refusals the authority answered with a balance, its absence
+on one answered without, and its absence inside the window. A step states the
+body's balance as `expect.balance`: a whole number the body must carry, or
+`null` for a body that must carry none; every runner checks it wherever a step
+states it, so a runner that ignores the field fails rather than passes (06
+F9). The trace's documents of what a step asserts — the conformance README's
+"What a step asserts" and `docs/guidance/repository/contract-conformance.md` —
+name the new assertion. A batched item refused after its request was served produces no body,
 as now. The code stays `insufficient_credits`, distinct from `key_revoked`,
 `key_out_of_scope` and `invalid_api_key`. The rule is stated in `api-family`'s
 gate requirements; `inference`'s and `api-credits`' `402` sentences are read
@@ -258,28 +310,47 @@ The buying library registers `keys` in every domain's command group, beside
 `credentials show` (`market inference keys`, `market credits keys`).
 
 - It asks every storefront the buyer's delivery run logs for the domain
-  record, once per storefront URL, verifying each answer against the
-  `publisher_principals` the run log recorded; the run's `seller_url` and
-  principals are rebuilt from its events as `arkhai_api_buying.common` already
-  does. `--seller-url` narrows it to one recorded storefront. A storefront the
-  buyer has no run for is not asked, since the buyer has no principals to trust
-  its answer with, and holds no key there.
+  record, once per storefront URL. `--seller-url` narrows it to one recorded
+  storefront. A storefront the buyer has no run for is not asked, since the
+  buyer has no principals to trust its answer with, and holds no key there.
+- **Which principals verify an answer** (06 F2). A run's storefront and the
+  principals it trusts are read from its events as
+  `core_buyer.deal_helpers.load_deal_context` reads them: the `seller_url` of
+  the run's agreed attempt — a `market buy` run that negotiated with several
+  storefronts contributes only the one it agreed with — and the principals
+  recorded with it, a later `publisher_trust_refreshed` event replacing them.
+  Where several of the buyer's runs name one storefront, the run whose
+  delivery was recorded last gives the principals. An answer verifies against
+  them offline. One that does not authenticate is checked once more after the
+  run's signed listing refresh (`arkhai_api_buying.common.
+  make_run_publisher_principals_refresh`), recording `publisher_trust_refreshed`
+  when the principals changed, as settle does, so a storefront that rotated its
+  signing principal since the purchase is still read. A refresh that fails —
+  the listing gone, the registry unreachable or no longer configured — or an
+  answer that still does not authenticate is an unreadable answer, treated as
+  a `503` is below.
 - It prints each storefront's keys under the domain's label — balance, scope,
   route and recent usage — and `--json` emits D4's model per storefront.
-- When a storefront answers `503`, it prints that storefront's keys from the
-  buyer's own `credentials_delivered` events — key id, delivered address, and
-  balance at delivery — marked as the buyer's record and not current, and
-  exits non-zero; any other refusal is reported by its code, also non-zero.
+- When a storefront answers `503`, or its answer cannot be authenticated, it
+  prints that storefront's keys from the buyer's own `credentials_delivered`
+  events — key id, delivered address, and balance at delivery — marked as the
+  buyer's record and not current, and exits non-zero; any other refusal is
+  reported by its code, also non-zero.
 
 Rejected: a required storefront URL, which needs trust in a storefront the
 buyer never bought from; and extending `credentials show`, which reads one run.
 
 ### D9 — The route states today's source alone
 
-The specification states that the route answers the authority's record. Where
-`meter-inference-usage`'s design moves a key's balance, that change amends the
-route; nothing here presumes how it reconciles a storefront ledger with
-`market-composition`'s "never a balance".
+The specification states that the route answers the authority's record, and
+so does the gate's `402 balance` (D6): both are the authority's balance of the
+key. Where `meter-inference-usage`'s design moves a key's balance — making the
+authority's a spending allowance and the storefront's a commercial ledger —
+that change amends both the route's source and what the `402`'s `balance`
+states, a public field in three gates (06 F7); nothing here presumes how it
+reconciles a storefront ledger with `market-composition`'s "never a balance".
+That change's proposal is corrected to say so: this change reads the
+authority's balance, not a storefront ledger.
 
 ### D10 — Every interface change is additive
 
@@ -309,17 +380,22 @@ Provisional, for planning and review to confirm or move:
 
 - **Test levels.** The authority's read at integration level against its
   database, including an owner-less key, a key of another scheme with the same
-  identifier, a withdrawn route and a resource with no endpoint record. The
+  identifier, an owner that is not a canonical principal, a grant naming no
+  resource, a withdrawn route and a resource with no endpoint record. The
   storefront route at integration level over a stubbed authority, including
   both refusals and another principal's keys. The gate's field through the
-  conformance trace in all three gates. The command by unit tests over run
-  logs, including the `503` fallback. Balance assertions in the lanes are
+  conformance trace in all three gates, a refusal without a balance included.
+  The command by unit tests over run logs, including the `503` fallback, a
+  rotated principal recovered by the refresh, and an answer no principal set
+  verifies. Balance assertions in the lanes are
   `strengthen-inference-end-to-end`'s; the existing lanes run unchanged.
 - **Documentation.** `api-family`'s specification; its companion's conceptual
   model and route-contract placement, where `buying` gains `contracts` among
-  its dependencies, and its current limits: D1's relay and its later remedy,
-  and D2's buyer without a run log. The roadmap's Goal 10 gap row leaves its
-  table at closeout.
+  its dependencies, and its current limits: D1's relay, citing the unowned
+  gap for its remedy, and D2's buyer without a run log. The conformance
+  README's "What a step asserts" and `contract-conformance.md` for D6's
+  `expect.balance`. The roadmap's Goal 10 gap row leaves its table at
+  closeout.
 
 ## Open Questions
 

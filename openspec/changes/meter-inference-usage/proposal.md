@@ -63,8 +63,10 @@ keeps the commercial account, must price what the provider reports.
   and model from it.
 - `add-inference-domain-contract` (archived) owns the charge derivation this
   enforces.
-- `report-api-family-balances-to-buyers` reads the ledger this change places
-  on the storefront.
+- `report-api-family-balances-to-buyers` reports the authority's balance of a
+  key, through the storefront's buyer key route and the gate's `402`
+  `balance`; this change amends both where it moves the balance onto the
+  storefront's ledger.
 - `market-composition` says a storefront stores no balance; whether the
   commercial ledger needs that requirement changed is settled in design.
 

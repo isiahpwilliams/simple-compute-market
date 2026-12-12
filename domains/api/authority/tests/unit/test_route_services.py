@@ -19,6 +19,7 @@ from arkhai_api_authority import (
     RouteRegistrationError,
     SystemRouteService,
 )
+from arkhai_api_authority.keys_service import InvalidOwner
 from arkhai_api_authority.routes import RouteDefinitionsOutcome
 from arkhai_api_contracts import refusals
 from arkhai_api_contracts.models import (
@@ -138,6 +139,21 @@ def test_an_adjustment_below_zero_is_the_recorded_409():
     )
     status, body = _refusal(lambda: service.adjust("k", delta=-999, reason=None))
     assert {"status": status, "body": body} == REFUSALS["adjust_below_zero"]
+
+
+def test_an_owner_not_written_as_a_principal_is_a_400_naming_it():
+    owner = "eip191:0xABCDEF0000000000000000000000000000000001"
+    keys = _Keys(list_owner_keys=InvalidOwner(owner, f"owner {owner!r} is not a marketplace principal"))
+
+    assert _refusal(lambda: AuthorityRouteService(keys).list_owner_keys(owner)) == (
+        400, {"error": refusals.OWNER_INVALID, "detail": f"owner {owner!r} is not a marketplace principal"},
+    )
+
+
+def test_an_owners_keys_are_answered_as_the_key_service_reads_them():
+    read = [{"key_id": "ak_1", "status": "active", "balance": 3, "scope": None, "route": None, "recent_usage": []}]
+
+    assert AuthorityRouteService(_Keys(list_owner_keys=read)).list_owner_keys("eip191:0x1") == {"keys": read}
 
 
 def test_lists_carry_their_totals():

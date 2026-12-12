@@ -18,7 +18,7 @@ Touches `domains/api/contracts` (`operations.py`, `routes.py`, `models.py`),
 (`domains/inference/service/src/inference_service/controllers/keys_controller.py`,
 `domains/apicredits/service/src/apicredits_service/controllers/keys_controller.py`).
 
-- [ ] 1.1 Declare the read in `arkhai_api_contracts`: the operation
+- [x] 1.1 Declare the read in `arkhai_api_contracts`: the operation
       `owner_keys_list` in `operations.py`; its declaration in
       `AUTHORITY_ROUTES` (`routes.py`) as plain data — `GET`,
       `/api/v1/owners/(?P<owner>[^/]+)/keys`, roles `seller`,
@@ -30,7 +30,7 @@ Touches `domains/api/contracts` (`operations.py`, `routes.py`, `models.py`),
       idempotency key (D4). Unit tests in `domains/api/contracts/tests/unit`:
       the declaration's fields, and the model accepting D4's example and
       refusing a usage entry carrying an idempotency key.
-- [ ] 1.2 Answer it in `KeysService` (`keys_service.py`): read the owner with
+- [x] 1.2 Answer it in `KeysService` (`keys_service.py`): read the owner with
       `principal_identity`, refusing one that is not the canonical principal
       text — an unknown scheme, an identifier its scheme refuses, a
       non-canonical form — as an error the route service answers `400`
@@ -54,7 +54,7 @@ Touches `domains/api/contracts` (`operations.py`, `routes.py`, `models.py`),
       endpoint record answered `route: null`; usage capped at twenty, newest
       first; and a consume and a registration racing the read seen whole or
       not at all.
-- [ ] 1.3 Add the route service method to `AuthorityRouteService`
+- [x] 1.3 Add the route service method to `AuthorityRouteService`
       (`route_services.py`), refusing a non-canonical owner `400` through
       `RouteRefusal`, and bind it in both service roots' `keys_controller.py`
       under the declaration; add `list_owner_keys(owner: Identity)` to
@@ -68,7 +68,7 @@ Touches `domains/api/contracts` (`operations.py`, `routes.py`, `models.py`),
       reads an owner's keys, the operator reads them, a buyer's or a gated
       service's signature is refused, and a non-canonical owner is refused
       `400` naming it.
-- [ ] 1.4 Verify the section: `make -C domains/api/contracts test`, `make -C
+- [x] 1.4 Verify the section: `make -C domains/api/contracts test`, `make -C
       domains/api/authority test`, `make -C domains/api/client test`, `make -C
       domains/inference test-service` and `make -C domains/apicredits
       test-service`; `make check-architecture`; `change-workflow run pre-commit
@@ -76,6 +76,104 @@ Touches `domains/api/contracts` (`operations.py`, `routes.py`, `models.py`),
       End-to-end: none exercises the owner read; the lanes are unchanged
       (D9), and balance assertions through it are
       `strengthen-inference-end-to-end`'s. None owed here.
+
+### Section 1 notes
+
+- **1.1.** `owner_keys_list` in `operations.py`; its declaration in
+  `AUTHORITY_ROUTES` after `credits_key_get`, commented with why the owner
+  is one segment. `OwnerKeysResponse` with `OwnerKey`, `KeyScope`,
+  `KeyRoute` and `KeyUsage`, each `extra="forbid", strict=True`; `scope`,
+  `route` and `recent_usage` are required even when null or empty;
+  `occurred_at` is ISO 8601 text, since strict Python-mode validation, which
+  the client uses, refuses text for a datetime. Outside the plan's text: the
+  `400`'s code is declared as `OWNER_INVALID = "owner_invalid"` in
+  `refusals.py`. Unit (`domains/api/contracts/tests/unit`): the declaration
+  field for field, and that two segments do not match it
+  (`test_routes.py`); D4's example read and dumped unchanged, a usage entry
+  carrying `idempotency_key` refused, an unknown field, a balance as text or
+  a boolean, `enabled` as text, a partial scope refused, and each nullable
+  field required (`test_models.py`); `OwnerKeysResponse` is the recorded
+  OpenAPI component. The contracts' recorded baselines (`routes.json`,
+  `openapi.json`, `route_contracts.json`) were re-recorded from the served
+  API-credits service through `test_compat_baseline`'s own capture: additions
+  only. `test_routes.py`'s `AUTHORITY_PATHS` gains `/api/v1/owners`. 129
+  passed.
+- **1.2.** `KeysService.list_owner_keys(owner: str)`: `principal_identity`
+  refuses, raised as `InvalidOwner` (a `ValueError`) carrying the owner and a
+  message naming it; then `MUTATION_LOCK`, the ledger's `serialized()`,
+  `list_resources()` for each resource's stored `enabled`, and one session
+  for the keys (exact `owner_scheme`/`owner_id`, by `created_at`, `key_id`),
+  each key's creating grant (`_creating_grant`, split out of `_first_grant`
+  so the read does not load terms), its endpoint record, and its
+  `RECENT_USAGE = 20` newest events by event id, newest first. Library
+  integration (`domains/api/authority/tests/integration/test_owner_keys.py`,
+  the key service, route registry and real site ledger over a migrated
+  file-backed SQLite database): two keys across two routes in creation order
+  with another owner's key not answered; a key stored under `ed25519` with
+  the `eip191` owner's identifier not answered (written in the database: no
+  identifier is valid under both schemes, so no issuance can write it); an
+  owner-less key not answered; an `ed25519` owner; six non-canonical owners
+  refused naming the owner; a grant with `resource_id` null answering
+  `scope` and `route` null (written in the database); a withdrawn route
+  `enabled: false` with its address; a moved route at its new address while
+  `grant_addresses` keeps the issued one; a declared resource with no
+  endpoint record `route: null`; 23 consumptions answering the 20 newest,
+  newest first, with their UTC times; and a consumption paused after its
+  write and before its commit (a `Session` subclass the test composes),
+  the read asking for `MUTATION_LOCK` and not finishing until the commit,
+  then answering the balance and usage whole. A registration racing the read
+  is in `test_route_interleavings.py`, through its existing `interleave`:
+  the read waits on the paused registration and answers the route whole.
+  `ReportingLock` moved from that module into `route_authority.py`, naming
+  the thread it reports, so both files use it. 298 passed.
+- **1.3.** `AuthorityRouteService.list_owner_keys` maps `InvalidOwner` to
+  `RouteRefusal(400, {"error": "owner_invalid", "detail": …})`; both service
+  roots bind `GET /owners/{owner}/keys` with `response_model=OwnerKeysResponse`.
+  `list_owner_keys(owner: Identity)` on both clients writes
+  `principal_text(owner)` as the one path parameter `_call` escapes and signs.
+  Unit: the client's call for an `eip191` and an `ed25519` owner (operation,
+  whole owner as resource, `%3A`-escaped segment, verified as signed), the
+  parsed answer through both clients, and a `400` raised as `owner_invalid`
+  (`domains/api/client/tests/unit/test_request_binding.py`, 64 passed); the
+  route service's `400` body naming the owner and its answer
+  (`domains/api/authority/tests/unit/test_route_services.py`). Application
+  integration through the typed client
+  (`domains/apicredits/service/tests/integration/test_owner_keys.py`,
+  `domains/inference/service/tests/integration/test_owner_keys.py`): the
+  seller reads the owner's key, with `route` null over API credits' quota
+  declared as capacity and the route's address over an inference route; the
+  operator reads it; a buyer's signature, as `buyer` or as `seller`, and the
+  gated application's or gateway's are refused `403`. A non-canonical owner
+  is a raw signed request on a rejection path, which the typed client cannot
+  write, asserting `400` (and, at API credits, the answer's signature); that
+  the body names the owner is shown at unit level above. The inference test
+  imports `document` and `ADDRESS` from that suite's `test_routes.py`.
+- **1.4.** `make -C domains/api/contracts test` 129 passed;
+  `make -C domains/api/authority test` 298 passed;
+  `make -C domains/api/client test` 64 passed;
+  `make -C domains/inference test-service` 69 passed;
+  `make -C domains/apicredits test-service` 165 passed;
+  `make check-architecture` passes. `change-workflow run pre-commit`:
+  relocked every project depending on the bumped packages; packaging
+  passed; `make test` failed at `domains/bare_metal/provisioning/iac`
+  (`test_ledger.py`, `test_cleanup.py`), whose tests read `/proc`, which
+  this macOS host has not, in a project the change does not touch, and
+  stopped there, so the suites after it did not run under the hook:
+  `make -C domains/api/gate test` (121) and `make -C domains/api/selling
+  test` (372) were run by hand and pass, and the storefronts' and buyers'
+  suites run in sections 2 and 3. The default checks fail only as at
+  planning: the skills check (the `engineering-guidance-intake` skill has no
+  `.codex` link) and the change-names check on `docs/development/ARCHITECTURE.toml`'s
+  exception rows; `make check-repository` passes. Versions:
+  `arkhai-api-contracts` 0.7.0, `arkhai-api-authority` 0.5.0,
+  `arkhai-api-client` 0.3.0, `arkhai-inference-service` 0.3.0,
+  `arkhai-apicredits-service` 0.11.0; each package that uses the new read
+  raises its lower bound on what it uses, and the others keep theirs.
+  End-to-end: none, as planned.
+- **Handoff.** The storefront relays `list_owner_keys(principal)`; the
+  typed client writes only a canonical owner, so the authority's `400` can
+  reach a storefront only from a corrupt principal, and is a refusal like
+  any other (`502 key_authority_refused`).
 
 ## 2. The buyer key route on both storefronts
 

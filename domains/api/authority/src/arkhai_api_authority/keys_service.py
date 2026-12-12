@@ -13,7 +13,7 @@ import hashlib
 import json
 import secrets as _secrets
 import threading
-from datetime import timezone
+from datetime import datetime, timezone
 from typing import Any, Mapping, Optional, Sequence
 
 from arkhai_api.issuance import (
@@ -23,6 +23,7 @@ from arkhai_api.issuance import (
     accepted_terms_digest,
 )
 from market_identity import Identity, IdentityScheme, canonical_json
+from market_identity.records import principal_identity
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -63,6 +64,9 @@ TERMS_DIGEST_MISMATCH = "terms_digest_mismatch"
 # under this lock, taken before the site ledger's serialization.
 MUTATION_LOCK = threading.RLock()
 
+#: How many of a key's consumptions an owner's read answers, newest first.
+RECENT_USAGE = 20
+
 
 class IssuanceError(Exception):
     """Issuance refused; ``reason`` is the machine-readable code."""
@@ -70,6 +74,15 @@ class IssuanceError(Exception):
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
         self.reason = reason
+        self.message = message
+
+
+class InvalidOwner(ValueError):
+    """An owner named as no marketplace principal is written: ``<scheme>:<identifier>``, canonical."""
+
+    def __init__(self, owner: str, message: str) -> None:
+        super().__init__(message)
+        self.owner = owner
         self.message = message
 
 
@@ -156,17 +169,29 @@ def _owner_admits(
     return False, "key is bound to a different marketplace principal"
 
 
-def _first_grant(db: Session, key_id: str) -> tuple[CreditGrant | None, GrantTerms | None]:
-    """The issuance grant that created ``key_id``, which scopes the key, and its terms row."""
-    grant = (
+def _creating_grant(db: Session, key_id: str) -> CreditGrant | None:
+    """The issuance grant that created ``key_id``, which scopes the key."""
+    return (
         db.query(CreditGrant)
         .filter(CreditGrant.key_id == key_id, CreditGrant.fulfillment_id.isnot(None))
         .order_by(CreditGrant.id.asc())
         .first()
     )
+
+
+def _first_grant(db: Session, key_id: str) -> tuple[CreditGrant | None, GrantTerms | None]:
+    """The issuance grant that created ``key_id``, which scopes the key, and its terms row."""
+    grant = _creating_grant(db, key_id)
     if grant is None:
         return None, None
     return grant, db.get(GrantTerms, grant.id)
+
+
+def _utc_text(instant: datetime) -> str:
+    """An instant in ISO 8601, read as UTC where the database returns it without a zone."""
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=timezone.utc)
+    return instant.isoformat()
 
 
 def _in_scope(
@@ -916,6 +941,72 @@ class KeysService:
                 self._key_payload(k)
                 for k in q.order_by(ApiKey.created_at.asc(), ApiKey.key_id.asc())
             ]
+
+    def list_owner_keys(self, owner: str) -> list[dict[str, Any]]:
+        """Every key ``owner`` holds, each with its scope, its route and its
+        recent consumptions, as one snapshot.
+
+        ``owner`` is the principal as the identity profile writes it; any other
+        text is refused as :class:`InvalidOwner`. A key is the owner's when its
+        stored scheme and identifier are the owner's exactly, so a key with no
+        recorded owner is no one's. A key's scope is its creating grant's
+        service and resource, none where that grant records either as null; its
+        route is the scope's resource's endpoint record and the ledger's stored
+        ``enabled`` for it, none where either is missing.
+
+        Read under the key service's lock, which every consume and registration
+        holds, then the ledger's serialization, which a registration holds
+        through its commit: the order a registration takes them in. A route's
+        ``enabled`` is the ledger's declaration, which the key service's tables
+        do not hold, so one database session alone could not make the snapshot.
+        """
+        try:
+            principal = principal_identity(owner)
+        except ValueError as exc:
+            raise InvalidOwner(owner, f"owner {owner!r} is not a marketplace principal: {exc}") from exc
+        with self._lock, self._ledger.serialized():
+            enabled = {row["resource_id"]: bool(row["enabled"]) for row in self._ledger.list_resources()}
+            with self._session_factory() as db:
+                keys = (
+                    db.query(ApiKey)
+                    .filter(
+                        ApiKey.owner_scheme == principal.scheme.value,
+                        ApiKey.owner_id == principal.identifier,
+                    )
+                    .order_by(ApiKey.created_at.asc(), ApiKey.key_id.asc())
+                    .all()
+                )
+                return [self._owner_key(db, key, enabled) for key in keys]
+
+    @staticmethod
+    def _owner_key(db: Session, key: ApiKey, enabled: Mapping[str, bool]) -> dict[str, Any]:
+        grant = _creating_grant(db, key.key_id)
+        scope: dict[str, str] | None = None
+        route: dict[str, Any] | None = None
+        if grant is not None and grant.service is not None and grant.resource_id is not None:
+            scope = {"service": str(grant.service), "resource_id": str(grant.resource_id)}
+            endpoint = db.get(RouteEndpointRecord, grant.resource_id)
+            if endpoint is not None and grant.resource_id in enabled:
+                route = {"base_url": str(endpoint.base_url), "enabled": enabled[grant.resource_id]}
+        # Newest first in the order consumptions were recorded: their times
+        # are whole seconds, so several share one.
+        usage = (
+            db.query(ConsumptionEvent)
+            .filter(ConsumptionEvent.key_id == key.key_id)
+            .order_by(ConsumptionEvent.id.desc())
+            .limit(RECENT_USAGE)
+            .all()
+        )
+        return {
+            "key_id": key.key_id,
+            "status": key.status,
+            "balance": int(key.balance or 0),
+            "scope": scope,
+            "route": route,
+            "recent_usage": [
+                {"amount": int(event.amount), "occurred_at": _utc_text(event.occurred_at)} for event in usage
+            ],
+        }
 
     def revoke(self, key_id: str) -> Optional[dict[str, Any]]:
         """Idempotent: revoking a revoked key returns it unchanged."""

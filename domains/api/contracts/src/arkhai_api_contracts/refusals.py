@@ -1,4 +1,4 @@
-"""The machine-readable reasons the authority refuses a consumption, an issuance's result version or route, or a route's registration with."""
+"""The machine-readable reasons the authority refuses a consumption, an issuance's result version or route, a route's registration, or an owner's read with."""
 
 KEY_NOT_FOUND = "key_not_found"
 KEY_REVOKED = "key_revoked"
@@ -51,3 +51,7 @@ ROUTE_REGISTRATION_REFUSALS = (
     ROUTE_POOL_UNKNOWN,
     ROUTE_DECLARATION_CONFLICT,
 )
+
+# An owner's read naming an owner that is not a marketplace principal written
+# as the identity profile writes it, ``<scheme>:<identifier>``.
+OWNER_INVALID = "owner_invalid"

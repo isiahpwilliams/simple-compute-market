@@ -299,6 +299,17 @@
       "pattern": "/api/v1/keys/(?P<key_id>[^/]+)"
     },
     {
+      "allowed_roles": [
+        "seller"
+      ],
+      "body_resource": null,
+      "exact_retry": "rerun",
+      "method": "GET",
+      "operation": "owner_keys_list",
+      "path_resource": "owner",
+      "pattern": "/api/v1/owners/(?P<owner>[^/]+)/keys"
+    },
+    {
       "allowed_roles": [],
       "body_resource": null,
       "exact_retry": "recorded",

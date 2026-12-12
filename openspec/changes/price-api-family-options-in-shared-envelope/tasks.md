@@ -1,0 +1,507 @@
+# Tasks
+
+Each section ends at its verification point. Every section bumps, once per change,
+the version of each distribution it changes, which `make check-version-bumps` holds
+against the landing branch
+([`package-versions.md`, "Versioning policy"](../../../docs/guidance/repository/package-versions.md#versioning-policy)),
+and runs `change-workflow run pre-commit price-api-family-options-in-shared-envelope`
+before its commit. The workspace lock follows any dependency bound a section raises
+(`make lock`, the repository's after-functional-change hook).
+
+## 1. Core: an option's price may state usage rates
+
+Delivers the `usage` list in core's settlement price and its place in the option
+identity (D1, D2, D13); implements negotiation-protocol "A priced option may state
+usage rates", "Deterministic option identity" and "Uint256-safe negotiation values",
+and deal-lifecycle "A settlement option states price, settlement and lifecycle".
+Touches `core/src/market_core/schemas.py` (package `market-core`).
+
+- [ ] 1.1 Add the usage entry model beside `RateValue` and an optional `usage` list to
+      `SettlementPrice` (D1, D13): `per` a canonical lowercase unit, at most once per
+      list; `value` non-negative decimal text without an exponent, fractions admitted,
+      refusing a JSON number, a sign, an exponent or a binary float (D2); an empty or
+      absent list omitted from the serialized option, so `derive_settlement_option_id`
+      hashes `usage` only when present. Core names no `per` vocabulary: which units a
+      domain requires is its codec's (D1). Verify with unit tests in
+      `core/tests/unit/test_settlement_options.py`: negotiation-protocol scenarios
+      "Usage rates change", "An option states no usage rates" (a released option's
+      fixture serializes and hashes byte-identically) and "A usage entry is
+      malformed"; deal-lifecycle "A priced option states usage rates".
+- [ ] 1.2 Prove the raw readers of `price.rates` are unchanged by a `usage` list
+      (design.md, "Notes for planning"; negotiation-protocol "A mechanism reads an
+      option with usage rates", "A selected option carries a fractional usage rate"):
+      unit cases where an option carrying `usage` is read by `amount_rate_quote`
+      (`kit/settlement-runtime/tests/unit/test_buyer_presentation.py`), the buyer's
+      terms (`kit/settlement-runtime/tests/unit/test_buyer_terms.py`), Alkahest's
+      proposal normalization (`kit/alkahest/tests/unit/test_proposal_normalization.py`)
+      and contact exchange's has-rates checks
+      (`kit/contact-exchange/tests/unit/test_settlement_config.py`), each reading the
+      `rates` it reads without the list and filling no obligation field from a usage
+      entry. These readers change no code; a case that fails is a defect this section
+      fixes in the reader.
+- [ ] 1.3 Verification point: `core/tests/unit/test_settlement_options.py` and the four
+      kit suites of 1.2 (unit); `make -C core test` and the kit packages' suites
+      touched. End-to-end: `e2e_credits_deal` and `e2e_credits_payment_deal` exercise
+      options without usage, which must serialize as before; no scenario yet
+      publishes an option with usage (section 7 adds it to `e2e_inference_deal`).
+
+## 2. Kit: a publication clause carries usage rates to the option builders
+
+Delivers the clause's `usage` and its hashing by each mechanism's builder (D1, D6);
+implements settlement-configuration "Settlement options keep mechanism-owned
+parameters opaque" and its scenario "A publication clause states usage rates".
+Touches `kit/settlement-runtime/src/market_settlement_runtime/publication.py`,
+`kit/alkahest/src/market_alkahest/settlement_config.py` and
+`kit/arkhai-payments/src/market_arkhai_payments/settlement_config.py`.
+
+- [ ] 2.1 Add an optional `usage` list of section 1's entries to
+      `SettlementPublicationClause` (still `extra="forbid"`), validated by the core
+      model, and accept it from the clause's TOML table and its CLI-edge compiler
+      (D6). Verify with unit cases in
+      `kit/settlement-runtime/tests/unit/test_publication_rates.py`: a clause with
+      usage round-trips; a malformed usage entry is refused naming it.
+- [ ] 2.2 Copy a clause's `usage` into the `price` the Alkahest builder hashes into
+      `option_id` (its hand-built identity payload) and returns, and into the
+      Arkhai-payments builder's `SettlementPrice` (D6). Verify with unit cases in
+      `kit/alkahest/tests/unit/test_settlement_config.py` and
+      `kit/arkhai-payments/tests/test_settlement_config.py`: an option compiled from a
+      clause with usage carries it, and its `option_id` equals core's
+      `derive_settlement_option_id` over the same option (design.md, "Notes for
+      planning"); two clauses in one asset with different usage compile to two
+      options with different IDs; a clause without usage compiles to the option and
+      ID it compiled to before.
+- [ ] 2.3 Verification point: the three kit suites of 2.1–2.2 (unit). End-to-end:
+      `e2e_credits_deal` and `e2e_credits_payment_deal` publish clause-compiled
+      options without usage, unchanged; section 7's `e2e_inference_deal` publishes
+      one with usage.
+
+## 3. The selling library: no compiled escrow, and the selected option reaches the projection
+
+Delivers the family's two seams for inference (D6, D14); implements api-family "The
+issuance subject may carry accepted terms" (the selected option). Touches
+`domains/api/selling/src/arkhai_api_selling/listings.py`, `issuance.py`,
+`contributions.py`, `carryover.py`, `negotiation.py`, and the API-credits
+storefront's projection in
+`domains/apicredits/storefront/src/apicredits_storefront/container.py`.
+
+- [ ] 3.1 With `escrow_mechanism=None`, `OfferSettlementTerms` drops the escrow wires
+      a clause compiles and their demands, as it already refuses supplied ones; a
+      storefront naming a mechanism publishes as today (D6, 03 F1). Verify with
+      cases in `domains/api/selling/tests/unit/test_listings.py` (unit) and
+      `domains/api/selling/tests/integration/test_publication.py` (library
+      integration): an Alkahest clause under `None` yields its option and no
+      accepted escrow; under `alkahest.v1` it yields both, as before.
+- [ ] 3.2 `settlement_evidence` records the accepted Agreement's selected settlement
+      option in the delivery, and `Delivery` carries it as an optional field, so
+      evidence a released store holds without it still parses; `IssuanceProjection`
+      takes the selected option beside the listing resource, optional, and the
+      callers that read only the subject's service and resource
+      (`carryover.py`, `negotiation.py`) pass none; the API-credits projection
+      ignores it (D14, 03 F3). Verify with cases in
+      `domains/api/selling/tests/unit/test_issuance.py` (unit): the delivery carries
+      the Agreement's option; stored evidence without the field parses. The
+      API-credits storefront's
+      `domains/apicredits/storefront/tests/unit/test_settlement_fulfillment.py`
+      passes unchanged, and the API-credits pins in
+      `domains/api/tests/unit/test_issuance_pins.py` stay byte-identical.
+- [ ] 3.3 Verification point: the suites of 3.1–3.2 (unit and library integration)
+      and `make -C domains/api test`. End-to-end: `e2e_credits_deal` and
+      `e2e_credits_payment_deal` (API credits' publication and issuance unchanged);
+      `e2e_inference_deal` exercises the seams once section 7 composes them.
+
+## 4. The inference vocabulary: usage rates in each option, exact charges
+
+Delivers the inference contract without a rate card (D2, D4, D5, D7, D14); implements
+inference "One listing is one served model", "Purchase is priced in
+settlement-asset base units", "Usage rates are exact decimal text in each option's
+price", "Usage record and deterministic charge derivation", "Usage evidence is
+secret-free", and the REMOVED "Rate card is integer-valued and carried to issuance".
+Touches `domains/inference/src/arkhai_inference/` (`listings/models.py`,
+`listings/pricing.py`, `usage/models.py`, `usage/evidence.py`, `schema.py`,
+`domain_runtime.py`).
+
+- [ ] 4.1 Remove `InferenceRateCard` and the card's `rate_card`; the listing codec
+      refuses a card carrying one, a listing carrying an accepted escrow, and an
+      option without exactly one amount rate of one per credit or without its prompt
+      and completion usage rates; options may name different assets, each read in
+      its own (D5, D6). The inference `per` vocabulary is `million_prompt_tokens`,
+      `million_completion_tokens`, `million_cached_prompt_tokens`, `image` and
+      `request`, an omitted optional rate read as zero (D1). Verify with unit cases in
+      `domains/inference/tests/test_listing_models.py` and
+      `domains/inference/tests/test_pricing.py` for the purchase requirement's
+      scenarios ("Listing offers an accepted escrow", "Listing takes payment in a
+      second asset", "Two options in one asset carry different usage rates", "Option or
+      escrow advertises no amount rate, or two") and the one-listing requirement's
+      "Listing carries a rate card" and "Listing omits a required field".
+- [ ] 4.2 Derive a record's charge from the pinned price's usage rates as one exact
+      ceiling over the whole sum on exact decimals, never through float or a
+      fixed-precision context (D7, D4); usage evidence carries the pinned price in
+      place of the card. Verify with unit cases in `domains/inference/tests/test_usage.py`
+      ("Cached prompt tokens are priced at their own rate", "Streamed response is
+      cancelled midway", "Fractional rates are rounded once", "Upstream fails to
+      answer") and `domains/inference/tests/test_usage_evidence.py` (the evidence
+      scenarios, with an eighteen-decimal price above 2^53 signing and verifying).
+- [ ] 4.3 `accepted_terms` takes the selected option's `price` and the listing's
+      attestation, and the materialization codec carries the accepted listing and the
+      selected option, refusing a price other than that option's or a missing listing
+      (D14). Verify with unit cases in `domains/inference/tests/test_label_and_terms.py`
+      and the materialization cases in
+      `domains/inference/tests/test_domain_conformance.py` ("Handoff carries a price
+      other than the selected option's", "Handoff omits the accepted listing"), and the
+      shared domain conformance harness passing.
+- [ ] 4.4 Verification point: `domains/inference/tests/` (unit) and `make -C
+      domains/inference test` for the domain package. End-to-end: none until section
+      7 composes the vocabulary into the storefront; `e2e_inference_deal` then covers
+      it.
+
+## 5. The inference filter specification's version 3, and the buyer's bounds
+
+Delivers discovery through the option (D12); implements inference "Discovery under
+the inference schema identity" and "The buyer plugin discovers by model card under
+the inference schema". Touches `domains/inference/registry/filter-spec.yaml` and
+`domains/inference/buyer/src/arkhai_inference_buyer/cli.py`.
+
+- [ ] 5.1 Write the specification's version 3 as D12 gives it: `prompt_rate_max` and
+      `completion_rate_max` on `price.usage`, each `requires: [option_asset]`;
+      `option_asset` replacing `settlement_asset`; the served shape describing
+      `price.usage` and no `rate_card`; `rate_card_asset`, `prompt_credits_max` and
+      `completion_credits_max` removed. Verify with application-integration cases
+      through the registry's client in
+      `core/registry/tests/integration/test_inference_spec.py` ("Buyer bounds a rate",
+      "Buyer bounds a fractional rate", "The asset and the rate are met by different
+      options", "Buyer bounds a rate without naming an asset", a listing with a
+      `rate_card` refused at publication) and `core/registry/tests/unit/test_filter_spec.py`
+      for the specification's load.
+- [ ] 5.2 The buyer plugin offers the option-asset filter and the two rate bounds,
+      compiled from the served specification, and refuses an unpaired bound before
+      sending. Verify with `domains/inference/buyer/tests/test_discovery_routing.py`
+      and `test_listing_helpers.py` (unit), including "Buyer bounds a rate without
+      naming an asset".
+- [ ] 5.3 Verification point: the suites of 5.1–5.2. End-to-end: `e2e_inference_deal`
+      discovers by model on the inference registry once section 7 publishes under
+      version 3.
+
+## 6. The inference storefront: offers by clause, no escrow, the selected option pinned
+
+Delivers the storefront's publication and issuance under the new vocabulary (D6, D7,
+D14); implements inference "Only request-priced options are publishable without
+metered consumption" (replacing the REMOVED "Only request-priced rate cards are
+publishable without metered consumption"), "The issuance projection
+names the served model and pins the accepted terms", "The delivery's public result
+carries the accepted card" and "Issuance identifiers are inference-labelled and
+agree across the boundary". Touches
+`domains/inference/storefront/src/inference_storefront/` (`container.py`,
+`model_card.py`, `rate_card_guard.py`, `issuance.py`, `materialization.py`) and its
+configurations `storefront.inference.toml` and `storefront.inference.lane.toml`.
+
+- [ ] 6.1 The container passes `escrow_mechanism=None` and no offer-escrow builder; an
+      offer states its settlement clauses, each with its `usage`, as D6's sketch, and
+      no `rate_card`, `token` or `chain`; the model card carries no rate card (D6).
+      Update both configurations to that form. Verify with
+      `domains/inference/storefront/tests/unit/test_contributions.py`,
+      `test_model_card.py` (unit) and the application-integration case
+      `tests/integration/test_publish_reconcile.py` ("A clause-compiled listing
+      publishes no escrow": the published listing has its option, with usage, and
+      no accepted escrow).
+- [ ] 6.2 Replace the rate-card guard with the request-priced option guard: refuse a
+      non-zero token or image rate, or a request rate that is not a whole number of
+      at least one, naming it; a whole request rate up to the uint256 domain
+      publishes (D7). Verify with `tests/unit/test_rate_card_guard.py` (renamed for
+      the option guard) and the application-integration case
+      `tests/integration/test_rate_card_refusal.py` ("A per-token rate is configured",
+      "A free or fractional request rate is configured").
+- [ ] 6.3 The projection fills the accepted terms from the selected option's price and
+      the listing's attestation, and the request charge from that option's request
+      rate; the public result's materialization carries the selected option (D14).
+      Regenerate the inference case of
+      `domains/api/tests/fixtures/pins/issuance_pins.json` (inference was never
+      released); its API-credits cases stay byte-identical. Verify with
+      `tests/unit/test_issuance_projection.py`, `tests/unit/test_materialization.py`
+      (unit), and the application-integration cases
+      `tests/integration/test_materialization_delivery.py` ("Two options of one listing
+      are purchased") and `tests/integration/test_reprice_before_fulfillment.py`
+      ("The seller reprices between acceptance and fulfillment").
+- [ ] 6.4 Verification point: `make -C domains/inference/storefront test` (unit and
+      application integration) and `domains/api/tests/unit/test_issuance_pins.py`.
+      End-to-end: `e2e_inference_deal` (section 7 updates its assertions).
+
+## 7. The inference gateway and the end-to-end deal
+
+Delivers the gateway's per-key charge and the lane's deal under the new price (D14,
+D17); implements inference "The gateway admits only paid requests for listed models"
+and test-compatibility "Inference end-to-end deal path". Touches
+`domains/inference/gateway-service/src/inference_gateway_service/offering.py` and
+`e2e-tests/tests/e2e/roles/scenarios/inference/test_inference_deal_buyer_cli.py`.
+
+- [ ] 7.1 The offering's default charge is zero and its `current_terms` absent; each
+      key is charged the request charge its grant pins (D14, 03 F3). Verify with
+      `domains/inference/gateway-service/tests/unit/test_offering.py` (unit) and the
+      application-integration case
+      `tests/integration/test_gateway_against_authority.py` ("A listing's options
+      charge different request rates": two keys bought through two options are each
+      charged their own option's rate).
+- [ ] 7.2 Update `e2e_inference_deal` so the delivered materialization carries the
+      selected option's price, discovery uses the version-3 filters, and its charges
+      read the option's request rate. Verify by running the inference lane locally
+      as `docs/development/VALIDATION_RUNBOOK.md` runs a lane, or record that the
+      pipeline evidence of validation stands for it.
+- [ ] 7.3 Verification point: the gateway suites of 7.1 and `make -C
+      domains/inference test`. End-to-end: `e2e_inference_deal`, which publishes,
+      discovers, settles through Alkahest and charges under an option with usage
+      rates.
+
+## 8. The family vocabulary: exact quantities and one canonical rule
+
+Delivers exact values in the family's vocabulary and contracts (D3, D8, D9);
+implements api-family "The purchase shape admits two key dispositions and an exact
+quantity", "The issuance subject may carry accepted terms" (the charge's domain) and
+"Quantities and balances are exact beyond 2^53" (wire and canonical forms). Touches
+`domains/api/src/arkhai_api/` (`purchase.py`, `issuance.py`, `evidence.py`) and
+`domains/api/contracts/src/arkhai_api_contracts/` (`models.py`, `carriers.py`).
+
+- [ ] 8.1 One family helper writes a uint256 value as a JSON integer within 2^53 − 1
+      and decimal-digit text beyond, and reads either form, refusing a boolean,
+      fraction, sign, exponent or surrounding space (D8, D9). Every family model that
+      carries a quantity, balance, amount, adjustment or request charge reads and
+      writes through it: `PurchasePayload.quantity`, `IssuanceRequest`,
+      `IssuanceResult`, the evidence bodies, the contract models and carriers; the
+      request charge's cap rises to uint256 (D7). Verify with unit cases in
+      `domains/api/tests/unit/` and `domains/api/contracts/tests/unit/test_models.py`
+      ("A quantity is not an exact integer", "A quantity beyond the JSON-safe range
+      is purchased"), updating the contracts' OpenAPI baseline
+      (`domains/api/contracts/tests/fixtures/baseline/openapi.json`) to the
+      integer-or-text schema.
+- [ ] 8.2 The issuance request digest, the signed evidence, the provision terms and the
+      accepted-terms digest's input use the rule (D9). Verify with
+      `domains/api/tests/unit/test_issuance_pins.py`: every API-credits pin
+      byte-identical ("A released digest is recomputed"), and a new case "A quantity
+      beyond the canonical integer domain is digested".
+- [ ] 8.3 Verification point: `make -C domains/api test` for the vocabulary and
+      contracts packages. End-to-end: `e2e_credits_deal`, whose values are within
+      range and must be unchanged.
+
+## 9. The family client and gate: signed bodies and readers
+
+Delivers exact signed request bodies and exact readers in the family's client and
+gate (D8, D9); implements api-family "Quantities and balances are exact beyond 2^53"
+(signed bodies, readers). Touches `domains/api/client/src/arkhai_api_client/client.py`
+and `domains/api/gate/src/arkhai_api_gate/` (`signing.py`, `client.py`).
+
+- [ ] 9.1 The storefront client's issuance and adjust bodies and the gate's verify,
+      consume and batched consume bodies serialize values through section 8's rule
+      before signing; the gate's `_whole` and every response reader accept both forms
+      (D8, D9). Verify with `domains/api/gate/tests/test_signing.py`,
+      `test_client.py`, `test_contract_parity.py` and the client's
+      `domains/api/client/tests/unit/` cases ("A signed request beyond the canonical
+      integer domain"; a body within range signs byte-identically).
+- [ ] 9.2 Verification point: the suites of 9.1 (unit) and `make -C domains/api test`.
+      End-to-end: `e2e_credits_deal` (signed consumes within range, unchanged).
+
+## 10. The authority: exact storage, guard and responses
+
+Delivers the authority's storage and arithmetic (D3, D8, D10); implements api-family
+"Quantities and balances are exact beyond 2^53" (storage, guard, responses) and its
+scenarios "An eighteen-decimal purchase is issued and consumed", "A released storefront
+reads an issuance result", "A released middleware consumes", "A released authority
+database is migrated" and "A balance would leave the uint256 domain". Touches
+`domains/api/authority/src/arkhai_api_authority/` (`migrations.py`, `models.py`,
+`keys_service.py`, `route_services.py`).
+
+- [ ] 10.1 Append the one-step migration that rebuilds `api_keys.balance`,
+      `credit_grants.quantity` and `result_balance`, `consumption_events.amount` and
+      `grant_terms.request_charge` as decimal-digit `TEXT`, carrying every row's value
+      unchanged, under the contract D10 argues
+      ([`migrations-at-startup.md`](../../../docs/guidance/repository/migrations-at-startup.md));
+      the models read and write those columns as exact integers. Verify with
+      `domains/api/authority/tests/integration/test_migrations.py` (library
+      integration) and the migration-chain test from the released floor
+      (`domains/apicredits/service/tests/integration/test_migrations.py`, over
+      `domains/apicredits/service/tests/fixtures/v0_3_0_floor/`) with keys, grants,
+      consumption events and pinned charges whose values read back unchanged and a
+      balance beyond 2^63 − 1 stored afterwards.
+- [ ] 10.2 Issuance, top-up and `adjust` refuse a resulting balance beyond the uint256
+      domain, naming it; consume and verify compute exactly; every response writes
+      values through section 8's rule (D3, D8). Verify with
+      `domains/api/authority/tests/integration/test_keys_service.py` ("An
+      eighteen-decimal purchase is issued and consumed", "A balance would leave the
+      uint256 domain") and, through the typed client,
+      `domains/apicredits/service/tests/integration/test_compat_baseline.py`: the
+      recorded baseline responses byte-identical ("A released storefront reads an
+      issuance result", "A released middleware consumes" with an integer `amount`),
+      and the delivered result a released API-credits buyer reads unchanged for
+      values within range (design.md, "Notes for planning").
+- [ ] 10.3 Verification point: `make -C domains/api test`, `make -C domains/apicredits
+      test` and `make -C domains/inference test` for the two service roots (library
+      and application integration). End-to-end: `e2e_credits_deal`,
+      `e2e_credits_payment_deal` and `e2e_inference_deal` against the migrated
+      authority.
+
+## 11. The authority's quota: credits held as a ledger dimension
+
+Delivers the credits-as-dimension quota composition (D10, 03 F6); implements api-family
+scenarios "A purchase beyond 2^63 reserves quota" and "A released authority's quota
+rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.py` and
+`keys_service.py`, and
+`domains/api/selling-arkhai-payments/src/arkhai_api_selling_arkhai_payments/stage.py`.
+
+- [ ] 11.1 Prove, before any code changes, that every quota bucket a released
+      authority holds carries `capacity` and every reservation `dimensions`: read the
+      floor's DDL (`v0_3_0_floor/ddl.sql`) and the ledger the release shipped
+      (`git show marketplace-v0.4.0:kit/site/src/market_site/ledger.py`), and prove
+      it with a migration-chain case from the released API-credits schema whose
+      quota rows were written by the released service's reserve path (design.md,
+      "Notes for planning"). Record the evidence in this task's note. If a released row can lack them,
+      stop: the backfill the design review weighed is a design decision, and the
+      change returns to design.
+- [ ] 11.2 The authority's quota composition names a mirror dimension it never
+      declares, so its buckets carry no `total_units` and its reservations no mirrored
+      units; the authority and the Arkhai-payments stage's purchase-time hold claim and
+      read credits through `dimensions` and `capacity`; `kit/site` is unchanged (D10).
+      Verify with `domains/api/authority/tests/integration/test_routes.py` and
+      `test_keys_service.py` ("A purchase beyond 2^63 reserves quota"), a case over a
+      database built as 11.1 built it ("A released authority's quota rows are read"),
+      and `domains/api/selling-arkhai-payments/tests/` for the hold.
+- [ ] 11.3 Verification point: `make -C domains/api test` and `make -C
+      domains/apicredits test`. End-to-end: `e2e_credits_deal` and
+      `e2e_credits_payment_deal` (quota reserved and released per purchase).
+
+## 12. The gate ports carry values exactly
+
+Delivers exact TypeScript and Rust ports (D11); implements api-family scenario "A gate
+port reads a balance beyond 2^53". Touches `domains/api/gate-ports/typescript/src/`,
+`domains/api/gate-ports/rust/src/` and `domains/api/gate-ports/conformance/session.json`.
+
+- [ ] 12.1 The TypeScript port carries balances and amounts as `bigint`, parsing a
+      response's integer or text without `Number`; the Rust port uses an exact
+      unsigned type with no `i64` or `f64` path; both refuse a value they cannot carry
+      and send amounts by section 8's rule; the conformance session carries a balance
+      beyond 2^53 (`"9007199254740993"`). Verify with `make -C domains/api
+      test-middleware` (the ports' own suites over the shared session) and the Python
+      gate's `domains/api/gate/tests/test_conformance.py`.
+- [ ] 12.2 Verification point: `make -C domains/api test-middleware` and `make -C
+      domains/api test`. End-to-end: none; no lane runs a port.
+
+## 13. Core buyer scaling is exact
+
+Delivers exact scaling of per-unit prices by a quantity (D11); implements api-family
+scenario "A buyer scales a price by a large quantity" at its core half. Touches
+`core/buyer/src/core_buyer/negotiation_client.py`.
+
+- [ ] 13.1 `scaled_base_units` and the negotiation request's `unit_count` scale an
+      integer quantity exactly, by integer or exact rational arithmetic rather than a
+      default-context `Decimal` or a float; a fractional `unit_count` a compute caller
+      passes keeps its present result, and a resume state that recorded one reads as
+      before. Verify with unit cases in `core/buyer/tests/unit/` (a 10^20 quantity at
+      one base unit per credit scales to exactly 10^20; a VM fractional count is
+      unchanged).
+- [ ] 13.2 Verification point: `make -C core test`. End-to-end: the VM lane's buyer
+      scenarios (`e2e-tests/tests/e2e/roles/scenarios/vms/test_buy_oneshot_buyer_cli.py`),
+      which scale per-unit prices and must be unchanged.
+
+## 14. The api-family buyer passes exact quantities, and an inference deal beyond 2^53
+
+Delivers the family buyer's exact quantities and the acceptance boundary's
+end-to-end evidence (D11, D17); implements api-family "A buyer scales a price by a
+large quantity" and inference "Buyer purchases a balance of an eighteen-decimal
+token", "A balance beyond the JSON-safe range is issued" and "A request rate beyond
+the JSON-safe range is configured". Touches `domains/api/buying/src/arkhai_api_buying/`
+(`buy.py`, `negotiate.py`), `domains/api/buying-alkahest/src/arkhai_api_buying_alkahest/stage.py`,
+the inference lane's storefront configuration and `e2e_inference_deal`.
+
+- [ ] 14.1 The buying library and its Alkahest stage pass the quantity as an integer,
+      never through `float`, and resume states read as before. Verify with
+      `domains/api/buying/tests/unit/` and `domains/api/buying-alkahest/tests/unit/`
+      cases ("A buyer scales a price by a large quantity").
+- [ ] 14.2 The inference lane prices a request beyond 2^53 base units (a request rate
+      of `10000000000000000` in `storefront.inference.lane.toml`) and
+      `e2e_inference_deal` buys a quantity beyond 2^53, asserting the delivered
+      balance and each charge exactly. First confirm the lane's buyer holds enough of
+      the lane token (`dev-env`); if it cannot, record why in this task's note and
+      prove the purchase at application integration in
+      `domains/inference/storefront/tests/integration/test_materialization_delivery.py`
+      instead (D17).
+- [ ] 14.3 Verification point: `make -C domains/api test`, `make -C
+      domains/inference test`. End-to-end: `e2e_inference_deal` (an 18-decimal-token
+      purchase and charges beyond 2^53, settled through Alkahest), `e2e_credits_deal`
+      and `e2e_credits_payment_deal`.
+
+## 15. Closeout
+
+Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
+[`openspec/README.md`, "This repository's closeout parts"](../../README.md#this-repositorys-closeout-parts),
+in that guidance's order. Closeout changes documentation only; a part needing a code
+edit returns the change to implementation.
+
+- [ ] 15.1 **Comment hygiene.** `change-workflow check change-names
+      price-api-family-options-in-shared-envelope`, `change-workflow check
+      task-references price-api-family-options-in-shared-envelope`, and `make
+      check-comment-hygiene`.
+- [ ] 15.2 **Import placement.** Every import sections 1–14 and their review rounds
+      added is module-level, or its note records why not.
+- [ ] 15.3 **Documentation compliance.** Re-check D1–D17 against the placement rules
+      and the destinations 15.9 names; the deltas state current behaviour and record
+      no decision history.
+- [ ] 15.4 **Narrative compression.** Shorten the notes of sections 1–14 and their
+      review rounds to what a later reader needs.
+- [ ] 15.5 **Roadmap currency.** In `docs/development/ROADMAP.md`'s Goal 10, remove
+      this change's gap row and absorb its result into the current state (usage rates
+      in each option's price, no rate card, quantities and balances exact beyond 2^53),
+      and rewrite the paragraph on a monetary `asking_rate` per million tokens to what
+      the usage rates now make of it; name the update in the design-promotion record.
+- [ ] 15.6 **Campaign index currency.** This change's row in
+      `openspec/changes/README.md`, status `in closeout`, its notes rewritten; the
+      unowned row for `rate_card.asset` that it owned is gone; the inference goal's
+      graph lines unchanged, since dependents are released at archive cleanup;
+      `change-workflow check index`; name the update in the design-promotion record.
+- [ ] 15.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
+      CHANGE=price-api-family-options-in-shared-envelope`; the change owns no
+      architecture row. `make check-agent-skills` only if the change touched
+      `.agents/`, `.claude/` or `.codex/`.
+- [ ] 15.8 **End-to-end pipeline.** Record the latest passing validation's pipeline
+      run, with `e2e_inference_deal`, `e2e_credits_deal` and `e2e_credits_payment_deal`
+      as the scenarios that exercise the change, and the VM buyer scenario of 13.2.
+- [ ] 15.9 **Promotion.** Write, and complete the design-promotion record in
+      `design.md` for each of D1–D17:
+      - `docs/development/ARCHITECTURE.md`, "Shared vocabulary and identities" ›
+        "Terms": the **Rate card** row gives way to a **Usage rate** row (D1, D2), and
+        the **Configured offer** row states settlement clauses carrying usage rates
+        (D6).
+      - `openspec/specs/inference/architecture.md`: "One pricing layer" (why usage
+        rates sit in `price.usage`, not `price.rates` or a card; base units with
+        fractions; each option self-contained — D1, D2, D5), its "The rate card at
+        issuance" retitled "The price at issuance" (D14), "Comparing prices" (D12),
+        "Usage, charge, and evidence" (one ceiling — D7), "Role composition over the
+        family kit" (offers by clause, no compiled escrow — D6), and "Current limits"
+        (the one-cent and second-asset limits removed; a finer asset for finer charges
+        — D4).
+      - `openspec/specs/api-family/architecture.md`: "The accepted listing and the
+        issuance projection" (the delivery's selected option — D14), "Service roots and
+        the capacity profile" (exact `TEXT` storage, the one-step rebuild's contract,
+        credits as a quota dimension — D3, D10), "The gate" (exact readers and ports,
+        one canonical rule — D8, D9, D11) and "The gateway" (per-key charge — D14).
+      - `openspec/specs/settlement-configuration/configuration.md`, "Settlement
+        consumer configuration and cutover": a publication clause's `usage` (D6).
+      - `docs/operator-handbook.md`, a new "The authority's exact-amount migration"
+        under "Upgrading an API-credit pair to routes": the upgrade rebuilds the
+        authority's amount columns and takes the backup the migrations require (D10).
+      - The spec deltas merge by the archive (15.12) into
+        `openspec/specs/{inference,api-family,negotiation-protocol,deal-lifecycle,settlement-configuration,test-compatibility}/spec.md`;
+        after it, reword the `inference` Purpose's "rate card" and the api-family
+        scenario title "Metering reads the accepted card" to the accepted terms, which
+        no delta can rename.
+      - D13, D15, D16 and D17 have no permanent destination, as the proposal records.
+      None of the touched capabilities has an `index.md`; `make check-spec-index
+      CHANGE=price-api-family-options-in-shared-envelope`.
+- [ ] 15.10 **Guidance placement.** The plan adds no guidance edit; confirm the
+      change made none, or read each against the layer test and adjacency and
+      record the reading; then `make check-guidance` and `change-workflow check
+      guidance`.
+- [ ] 15.11 **Documentation citations.** `make check-doc-citations
+      CHANGE=price-api-family-options-in-shared-envelope` and `make check-citations
+      CHANGE=price-api-family-options-in-shared-envelope`, every citation resolved;
+      then `change-workflow openspec validate
+      price-api-family-options-in-shared-envelope --strict`.
+- [ ] 15.12 **Archival.** `change-workflow openspec archive
+      price-api-family-options-in-shared-envelope -y`, merging the deltas; then read
+      each permanent `spec.md` it touched against the shipped code and fix text behind
+      it there.

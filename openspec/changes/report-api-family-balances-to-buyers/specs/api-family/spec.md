@@ -118,11 +118,13 @@ selling and the buying library read them.
 
 The api family's buying library MUST register a `keys` command in every
 domain's command group. It MUST read keys from each storefront the buyer's
-delivery run logs for the domain record, once per storefront, and MUST NOT ask a storefront no run of the
-buyer's records; `--seller-url` MUST narrow it to one recorded storefront. A
-run's storefront MUST be that of its agreed attempt. It MUST verify each answer
-against the publisher principals recorded last by the run whose delivery to
-that storefront was recorded last, a refreshed trust replacing the agreed
+delivery run logs for the domain record, once per storefront and buyer
+principal its delivery runs record, each read signed as that principal, and
+MUST NOT ask a storefront no run of the buyer's records; `--seller-url` MUST
+narrow it to one recorded storefront. A run's storefront MUST be that of its
+agreed attempt. It MUST verify each answer against the publisher principals
+recorded last by that principal's run whose delivery to that storefront was
+recorded last, a refreshed trust replacing the agreed
 principals, and, where the answer does not authenticate against them, MUST
 refresh them once through that run's signed listing refresh, recording the
 refreshed trust when it changed, and verify again; an answer that still cannot
@@ -141,6 +143,13 @@ delivered secret.
 - **WHEN** a buyer that bought from two storefronts of one domain runs `keys`
 - **THEN** it is shown each storefront's keys with their balances, verified
   against the principals its run logs recorded
+
+#### Scenario: A buyer bought from one storefront under two profiles
+
+- **WHEN** a buyer that bought from one storefront under two buyer principals
+  runs `keys`
+- **THEN** the storefront is read once as each principal, and each
+  principal's keys are shown, named by the principal they were read as
 
 #### Scenario: A storefront cannot reach its authority
 

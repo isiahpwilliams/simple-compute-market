@@ -310,7 +310,10 @@ The buying library registers `keys` in every domain's command group, beside
 `credentials show` (`market inference keys`, `market credits keys`).
 
 - It asks every storefront the buyer's delivery run logs for the domain
-  record, once per storefront URL. `--seller-url` narrows it to one recorded
+  record, once per storefront and buyer principal its delivery runs record,
+  each read signed as that principal (14 F1): a buyer that bought from one
+  storefront under two profiles is shown both profiles' keys, each named by
+  the principal it was read as. `--seller-url` narrows it to one recorded
   storefront. A storefront the buyer has no run for is not asked, since the
   buyer has no principals to trust its answer with, and holds no key there.
 - **Which principals verify an answer** (06 F2). A run's storefront and the
@@ -319,9 +322,9 @@ The buying library registers `keys` in every domain's command group, beside
   the run's agreed attempt — a `market buy` run that negotiated with several
   storefronts contributes only the one it agreed with — and the principals
   recorded with it, a later `publisher_trust_refreshed` event replacing them.
-  Where several of the buyer's runs name one storefront, the run whose
-  delivery was recorded last gives the principals. An answer verifies against
-  them offline. One that does not authenticate is checked once more after the
+  Where several of one buyer principal's runs name one storefront, the run
+  whose delivery was recorded last gives the principals. An answer verifies
+  against them offline. One that does not authenticate is checked once more after the
   run's signed listing refresh (`arkhai_api_buying.common.
   make_run_publisher_principals_refresh`), recording `publisher_trust_refreshed`
   when the principals changed, as settle does, so a storefront that rotated its
@@ -330,7 +333,8 @@ The buying library registers `keys` in every domain's command group, beside
   answer that still does not authenticate is an unreadable answer, treated as
   a `503` is below.
 - It prints each storefront's keys under the domain's label — balance, scope,
-  route and recent usage — and `--json` emits D4's model per storefront.
+  route and recent usage — and `--json` emits D4's model per storefront and
+  principal, each entry naming its `buyer_principal`.
 - When a storefront answers `503`, or its answer cannot be authenticated, it
   prints that storefront's keys from the buyer's own `credentials_delivered`
   events — key id, delivered address, and balance at delivery — marked as the
@@ -352,11 +356,16 @@ reconciles a storefront ledger with `market-composition`'s "never a balance".
 That change's proposal is corrected to say so: this change reads the
 authority's balance, not a storefront ledger.
 
-### D10 — Every interface change is additive
+### D10 — Every wire change is additive; the gate libraries' result type is not
 
 Against `marketplace-v0.4.0`: a new authority read, a new storefront route, an
 optional field in the gate's `402` body, and a new buyer command; no stored
-form changes and no migration runs. A reader of the earlier `402` body that
+form changes and no migration runs. The gate libraries' public
+`ConsumeResult.balance` becomes optional (14 F3) — an incompatible change to
+the library type a caller reads in the Python gate, and a `TokensApi`
+implementor builds in its TypeScript and Rust ports, carried by the minor bump
+each takes before 1.0 (`arkhai-api-gate`, `@arkhai/apicredits-middleware` and
+`arkhai-apicredits-middleware`). A reader of the earlier `402` body that
 ignores an unknown field reads it unchanged. A storefront of this change
 meeting an authority without the read answers `502 key_authority_refused`
 with the authority's refusal, and nothing that worked before changes. No

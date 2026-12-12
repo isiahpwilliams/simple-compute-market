@@ -80,18 +80,15 @@ async def test_a_buyer_and_the_gated_application_are_refused_the_owner_read(serv
     ids=["non-canonical", "unknown-scheme"],
 )
 async def test_an_owner_not_written_as_a_principal_is_refused_400(service: Service, owner: str) -> None:
-    """Rejection path: the typed client writes only a canonical principal. The
-    same request naming the canonical owner is admitted, so the refusal is the
-    owner's."""
+    """Rejection path: the typed client writes only a canonical principal, so
+    this request is built by hand and asserted on its status. The typed
+    client's tests above read a canonical owner, and the authority's route
+    service unit tests name the refusal."""
+    refused = await send_signed(
+        service.app, method="GET", path=f"/api/v1/owners/{quote(owner, safe='')}/keys",
+        operation="owner_keys_list", resource=owner, signer=STOREFRONT_SIGNER, role="seller",
+        request_id=f"raw-{owner}",
+    )
 
-    async def read(named: str):
-        return await send_signed(
-            service.app, method="GET", path=f"/api/v1/owners/{quote(named, safe='')}/keys",
-            operation="owner_keys_list", resource=named, signer=STOREFRONT_SIGNER, role="seller",
-            request_id=f"raw-{named}",
-        )
-
-    refused, admitted = await read(owner), await read(f"eip191:{BUYER}")
-
-    assert (refused.status, admitted.status) == (400, 200)
+    assert refused.status == 400
     assert refused.signed

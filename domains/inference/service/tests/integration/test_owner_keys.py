@@ -105,16 +105,14 @@ async def test_a_buyer_and_the_gateway_are_refused_the_owner_read(app, signer, r
     ids=["non-canonical", "unknown-scheme"],
 )
 async def test_an_owner_not_written_as_a_principal_is_refused_400(app, owner: str) -> None:
-    """Rejection path: the typed client writes only a canonical principal. The
-    same request naming the canonical owner is admitted, so the refusal is the
-    owner's."""
+    """Rejection path: the typed client writes only a canonical principal, so
+    this request is built by hand and asserted on its status alone. The typed
+    client's tests above read a canonical owner, and the authority's route
+    service unit tests name the refusal."""
+    headers, _ = signed_request(
+        signer=STOREFRONT_SIGNER, role="seller", method="GET", operation="owner_keys_list", resource=owner
+    )
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE_URL) as raw:
+        response = await raw.get(f"/api/v1/owners/{quote(owner, safe='')}/keys", headers=headers)
 
-    async def read(named: str) -> int:
-        headers, _ = signed_request(
-            signer=STOREFRONT_SIGNER, role="seller", method="GET", operation="owner_keys_list", resource=named
-        )
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE_URL) as raw:
-            response = await raw.get(f"/api/v1/owners/{quote(named, safe='')}/keys", headers=headers)
-        return response.status_code
-
-    assert (await read(owner), await read(f"eip191:{OWNER.identifier}")) == (400, 200)
+    assert response.status_code == 400

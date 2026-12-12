@@ -174,6 +174,16 @@ Touches `domains/api/contracts` (`operations.py`, `routes.py`, `models.py`),
   typed client writes only a canonical owner, so the authority's `400` can
   reach a storefront only from a corrupt principal, and is a refusal like
   any other (`502 key_authority_refused`).
+- **Round 1's triage (14 F4).** Both services' `400` tests for an owner not
+  written as a principal no longer send the canonical owner by raw request as
+  a control. That control was a raw happy-path call, which
+  `integration-tests.md`, "No raw calls: the typed client is the contract",
+  does not admit. The typed-client tests in the same files read a canonical
+  owner, and the authority's route-service unit tests name the refusal.
+  Application integration: `domains/apicredits/service` and
+  `domains/inference/service` `tests/integration/test_owner_keys.py`, 7
+  passed each. Section 3's note on round 1's triage records the shared
+  checks.
 
 ## 2. The buyer key route on both storefronts
 
@@ -667,6 +677,67 @@ the keys read and its rendering), and the run-log readers it reuses
   here. A buyer reads balances with `market <domain> keys`, and
   `strengthen-inference-end-to-end` can drive it, or its typed call
   `read_storefront_keys`.
+- **Round 1's triage (14 F1).** The reading of D8 left above is settled the
+  other way. `keys` reads each storefront once per buyer principal its
+  delivery runs record, each read signed as that principal's latest
+  delivery run. D8 and the delta requirement are amended to match, and the
+  delta gains a scenario for two profiles at one storefront. This replaces
+  3.2's "per storefront URL" and the note above that grouped runs by URL
+  and showed one identity's keys.
+  - `recorded_storefronts` groups by (URL, `principal_text` of
+    `run_started.buyer_principal`). A run that records no principal forms
+    its own group.
+  - `RecordedStorefront.principal` names the principal.
+  - The text panel's title ends "as <principal>".
+  - Each `--json` entry carries `buyer_principal`.
+  - `--seller-url` keeps every principal recorded at that storefront.
+  - The buyer's record shown on a fallback holds only the read principal's
+    keys, as before.
+
+  Unit tests (`domains/api/buying/tests/unit/test_keys.py`):
+  - two profiles' runs at one storefront give one entry per principal, each
+    holding its own keys;
+  - through the command, a storefront double answers each verified signing
+    principal its own keys; both principals sign a read; each JSON entry
+    names its principal with that principal's keys; the text names both.
+
+  Both tests failed at `c530289db` with
+  `change-workflow run test-before --at c530289db` (2 failed, 22 passed).
+
+  Checks for round 1's fixes:
+
+  | Suite | Level | Result |
+  |---|---|---|
+  | `domains/api/buying`, whole suite | unit | 94 passed |
+  | `make -C domains/inference test-buyer` | unit | 23 passed |
+  | `make -C domains/apicredits test-buyer` | unit | 74 passed |
+  | both services' `test_owner_keys.py` | application integration | 7 passed each |
+
+  `change-workflow run pre-commit` failed as it did in sections 1–4. Its
+  closing line was "failed, exit 1: the skills check (exit 1); the
+  change-names check (exit 1)":
+  - `make validate-local` passed `check-packaging`, but its `make test`
+    stopped at the bare-metal iac `/proc` tests on this macOS host;
+  - the skills check reported `.codex/skills/engineering-guidance-intake`'s
+    missing link;
+  - the change-names check reported only `ARCHITECTURE.toml`'s exception
+    rows (5.1);
+  - every check of the change passed, the version bumps included. The
+    relock changed no lock.
+
+  The fresh-context check of the fixes found no defect. Its nits are taken:
+  - two docstrings rewrapped;
+  - D10 says the Python gate has no `TokensApi`, and names the crate;
+  - D8's `--json` names `buyer_principal`;
+  - "alone" dropped from one test docstring that also asserts the answer is
+    signed;
+  - this note.
+
+  Left as the check reported them, untested and outside the
+  specification:
+  - `--seller-url` with two principals at one storefront;
+  - a run with no principal beside one with a principal at one URL;
+  - the order of entries.
 
 ## 4. A refusal's balance in every gate
 
@@ -957,7 +1028,11 @@ edit returns the change to implementation.
         (D6); in "Current limits", the relayed account, citing the unowned
         gap for the signed pass-through in `openspec/changes/README.md`
         (D1), and a buyer without a run log having no record during an
-        outage (D2).
+        outage (D2); and in "A buyer's key reads", that `OwnerKeysResponse`
+        refuses an unknown field at the storefront and at the buyer's
+        command, so a field added to it reaches a storefront with or before
+        its authority, and a buyer's command older than the field shows its
+        own record, marked not current, until it is upgraded (14 F2).
       - `domains/api/gate-ports/conformance/README.md`, "What a step
         asserts", and `docs/guidance/repository/contract-conformance.md`,
         "Cross-language contract conformance" — `expect.balance` (D6).

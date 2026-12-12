@@ -27,6 +27,7 @@ from market_core import SettlementStageTable
 from market_identity import (
     Ed25519Signer,
     TrustedIdentitySet,
+    principal_text,
     sign_market_response,
     stated_request_binding,
     verify_market_request,
@@ -231,20 +232,31 @@ def test_the_run_whose_delivery_was_recorded_last_gives_a_storefronts_principals
     }
 
 
-def test_a_storefronts_record_holds_only_the_keys_of_the_identity_it_is_read_as():
-    mine = _negotiate_run(URL_A, SELLER_A, _delivered("ak_mine", 40, 30))
-    another_profile = _negotiate_run(URL_A, SELLER_A, _delivered("ak_other", 40, 10))
-    for event in mine:
-        event["buyer_principal"] = BUYER.identity.model_dump(mode="json")
-    for event in another_profile:
-        event["buyer_principal"] = STRANGER.identity.model_dump(mode="json")
+def _as(principal: Ed25519Signer, events: list[dict]) -> list[dict]:
+    for event in events:
+        if event["event"] == "run_started":
+            event["buyer_principal"] = principal.identity.model_dump(mode="json")
+    return events
 
-    (storefront,) = keys.recorded_storefronts(
-        [("mine", mine), ("another-profile", another_profile)], command_path="market example"
+
+def _two_profiles_at_one_storefront() -> list[tuple[str, list[dict]]]:
+    return [
+        ("mine", _as(BUYER, _negotiate_run(URL_A, SELLER_A, _delivered("ak_mine", 40, 30)))),
+        ("another-profile", _as(STRANGER, _negotiate_run(URL_A, SELLER_A, _delivered("ak_other", 7, 10)))),
+    ]
+
+
+def test_a_storefront_is_read_once_for_each_principal_its_runs_were_recorded_under():
+    storefronts = keys.recorded_storefronts(_two_profiles_at_one_storefront(), command_path="market example")
+
+    assert sorted(
+        (s.seller_url, s.principal, s.run_id, tuple(k.key_id for k in s.keys)) for s in storefronts
+    ) == sorted(
+        [
+            (URL_A, principal_text(BUYER.identity), "mine", ("ak_mine",)),
+            (URL_A, principal_text(STRANGER.identity), "another-profile", ("ak_other",)),
+        ]
     )
-
-    assert storefront.run_id == "mine"
-    assert [k.key_id for k in storefront.keys] == ["ak_mine"]
 
 
 def test_a_key_shown_once_because_the_store_refused_it_still_names_its_storefront():
@@ -293,10 +305,10 @@ def run_keys(monkeypatch, tmp_path):
     group = command_group(BuyerSettlementComposition(CONTRIBUTIONS, SettlementStageTable({})))
     refreshes: list[str] = []
 
-    def invoke(runs, storefronts, *args: str, refreshed: Any = None):
+    def invoke(runs, storefronts, *args: str, refreshed: Any = None, signers: Mapping[str, Any] | None = None):
         if runs is not None:
             monkeypatch.setattr(keys, "delivery_runs", lambda: runs)
-        monkeypatch.setattr(keys, "run_signer", lambda run_id: BUYER)
+        monkeypatch.setattr(keys, "run_signer", lambda run_id: (signers or {}).get(run_id, BUYER))
         transport = storefronts if isinstance(storefronts, httpx.MockTransport) else _transport(storefronts)
         monkeypatch.setattr(keys, "storefront_transport", lambda: transport)
 
@@ -354,6 +366,51 @@ def test_seller_url_narrows_to_one_recorded_storefront_and_refuses_one_no_run_re
     assert storefronts[URL_B].requests == []
     assert unknown.exit_code == 1
     assert "never-bought" in unknown.output
+
+
+class StorefrontPerPrincipal(Storefront):
+    """A storefront answering each buyer principal its own keys."""
+
+    def __init__(self, signer: Ed25519Signer, bodies: Mapping[str, Any]) -> None:
+        super().__init__(signer)
+        self.bodies = bodies
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        verified = verify_market_request(
+            method=request.method, headers=request.headers, body=request.content, query=""
+        )
+        assert verified.request is not None, verified.code
+        self.body = self.bodies[principal_text(verified.request.principal)]
+        return super().__call__(request)
+
+
+def test_keys_held_under_two_profiles_at_one_storefront_are_each_read_as_their_own_principal(run_keys):
+    mine, other = principal_text(BUYER.identity), principal_text(STRANGER.identity)
+    storefront = StorefrontPerPrincipal(
+        SELLER_A, {mine: _owner_keys("ak_mine", 37), other: _owner_keys("ak_other", 5)}
+    )
+    signers = {"mine": BUYER, "another-profile": STRANGER}
+
+    emitted = run_keys(_two_profiles_at_one_storefront(), {URL_A: storefront}, "--json", signers=signers)
+    shown = run_keys(_two_profiles_at_one_storefront(), {URL_A: storefront}, signers=signers)
+
+    assert emitted.exit_code == 0, emitted.output
+    assert sorted(
+        json.loads(emitted.output)["storefronts"], key=lambda entry: entry["buyer_principal"]
+    ) == sorted(
+        [
+            {"seller_url": URL_A, "buyer_principal": mine, **_owner_keys("ak_mine", 37)},
+            {"seller_url": URL_A, "buyer_principal": other, **_owner_keys("ak_other", 5)},
+        ],
+        key=lambda entry: entry["buyer_principal"],
+    )
+    assert {request.principal for _method, _path, request in storefront.requests} == {
+        BUYER.identity,
+        STRANGER.identity,
+    }
+    assert shown.exit_code == 0, shown.output
+    for text in (f"as {mine}", f"as {other}", "ak_mine", "ak_other"):
+        assert text in shown.output
 
 
 def test_an_unavailable_key_authority_falls_back_to_the_buyers_record_and_exits_non_zero(run_keys):

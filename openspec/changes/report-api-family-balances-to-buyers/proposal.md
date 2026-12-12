@@ -68,8 +68,10 @@ requests until one is refused; the buyer route this change adds is what
 - Wire: one new `seller`-role authority route; one new buyer-signed storefront
   route; an optional `balance` in the gate's `402` body. Database: none.
 - Dependencies: `arkhai-api-buying` depends on `arkhai-api-contracts`.
-- Compatibility: read against `marketplace-v0.4.0`; every change is additive
-  and no path is owed (design D10).
+- Compatibility: read against `marketplace-v0.4.0`; every wire change is
+  additive and no path is owed; the gate libraries' public
+  `ConsumeResult.balance` becomes optional, an incompatible library change
+  carried by their minor version bumps (design D10).
 
 ## Permanent documentation impact
 
@@ -110,8 +112,8 @@ requests until one is refused; the buyer route this change adds is what
   companion's "A buyer's key reads".
 - D9: no permanent destination — the specification states the route's
   current source, which D1 and D2 promote.
-- D10: no permanent destination — compatibility of an additive change, held
-  by the version bumps.
+- D10: no permanent destination — compatibility of an additive wire change
+  and of the gate libraries' changed result type, held by the version bumps.
 
 ## Status
 

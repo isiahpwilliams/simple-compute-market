@@ -1,11 +1,11 @@
 """`market <command> keys` — the buyer's keys at every storefront it bought from.
 
-Each storefront the buyer's delivery runs for the domain record is asked once,
-through its buyer key route, for the keys the domain's authority holds for the
-buyer: each key's balance, scope, route and recent usage as the authority
-records them now. A storefront the buyer has no delivery run for is never
-asked: the buyer holds no principals to trust its answer with, and no key
-there.
+Each storefront the buyer's delivery runs for the domain record is asked once
+for each buyer principal those runs were recorded under, through its buyer key
+route, for the keys the domain's authority holds for that principal: each key's
+balance, scope, route and recent usage as the authority records them now. A
+storefront the buyer has no delivery run for is never asked: the buyer holds no
+principals to trust its answer with, and no key there.
 
 An answer is verified offline against the storefront principals the run
 records. One that does not authenticate is read once more after the run's
@@ -35,7 +35,7 @@ from arkhai_api_contracts.models import OwnerKeysResponse
 from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
 from core_buyer.deal_helpers import load_deal_context
 from core_buyer.run_log import RunLogError, assert_migration_resolved, read_run, runs_dir
-from market_identity import Signer, TrustedIdentitySet
+from market_identity import Identity, Signer, TrustedIdentitySet, principal_text
 from pydantic import ValidationError
 from rich.console import Console, Group
 from rich.markup import escape
@@ -102,15 +102,18 @@ class RecordedKey:
 
 @dataclass(frozen=True)
 class RecordedStorefront:
-    """A storefront the buyer bought from, and what its runs record of it.
+    """A storefront the buyer bought from under one principal, and what those runs record of it.
 
-    ``run_id`` is the run whose delivery was recorded last, which gives the
+    ``principal`` is the buyer principal the runs were recorded under, as the
+    profile writes it, or ``None`` for runs that record none. ``run_id`` is
+    that principal's run whose delivery was recorded last, which gives the
     principals its answer is verified against and the identity it is read as;
-    ``keys`` are the deliveries recorded under that identity, the keys the
+    ``keys`` are the deliveries recorded under that principal, the keys the
     read answers for.
     """
 
     seller_url: str
+    principal: str | None
     run_id: str
     publishers: TrustedIdentitySet
     keys: tuple[RecordedKey, ...]
@@ -181,7 +184,7 @@ class _DeliveryRun:
     run_id: str
     seller_url: str
     publishers: TrustedIdentitySet
-    principal: Any
+    principal: str | None
     delivered_at: datetime
     deliveries: tuple[Mapping[str, Any], ...]
 
@@ -196,11 +199,12 @@ def _delivery_run(
     seller_url, publishers = run_storefront(events)
     if not deliveries or seller_url is None or publishers is None:
         return None
+    principal = started.get("buyer_principal")
     return _DeliveryRun(
         run_id=run_id,
         seller_url=seller_url,
         publishers=publishers,
-        principal=started.get("buyer_principal"),
+        principal=None if principal is None else principal_text(Identity.model_validate(principal)),
         delivered_at=max(_instant(e) for e in deliveries),
         deliveries=deliveries,
     )
@@ -209,13 +213,15 @@ def _delivery_run(
 def recorded_storefronts(
     runs: Iterable[tuple[str, Sequence[Mapping[str, Any]]]], *, command_path: str
 ) -> list[RecordedStorefront]:
-    """Every storefront the domain's delivery runs record, once per URL.
+    """Every storefront the domain's delivery runs record, once per URL and buyer principal.
 
     A delivery run is one ``command_path`` started that records a delivered key.
-    Where several name one storefront, the run whose delivery was recorded last
-    gives its principals and the identity it is read as. The keys recorded for
-    it are those that identity's runs delivered there, each at its last
-    delivery: the keys its read answers for.
+    Runs recorded under different buyer principals are read apart, each as its
+    own principal, so a key bought under any of the buyer's profiles is shown.
+    Where several runs of one principal name one storefront, the run whose
+    delivery was recorded last gives its principals and the identity it is read
+    as. The keys recorded for it are those that principal's runs delivered
+    there, each at its last delivery: the keys its read answers for.
     """
     delivery_runs = []
     for run_id, events in runs:
@@ -232,12 +238,14 @@ def recorded_storefronts(
             continue
         if run is not None:
             delivery_runs.append(run)
-    latest: dict[str, _DeliveryRun] = {}
+    latest: dict[tuple[str, str], _DeliveryRun] = {}
     for run in delivery_runs:
-        if run.seller_url not in latest or run.delivered_at >= latest[run.seller_url].delivered_at:
-            latest[run.seller_url] = run
+        # A run that records no principal sorts before every principal's text.
+        place = (run.seller_url, run.principal or "")
+        if place not in latest or run.delivered_at >= latest[place].delivered_at:
+            latest[place] = run
     storefronts = []
-    for url, chosen in sorted(latest.items()):
+    for (url, _principal), chosen in sorted(latest.items()):
         held: dict[str, tuple[datetime, RecordedKey]] = {}
         for run in delivery_runs:
             if run.seller_url != url or run.principal != chosen.principal:
@@ -249,6 +257,7 @@ def recorded_storefronts(
         storefronts.append(
             RecordedStorefront(
                 seller_url=url,
+                principal=chosen.principal,
                 run_id=chosen.run_id,
                 publishers=chosen.publishers,
                 keys=tuple(key for _at, key in held.values()),
@@ -473,7 +482,10 @@ def _recorded(storefront: RecordedStorefront, reason: str) -> Group:
 
 def render(console: Console, answers: Sequence[StorefrontKeys], *, label: str) -> None:
     for answer in answers:
-        title = escape(f"{label} keys — {answer.storefront.seller_url}")
+        reader = answer.storefront.principal
+        title = escape(
+            f"{label} keys — {answer.storefront.seller_url}" + (f" — as {reader}" if reader else "")
+        )
         if answer.read:
             assert answer.keys is not None
             console.print(Panel(_current(answer.keys), title=title, border_style="green"))
@@ -492,6 +504,8 @@ def as_json(answers: Sequence[StorefrontKeys]) -> dict[str, Any]:
     storefronts = []
     for answer in answers:
         entry: dict[str, Any] = {"seller_url": answer.storefront.seller_url}
+        if answer.storefront.principal is not None:
+            entry["buyer_principal"] = answer.storefront.principal
         if answer.read:
             assert answer.keys is not None
             entry.update(answer.keys.model_dump(mode="json"))
@@ -524,16 +538,19 @@ def register(group: typer.Typer, *, settlement: BuyerSettlementComposition) -> N
 
     def keys(
         seller_url: Optional[str] = typer.Option(
-            None, "--seller-url", help="Read only this storefront, one a delivery run records."
+            None,
+            "--seller-url",
+            help="Read only this storefront, one a delivery run records, as each principal recorded there.",
         ),
         as_json_output: bool = typer.Option(False, "--json", help="Emit each storefront's answer as JSON."),
     ) -> None:
         """Show each key's current balance, scope, route and recent usage.
 
-        Asks every storefront this domain's delivery runs record. A storefront
-        that cannot be read is shown from the buyer's own delivery records,
-        marked as not current, and the command exits non-zero unless every
-        storefront asked was read.
+        Asks every storefront this domain's delivery runs record, once for
+        each buyer principal they were recorded under. A storefront that
+        cannot be read is shown from the buyer's own delivery records, marked
+        as not current, and the command exits non-zero unless every storefront
+        asked was read.
         """
         try:
             runs = delivery_runs()

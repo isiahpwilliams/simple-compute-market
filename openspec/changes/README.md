@@ -638,6 +638,12 @@ No change owns this yet. It was found in `report-api-family-balances-to-buyers`'
 |---|---|
 | A buyer learns its api-family keys' balances from its storefront's account of the authority's answer, not from the authority, against `adversarial-design.md`'s "An authority speaks for its own records and nothing else": the storefront keeps no copy of the authority's signed answer and does not name the authority's principal. The storefront passing the authority's signed owner read through verbatim and naming the authority's principal to the buyer would give the buyer a record it could verify without the authority on the buyer-facing surface or a new admission role | `report-api-family-balances-to-buyers` design, D1; design review 06, F4 |
 
+No change owns this yet. It was found in `report-api-family-balances-to-buyers`' validation 15.
+
+| Item | Origin |
+|---|---|
+| `make run-e2e` dispatches the pipeline with `gh workflow run` on whichever repository `gh` resolves from the checkout (`scripts/ci_evidence.py`, `_dispatched`), not on the remote the guarded push sent the branch to, so a branch pushed only to another remote answers "No ref found" until `GH_REPO` names that remote's repository. Dispatching on the push's remote, or refusing with that remedy, would make the two agree | `report-api-family-balances-to-buyers` validation 15, "About the validation" |
+
 No change owns this yet. It was found in `compose-inference-domain-stack`'s first pipeline run.
 
 | Item | Origin |

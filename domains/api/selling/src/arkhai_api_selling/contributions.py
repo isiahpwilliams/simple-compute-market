@@ -148,6 +148,11 @@ class SellingContributions:
     publication_guards: tuple[PublicationGuard, ...] = ()
     acceptance_hook: AcceptanceHook | None = None
     public_result_extension: PublicResultExtension | None = None
+    # Set, the domain's projection pins the option the accepted Agreement
+    # selected, so a delivery whose evidence records none is refused before
+    # anything is issued; unset, such evidence issues, as a released
+    # storefront's stored evidence does.
+    pins_selected_option: bool = False
     refusal_noun: str = "credit"
     # Unset, the storefront derives no listing, and no listing is judged
     # against a route.

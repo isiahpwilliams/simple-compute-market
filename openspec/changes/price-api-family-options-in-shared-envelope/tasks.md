@@ -108,6 +108,11 @@ missing Codex link, as at planning. The relock also moves
 `tomlkit` 0.15.2 to 0.15.3 in `provisioning/compute/uv.lock`; it is the repository's
 `make lock` output, kept as the hook wrote it.
 
+From review 17's triage (17 F8): `UsageRate`'s docstring no longer says one value
+has one spelling; it says an exponent and a sign are refused as forms a float or a
+negative value takes, and that the text is hashed as stated, so `"7.5"` and `"7.50"`
+are one rate under two option IDs. The pattern is unchanged.
+
 ## 2. Kit: a publication clause carries usage rates to the option builders
 
 Delivers the clause's `usage` and its hashing by each mechanism's builder (D1, D6);
@@ -334,6 +339,24 @@ contract but the library reads it with `getattr`, so an escrow acceptance withou
 pre-commit's functional hook stops at `test-bare-metal-iac` on this macOS host and
 its skills check fails on the `engineering-guidance-intake` link, both as section 1
 records; every other check passed.
+
+From review 17's triage (17 F2): `Delivery.settlement_option` stays optional, which
+settles the open note above. `marketplace-v0.4.0`'s API-credits storefront stored its
+evidence under `api_credits.settlement-evidence.v1`, schema version 1, with no
+option, and today's storefront adopts that table, so requiring the field would refuse
+released evidence. Reading that form is permanent current behaviour, not a
+compatibility path owing a retirement row: the evidence is retained and read for its
+purchase's life (status, re-drive), so no retiring release can be named (D14).
+Instead `SellingContributions` gains `pins_selected_option`
+(default unset), and `delivery()` refuses evidence naming no option where it is set,
+before anything is issued. D14 and the api-family delta say so. Tests:
+- Unit (`tests/unit/test_issuance.py`): a bundle with the flag set refuses evidence
+  without an option at `delivery` and `prepare_issuance_request`. It fails at
+  `9333b157a`, where the field does not exist.
+- Unit (`domains/apicredits/storefront/tests/unit/test_issuance_pins.py`): the
+  released shape, the delivery as marketplace-v0.4.0 wrote it, yields every
+  recorded issuance pin byte for byte. It passes at `9333b157a` too, as a
+  regression pin should.
 
 ## 3a. The API family's Alkahest packages buy an options-only listing through a view
 
@@ -591,6 +614,10 @@ pair case, and the notes above. The shared fixture stays in
 `domains/api/tests/fixtures/alkahest/`, where the plan places it, though only the
 sibling packages read it.
 
+From review 17's triage (17 F5): the seller still refuses a proposal pairing one
+option's escrow with another option's release condition at `accept` alone, before
+any Agreement. D6's sentence now says so, and no code changed.
+
 ## 4. The inference vocabulary: usage rates in each option, exact charges
 
 Delivers the inference contract without a rate card (D2, D4, D5, D7, D14); implements
@@ -702,6 +729,12 @@ the uint256 domain as D7 says, but until section 8 the issuance digest still
 refuses a charge beyond 2^53 − 1, so such a listing publishes and its issuance
 fails at the digest within round 1.
 
+From review 17's triage (17 F3): task 4.3's "Not delivered" is settled by amending
+the delta. The materialization carries the option the accepted Agreement selected,
+whose `option_id` binds its price. The scenario "Handoff carries a price other than
+the selected option's" names an option whose usage rates differ from those its ID
+was derived from, which is the case `test_domain_conformance.py` refuses.
+
 ## 5. The inference filter specification's version 3, and the buyer's bounds
 
 Delivers discovery through the option (D12); implements inference "Discovery under
@@ -781,6 +814,14 @@ inference stage rendering each option's usage rates would restore what the
 removed column showed, and is left for the round's review to place. The
 filter specification packaged in the registry image changes with no registry
 version bump, as earlier changes to it took none.
+
+From review 17's triage (17 F1): the family buying library's `listing show` adds a
+"Usage rates (<option>)" row per option stating usage rates, each value as the
+option states it and in its asset (`usage_rows`,
+`domains/api/buying/src/arkhai_api_buying/listing.py`). API credits' options state
+none, so its view is unchanged; the list view is unchanged. Unit
+(`domains/api/buying/tests/unit/test_listing.py`, 3 cases): it fails at `9333b157a`,
+where the helper does not exist.
 
 ## 6. The inference storefront: offers by clause, no escrow, the selected option pinned
 
@@ -1037,6 +1078,26 @@ service directly, as the suite's issuance tests already do, rather than running
 a settlement for a public-result assertion the reprice case makes through the
 client.
 
+From review 17's triage:
+- 17 F2: the storefront's bundle sets `pins_selected_option`, so evidence naming no
+  option is refused before an issuance is requested. The inference delta's
+  projection requirement gains that refusal and the scenario "Settlement evidence
+  names no selected option". Application integration
+  (`tests/integration/test_issuance_request.py`): the case fails at `9333b157a`,
+  where the issuance proceeds.
+- 17 F4: the delta's scenario is restated at the guard as "Two options differ only
+  in release condition". `tests/unit/test_option_guard.py`'s
+  `test_options_a_proposal_tells_apart_publish` proves it, and buying apart is
+  api-family's.
+- 17 F6: `pyproject.toml` raises `arkhai-core` to `>=0.9.0` and
+  `arkhai-kit-settlement-runtime` to `>=0.10.0`, the first releases carrying
+  `usage`. `make lock PROJECTS="domains/inference/storefront"` changed only the two
+  specifiers. The fresh-context check found the inference buyer had the same
+  defect, and it was fixed outside the plan: `domains/inference/buyer/pyproject.toml`
+  raises `arkhai-api-buying` to `>=0.5.0` (the `negotiation_listing` hook and the
+  usage rows), `arkhai-api-buying-alkahest` to `>=0.3.0` (the view) and
+  `arkhai-core` to `>=0.9.0`, and its lock changed only those specifiers.
+
 ## 7. The inference gateway and the end-to-end deal
 
 Delivers the gateway's per-key charge and the lane's deal under the new price (D14,
@@ -1117,6 +1178,34 @@ are closeout's to edit, so that passage is left for closeout's promotion (15.9
 does not name it yet). The gateway's offering keeps no current terms, so a
 verification hook the API gateway runs receives none for inference (the default
 hook admits every verified key); a key's charge and terms are its grant's alone.
+
+Checks of review 17's triage fixes (sections 1, 3, 3a, 4, 5 and 6, whose notes
+above name them):
+- `make -C domains/api/selling test`: 385 passed (unit and library integration).
+- `make -C domains/api/buying test`: 77 passed (unit).
+- `make -C domains/inference/storefront test`: 131 passed (unit and application
+  integration).
+- `make -C domains/apicredits/storefront test`: 305 passed (unit and application
+  integration).
+- `make -C domains/inference/buyer test`: 29 passed (unit).
+
+`change-workflow run test-before` at `9333b157a`:
+- `test_issuance.py`'s refusal case fails (the field does not exist there).
+- `test_listing.py` fails at import.
+- `test_issuance_request.py`'s refusal case fails: the issuance proceeds.
+- `test_issuance_pins.py` passes, as the released-evidence regression pin should.
+
+`change-workflow run pre-commit` ended with the host's known failures only:
+`validate-local` stops at `test-bare-metal-iac` (its Linux `/proc` tests on this
+macOS host), and the skills check fails at the `engineering-guidance-intake` link.
+`openspec validate --strict` and `make check-repository` passed.
+
+The fresh-context check found three things:
+- The released-evidence reader stated no retirement. It is settled as permanent
+  current behaviour in D14 and section 3's note.
+- The inference buyer's floors were short. They were raised outside the plan
+  (section 6's note).
+- Task 15.9 named one destination twice. It was merged.
 
 ## 8. The family vocabulary: exact quantities and one canonical rule
 
@@ -1343,7 +1432,9 @@ edit returns the change to implementation.
         (the one-cent and second-asset limits removed; a finer asset for finer charges
         — D4).
       - `openspec/specs/api-family/architecture.md`: "The accepted listing and the
-        issuance projection" (the delivery's selected option — D14), "Service roots and
+        issuance projection" (the delivery's selected option, optional for a released
+        storefront's evidence and refused when missing under `pins_selected_option` —
+        D14, 17 F2), "Service roots and
         the capacity profile" (exact `TEXT` storage, the one-step rebuild's contract,
         credits as a quota dimension — D3, D10), "Mechanism stages" (an options-only listing bought
         through the Alkahest packages' view, its gate, the two `negotiation_listing`
@@ -1352,6 +1443,13 @@ edit returns the change to implementation.
         one canonical rule — D8, D9, D11) and "The gateway" (per-key charge — D14).
       - `openspec/specs/settlement-configuration/configuration.md`, "Settlement
         consumer configuration and cutover": a publication clause's `usage` (D6).
+      - `openspec/specs/cli-query-language/architecture.md`, "Publication uses the
+        same clause carrier": a clause's `usage.<per>=<value>` term (D6; 17 F7).
+      - `openspec/specs/api-family/architecture.md`, "Negotiation, publication, and
+        lifecycle" › "Escrow handling": the drop of the escrow wires a clause compiles,
+        and their demands, under `escrow_mechanism=None` (D6; 17 F7).
+      - `openspec/specs/inference/architecture.md`, "Verification seams": the gateway's
+        hook receives the key's accepted terms and no current rate card (D14; 17 F7).
       - `docs/operator-handbook.md`, a new "The authority's exact-amount migration"
         under "Upgrading an API-credit pair to routes": the upgrade rebuilds the
         authority's amount columns and takes the backup the migrations require (D10).

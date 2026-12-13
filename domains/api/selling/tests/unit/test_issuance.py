@@ -158,11 +158,20 @@ def test_the_delivery_carries_the_option_the_agreement_selected():
 
 
 def test_stored_evidence_without_the_selected_option_still_issues():
-    # ``_evidence`` is the delivery as evidence recorded before it carried the option.
+    # ``_evidence`` is the delivery as a released storefront stored it, with no option.
     assert "settlement_option" not in _evidence().evidence["delivery"]
     recorded = delivery(EXAMPLE, _evidence())
     assert recorded.settlement_option is None
     assert prepare_issuance_request(EXAMPLE, evidence=_evidence()).quantity == 3
+
+
+def test_a_bundle_pinning_the_selected_option_refuses_evidence_without_one():
+    pinning = replace(EXAMPLE, pins_selected_option=True)
+
+    with pytest.raises(ValueError, match="names no selected settlement option"):
+        delivery(pinning, _evidence())
+    with pytest.raises(ValueError, match="names no selected settlement option"):
+        prepare_issuance_request(pinning, evidence=_evidence())
 
 
 def test_the_projection_reads_the_selected_option_beside_the_listing():

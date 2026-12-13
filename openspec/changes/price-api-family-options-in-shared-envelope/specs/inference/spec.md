@@ -146,13 +146,13 @@ condition. Options that differ only in release condition MUST publish.
   in chain, escrow contract, literal fields and release condition
 - **THEN** publication is refused naming both options
 
-#### Scenario: One clause offers two release models
+#### Scenario: Two options differ only in release condition
 
-- **WHEN** the storefront offers two Alkahest release models and an offer states
-  one Alkahest settlement clause, so its options share one escrow and differ only
-  in release condition
-- **THEN** the listing publishes, and a buyer proposing that escrow under either
-  release condition buys that release condition's option
+- **WHEN** the storefront's publication guard is given two Alkahest options on
+  one chain, escrow contract and literal fields, differing only in release
+  condition
+- **THEN** the listing publishes, and buying either apart is api-family's "An
+  inference option is bought through its escrow"
 
 #### Scenario: Listing offers an accepted escrow
 
@@ -345,7 +345,9 @@ their digest, and its request charge with that option's request rate, and MUST
 NOT name an address, so a grant is bound
 to the model name the gateway admits and to the price and attestation the
 buyer accepted. The connection payload's base URL is the address the inference
-authority resolves from the route at issuance.
+authority resolves from the route at issuance. The storefront MUST refuse
+settlement evidence that names no selected option before anything is issued, so
+no inference key pins no charge.
 
 #### Scenario: Two listings of one model are purchased
 
@@ -360,6 +362,13 @@ authority resolves from the route at issuance.
   request rate is 1 and the other one whose request rate is 3
 - **THEN** the projection, given the option each Agreement selected, pins each
   grant to its own option's price and request rate
+
+#### Scenario: Settlement evidence names no selected option
+
+- **WHEN** the storefront fulfils from settlement evidence whose delivery names
+  no selected option
+- **THEN** it refuses the evidence, and no issuance is requested of the
+  authority
 
 ### Requirement: The delivery's public result carries the accepted card
 
@@ -501,8 +510,9 @@ zero. Each value MUST be non-negative decimal text without an exponent, in base
 units of the option's `price.asset`, and MAY carry a fraction of a base unit; the
 codec MUST refuse a negative, exponent, binary floating-point or non-numeric
 value. A materialization, the record of what a grant was issued under, MUST
-carry the accepted listing and the selected option, and that option MUST be one
-of the listing's, its price unchanged.
+carry the accepted listing and the selected option, the option the accepted
+Agreement selected, whose identity binds its price: its codec MUST refuse an
+option whose price is not the one its `option_id` was derived from.
 
 #### Scenario: A USD price below a cent per million tokens
 
@@ -524,8 +534,8 @@ of the listing's, its price unchanged.
 
 #### Scenario: Handoff carries a price other than the selected option's
 
-- **WHEN** a materialization carries the accepted listing and a price with
-  higher usage rates than the selected option's
+- **WHEN** a materialization carries the accepted listing and the selected
+  option with higher usage rates than its `option_id` was derived from
 - **THEN** the materialization codec refuses it, so no record of a grant shows a
   price the buyer did not accept
 

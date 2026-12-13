@@ -256,9 +256,15 @@ through a view, and nothing else about it changes:
   delivery's `settlement_option` (D14) therefore carries the option's price and
   usage rates.
 
-  A proposal that matches no option never reaches acceptance: `escrow_shape_guard`
-  and the kit's authorization refuse it. One that matches more than one option is
-  refused `escrow_option_ambiguous` before anything is recorded. With accepted
+  A proposal on no option's chain, escrow contract or literal fields, or under a
+  release condition no option advertises, never reaches acceptance:
+  `escrow_shape_guard` and the kit's authorization refuse it. One pairing an
+  option's escrow with another option's release condition passes both, since the
+  view lists every option's escrow and every option's demand, and is refused
+  `escrow_not_in_accepted_set` at acceptance, before any Agreement is recorded;
+  only a buyer proposing outside the family buyer's entries sends it. One that
+  matches more than one option is refused `escrow_option_ambiguous` before
+  anything is recorded. (17 F5) With accepted
   escrows, the synthesized option is recorded as today.
 - **Options one proposal cannot tell apart.** Two kinds of pair cannot both be
   bought:
@@ -513,8 +519,17 @@ listing with accepted escrows, the Agreement's option stays the one the escrow
 path synthesizes, as today, and API credits' Agreement is byte-identical to its
 form before this change. The settlement evidence every family purchase stores
 gains the selected option, `settlement_option` in its `delivery` payload, API
-credits' included, under the same schema version 1; it is owed nothing, since the
-family selling library is absent from `marketplace-v0.4.0`. (09 F3) The inference gateway no longer reads a charge or
+credits' included, under the same schema version 1. (09 F3) The field stays
+optional in the family's `Delivery`: `marketplace-v0.4.0`'s API-credits storefront
+stored its evidence under that kind and version with no option, the storefront
+adopts that table, and such evidence still issues, API credits' projection
+pinning nothing. This is the system's permanent reading of that form, not a
+compatibility path with a retirement: settlement evidence is retained and read for
+its purchase's life, by the status projection and a re-driven delivery, so no
+release can be named after which none is read. A domain whose projection pins the option sets the family
+bundle's `pins_selected_option`, and its delivery refuses evidence naming none
+before anything is issued; inference sets it, inference evidence never having
+been released. (17 F2) The inference gateway no longer reads a charge or
 terms from one option: each inference key is charged the request charge its grant
 pins, which every inference issuance pins, so the offering's default charge is
 zero, as the gateway service's unlisted path already sets it, and its

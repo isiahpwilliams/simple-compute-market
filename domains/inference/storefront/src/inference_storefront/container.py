@@ -82,6 +82,7 @@ SELLING_CONTRIBUTIONS = SellingContributions(
     issuance_projection=issuance_projection,
     consumption_rule=ConsumptionRule.FIXED_PER_REQUEST,
     public_result_extension=public_result_extension,
+    pins_selected_option=True,
     refusal_noun="inference",
     route_publication=RoutePublication(
         view_kind=INFERENCE_ROUTE_KIND,

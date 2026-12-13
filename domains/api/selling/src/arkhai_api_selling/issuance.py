@@ -99,8 +99,9 @@ class Delivery(BaseModel):
 
     ``settlement_option`` is the option the accepted Agreement selected, which
     the issuance projection reads beside the listing resource. It is optional
-    because evidence recorded before deliveries carried it has none, and such
-    evidence still issues.
+    because a released storefront's stored evidence records none, and such
+    evidence still issues; a domain whose projection pins the option
+    (``SellingContributions.pins_selected_option``) refuses evidence without it.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -133,6 +134,11 @@ def delivery(
     if not isinstance(payload.get("source"), Mapping):
         raise ValueError("credit settlement evidence requires authoritative source state")
     accepted = Delivery.model_validate(payload.get("delivery"))
+    if contributions.pins_selected_option and accepted.settlement_option is None:
+        raise ValueError(
+            "credit settlement evidence names no selected settlement option, "
+            "whose price the issuance pins"
+        )
     KeyDisposition.model_validate({"mode": accepted.key_mode, "key_id": accepted.key_id})
     try:
         issuance_subject(

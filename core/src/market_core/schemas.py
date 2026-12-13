@@ -549,10 +549,11 @@ class UsageRate(BaseModel):
     the option says which units it requires. ``value`` is in base units of the
     price's asset and may carry a fraction, so it stays the exact decimal text
     the seller stated: the option ID hashes that text, and a reader parses it
-    exactly. Only canonical non-negative decimal text is admitted: a JSON
-    number may have been read through a binary float before it arrives, and an
-    exponent or a sign gives one value a second spelling and so a second
-    option ID. No mechanism fills an obligation field from a usage rate.
+    exactly. Only non-negative decimal text without an exponent is admitted: a
+    JSON number may have been read through a binary float before it arrives,
+    and an exponent or a sign is a form a float or a negative value takes. The
+    text is hashed as stated, so ``"7.5"`` and ``"7.50"`` are one rate under
+    two option IDs. No mechanism fills an obligation field from a usage rate.
     """
 
     model_config = {"extra": "forbid"}

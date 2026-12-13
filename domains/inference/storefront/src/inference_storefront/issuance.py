@@ -26,7 +26,8 @@ def issuance_projection(
     option's price with the card's attestation, and the charge that option's
     request rate, so two buyers of one listing who selected different options
     are each charged their own. With no option, as publication reads the
-    subject's service and resource alone, nothing is pinned.
+    subject's service and resource alone, nothing is pinned; a delivery always
+    gives one, since this storefront's bundle refuses evidence naming none.
     """
     card = InferenceModelCard.model_validate(coerce_resource_dict(listing_resource))
     if settlement_option is None:

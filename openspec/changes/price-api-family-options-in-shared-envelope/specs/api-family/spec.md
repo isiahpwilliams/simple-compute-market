@@ -32,7 +32,10 @@ shape inherits these refusals unchanged.
 The family issuance subject MAY carry the accepted terms as canonical JSON,
 their digest, and a per-request charge, which the domain's projection reads
 from the accepted listing and the settlement option the accepted Agreement
-selected, both of which the delivery carries to it; the charge is an integer of at least one in the
+selected, both of which the delivery carries to it; a delivery from stored
+evidence that records no selected option, as a released storefront stored it,
+MUST still issue, except for a domain whose projection pins the option, which
+MUST refuse it before anything is issued; the charge is an integer of at least one in the
 uint256 domain, carried in canonical forms as "Quantities and balances are exact
 beyond 2^53" states. When present, the digest and charge MUST enter the issuance request
 digest and the signed evidence, the authority MUST verify the
@@ -48,6 +51,13 @@ are byte-identical to their form before the fields existed.
   digested and its key verified
 - **THEN** the digest, the evidence, and the verify response match the
   recorded pins byte for byte
+
+#### Scenario: A released storefront's stored evidence is delivered
+
+- **WHEN** an API-credits delivery reads settlement evidence stored by
+  `marketplace-v0.4.0`'s storefront, which records no selected option
+- **THEN** it issues, and its issuance request matches the recorded pins byte
+  for byte
 
 #### Scenario: The migrate command creates the terms table
 

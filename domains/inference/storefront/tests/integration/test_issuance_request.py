@@ -6,6 +6,7 @@ and the charge that option's request rate.
 
 from __future__ import annotations
 
+import pytest
 from arkhai_api.issuance import accepted_terms_digest, issuance_request_digest
 from arkhai_api_selling.migrations import migrate_storefront_database
 from arkhai_inference.label import INFERENCE_LABEL
@@ -42,3 +43,20 @@ async def test_the_request_pins_the_selected_option_under_the_inference_label(tm
     assert body["request_charge"] == 3
     request = IssuanceRequest.model_validate(body)
     assert body["request_digest"] == issuance_request_digest(INFERENCE_LABEL, request)
+
+
+async def test_evidence_naming_no_selected_option_issues_nothing(tmp_path):
+    # No key may be issued that pins no charge, which the gateway would charge nothing.
+    stored = evidence(bound_card(), escrow_option("3"))
+    del stored.evidence["delivery"]["settlement_option"]
+    authority = ScriptedAuthority()
+    migrate_storefront_database(CHAIN, tmp_path / "storefront.db")
+
+    with pytest.raises(ValueError, match="names no selected settlement option"):
+        await fulfill_inference_obligation(
+            evidence=stored,
+            db=storefront_sqlite_client(str(tmp_path / "storefront.db")),
+            credits_client=authority.client(),
+        )
+
+    assert authority.requests == []

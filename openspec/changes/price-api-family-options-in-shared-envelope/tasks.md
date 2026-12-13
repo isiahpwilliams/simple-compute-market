@@ -258,6 +258,33 @@ storefront's projection in
       projection must accept the second argument. End-to-end as planned; none ran
       here.
 
+- [ ] 3.4 (Added on the return from round 1, against the reviewed design, 09.)
+      The selling library's `EscrowAcceptance` protocol gains
+      `negotiation_listing(record)`, the listing its policies negotiate against.
+      `resolve_opening` and `resolve_continuation` give the negotiation runtime
+      that listing as `listing` and the stored record as `listing_record`. An
+      escrow acceptance that does not define the method negotiates against the
+      record (D6, "The seller"). The stored, hashed and accepted listing stays the
+      record. Verify with unit cases in
+      `domains/api/selling/tests/unit/test_negotiation_opening.py`:
+      - an escrow acceptance answering a different listing has its policies, the
+        reference amount and the round-zero normalization read that listing,
+        while the Agreement's `listing_hash` is the record's digest;
+      - an acceptance without the method negotiates against the record itself,
+        the same object.
+- [ ] 3.5 Rewrite `OfferSettlementTerms`' docstring
+      (`domains/api/selling/src/arkhai_api_selling/listings.py`). It still ends
+      "the seller's selection matches options alone, so a buyer loses no choice",
+      which round 1 proved false. The rewrite describes the drop under
+      `escrow_mechanism=None` and that the escrow path reads the options' escrows
+      through the escrow acceptance's `negotiation_listing` (D6, 09 F4).
+- [ ] 3.6 Verification point: `domains/api/selling` (unit and library
+      integration) and the `test-api*` targets of `domains/Makefile`.
+      `arkhai-api-selling` already took this change's bump (0.9.0). End-to-end:
+      `e2e_credits_deal` and `e2e_credits_payment_deal`, whose escrow acceptance
+      negotiates against the record as before; `e2e_inference_deal` once
+      sections 3a, 6 and 7 compose the view.
+
 Notes (section 3): reading evidence without `settlement_option` is for evidence a
 store recorded before the field existed; from this section every delivery is
 written with it. Whether that reading is a compatibility path owing a retirement
@@ -267,6 +294,118 @@ field is optional); left for the round's review and triage. The selling library'
 dropping of compiled escrows under `escrow_mechanism=None` is family-library
 behaviour that closeout's promotion (15.9) names no destination for in
 `openspec/specs/api-family/architecture.md` ("Escrow handling"); left for closeout.
+
+## 3a. The API family's Alkahest packages buy an options-only listing through a view
+
+Added on the return from round 1, against the reviewed design (09). Delivers an
+Alkahest escrow purchase of a listing that publishes options only, and the
+Agreement recording the matched option (D6, "Buying an options-only listing
+through an Alkahest escrow"; D14). Implements api-family "An Alkahest escrow buys
+an option of a listing that publishes no accepted escrow". Touches:
+- `domains/api/selling-alkahest/src/arkhai_api_selling_alkahest/`
+  (`negotiation.py`, and a new `listing_view.py`);
+- `domains/api/buying/src/arkhai_api_buying/` (`stages.py`, `buy.py`,
+  `settlement_composition.py`);
+- `domains/api/buying-alkahest/src/arkhai_api_buying_alkahest/` (`stage.py`, and
+  a new `listing_view.py`).
+
+`kit/alkahest` and `kit/policy` are unchanged.
+
+- [ ] 3a.1 Write the seller's view in a new `listing_view` module of
+      `arkhai_api_selling_alkahest` (D6, "The view"):
+      - it applies to a listing record carrying `alkahest.v1` options whose
+        `accepted_escrows` is absent or empty, as a list or as stored text;
+      - it returns a copy whose `accepted_escrows` are those options'
+        `settlement.accepted_escrow` entries in option order, and whose `demands`
+        are those entries' demands, deduplicated in order;
+      - any other listing is returned as the same object.
+
+      `AlkahestEscrowAcceptance` answers `negotiation_listing` with the view.
+      `offer` and `accept` pass the view of `acceptance.listing_record` to the
+      kit. Verify with unit cases in
+      `domains/api/selling-alkahest/tests/unit/test_negotiation.py`, over the
+      shared fixture
+      `domains/api/tests/fixtures/alkahest/options_only_listing.json` (the listing
+      and its expected view):
+      - the view equals the fixture's;
+      - a listing with accepted escrows is returned as itself;
+      - the plan built from a proposal for an option's escrow releases under that
+        option's demand.
+- [ ] 3a.2 On the view's path only, `accepted_escrow_artifacts` records as the
+      Agreement's settlement the listing option whose accepted escrow the
+      authorized proposal is (chain, escrow contract, literal fields, and a demand
+      equal to the authorized condition), and the selection names its
+      `option_id`. A proposal matching more than one option is refused
+      `escrow_option_ambiguous` before anything is recorded (D6, "The Agreement";
+      D14).
+
+      The package also names the unbuyable pairs of options that the inference
+      guard (6.2) refuses (D6, "Options one proposal cannot tell apart", 09 F2):
+      - two options on one chain and escrow contract whose literal fields differ;
+      - two options equal in chain, escrow contract, literal fields and demand.
+
+      Verify with unit cases in `test_negotiation.py`:
+      - "An inference option is bought through its escrow": the artifacts' option
+        is the listing's, with its usage rates;
+      - "A proposal matches two options";
+      - two options differing only in demand are matched apart;
+      - the pair helper names each unbuyable pair and passes release models on one
+        clause and one token on two chains;
+      - with accepted escrows, the synthesized option is recorded as before.
+- [ ] 3a.3 The buying library's `BuyerStage` protocol gains
+      `negotiation_listing(listing)`; a stage that does not define it reads the
+      listing itself. The settlement composition asks its escrow stage for that
+      listing. `select_settlement_for_matches` resolves the proposal against it
+      and keeps a copy of it, not of the raw match (D6, "The buyer", 09 F1).
+      Verify with unit cases in
+      `domains/api/buying/tests/unit/test_buy_selection.py`:
+      - "The buy command selects an options-only inference listing": the listing
+        is kept, its proposal resolves to the option's escrow, and the kept
+        listing carries the options' demands;
+      - a listing with accepted escrows selects and keeps as before.
+- [ ] 3a.4 Write the buyer's view in a new `listing_view` module of
+      `arkhai_api_buying_alkahest`.
+      `AlkahestBuyerStage` answers `negotiation_listing` with it and applies it in
+      the buy session's `propose`, in `proposal`, `listing_record` and
+      `listing_rows` (D6, "The buyer"). Verify:
+      - unit cases in `domains/api/buying-alkahest/tests/unit/test_buy_session.py`
+        and `test_listing_rows.py`, over the shared fixture of 3a.1, the view
+        equal to the fixture's and to the seller's;
+      - the library-integration case
+        `domains/api/buying-alkahest/tests/integration/test_resume.py`, "A buyer
+        resumes an options-only purchase": the recorded release conditions name
+        the option's demand, and the derived escrow equals the seller's plan.
+
+      The inference buyer's `VerifyingAlkahestStage`
+      (`domains/inference/buyer/src/arkhai_inference_buyer/verification.py`)
+      delegates to these unchanged. `domains/inference/buyer/tests/` passes.
+- [ ] 3a.5 Pin API credits' path (D6, D14; api-family "An API-credits purchase is
+      accepted through its escrow"; design.md, "Notes for planning"). Record from
+      the landing branch's code at this change's merge base:
+      - an API-credits Alkahest acceptance's Agreement bytes
+        (`agreement.model_dump_json(exclude_none=True)`, `listing_hash` included),
+        in a new fixture, `alkahest_agreement_pins.json`, under
+        `domains/apicredits/storefront/tests/fixtures/`;
+      - the buyer's release-conditions record for that listing, in the same file.
+
+      The application-integration case
+      `domains/apicredits/storefront/tests/integration/test_alkahest_agreement_pins.py`
+      drives the acceptance through the typed client with fixed identities and
+      timestamps and matches both byte for byte.
+- [ ] 3a.6 Verification point:
+      - `domains/api/selling-alkahest`, `domains/api/buying` and
+        `domains/api/buying-alkahest` (unit and library integration);
+      - `make -C domains/apicredits test` (application integration, 3a.5);
+      - `domains/inference/buyer/tests/`.
+
+      Bump `arkhai-api-selling-alkahest`, `arkhai-api-buying` and
+      `arkhai-api-buying-alkahest` once each. The inference storefront's
+      negotiation suite proves the view's path at application integration in
+      section 6, the first application to compose an options-only listing.
+
+      End-to-end: `e2e_credits_deal` and `e2e_credits_payment_deal` (the path
+      with accepted escrows, unchanged); `e2e_inference_deal` once sections 6
+      and 7 compose the view.
 
 ## 4. The inference vocabulary: usage rates in each option, exact charges
 
@@ -461,47 +600,84 @@ version bump, as earlier changes to it took none.
 
 ## 6. The inference storefront: offers by clause, no escrow, the selected option pinned
 
-Delivers the storefront's publication and issuance under the new vocabulary (D6, D7,
-D14); implements inference "Only request-priced options are publishable without
-metered consumption" (replacing the REMOVED "Only request-priced rate cards are
-publishable without metered consumption"), "The issuance projection
-names the served model and pins the accepted terms", "The delivery's public result
-carries the accepted card" and "Issuance identifiers are inference-labelled and
-agree across the boundary". Touches
-`domains/inference/storefront/src/inference_storefront/` (`container.py`,
-`model_card.py`, `rate_card_guard.py`, `issuance.py`, `materialization.py`) and its
-configurations `storefront.inference.toml` and `storefront.inference.lane.toml`.
+Replanned against the reviewed design (09) on the return from round 1. The work in
+progress `5c2bf2ba4` committed is kept and verified here; "Notes (section 6)"
+below records it. Delivers the storefront's publication, purchase and issuance
+under the new vocabulary (D6, D7, D14). Implements:
+- inference "Purchase is priced in settlement-asset base units" (the guard on
+  options that cannot both be bought);
+- inference "Only request-priced options are publishable without metered
+  consumption", replacing the REMOVED "Only request-priced rate cards are
+  publishable without metered consumption";
+- inference "The issuance projection names the served model and pins the
+  accepted terms";
+- inference "The delivery's public result carries the accepted card";
+- inference "Issuance identifiers are inference-labelled and agree across the
+  boundary";
+- api-family "An Alkahest escrow buys an option of a listing that publishes no
+  accepted escrow", at application integration.
 
-- [ ] 6.1 The container passes `escrow_mechanism=None` and no offer-escrow builder; an
-      offer states its settlement clauses, each with its `usage`, as D6's sketch, and
-      no `rate_card`, `token` or `chain`; the model card carries no rate card (D6).
-      Update both configurations to that form. Verify with
-      `domains/inference/storefront/tests/unit/test_contributions.py`,
-      `test_model_card.py` (unit) and the application-integration case
-      `tests/integration/test_publish_reconcile.py` ("A clause-compiled listing
-      publishes no escrow": the published listing has its option, with usage, and
-      no accepted escrow).
-- [ ] 6.2 Replace the rate-card guard with the request-priced option guard: refuse a
-      non-zero token or image rate, or a request rate that is not a whole number of
-      at least one, naming it; a whole request rate up to the uint256 domain
-      publishes (D7). Verify with `tests/unit/test_rate_card_guard.py` (renamed for
-      the option guard) and the application-integration case
-      `tests/integration/test_rate_card_refusal.py` ("A per-token rate is configured",
-      "A free or fractional request rate is configured").
-- [ ] 6.3 The projection fills the accepted terms from the selected option's price and
-      the listing's attestation, and the request charge from that option's request
-      rate; the public result's materialization carries the selected option (D14).
-      Regenerate the inference case of
+Touches `domains/inference/storefront/src/inference_storefront/` (`container.py`,
+`model_card.py`, `option_guard.py`, `issuance.py`, `materialization.py`), its
+configurations `storefront.inference.toml` and `storefront.inference.lane.toml`,
+and its test parties `tests/integration/deal_parties.py`.
+
+- [ ] 6.1 The container passes `escrow_mechanism=None` and no offer-escrow builder.
+      An offer states its settlement clauses, each with its `usage`, as D6's
+      sketch, and no `rate_card`, `token` or `chain`; the model card carries no
+      rate card (D6). Both configurations take that form; confirm the lane
+      token's decimals before keeping the offers' `rate` of one base unit. Verify:
+      - unit: `domains/inference/storefront/tests/unit/test_contributions.py` and
+        `test_model_card.py`;
+      - application integration: `tests/integration/test_publish_reconcile.py`,
+        "A clause-compiled listing publishes no escrow" (the published listing
+        has its option, with usage, and no accepted escrow).
+- [ ] 6.2 The request-priced option guard (`option_guard.py`) refuses, naming what
+      it refuses (D7; D6, 09 F2):
+      - a non-zero token or image rate;
+      - a request rate that is not a whole number of at least one;
+      - a listing with either unbuyable pair of Alkahest options, through 3a.2's
+        helper.
+
+      A whole request rate up to the uint256 domain publishes, as do release
+      models on one clause. Verify with:
+      - unit: `tests/unit/test_option_guard.py`;
+      - application integration: `tests/integration/test_option_guard_refusal.py`,
+        covering "A per-token rate is configured", "A free or fractional request
+        rate is configured", "Two Alkahest options share an escrow contract" and
+        "Two Alkahest options cannot be told apart".
+- [ ] 6.3 The deal parties (`tests/integration/deal_parties.py`) propose the
+      selected option's accepted escrow under its demand. The storefront's
+      negotiation and settlement suites pass against the published options-only
+      listing (D6). Prove at application integration, through the typed client:
+      - "An inference option is bought through its escrow" and "The stored
+        listing is the published record", in
+        `tests/integration/test_materialization_delivery.py`: the Agreement's
+        settlement is the listing's option with its usage rates, and its
+        `listing_hash` is the stored record's digest;
+      - "A proposal names an escrow no option offers": refused
+        `escrow_not_in_accepted_set`, nothing recorded;
+      - "One clause offers two release models": with two release models offered,
+        the listing publishes, and a buyer proposing either release condition
+        buys that condition's option.
+- [ ] 6.4 The projection fills the accepted terms from the selected option's price
+      and the listing's attestation, and the request charge from that option's
+      request rate; the public result's materialization carries the selected
+      option (D14). Regenerate the inference case of
       `domains/api/tests/fixtures/pins/issuance_pins.json` (inference was never
-      released); its API-credits cases stay byte-identical. Verify with
-      `tests/unit/test_issuance_projection.py`, `tests/unit/test_materialization.py`
-      (unit), and the application-integration cases
-      `tests/integration/test_materialization_delivery.py` ("Two options of one listing
-      are purchased") and `tests/integration/test_reprice_before_fulfillment.py`
-      ("The seller reprices between acceptance and fulfillment").
-- [ ] 6.4 Verification point: `make -C domains/inference/storefront test` (unit and
-      application integration) and `domains/api/tests/unit/test_issuance_pins.py`.
-      End-to-end: `e2e_inference_deal` (section 7 updates its assertions).
+      released); its API-credits cases stay byte-identical. Run the api-selling
+      suites against `DeliveryContext.settlement_option`. Verify with:
+      - unit: `tests/unit/test_issuance_projection.py` and
+        `tests/unit/test_materialization.py`;
+      - application integration:
+        `tests/integration/test_materialization_delivery.py` ("Two options of one
+        listing are purchased") and
+        `tests/integration/test_reprice_before_fulfillment.py` ("The seller
+        reprices between acceptance and fulfillment").
+- [ ] 6.5 Verification point: `make -C domains/inference/storefront test` (unit and
+      application integration), `domains/api/tests/unit/test_issuance_pins.py`, and
+      the `test-api*` targets of `domains/Makefile`. End-to-end:
+      `e2e_inference_deal` (section 7 updates its assertions).
 
 Notes (section 6): work in progress, no task checked; the section stops on a design
 defect and proposes a return to design.
@@ -592,9 +768,13 @@ and test-compatibility "Inference end-to-end deal path". Touches
       `tests/integration/test_gateway_against_authority.py` ("A listing's options
       charge different request rates": two keys bought through two options are each
       charged their own option's rate).
-- [ ] 7.2 Update `e2e_inference_deal` so the delivered materialization carries the
-      selected option's price, discovery uses the version-3 filters, and its charges
-      read the option's request rate. Verify by running the inference lane locally
+- [ ] 7.2 Update `e2e_inference_deal` so that:
+      - the buyer's `buy` selects the options-only listing and proposes its
+        option's escrow (api-family "The buy command selects an options-only
+        inference listing");
+      - the delivered materialization carries the selected option's price;
+      - discovery uses the version-3 filters;
+      - its charges read the option's request rate. Verify by running the inference lane locally
       as `docs/development/VALIDATION_RUNBOOK.md` runs a lane, or record that the
       pipeline evidence of validation stands for it.
 - [ ] 7.3 Verification point: the gateway suites of 7.1 and `make -C
@@ -788,12 +968,12 @@ edit returns the change to implementation.
       price-api-family-options-in-shared-envelope`, `change-workflow check
       task-references price-api-family-options-in-shared-envelope`, and `make
       check-comment-hygiene`.
-- [ ] 15.2 **Import placement.** Every import sections 1–14 and their review rounds
+- [ ] 15.2 **Import placement.** Every import sections 1–14 (3a included) and their review rounds
       added is module-level, or its note records why not.
 - [ ] 15.3 **Documentation compliance.** Re-check D1–D17 against the placement rules
       and the destinations 15.9 names; the deltas state current behaviour and record
       no decision history.
-- [ ] 15.4 **Narrative compression.** Shorten the notes of sections 1–14 and their
+- [ ] 15.4 **Narrative compression.** Shorten the notes of sections 1–14 (3a included) and their
       review rounds to what a later reader needs.
 - [ ] 15.5 **Roadmap currency.** In `docs/development/ROADMAP.md`'s Goal 10, remove
       this change's gap row and absorb its result into the current state (usage rates
@@ -829,7 +1009,10 @@ edit returns the change to implementation.
       - `openspec/specs/api-family/architecture.md`: "The accepted listing and the
         issuance projection" (the delivery's selected option — D14), "Service roots and
         the capacity profile" (exact `TEXT` storage, the one-step rebuild's contract,
-        credits as a quota dimension — D3, D10), "The gate" (exact readers and ports,
+        credits as a quota dimension — D3, D10), "Mechanism stages" (an options-only listing bought
+        through the Alkahest packages' view, its gate, the two `negotiation_listing`
+        hooks, the Agreement's matched option and the unbuyable pairs, with the
+        rejected alternatives — D6), "The gate" (exact readers and ports,
         one canonical rule — D8, D9, D11) and "The gateway" (per-key charge — D14).
       - `openspec/specs/settlement-configuration/configuration.md`, "Settlement
         consumer configuration and cutover": a publication clause's `usage` (D6).

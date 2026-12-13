@@ -16,7 +16,7 @@ Touches `domains/apicredits/service/src/apicredits_service/identity.py` and
 `main.py` (where the service decides between signed authentication and the admin-key
 gate), and `domains/apicredits/service/tests/`.
 
-- [ ] 1.1 Refuse to start, before the application serves and naming
+- [x] 1.1 Refuse to start, before the application serves and naming
       `trusted_principals`, when `site_signing_key_file` names a credential and no
       role of `trusted_principals` holds a principal; leave the case with neither
       half on the admin-key gate, as `main.py` falls back today, and the case with
@@ -24,19 +24,57 @@ gate), and `domains/apicredits/service/tests/`.
       service resolves its site identity at import or startup, so the migration
       command, which reads no credential, is unaffected. Unit test in
       `domains/apicredits/service/tests/unit/` over the three combinations.
-- [ ] 1.2 Application integration through the service's own start, beside
+      Done: `refuse_credential_without_principals` in `identity.py`, called at
+      import right after `site_identity` resolves, raising `SiteIdentityError`
+      naming `site_signing_key_file` and `trusted_principals`; `main.py` is
+      unchanged but for its fallback comment and warning, and `settings.toml`'s
+      comment states the refusal. `migrate.py` imports only `settings_source`, so
+      the migration command never reaches it. Unit:
+      `tests/unit/test_identity.py` (5 cases: credential with principals absent,
+      no roles, an empty role — refused; both — accepted, enabled; neither —
+      accepted, not enabled), passing.
+- [x] 1.2 Application integration through the service's own start, beside
       `test_the_service_refuses_to_start_on_a_setting_that_is_not_a_positive_integer`
       in `domains/apicredits/service/tests/integration/test_service_start.py`: a
       service configured with a credential and an empty `trusted_principals` exits
       naming `trusted_principals` and serves no route; with both halves it starts
       and answers a signed request; with neither it starts behind the admin-key
       gate. Each `api-credits` delta scenario is one case.
+      Done, application integration in `test_service_start.py`: the refusal as
+      a process of its own importing `apicredits_service.main` with a role
+      naming no principal, exiting non-zero with `SiteIdentityError` naming
+      `trusted_principals` — the import raises as the identity resolves, before
+      the application object is built, so "serves no route" holds by
+      construction rather than by a request the test makes; both halves over the
+      `service` fixture, a seller's signed `list_keys` verified by the canonical
+      client; neither half, the canonical `AuthorityClient` without an admin key
+      refused 401 on `get_system_status` and with the configured key answered.
+      The both and neither cases overlap `test_signed_authority.py`'s signed
+      suite and `test_a_deployment_without_an_identity_keeps_the_shared_secret_gate`
+      (which asserts the gate's middleware, not its behaviour); they are kept as
+      the scenarios' cases the task asks for. `change-workflow run test-before`
+      over the file at the round's base: the refusal cases failed there, the
+      both and neither cases passed, as unchanged behaviour should. The unit file
+      fails there at collection, as `refuse_credential_without_principals` does
+      not exist.
 - [ ] 1.3 Verify: the service's unit and integration suites
       (`make -C domains/apicredits/service test`), then `change-workflow run
       pre-commit chart-api-family-domains`.
       End-to-end: `e2e_credits_deal` and `e2e_credits_payment_deal` in the
       pipeline's API-credit lane, whose stack configures both halves
       (`domains/apicredits/compose.yml`), so the service still starts there.
+      Confirmed: those two scenarios, and none added. Done:
+      `make -C domains/apicredits/service test`, 166 passed (unit and
+      application integration). `change-workflow run pre-commit` failed on two
+      things outside this change, both failing on this branch's base too: `make
+      test` stopped at `domains/bare_metal/provisioning/iac`'s integration suite,
+      whose ledger and cleanup tests read `/proc`, which this macOS host lacks
+      (82 errors, 2 failures, each `FileNotFoundError: /proc/self/fdinfo/…`); and
+      the skills check names `.codex/skills/engineering-guidance-intake`, a link
+      the branch's committed tree lacks and this session may not write. Every
+      other check passed: the index, tasks, spec-index, decisions,
+      change-names, task-references and guidance checks, the strict OpenSpec
+      validation, and `make check-repository`.
 
 ## 2. The api-family authority chart
 

@@ -147,6 +147,6 @@ The paths this change creates:
 
 ## Status
 
-Design settled, amended by design review 03's triage; planned, ready for implementation. Starter proposal taken from the SCM
+Design settled, amended by design review 03's triage; planned; in implementation. Starter proposal taken from the SCM
 maintainers' design review of the inference fork (2026-11-11); the inference
 chart split to `chart-inference-domain` at design.

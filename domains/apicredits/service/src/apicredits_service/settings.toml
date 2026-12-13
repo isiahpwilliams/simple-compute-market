@@ -37,7 +37,9 @@ storefront_admin_key_file = ""
 # and signs its own responses, refusals included. Empty disables signed
 # authentication entirely and falls back to the admin-key gate, which is a
 # deployment that has not been given an identity yet rather than a supported
-# production posture.
+# production posture. A credential stated with no `trusted_principals` refuses
+# startup: signing needs both, and the gate it would fall back to admits every
+# request when no admin key is set.
 # ---------------------------------------------------------------------------
 site_signing_key_file = ""
 

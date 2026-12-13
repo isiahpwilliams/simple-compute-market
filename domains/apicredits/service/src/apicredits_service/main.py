@@ -128,12 +128,13 @@ UNAUTHENTICATED = Unauthenticated.of(
 )
 
 if not signed_authentication_enabled():
-    # No identity provisioned. Keeping the shared-secret gate is the honest
-    # fallback: the alternative is an open service, and half-enabling signed
-    # authentication would verify callers and then answer them unsigned --
-    # the one failure the kit's client cannot read at all.
+    # No signing credential provisioned; one stated without trusted principals
+    # has already refused startup in `identity`. Keeping the shared-secret gate
+    # is the honest fallback: the alternative is an open service, and
+    # half-enabling signed authentication would verify callers and then answer
+    # them unsigned -- the one failure the kit's client cannot read at all.
     logger.warning(
-        "No site signing credential or trusted principals configured; "
+        "No site signing credential configured; "
         "falling back to the X-Admin-Key gate. Marketplace-signed callers "
         "will be refused."
     )

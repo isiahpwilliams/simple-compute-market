@@ -15,10 +15,6 @@ def test_names_are_spelled_from_the_kind_and_table_prefix():
     assert EXAMPLE.table("issuance_progress") == "example_issuance_progress"
 
 
-def test_a_table_prefix_is_hyphenated_for_the_credentials_reference():
-    assert replace(EXAMPLE, table_prefix="some_shop").credentials_ref_prefix == "some-shop-credential.v1"
-
-
 @pytest.mark.parametrize(
     "change",
     [

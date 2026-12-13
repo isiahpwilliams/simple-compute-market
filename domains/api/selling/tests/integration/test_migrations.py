@@ -14,9 +14,10 @@ from market_schema_migrations import CheckState, MigrationRefused
 
 from arkhai_api_selling import migrate as migrate_command
 from arkhai_api_selling.migrations import (
+    BEARER_SECRETS_CLEARED_ID,
     IncompatibleStorefrontDatabase,
-    baseline_tables,
     check_storefront_database,
+    family_tables,
     migrate_storefront_database,
     require_compatible_storefront_database,
 )
@@ -39,11 +40,36 @@ def test_a_fresh_database_gets_the_whole_chain_and_a_rerun_changes_nothing(tmp_p
     report = migrate_storefront_database(CHAIN, path)
 
     assert report.applied == CHAIN.ids
-    assert baseline_tables("example") <= _tables(path)
+    assert family_tables("example") <= _tables(path)
     before = path.read_bytes()
     assert migrate_storefront_database(CHAIN, path).applied == ()
     assert path.read_bytes() == before
     assert check_storefront_database(CHAIN, path).compatible
+
+
+@pytest.mark.parametrize("prefix", ["example", "other"])
+def test_a_fresh_database_under_any_prefix_holds_nowhere_to_store_a_secret(tmp_path, prefix):
+    chain = example_chain(
+        replace(EXAMPLE, table_prefix=prefix), baseline_id=f"v0_3_0_baseline_{prefix}_storefront"
+    )
+    path = tmp_path / "storefront.db"
+
+    report = migrate_storefront_database(chain, path)
+
+    assert BEARER_SECRETS_CLEARED_ID in report.applied
+    connection = sqlite3.connect(path)
+    try:
+        names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
+        columns = {row[1] for row in connection.execute(f"PRAGMA table_info({prefix}_issuance_progress)")}
+    finally:
+        connection.close()
+    assert f"{prefix}_private_results" not in names
+    assert f"idx_{prefix}_private_result_owner" not in names
+    assert "credentials_ref" not in columns
+    assert family_tables(prefix) <= names
+    before = path.read_bytes()
+    assert migrate_storefront_database(chain, path).applied == ()
+    assert path.read_bytes() == before
 
 
 def test_a_database_the_chain_did_not_build_is_refused_and_unchanged(tmp_path):

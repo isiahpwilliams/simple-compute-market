@@ -12,7 +12,7 @@ from market_resource_pools_contracts import ResolvedPool
 from market_resource_pools_contracts.backing import BACKED
 
 from arkhai_api_selling.issuance import fulfill, persist_delivery
-from arkhai_api_selling.migrations import baseline_tables
+from arkhai_api_selling.migrations import family_tables
 from arkhai_api_selling.persistence import (
     TERMS_TABLE,
     StorefrontSQLiteClient,
@@ -77,14 +77,13 @@ def test_the_tables_are_named_from_the_prefix(tmp_path):
     client = _client(tmp_path)
 
     tables = _tables(client)
-    assert baseline_tables("example") == {
+    assert family_tables("example") == {
         "example_settlement_evidence",
         "example_issuance_progress",
         "example_issuance_evidence",
-        "example_private_results",
         TERMS_TABLE,
     }
-    assert baseline_tables("example") <= tables
+    assert family_tables("example") <= tables
     assert not any(table.startswith("api_credit") for table in tables)
     chain = example_chain()
     assert chain.baseline_ids[-1] == EXAMPLE_BASELINE_ID

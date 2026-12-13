@@ -160,9 +160,5 @@ class SellingContributions:
     def listing_source_kind(self) -> str:
         return f"{self.schema_name}.quota-listing.v1"
 
-    @property
-    def credentials_ref_prefix(self) -> str:
-        return f"{self.table_prefix.replace('_', '-')}-credential.v1"
-
     def table(self, name: str) -> str:
         return family_table(self.table_prefix, name)

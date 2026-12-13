@@ -1,6 +1,6 @@
 [project]
 name = "arkhai-inference-storefront"
-version = "0.2.0"
+version = "0.3.0"
 license = "MIT"
 description = "Seller-side storefront for the inference domain: quota-backed model-card listings, sync negotiation, Alkahest-settled issuance pinned to the accepted terms."
 requires-python = ">=3.12,<3.14"
@@ -8,8 +8,10 @@ dependencies = [
     "arkhai-core>=0.5.0",
     "arkhai-api>=0.3.0",
     "arkhai-api-client>=0.2.0",
-    "arkhai-api-selling>=0.8.0",
-    "arkhai-api-selling-alkahest>=0.3.0",
+    # The chain that clears stored secrets, and the stage that re-delivers one
+    # on an owner's read.
+    "arkhai-api-selling>=0.9.0",
+    "arkhai-api-selling-alkahest>=0.4.0",
     # The projection state and derivation log the storefront composes its listing derivation over.
     "arkhai-kit-capacity-publication>=0.11.0",
     "arkhai-inference-domain>=0.3.0",

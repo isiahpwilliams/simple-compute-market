@@ -110,6 +110,15 @@ def _settle(buyer: StorefrontClient, negotiation_id: str, request_id: str | None
     )
 
 
+def _without_secret(answer: dict[str, Any]) -> dict[str, Any]:
+    """A settle answer as what it means: each owner's read re-delivers a newly
+    rotated secret, which differs from one read to the next as a send time does."""
+    credentials = answer.get("tenant_credentials")
+    if not credentials:
+        return answer
+    return {**answer, "tenant_credentials": {k: v for k, v in credentials.items() if k != "secret"}}
+
+
 async def _settled(parties: Parties) -> None:
     waited = await parties.admin.wait_for_settlement(ESCROW_UID, timeout=10)
     assert (waited.ready, waited.status) == (True, "ready")
@@ -136,7 +145,8 @@ def deal(storefront, registries, monkeypatch):
 
 async def test_a_settle_answer_carrying_credentials_is_retried_from_the_settlement(deal):
     """The settle's exact retry re-runs and answers the credentials from the
-    settlement; the replay store keeps no body of it."""
+    settlement, with a secret re-delivered for it; the replay store keeps no
+    body of it."""
     chain, authority, started = deal
     async with started() as parties:
         negotiation_id = await _accepted(parties)
@@ -145,9 +155,12 @@ async def test_a_settle_answer_carrying_credentials_is_retried_from_the_settleme
         retried = await _settle(parties.buyer, negotiation_id, "settle-1")
         current = await _settle(parties.buyer, negotiation_id)
 
-    assert retried["status"] == "ready" and retried["tenant_credentials"]
-    assert retried == current
-    assert len(authority.requests) == 1
+    assert retried["status"] == "ready" and retried["tenant_credentials"]["secret"]
+    assert _without_secret(retried) == _without_secret(current)
+    # Each read rotated the unused key's secret: only the latest works.
+    assert authority.accepts(current["tenant_credentials"]["secret"])
+    assert not authority.accepts(retried["tenant_credentials"]["secret"])
+    assert len(authority.issuances) == 1
     assert chain.attestations == [ESCROW_UID]
     rows = [row for row in _replay_rows() if row[0] == "settle-1"]
     assert rows == [("settle-1", "rerun", None, None)]
@@ -158,6 +171,9 @@ async def test_a_settle_answer_carrying_credentials_is_retried_from_the_settleme
 
 def _settle_case(parties: Any, negotiation_id: str) -> DoubleDispatchCase:
     settle = lambda: _settle(parties.buyer, negotiation_id, "settle-1")  # noqa: E731
+
+    async def meaning(answer: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+        return _without_secret(await answer)
 
     async def settlement_completes() -> None:
         # The later write is the settlement's own, its issuance and
@@ -170,8 +186,8 @@ def _settle_case(parties: Any, negotiation_id: str) -> DoubleDispatchCase:
         operation="settle_escrow",
         request=settle,
         later_write=settlement_completes,
-        exact_retry=settle,
-        current_answer=lambda: _settle(parties.buyer, negotiation_id),
+        exact_retry=lambda: meaning(settle()),
+        current_answer=lambda: meaning(_settle(parties.buyer, negotiation_id)),
     )
 
 
@@ -232,7 +248,7 @@ async def test_a_settlement_routes_exact_retry_after_a_later_write_changes_nothi
         negotiation_id = await _accepted(parties)
         await run_double_dispatch(case(parties, negotiation_id), snapshot=_snapshot())
 
-    assert len(authority.requests) == 1
+    assert len(authority.issuances) == 1
     assert chain.attestations == [ESCROW_UID]
 
 

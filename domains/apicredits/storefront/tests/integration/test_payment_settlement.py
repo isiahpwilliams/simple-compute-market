@@ -3,7 +3,9 @@
 Routes, the admission core, SQLite persistence, the
 payment settlement service and the failure policy are real. The credits issuance
 authority is a controlled fake, and the payments service is the kit's fake
-injected at ``PaymentsClient`` through the seller stage. Payment deals keep
+injected at ``PaymentsClient`` through the seller stage. The owner's reads that
+re-deliver a key's secret run the storefront's own fulfillment, with the
+authority doubled at the family client it calls. Payment deals keep
 their state in the domain's settlement-evidence and issuance-progress tables and
 create no escrow rows.
 """
@@ -12,12 +14,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from arkhai_api.issuance import issuance_result_model
+from arkhai_api_client import AuthorityError
+from arkhai_apicredits.label import API_CREDITS_LABEL
 from arkhai_api_selling.quota_listing import record_accepted_listing
 from fastapi import FastAPI
 from market_arkhai_payments import (
@@ -30,6 +38,7 @@ from market_arkhai_payments.fixtures import FakePaymentsClient, build_signed_rec
 from market_core import ImmutableFulfillmentCapability
 from market_core.schemas import Agreement, SettlementOption, derive_settlement_option_id
 from market_identity import Ed25519Signer, TrustedIdentitySet
+from request_replay.harness import sqlite_snapshot
 from storefront_client import StorefrontClient, StorefrontClientError
 
 import apicredits_storefront.container as _container
@@ -172,9 +181,11 @@ async def harness(tmp_path):
         stage = servicing_stage(config, client_for_owner=payments)
         data = await _seed(db, stage, agreement_listing=agreement_listing)
         issuer = Issuer(db)
+        # The issuer's results name no key, so no read re-delivers one; a test
+        # issuing through the storefront's own fulfillment sets the authority.
         composition = SimpleNamespace(
             domain=SimpleNamespace(fulfillment=issuer), servicing={ARKHAI_PAYMENTS_MECHANISM: stage},
-            contributions=_container.SELLING_CONTRIBUTIONS, stages=SELLER_STAGES,
+            contributions=_container.SELLING_CONTRIBUTIONS, stages=SELLER_STAGES, credits_client=None,
         )
         _container.resolved_sqlite_client = db
         _container.resolved_marketplace_signer = SELLER
@@ -387,7 +398,7 @@ def _restart(tmp_path, h, *, approved: bool):
     issuer = Issuer(db)
     composition = SimpleNamespace(
         domain=SimpleNamespace(fulfillment=issuer), servicing={ARKHAI_PAYMENTS_MECHANISM: stage},
-        contributions=_container.SELLING_CONTRIBUTIONS,
+        contributions=_container.SELLING_CONTRIBUTIONS, credits_client=None,
     )
     _container.resolved_sqlite_client = db
     _container.resolved_settlement_composition = composition
@@ -492,3 +503,104 @@ async def test_a_malformed_agreement_never_stops_reconciliation(harness):
 
     assert (done.attempted, done.failed) == (1, 0)
     assert h.issuer.issued == [NEGOTIATION]
+
+
+# -- an owner's read re-delivers the key's secret ------------------------------
+
+
+class KeyAuthority:
+    """The authority as the storefront's own fulfillment reaches it, holding one
+    key: each answer to the key's grant rotates its secret while the key is
+    unused, and carries none once it is. ``failure``, while set, is raised in
+    place of an answer."""
+
+    def __init__(self) -> None:
+        self.requests: list = []
+        self.used = False
+        self.secret: str | None = None
+        self.failure: Exception | None = None
+
+    def accepts(self, secret: str) -> bool:
+        return secret == self.secret
+
+    async def submit_issuance(self, request):
+        self.requests.append(request)
+        if self.failure is not None:
+            raise self.failure
+        if not self.used:
+            self.secret = f"ak_new.s3cret-{len(self.requests)}"
+        return issuance_result_model(API_CREDITS_LABEL)(
+            schema=API_CREDITS_LABEL.addressed_issuance_result_schema, base_url="http://sample.local",
+            fulfillment_id=request.fulfillment_id, grant_id=request.fulfillment_id,
+            negotiation_id=request.negotiation_id, owner=request.owner, service=request.service,
+            resource_id=request.resource_id, quantity=request.quantity, key_mode=request.key.mode,
+            key_id="ak_new", balance=request.quantity, request_digest=request.request_digest,
+            committed_at_unix=1_790_000_000, already_issued=len(self.requests) > 1,
+            secret=None if self.used else self.secret,
+        )
+
+
+def _domain_state(path: str) -> object:
+    """Every table but the replay table and the stage-event log, which record
+    each request and route run whatever it answers."""
+    with closing(sqlite3.connect(path)) as conn:
+        return sqlite_snapshot(conn, exclude={"authenticated_request_replay", "stage_events"})
+
+
+async def _delivered(harness) -> tuple[SimpleNamespace, KeyAuthority]:
+    """A paid deal delivered through the storefront's own fulfillment."""
+    h = await harness()
+    authority = KeyAuthority()
+    composition = _container.resolved_settlement_composition
+    composition.domain = get_market_domain_contract()
+    composition.credits_client = authority
+    h.serve()
+    return h, authority
+
+
+async def test_each_buyers_read_carries_the_newest_secret_and_the_storefront_keeps_none(harness):
+    h, authority = await _delivered(harness)
+
+    first = await h.buyer.settle_agreement(NEGOTIATION)
+    first_secret = first.extra["tenant_credentials"]["secret"]
+    assert authority.accepts(first_secret)
+    second = await h.buyer.settle_agreement(NEGOTIATION)
+    second_secret = second.extra["tenant_credentials"]["secret"]
+    authority.used = True
+    after_use = await h.buyer.settle_agreement(NEGOTIATION)
+
+    assert first.status == second.status == after_use.status == "ready"
+    assert second_secret != first_secret
+    assert authority.accepts(second_secret) and not authority.accepts(first_secret)
+    assert "secret" not in after_use.extra["tenant_credentials"]
+    assert after_use.extra["tenant_credentials"]["key_id"] == "ak_new"
+    # The issuance, then one repeat for each answer to the buyer.
+    assert len(authority.requests) == 4
+    assert len({request.request_digest for request in authority.requests}) == 1
+    assert b"s3cret" not in Path(h.db.db_path).read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [
+        pytest.param(httpx.ConnectError("the authority is unreachable"), 503,
+                     "key_authority_unavailable", id="unreachable"),
+        pytest.param(AuthorityError("route_not_registered", "the resource has no route", status_code=503),
+                     502, "key_authority_refused: route_not_registered", id="no_route"),
+    ],
+)
+async def test_a_buyers_read_the_authority_does_not_re_deliver_is_refused_whole(
+    harness, failure, status, code
+):
+    h, authority = await _delivered(harness)
+    await h.buyer.settle_agreement(NEGOTIATION)
+    before = _domain_state(h.db.db_path)
+    authority.failure = failure
+
+    with pytest.raises(StorefrontClientError) as refused:
+        await h.buyer.settle_agreement(NEGOTIATION)
+
+    assert refused.value.status_code == status
+    assert code in json.dumps(refused.value.body)
+    assert "s3cret" not in json.dumps(refused.value.body)
+    assert _domain_state(h.db.db_path) == before

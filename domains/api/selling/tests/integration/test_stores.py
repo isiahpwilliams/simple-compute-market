@@ -19,8 +19,6 @@ from arkhai_api_selling.evidence_store import (
     IssuanceEvidenceConflict,
     IssuanceEvidenceRepository,
     IssuanceEvidenceService,
-    PrivateResultAccessError,
-    PrivateResultRepository,
 )
 from arkhai_api_selling.issuance import SettlementRefusal, fulfill, persist_delivery, progress_result
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
@@ -84,28 +82,6 @@ def test_evidence_is_signed_under_the_bundles_label(db_path):
     publication = _service(db_path).publish(_body())
     assert publication.evidence.body.protocol == "arkhai.example.issuance-evidence.v1"
     assert _service(db_path).body(**_body().model_dump(exclude={"protocol", "capability", "domain"})) == _body()
-
-
-def test_private_result_is_owner_exact_secret_safe_and_rotatable(db_path):
-    repository = PrivateResultRepository(db_path, EXAMPLE)
-    body = _body()
-    first = repository.store(
-        fulfillment_id=body.fulfillment_id, owner=BUYER, key_id=body.key_id,
-        secret="ak_public.first-secret",
-    )
-    assert first.credentials_ref.startswith("example-credential.v1:")
-    assert "first-secret" not in repr(first)
-    assert "secret" not in first.model_dump(mode="json")
-
-    replacement = repository.store(
-        fulfillment_id=body.fulfillment_id, owner=BUYER, key_id=body.key_id,
-        secret="ak_public.replacement-secret",
-    )
-    loaded = repository.get(credentials_ref=replacement.credentials_ref, owner=BUYER)
-    assert loaded is not None and loaded.secret == "ak_public.replacement-secret"
-
-    with pytest.raises(PrivateResultAccessError):
-        repository.get(credentials_ref=first.credentials_ref, owner=STRANGER)
 
 
 def _evidence(status: str = "verified", negotiation_id: str = "neg-1") -> SettlementEvidence:

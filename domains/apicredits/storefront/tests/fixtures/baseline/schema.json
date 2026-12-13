@@ -7,6 +7,7 @@
     "20261111_001_publication_published_payload",
     "20261111_002_negotiation_negotiated_scalar",
     "20261111_003_listing_availability",
+    "20261212_001_bearer_secrets_cleared",
     "authenticated_requests_0001_replay_table",
     "20261129_001_drop_auth_replay_reservations"
   ],
@@ -105,13 +106,6 @@
         },
         {
           "default": null,
-          "name": "credentials_ref",
-          "not_null": false,
-          "primary_key": 0,
-          "type": "TEXT"
-        },
-        {
-          "default": null,
           "name": "reason",
           "not_null": false,
           "primary_key": 0,
@@ -160,94 +154,7 @@
           "unique": true
         }
       ],
-      "sql": "CREATE TABLE api_credit_issuance_progress (\n          negotiation_id TEXT PRIMARY KEY,\n          public_ref TEXT NOT NULL UNIQUE,\n          status TEXT NOT NULL CHECK(status IN ('provisioning', 'ready', 'failed')),\n          fulfillment_uid TEXT,\n          public_result TEXT NOT NULL DEFAULT '{}',\n          credentials_ref TEXT,\n          reason TEXT,\n          delivery_started_at TEXT,\n          created_at TEXT NOT NULL,\n          updated_at TEXT NOT NULL\n        )",
-      "triggers": []
-    },
-    "api_credit_private_results": {
-      "columns": [
-        {
-          "default": null,
-          "name": "credentials_ref",
-          "not_null": false,
-          "primary_key": 1,
-          "type": "TEXT"
-        },
-        {
-          "default": null,
-          "name": "fulfillment_id",
-          "not_null": true,
-          "primary_key": 0,
-          "type": "TEXT"
-        },
-        {
-          "default": null,
-          "name": "owner_scheme",
-          "not_null": true,
-          "primary_key": 0,
-          "type": "TEXT"
-        },
-        {
-          "default": null,
-          "name": "owner_id",
-          "not_null": true,
-          "primary_key": 0,
-          "type": "TEXT"
-        },
-        {
-          "default": null,
-          "name": "key_id",
-          "not_null": true,
-          "primary_key": 0,
-          "type": "TEXT"
-        },
-        {
-          "default": null,
-          "name": "secret",
-          "not_null": true,
-          "primary_key": 0,
-          "type": "TEXT"
-        },
-        {
-          "default": null,
-          "name": "created_at",
-          "not_null": true,
-          "primary_key": 0,
-          "type": "TEXT"
-        }
-      ],
-      "foreign_keys": [],
-      "indexes": [
-        {
-          "columns": [
-            "owner_scheme",
-            "owner_id",
-            "credentials_ref"
-          ],
-          "name": "idx_api_credit_private_result_owner",
-          "origin": "c",
-          "sql": "CREATE INDEX idx_api_credit_private_result_owner ON api_credit_private_results(owner_scheme, owner_id, credentials_ref)",
-          "unique": false
-        },
-        {
-          "columns": [
-            "credentials_ref"
-          ],
-          "name": "sqlite_autoindex_api_credit_private_results_1",
-          "origin": "pk",
-          "sql": null,
-          "unique": true
-        },
-        {
-          "columns": [
-            "fulfillment_id"
-          ],
-          "name": "sqlite_autoindex_api_credit_private_results_2",
-          "origin": "u",
-          "sql": null,
-          "unique": true
-        }
-      ],
-      "sql": "CREATE TABLE api_credit_private_results (\n          credentials_ref TEXT PRIMARY KEY,\n          fulfillment_id TEXT NOT NULL UNIQUE,\n          owner_scheme TEXT NOT NULL,\n          owner_id TEXT NOT NULL,\n          key_id TEXT NOT NULL,\n          secret TEXT NOT NULL,\n          created_at TEXT NOT NULL\n        )",
+      "sql": "CREATE TABLE api_credit_issuance_progress (\n          negotiation_id TEXT PRIMARY KEY,\n          public_ref TEXT NOT NULL UNIQUE,\n          status TEXT NOT NULL CHECK(status IN ('provisioning', 'ready', 'failed')),\n          fulfillment_uid TEXT,\n          public_result TEXT NOT NULL DEFAULT '{}',\n          reason TEXT,\n          delivery_started_at TEXT,\n          created_at TEXT NOT NULL,\n          updated_at TEXT NOT NULL\n        )",
       "triggers": []
     },
     "api_credit_settlement_evidence": {

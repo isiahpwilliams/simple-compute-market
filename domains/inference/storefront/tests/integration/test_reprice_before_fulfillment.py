@@ -66,7 +66,7 @@ async def test_the_key_is_issued_on_the_accepted_terms_after_the_seller_reprices
     # does not touch.
     (verified,) = chain.verified_against
     assert verified["obligations"]
-    (body,) = authority.requests
+    (body,) = authority.issuances
     terms = accepted_terms(InferenceModelCard.model_validate(accepted_listing.listing_resource))
     assert body["accepted_terms"] == terms
     assert body["terms_digest"] == accepted_terms_digest(terms)

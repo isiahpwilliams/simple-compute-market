@@ -54,8 +54,10 @@ async def test_a_settled_purchase_is_delivered_with_the_routes_address_and_keeps
         read_again = await parties.buyer.get_settle_status(ESCROW_UID)
 
     assert (settled.ready, settled.status) == (True, "ready")
-    (body,) = authority.requests
+    (body,) = authority.issuances
     assert body["result_versions"] == [2]
+    # Each of the buyer's two reads repeats the grant for its secret.
+    assert [repeat["request_digest"] for repeat in authority.repeats] == [body["request_digest"]] * 2
     for status in (delivered, read_again):
         assert status.tenant_credentials["base_url"] == ROUTE_ADDRESS
         assert json.loads(status.extra["connection_details"])["base_url"] == ROUTE_ADDRESS

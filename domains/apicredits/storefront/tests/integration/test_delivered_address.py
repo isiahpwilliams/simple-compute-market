@@ -62,7 +62,9 @@ async def test_a_paid_purchase_awaits_its_route_then_is_delivered_with_the_route
     read_again = await h.buyer.settle_agreement(NEGOTIATION)
 
     assert (awaiting.status, awaiting.retryable) == ("provisioning", True)
-    assert [request.result_versions for request in authority.requests] == [[2], [2]]
+    # The issuance awaiting its route, the issuance, then one repeat for each
+    # answer to the buyer, which carries its key's secret.
+    assert [request.result_versions for request in authority.requests] == [[2]] * 4
     for answer in (delivered, read_again):
         assert answer.status == "ready"
         assert answer.extra["tenant_credentials"]["base_url"] == ROUTE_ADDRESS

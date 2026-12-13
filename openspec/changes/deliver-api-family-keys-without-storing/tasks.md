@@ -314,7 +314,7 @@ Touches:
 - `domains/apicredits/storefront` and `domains/inference/storefront`;
 - `docs/development/DEPLOYMENT_AND_CONFIG.md` and `docs/operator-handbook.md`.
 
-- [ ] 3.1 Add the family migration (D5): replace `MIGRATIONS` with
+- [x] 3.1 Add the family migration (D5): replace `MIGRATIONS` with
       `family_migrations(table_prefix)`, which `storefront_chain` composes in its
       place. Its one migration, under one ID both storefronts share:
       - sets `PRAGMA secure_delete=ON`;
@@ -329,7 +329,14 @@ Touches:
       The baseline is not edited. Verify: `domains/api/selling/tests/integration/test_migrations.py`
       extended (library integration): a fresh database under either prefix ends
       with no private results table, index or column, and a rerun changes nothing.
-- [ ] 3.2 Prove the upgrade from a released database (D5;
+      Done: `BEARER_SECRETS_CLEARED_ID` is `20261212_001_bearer_secrets_cleared`.
+      `baseline_tables` is replaced by `family_tables`, the family's tables in a
+      migrated database; its callers are amended, including the inference
+      storefront's `test_migrate_command.py`. `test_migrations.py` (library
+      integration) passes, and selling's suite passes. Test-before at section 2's
+      commit `983a1bbd3` failed at collection, importing the ID only this section
+      adds.
+- [x] 3.2 Prove the upgrade from a released database (D5;
       `api-credits` "An upgraded storefront holds no stored secret"). In
       `domains/apicredits/storefront/tests/integration/test_migration_chain.py`,
       beside "a database from marketplace 0.4.0 loses its replay table and is
@@ -349,7 +356,36 @@ Touches:
       as `inventory-api-family-routes` re-recorded it, so "API credits composes
       the api family kit" diffs empty. Verify: the case passes, and
       `test_schema_baseline.py` passes (library integration).
-- [ ] 3.3 Remove the carriers (D6): `PrivateResultRepository` and
+      Done: `test_a_database_from_marketplace_0_4_0_loses_every_stored_secret_and_is_compacted`.
+      Its helper, `marketplace_0_4_0_database`, builds the floor database and
+      applies 0.4.0's later migrations: the chain without this migration or the
+      admission core's. The case stores secrets for two deliveries with
+      `secure_delete` off, as the release wrote. It then rotates one in place
+      from an oversized secret, whose overflow pages go to the freelist
+      unwritten, standing in for any page a release freed with a secret on it.
+
+      The freed secret's token is in the file before the migration, and still
+      there in a copy to which only the clearing was applied. After the full
+      migration every stored and freed secret is absent from the file's
+      bytes, and the schema equals a fresh database's. The clearing declares
+      `frees_space`, so it owes the compaction itself; the replay table's drop
+      also owes it in the same run.
+
+      A release capped a stored secret at 512 bytes, so the oversized
+      secret is a stand-in. It proves the compaction removes what a freed page
+      held, not that a release's rotation freed one. The documents and the
+      migration's docstring therefore say a secret "may" sit in a page freed
+      when a rewritten row moved.
+
+      The existing 0.4.0 replay-table case is now built by the same helper,
+      since the chain's own later migrations no longer give 0.4.0's shape. It
+      expects the clearing to apply beside the admission core's. The baseline was re-recorded through
+      `python -m tests.integration.test_schema_baseline --write` after a `git rm`
+      of the old file, since the recorder refuses to overwrite. It now drops
+      `api_credit_private_results` and `credentials_ref`, and lists the
+      migration after `20261111_003_listing_availability`. Both pass (library
+      integration). Test-before at `983a1bbd3` failed at collection, as for 3.1.
+- [x] 3.3 Remove the carriers (D6): `PrivateResultRepository` and
       `PrivateResultAccessError` from `evidence_store.py` (with
       `persistence.py`'s mention); the `private_results` field of
       `SellingSettlementComposition`; `credentials_ref_prefix` from
@@ -362,7 +398,35 @@ Touches:
       `domains/api/selling/tests/unit/test_contributions.py` and
       `domains/inference/storefront/tests/integration/issuance_authority.py`
       amended to the removal (unit and application integration).
-- [ ] 3.4 Hold the released delivery's request digest (D1; `api-family` "A
+      Done: `git grep` finds none of the names under `domains/` but in the floor
+      fixtures, which record the release. `test_server_composition.py` needed
+      no change. The amended tests:
+      - `test_settlement_fulfillment.py` loses an unused private-results
+        helper.
+      - Its coordinator case asserts the projection carries the key id, no
+        secret, and no secret's bytes in the file. It runs over a real
+        database, so it moved, as touched, to
+        `tests/integration/test_settlement_coordinator.py` (library
+        integration).
+      - `test_stores.py`'s private-result case and `test_contributions.py`'s
+        reference-prefix case are removed with what they proved.
+      - The inference `ScriptedAuthority` now answers a repeat of a committed
+        grant as the authority does (`already_issued`, a rotated secret while
+        unused, none once `used`), recording `issuances` and `repeats` apart.
+        The tests counting issuances read `issuances`.
+
+      Owner reads now repeat the issuance, so these were amended:
+      - the request counts in `test_delivered_address.py` (both storefronts)
+        and `test_upgrade_to_routes.py`;
+      - the payment harness's composition, which declares
+        `credits_client=None`, since its issuer names no key.
+      Inference `test_exact_retries.py` compares a settle's answers without
+      their secret, as the double-dispatch harness says a callable returns
+      only what the answer means: each read's secret differs as a send time
+      does. The retried read's secret is no longer accepted.
+
+      Both storefronts' suites pass.
+- [x] 3.4 Hold the released delivery's request digest (D1; `api-family` "A
       recorded delivery reproduces its request digest"). Add fixture
       `domains/apicredits/storefront/tests/fixtures/released_deliveries/`: for
       each release since the chain's floor, 0.3.0 and 0.4.0, a settlement
@@ -378,7 +442,41 @@ Touches:
         as a repeat rather than `fulfillment_conflict`.
 
       Verify: the test passes.
-- [ ] 3.5 Prove owner-read re-delivery through the running storefront (D1, D2,
+      Done: `marketplace_0_3_0.json` and `marketplace_0_4_0.json`. Each holds:
+      - the accepted Agreement;
+      - the settlement evidence;
+      - the grant's fulfillment ID and request digest.
+
+      Each was produced by its release's `settlement_evidence` and
+      `prepare_credit_issuance_request`, in an environment holding that
+      release's published `arkhai-apicredits-storefront` from PyPI,
+      constrained to its tag's lock. The README holds the recipe and the
+      script. The two records are the same but for `release`.
+
+      `test_released_deliveries.py` is application integration: the payment
+      harness's routes and typed client, the storefront's own fulfillment, and
+      an authority double holding the grant. Before the harness starts, it
+      writes each record's evidence, its `ready` progress with its
+      `credentials_ref`, and its stored secret into a database in 0.4.0's
+      shape, which the harness's migration upgrades. The deal's thread and
+      agreement are then recorded through the current client. The progress
+      row's public result is written in the shape the test gives it, not one
+      the release produced: the records hold the evidence and the digest
+      alone. The test shows:
+      - the stored secret is gone;
+      - `prepare_issuance_request` reproduces the digest;
+      - a buyer's `settle_agreement` read is answered as a repeat under it,
+        carrying the rotated secret;
+      - with the key used, the read carries none;
+      - with no route, the read is refused 502 `key_authority_refused:
+        route_not_registered`;
+      - the floor release, which the chain names, and marketplace 0.4.0 each
+        have a record. A later release's record is added with it; the test
+        reads no release tag.
+      5 passed. Test-before at `983a1bbd3` (an earlier form of the file): the
+      records do not exist there, so the parametrized cases were skipped and
+      the record check failed.
+- [x] 3.5 Prove owner-read re-delivery through the running storefront (D1, D2,
       D3). Extend `domains/apicredits/storefront/tests/integration/test_payment_settlement.py`
       and `test_settlement_retries.py`, and the inference storefront's
       `test_settlement_retries.py`, through the typed storefront client against
@@ -392,7 +490,35 @@ Touches:
         key_authority_refused` naming `route_not_registered`.
 
       Verify: the cases pass (application integration).
-- [ ] 3.6 Describe the migration and its upgrade (D5):
+      Done, at one place other than the plan's: apicredits'
+      `test_settlement_retries.py` is library integration over the settlement
+      coordinator, with no typed client. The escrow path's application cases
+      are therefore in the inference storefront's `test_settlement_retries.py`,
+      through the composed app, its lifespan and typed client. The escrow stage's
+      own re-delivery is section 2's library-integration evidence.
+      - apicredits `test_payment_settlement.py` (application integration,
+        through the typed client and the storefront's own fulfillment against
+        a `KeyAuthority` double), 17 passed. Its `route_not_registered` case
+        is a fresh delivery the double refuses; a released grant with no
+        route is `test_released_deliveries.py`'s (3.4):
+        - each read carries the newest secret, and only it is accepted;
+        - a read after use carries none;
+        - the database holds no secret's bytes;
+        - an unreachable authority is refused 503
+          `key_authority_unavailable`;
+        - `route_not_registered` is refused 502 `key_authority_refused:
+          route_not_registered`;
+        - neither refusal changes any table but the replay table and the
+          stage-event log.
+      - inference `test_settlement_retries.py` (application integration), 2
+        passed: the same read sequence through `get_settle_status`, one
+        issuance and three repeats, and an unreachable authority refused 503.
+      Test-before at `983a1bbd3`:
+      - `test_payment_settlement.py` passed there: the payment re-delivery is
+        section 2's, and this section proves it through the running app;
+      - the inference case failed, the double at that commit lacking
+        `issuances` and `accepts`, which shows less.
+- [x] 3.6 Describe the migration and its upgrade (D5):
       - `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Migrations at startup":
         the api-family storefront chain's migration and its compaction, beside
         the custody migration's entry.
@@ -403,16 +529,94 @@ Touches:
 
       Verify: `make check-doc-citations
       CHANGE=deliver-api-family-keys-without-storing` passes.
-- [ ] 3.7 Bump `arkhai-apicredits-storefront` and `arkhai-inference-storefront`
+      Done. `DEPLOYMENT_AND_CONFIG.md`:
+      - an entry for `20261212_001_bearer_secrets_cleared` after the custody
+        migration's;
+      - the compaction entry now names the migration, and the page a repeated
+        delivery freed.
+      The operator handbook gains "The stored secrets of an API-credit
+      storefront", after the routes upgrade, covering:
+      - the free disk;
+      - destroying the backup once the upgrade is verified;
+      - registering a route for each resource a delivered key was sold on.
+      Both documents limit the released databases to the API-credit
+      storefront: no release shipped the inference storefront, whose chain
+      runs the migration on a fresh database. `make check-doc-citations`
+      passed.
+- [x] 3.7 Bump `arkhai-apicredits-storefront` and `arkhai-inference-storefront`
       as `docs/guidance/repository/package-versions.md` gives each, and run `make
       lock`. Verify: the version-bumps check in `change-workflow run pre-commit`.
-- [ ] 3.8 Verification point: the suites of `domains/api/selling`,
+      Done:
+      - `arkhai-apicredits-storefront` 0.25.0 → 0.26.0 and
+        `arkhai-inference-storefront` 0.2.0 → 0.3.0;
+      - each floor raised to `arkhai-api-selling>=0.9.0` and
+        `arkhai-api-selling-alkahest>=0.4.0`;
+      - apicredits' also to `arkhai-api-selling-arkhai-payments>=0.2.0`.
+      `make lock` moved both storefronts' locks. `make check-repository`, in the
+      pre-commit, passed its version-bumps check.
+- [x] 3.8 Verification point: the suites of `domains/api/selling`,
       `domains/apicredits/storefront` and `domains/inference/storefront` pass
       (unit, library and application integration).
       End-to-end: `e2e_credits_deal`, `e2e_credits_payment_deal` and
       `e2e_inference_deal` run both storefronts on the migrated chain and buy
       through them. No scenario upgrades a released database; none is owed, since
       3.2's migration-chain case proves it.
+      Done:
+      - `domains/api/selling` 395 passed (unit and library integration);
+      - `domains/api/selling-alkahest` 42 passed;
+      - `domains/api/selling-arkhai-payments` 12 passed;
+      - `domains/apicredits/storefront` 308 passed and
+        `domains/inference/storefront` 109 passed (unit, library and
+        application integration).
+
+      The pre-commit ran:
+      - `make lock`;
+      - `make validate-local`, which stops at the Linux-only bare-metal `iac`
+        suite as before;
+      - `make check-repository`, which passed every check.
+      The skills check fails as in section 1.
+
+      End-to-end: confirmed as planned. No `Owed by validation:` line.
+
+      Handoff:
+      - `KEY_AUTHORITY_*` refusals reach a buyer through both storefronts'
+        settle routes unchanged.
+      - The family selling library now exports `family_migrations` and
+        `family_tables`; `MIGRATIONS` and `baseline_tables` are gone.
+      - The released records were produced in throwaway environments from
+        PyPI; the README holds the recipe.
+
+      The fresh-context check found:
+      - the coordinator case's level (moved);
+      - the docs naming a released inference storefront (narrowed);
+      - the compaction claim the upgrade case did not need (the case now
+        shows it is needed);
+      - the released deliveries read from a freshly migrated database rather
+        than an upgraded one (now upgraded, with used-key and no-route
+        cases);
+      - 3.7 and 3.8's missing results (recorded);
+      - a descriptive handbook bullet (replaced by the operator's route
+        step).
+      Declined: moving the handbook entry into "What the upgrade from v0.3.0
+      changes". The plan places it with the API-credit pair's upgrade, which
+      it follows.
+
+      A second fresh-context check of the fixes found the following, all
+      taken:
+      - the existing 0.4.0 replay-table case's database had lost 0.4.0's
+        shape;
+      - nothing showed the clearing itself owes the compaction;
+      - the clearing was reached by position;
+      - the oversized-secret stand-in was claimed too strongly;
+      - the record-completeness test was named for more than it checks;
+      - the inference helper named a journal file nothing writes;
+      - "before the replay table" meant before the admission core's
+        migrations.
+      Its note that a contracts field, `credentials_ref` on
+      `arkhai_api_contracts.carriers`' `Receipt` and `Result`, was left in a
+      task note rather than as deferred work: the field is removed from the
+      notes. It holds no secret and nothing sets it, so it is no gap of this
+      change.
 
 ## 4. The buyer keeps the newest secret
 

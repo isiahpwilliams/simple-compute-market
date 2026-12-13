@@ -1,0 +1,40 @@
+{
+  "agreement": "{\"negotiation_id\":\"neg-released\",\"listing_id\":\"credits-listing\",\"listing_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"buyer\":{\"scheme\":\"ed25519\",\"identifier\":\"25lf4lFp0UHKubu6krqgH58uHs599MsqwFGQ83_MH50\"},\"seller\":{\"scheme\":\"ed25519\",\"identifier\":\"IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI\"},\"settlement\":{\"option_id\":\"cc06a9ca9dedb3c800c8c34a17bb84b0696a2e97843b94ee2ff83bb004728585\",\"price\":{\"asset\":\"USD/2\",\"rates\":[]},\"settlement\":{\"schema\":\"arkhai.payments.v1\",\"payee_account\":\"22222222-2222-4222-8222-222222222222\",\"window\":\"P7D\",\"deposit_agreement\":false},\"lifecycle\":{\"adjudication\":{\"version\":1,\"dispute\":{\"interface\":\"example.dispute.v1\",\"origin\":\"https://dispute.example\",\"account\":\"33333333-3333-4333-8333-333333333333\",\"record_key\":\"ed25519:A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\",\"params\":{}},\"dispute_window_seconds\":604800,\"case_hold_max_seconds\":null}}},\"settlement_params\":{\"payer_account\":\"11111111-1111-4111-8111-111111111111\"},\"amount\":\"300\",\"asset\":\"USD/2\",\"duration_seconds\":0,\"start_utc\":\"2026-01-01T00:00:00Z\",\"provision_terms\":{\"kind\":\"api_credits.v1\",\"version\":1,\"payload\":{\"quantity\":3,\"key\":{\"mode\":\"new\"}}},\"accepted_at\":\"2026-01-01T00:00:00Z\"}",
+  "fulfillment_id": "api-credit-fulfillment.v1:73033bbe13d787d12b965b93c4b142489cdbc27365ea8f95bc1dd2dafbfa12cb",
+  "release": "marketplace 0.3.0",
+  "request_digest": "sha256:15c78ff62d3ec2cdcbcb21e2ecda5f0568f29f0a4485dc301c360b63749ec11e",
+  "settlement_evidence": {
+    "evidence": {
+      "agreement_digest": "efe0b6b9e03fff5210ca534f9a6204a91676d01ecba1bce0541a8089dd6bdb50",
+      "delivery": {
+        "key_id": null,
+        "key_mode": "new",
+        "listing_id": "credits-listing",
+        "listing_resource": {
+          "base_url": "http://sample.local",
+          "capacity_site_id": "quota",
+          "description": null,
+          "kind": "api_credits.v1",
+          "offering_mode": "api_credits",
+          "openapi_url": null,
+          "resource_id": "svc-quota",
+          "service_name": "sample"
+        },
+        "owner": {
+          "identifier": "25lf4lFp0UHKubu6krqgH58uHs599MsqwFGQ83_MH50",
+          "scheme": "ed25519"
+        },
+        "quantity": 3
+      },
+      "kind": "api_credits.settlement-evidence.v1",
+      "schema_version": 1,
+      "source": {
+        "transaction_id": "abababababababababababababababababababababababababababababababab"
+      }
+    },
+    "mechanism": "arkhai.payments.v1",
+    "negotiation_id": "neg-released",
+    "settlement_ref": "abababababababababababababababababababababababababababababababab",
+    "status": "verified"
+  }
+}

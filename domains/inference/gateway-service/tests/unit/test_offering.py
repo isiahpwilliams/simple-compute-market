@@ -4,54 +4,34 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from arkhai_api.issuance import accepted_terms_digest
 from arkhai_api_gate import PurchasePointer
-from arkhai_inference.listings import InferenceModelCard, accepted_terms
 from storefront_client.client import StorefrontClient
 
 from inference_gateway_service.offering import PAGE_SIZE, OfferingUnavailable, load_offering, project
 from tests.cards import (
-    QUOTA, REGISTRY_URL, SERVED_MODEL, STOREFRONT_URL, UPSTREAM_URL, Storefront, card, listing, settings, summary,
+    QUOTA, REGISTRY_URL, SERVED_MODEL, STOREFRONT_URL, UPSTREAM_URL, Storefront, listing, settings, summary,
 )
 
 
-def test_a_listing_projects_onto_its_model_scope_charge_pointer_and_terms():
+def test_a_listing_projects_onto_its_model_scope_and_pointer_with_no_default_charge_or_terms():
     offering = project(summary(), settings())
 
     assert (offering.service, offering.scope_service, offering.scope_resource_id) == (
         SERVED_MODEL, SERVED_MODEL, QUOTA,
     )
-    assert offering.default_charge == 3
+    # Each key is charged the request rate its grant pins; the listing's
+    # options may differ, so the offering charges and compares nothing of its own.
+    assert offering.default_charge == 0
+    assert offering.current_terms is None
     assert offering.purchase == PurchasePointer(
         service_name=SERVED_MODEL, listing_id="lst-1", storefront_url=STOREFRONT_URL, registry_url=REGISTRY_URL,
     )
     assert offering.upstream_base_url == UPSTREAM_URL
 
 
-def test_the_current_terms_digest_as_the_storefront_pins_them():
-    # The storefront pins accepted_terms(card) under accepted_terms_digest at issuance.
-    pinned = accepted_terms_digest(accepted_terms(InferenceModelCard.model_validate(card())))
-
-    assert accepted_terms_digest(project(summary(), settings()).current_terms) == pinned
-
-
-@pytest.mark.parametrize(
-    ("fields", "cause"),
-    [
-        ({"rate_card": {"completion_credits_per_million": 5}}, "completion_credits_per_million"),
-        ({"rate_card": {"request_credits": 0}}, "request_credits"),
-        ({"rate_card": {"request_credits": 2**53}}, "request_credits"),
-        ({"served_model_name": ""}, "not a valid inference listing"),
-    ],
-    ids=["per-token", "no-request-charge", "past-the-digest-bound", "unreadable"],
-)
-def test_a_card_the_gateway_cannot_charge_per_request_is_refused_naming_why(fields, cause):
-    with pytest.raises(OfferingUnavailable, match=cause):
-        project(summary(**fields), settings())
-
-
-def test_the_largest_request_charge_the_digest_carries_is_accepted():
-    assert project(summary(rate_card={"request_credits": 2**53 - 1}), settings()).default_charge == 2**53 - 1
+def test_a_card_that_is_not_an_inference_listing_is_refused_naming_why():
+    with pytest.raises(OfferingUnavailable, match="not a valid inference listing"):
+        project(summary(served_model_name=""), settings())
 
 
 async def _load(storefront: Storefront, **fields):

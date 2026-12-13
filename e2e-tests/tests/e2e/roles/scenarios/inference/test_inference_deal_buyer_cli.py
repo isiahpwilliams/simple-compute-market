@@ -25,6 +25,7 @@ from typing import Any
 
 import httpx
 import pytest
+from arkhai_inference.listings import request_charge
 from arkhai_inference.schema import InferenceMaterialization
 
 from tests.e2e.roles.buyer_cli import BuyerCli
@@ -41,11 +42,19 @@ log = logging.getLogger(__name__)
 
 pytestmark = pytest.mark.e2e_inference_deal
 
-MODEL_QUERY = 'model_id="arkhai/stub-instruct"'
+#: The development chain's MockERC20, the token the lane's offers settle in
+#: (``storefront.inference.lane.toml``).
+LANE_TOKEN = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+#: The model, and an option in the lane's token whose token rates are zero:
+#: the inference schema's version-3 filters, met within one option.
+MODEL_QUERY = (
+    f'model_id="arkhai/stub-instruct" option_asset in [{LANE_TOKEN}] '
+    "prompt_rate<=0 completion_rate<=0"
+)
 OTHER_MODEL = "other-instruct"
 PROMPT = "hello"
-# One request credit per request (the offer's request_credits), so a key
-# bought for QUANTITY credits answers QUANTITY requests.
+# One base unit per request (the option's request rate), so a key bought for
+# QUANTITY credits answers QUANTITY requests.
 QUANTITY = 4
 
 
@@ -169,13 +178,18 @@ def test_inference_full_deal(
     )
     log.info("[inference] issued key %s, base_url %s", key_id, base_url)
 
-    # --- c. The public result materializes the listing it was sold under -----
+    # --- c. The public result materializes the option it was sold under ------
     # Delivery results stay behind the buyer's private result boundary, so the
-    # materialization is read from the saved delivery, not the run log.
+    # materialization is read from the saved delivery, not the run log. The
+    # listing publishes options only, so the buyer bought through its option's
+    # escrow, and the option carries the price the key is charged at.
     assert "materialization" in creds, f"the saved delivery holds no materialization: {sorted(creds)}"
     materialization = InferenceMaterialization.model_validate(creds["materialization"])
     assert materialization.listing_resource.served_model_name == served_model
-    assert materialization.rate_card.request_credits == 1
+    option = materialization.settlement_option
+    assert (materialization.mechanism, option.settlement_schema) == ("alkahest.v1", "alkahest.v1")
+    assert option.price is not None and option.price.asset.lower() == LANE_TOKEN
+    assert request_charge(option.price) == 1
     assert materialization.key_id == key_id
 
     # --- d. The model answers through the gateway ----------------------------

@@ -48,7 +48,9 @@ def test_the_gate_takes_its_scope_and_charge_from_the_offering(monkeypatch):
 
     assert configured.service_url == "http://authority.test"
     assert (configured.scope_service, configured.scope_resource_id) == (SERVED_MODEL, QUOTA)
-    assert configured.amount_per_request == 3
+    # The offering's default charge, zero, replaces the configured one: a key
+    # is charged the request rate its grant pins.
+    assert configured.amount_per_request == 0
     assert configured.purchase == PurchasePointer(
         service_name=SERVED_MODEL, listing_id="lst-1",
         storefront_url="http://storefront.test", registry_url="http://registry.test",

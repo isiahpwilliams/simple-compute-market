@@ -180,7 +180,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-inference-gateway-service"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "arkhai-api-gate", extra = ["signed"] },
@@ -199,6 +199,7 @@ dev = [
     { name = "arkhai-api" },
     { name = "arkhai-api-authority" },
     { name = "arkhai-api-client" },
+    { name = "arkhai-core" },
     { name = "arkhai-inference-service" },
     { name = "arkhai-kit-identity" },
     { name = "arkhai-kit-site-client" },
@@ -212,7 +213,7 @@ requires-dist = [
     { name = "arkhai-api-gate", extras = ["signed"], specifier = ">=0.2.0" },
     { name = "arkhai-api-gateway", specifier = ">=0.1.0" },
     { name = "arkhai-core-storefront-client", specifier = ">=0.27.0" },
-    { name = "arkhai-inference-domain", specifier = ">=0.3.0" },
+    { name = "arkhai-inference-domain", specifier = ">=0.4.0" },
     { name = "arkhai-injected-time", specifier = ">=0.1.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "httpx", specifier = ">=0.28.1" },
@@ -225,6 +226,7 @@ dev = [
     { name = "arkhai-api", specifier = ">=0.2.0" },
     { name = "arkhai-api-authority", specifier = ">=0.3.0" },
     { name = "arkhai-api-client", specifier = ">=0.1.0" },
+    { name = "arkhai-core", specifier = ">=0.9.0" },
     { name = "arkhai-inference-service", specifier = ">=0.1.0" },
     { name = "arkhai-kit-identity", specifier = "==0.8.0" },
     { name = "arkhai-kit-site-client" },

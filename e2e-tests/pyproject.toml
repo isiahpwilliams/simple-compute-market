@@ -80,7 +80,7 @@ dependencies = [
     # The inference schema plugin, under `market inference …`, and its domain
     # vocabulary, which the inference scenario validates a delivery against.
     "arkhai-inference-buyer>=0.1.0",
-    "arkhai-inference-domain>=0.2.0",
+    "arkhai-inference-domain>=0.4.0",
     # 0.9.0 first offers the authority engine's further reservation, which the
     # shared payment assertions' unit tests drive the engine through.
     "arkhai-kit-arkhai-payments>=0.9.0",

@@ -1045,14 +1045,34 @@ and test-compatibility "Inference end-to-end deal path". Touches
 `domains/inference/gateway-service/src/inference_gateway_service/offering.py` and
 `e2e-tests/tests/e2e/roles/scenarios/inference/test_inference_deal_buyer_cli.py`.
 
-- [ ] 7.1 The offering's default charge is zero and its `current_terms` absent; each
+- [x] 7.1 The offering's default charge is zero and its `current_terms` absent; each
       key is charged the request charge its grant pins (D14, 03 F3). Verify with
       `domains/inference/gateway-service/tests/unit/test_offering.py` (unit) and the
       application-integration case
       `tests/integration/test_gateway_against_authority.py` ("A listing's options
       charge different request rates": two keys bought through two options are each
       charged their own option's rate).
-- [ ] 7.2 Update `e2e_inference_deal` so that:
+
+      Done: `project` validates the listing's card, charges no default and states
+      no current terms; the card states no price, so the rate-card refusals are
+      gone and a card still carrying a `rate_card` is refused as not an
+      inference listing. Unit (`test_offering.py`, `test_config.py`): the offering
+      projects its model, scope and pointer with a default charge of 0 and no
+      terms, and the gate takes that 0 in place of a configured charge.
+      Application integration (`test_gateway_against_authority.py`, the gateway
+      over the real inference authority in process): "A listing's options charge
+      different request rates", the fronted listing publishing options charging 1
+      and 3 and a key issued under each, its grant pinning that option's terms,
+      each charged its own on one request (balances 99 and 97); the other cases
+      issue keys under an option's terms. The keys are issued to the authority
+      directly, not bought: the purchase is the storefront's and the lane's. The
+      gateway service takes 0.2.0 and `arkhai-inference-domain>=0.4.0`, and
+      declares `arkhai-core` in its dev group for the tests' options. Against the
+      round's base `test_offering.py` fails 4 and `test_config.py` 1, each
+      crashing as the base's `project` reads the card's absent `rate_card`, not on
+      the changed assertion; the integration file fails at collection on the
+      cards' option builder. Each shows less than an assertion would.
+- [x] 7.2 Update `e2e_inference_deal` so that:
       - the buyer's `buy` selects the options-only listing and proposes its
         option's escrow (api-family "The buy command selects an options-only
         inference listing");
@@ -1061,10 +1081,42 @@ and test-compatibility "Inference end-to-end deal path". Touches
       - its charges read the option's request rate. Verify by running the inference lane locally
       as `docs/development/VALIDATION_RUNBOOK.md` runs a lane, or record that the
       pipeline evidence of validation stands for it.
-- [ ] 7.3 Verification point: the gateway suites of 7.1 and `make -C
+
+      Done: discovery and both buys of the listing query the model with the
+      version-3 filters, `option_asset` in the lane token with
+      `prompt_rate<=0 completion_rate<=0`; the delivered materialization's
+      option is asserted to be an Alkahest option in the lane token whose
+      request charge is 1. That the listing publishes options only and the
+      buyer proposes its option's escrow is not asserted by the scenario: the
+      lane's buy succeeding through Alkahest shows it, as the storefront's
+      application-integration suite (section 6) and the buying libraries'
+      (section 3a) assert it. The scenario collects in the e2e environment, which takes
+      `arkhai-inference-domain>=0.4.0`. Not run: the lane was not brought up
+      here, so validation's pipeline evidence stands for it.
+- [x] 7.3 Verification point: the gateway suites of 7.1 and `make -C
       domains/inference test`. End-to-end: `e2e_inference_deal`, which publishes,
       discovers, settles through Alkahest and charges under an option with usage
       rates.
+
+      Done: the gateway service's suite 41 passed (unit and application
+      integration); `make -C domains/inference test` passed whole: domain 215,
+      service 62, storefront 130, buyer 29, gateway 41 (40 once the fresh
+      check's duplicate refusal case was removed). End-to-end:
+      `e2e_inference_deal`, as planned; not run here.
+
+Notes (section 7): `change-workflow run pre-commit` ended with the host's known
+failures only: `validate-local` stops at `test-bare-metal-iac` (its Linux `/proc`
+tests on this macOS host) and the skills check at the Codex link of the
+engineering-guidance-intake skill; `make check-repository` passed.
+The fresh-context check found the integration case's fronted listing published no
+options and its comments said the keys were bought, a duplicate refusal case in
+`test_offering.py`, and 7.1's and 7.2's notes overstating; all were fixed. It also
+found `openspec/specs/inference/architecture.md` still saying the gateway compares
+a key's grant against the listing's "current rate card and attestation"; specs
+are closeout's to edit, so that passage is left for closeout's promotion (15.9
+does not name it yet). The gateway's offering keeps no current terms, so a
+verification hook the API gateway runs receives none for inference (the default
+hook admits every verified key); a key's charge and terms are its grant's alone.
 
 ## 8. The family vocabulary: exact quantities and one canonical rule
 

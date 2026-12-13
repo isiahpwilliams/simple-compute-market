@@ -578,7 +578,7 @@ requires-dist = [
     { name = "arkhai-core-registry-client", specifier = ">=0.15.0" },
     { name = "arkhai-core-storefront-client", specifier = ">=0.30.0" },
     { name = "arkhai-inference-buyer", specifier = ">=0.1.0" },
-    { name = "arkhai-inference-domain", specifier = ">=0.2.0" },
+    { name = "arkhai-inference-domain", specifier = ">=0.4.0" },
     { name = "arkhai-injected-time", specifier = ">=0.1.0" },
     { name = "arkhai-kit-alkahest", specifier = ">=0.11.0" },
     { name = "arkhai-kit-arkhai-mediation", specifier = ">=0.3.0" },

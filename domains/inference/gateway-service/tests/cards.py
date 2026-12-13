@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+from market_core.schemas import SettlementOption, derive_settlement_option_id
 from storefront_client.models import ListingSummary
 
 from inference_gateway_service.config import GatewaySettings
@@ -18,14 +19,7 @@ UPSTREAM_URL = "http://model.test/v1"
 
 
 def card(**fields: Any) -> dict[str, Any]:
-    """A published card bound to its quota."""
-    rate_card = {
-        "asset": ASSET,
-        "prompt_credits_per_million": 0,
-        "completion_credits_per_million": 0,
-        "request_credits": 3,
-        **fields.pop("rate_card", {}),
-    }
+    """A published card bound to its quota; it states no price."""
     return {
         "kind": "inference.v1",
         "model_id": "arkhai/stub-instruct",
@@ -37,7 +31,6 @@ def card(**fields: Any) -> dict[str, Any]:
         "architecture": {"modality": "text->text"},
         "supported_parameters": ["max_tokens", "stream"],
         "api_style": "openai.v1",
-        "rate_card": rate_card,
         "resource_id": QUOTA,
         "capacity_site_id": "inference",
         "offering_mode": "inference",
@@ -45,8 +38,33 @@ def card(**fields: Any) -> dict[str, Any]:
     }
 
 
+def option(request: int = 3) -> SettlementOption:
+    """An option charging ``request`` base units per request, as the listing publishes its options."""
+    price = {
+        "asset": ASSET,
+        "rates": [{"field": "amount", "per": "credit", "value": "1"}],
+        "usage": [
+            {"per": "million_prompt_tokens", "value": "0"},
+            {"per": "million_completion_tokens", "value": "0"},
+            {"per": "request", "value": str(request)},
+        ],
+    }
+    settlement = {"schema": "alkahest.v1", "chain": "anvil"}
+    return SettlementOption(
+        option_id=derive_settlement_option_id(price=price, settlement=settlement),
+        price=price,
+        settlement=settlement,
+    )
+
+
 def listing(listing_id: str = "lst-1", **fields: Any) -> dict[str, Any]:
-    return {"listing_id": listing_id, "status": "open", "listing_resource": card(**fields)}
+    """A published listing: its card, and options charging 1 and 3 per request."""
+    return {
+        "listing_id": listing_id,
+        "status": "open",
+        "listing_resource": card(**fields),
+        "settlement_options": [option(1).model_dump(mode="json"), option(3).model_dump(mode="json")],
+    }
 
 
 def summary(listing_id: str = "lst-1", **fields: Any) -> ListingSummary:

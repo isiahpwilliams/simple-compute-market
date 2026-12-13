@@ -42,7 +42,7 @@ from inference_storefront import container, server
 from inference_storefront.domain_runtime import get_market_domain_contract
 from inference_storefront.migrate import CHAIN
 from inference_storefront.utils import config as storefront_config
-from tests.cards import ASSET, CHAIN_ID, DECIMALS, clause, route_view
+from tests.cards import ASSET, CHAIN_ID, DECIMALS, OTHER_ASSET, clause, route_view
 
 SEED = b"\x22" * 32
 SELLER_SIGNER = Ed25519Signer(SEED)
@@ -53,12 +53,6 @@ AUTHORITY_URL = "http://inference-authority.test"
 SELLER_WALLET = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 SELLER_WALLET_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 SITE = "tokens"
-ESCROW = {
-    "chain_name": "anvil",
-    "escrow_address": "0x" + "11" * 20,
-    "literal_fields": {"token": ASSET},
-    "rates": [{"field": "amount", "per": "credit", "value": "1"}],
-}
 ANVIL = ChainConfig(name="anvil", rpc_url="http://anvil.test", chain_id=31337)
 
 
@@ -194,7 +188,7 @@ def offer(served_model_name: str = "stub-instruct", *, request: str = "3", **ter
 
 
 def token_cache(path: Path) -> str:
-    """A cache home whose token cache states ``ASSET``'s decimals on the development chain.
+    """A cache home whose token cache states ``ASSET``'s and ``OTHER_ASSET``'s decimals on the development chain.
 
     An Alkahest clause compiles its rate through the token's decimals, which
     the mechanism reads from this cache before it would ask the chain.
@@ -203,6 +197,9 @@ def token_cache(path: Path) -> str:
     tokens.mkdir(parents=True, exist_ok=True)
     (tokens / f"{CHAIN_ID}.json").write_text(json.dumps({
         ASSET: {"symbol": "TKN", "contract_address": ASSET, "decimals": DECIMALS, "chain_id": CHAIN_ID},
+        OTHER_ASSET: {
+            "symbol": "TKO", "contract_address": OTHER_ASSET, "decimals": DECIMALS, "chain_id": CHAIN_ID,
+        },
     }))
     return str(path)
 

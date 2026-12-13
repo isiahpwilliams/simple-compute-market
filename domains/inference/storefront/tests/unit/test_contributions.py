@@ -6,11 +6,10 @@ from arkhai_api_selling.contributions import ConsumptionRule
 from arkhai_inference.routes import INFERENCE_ROUTE_KIND
 from arkhai_inference.schema import InferenceListing
 
-from inference_storefront.container import LISTING_DERIVATION, SELLING_CONTRIBUTIONS
+from inference_storefront.container import SELLING_CONTRIBUTIONS
 from inference_storefront.issuance import issuance_projection
 from inference_storefront.materialization import public_result_extension
 from inference_storefront.model_card import SERVED_FACTS
-from inference_storefront.option_guard import RequestPricedTerms
 
 
 def test_the_bundle_carries_inference_values() -> None:
@@ -30,9 +29,9 @@ def test_the_bundle_composes_the_inference_hooks() -> None:
     contributions = SELLING_CONTRIBUTIONS
     assert contributions.issuance_projection is issuance_projection
     # The option guard reads compiled options, so it wraps the settlement
-    # terms rather than standing among the card's publication guards.
+    # terms rather than standing among the card's publication guards; the
+    # derivation's refusals in test_option_guard_refusal show it composed.
     assert contributions.publication_guards == ()
-    assert isinstance(LISTING_DERIVATION._settlement_terms, RequestPricedTerms)
     assert contributions.public_result_extension is public_result_extension
     assert contributions.acceptance_hook is None
 

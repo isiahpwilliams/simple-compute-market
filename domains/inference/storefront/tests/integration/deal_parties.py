@@ -151,12 +151,19 @@ def provision_terms(quantity: int = QUANTITY) -> dict[str, Any]:
 
 
 async def open_negotiation(
-    parties: Parties, listing: Any, *, amount: int = QUANTITY, buyer: StorefrontClient | None = None
+    parties: Parties,
+    listing: Any,
+    *,
+    amount: int = QUANTITY,
+    buyer: StorefrontClient | None = None,
+    offered: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Open a negotiation selecting the published listing's one option, as a
-    buyer's client does; at one base unit per credit the amount is the quantity."""
-    (option,) = listing.extra["settlement_options"]
-    escrow = option["settlement"]["accepted_escrow"]
+    """Open a negotiation proposing an option's escrow under its release condition,
+    as a buyer's Alkahest stage does: ``offered``, else the published listing's one
+    option. At one base unit per credit the amount is the quantity."""
+    if offered is None:
+        (offered,) = listing.extra["settlement_options"]
+    escrow = offered["settlement"]["accepted_escrow"]
     return await (buyer or parties.buyer).negotiate_new(
         listing_id=listing.listing_id,
         initial_amount=amount,

@@ -20,9 +20,10 @@ from storefront_client import StorefrontClientError
 from inference_storefront import container
 from inference_storefront.domain_runtime import get_market_domain_contract
 from inference_storefront.migrate import CHAIN
-from tests.cards import bound_card, clause, route_view
+from tests.cards import ASSET, bound_card, clause, route_view
 from tests.integration.conftest import (
     SELLER_SIGNER,
+    SELLER_WALLET,
     SITE,
     derive,
     offer,
@@ -111,6 +112,9 @@ async def test_a_clause_compiled_listing_publishes_its_option_and_no_escrow(
     assert option["price"]["usage"] == clause("3")["usage"]
     # The option keeps its escrow and demand under its own settlement parameters.
     assert option["settlement"]["schema"] == "alkahest.v1"
+    escrow = option["settlement"]["accepted_escrow"]
+    assert escrow["literal_fields"] == {"token": ASSET}
+    assert escrow["demand"]["demand_data"] == {"recipient": SELLER_WALLET.lower()}
     assert not listing.extra.get("accepted_escrows")
     assert not listing.extra.get("demands")
     (published,) = registries.published

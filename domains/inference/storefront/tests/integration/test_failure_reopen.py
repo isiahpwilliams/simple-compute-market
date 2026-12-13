@@ -23,7 +23,7 @@ import inference_storefront.container as container
 from inference_storefront.domain_runtime import get_market_domain_contract
 from inference_storefront.migrate import CHAIN
 from inference_storefront.services import fulfillment_service
-from tests.cards import bound_card
+from tests.cards import bound_card, escrow_option
 from tests.integration.issuance_authority import evidence
 
 # A deterministic development principal; never used on any network.
@@ -79,7 +79,7 @@ async def test_a_refused_issuance_reopens_listings_through_the_derivation_on_the
     )
 
     result = await fulfillment_service.fulfill_inference_obligation(
-        evidence=evidence(card), db=db, credits_client=authority,
+        evidence=evidence(card, escrow_option()), db=db, credits_client=authority,
     )
 
     assert result["status"] == "error"

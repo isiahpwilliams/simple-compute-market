@@ -1,10 +1,13 @@
-"""An option that is not request-priced is refused at derivation, naming its rate, and nothing is published."""
+"""Options that are not request-priced, or that a buyer cannot tell apart, are refused at
+derivation, naming what is refused, and nothing is published."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
-from tests.cards import clause
+from tests.cards import OTHER_ASSET, clause
 from tests.integration.conftest import derive, offer, running, set_offers
 
 
@@ -45,3 +48,26 @@ async def test_a_request_rate_beyond_the_json_safe_range_publishes(
     (option,) = listing.extra["settlement_options"]
     assert {"per": "request", "value": str(10**16)} in option["price"]["usage"]
     assert len(registries.published) == 1
+
+
+@pytest.mark.parametrize(
+    "clauses,reason",
+    [
+        ([clause("3"), clause("3", asset=OTHER_ASSET)], "escrow_contract_shared"),
+        ([clause("1"), clause("3")], "escrow_indistinguishable"),
+    ],
+    ids=["two tokens on one escrow contract", "two options one proposal names"],
+)
+async def test_options_a_proposal_cannot_tell_apart_are_refused_naming_both(
+    storefront, quota_site, registries, monkeypatch, clauses, reason
+):
+    set_offers(offer(settlement_clauses=clauses))
+    async with running(monkeypatch) as clients:
+        report = await derive(clients.admin)
+        listings = await clients.public.list_listings()
+
+    (refused,) = report["actions"]
+    assert refused["reason"] == "payload_unbuildable"
+    assert re.search(f"settlement options [0-9a-f]{{64}} and [0-9a-f]{{64}}: {reason}", refused["error"])
+    assert listings.listings == []
+    assert registries.published == []

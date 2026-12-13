@@ -806,7 +806,7 @@ Touches `domains/inference/storefront/src/inference_storefront/` (`container.py`
 configurations `storefront.inference.toml` and `storefront.inference.lane.toml`,
 and its test parties `tests/integration/deal_parties.py`.
 
-- [ ] 6.1 The container passes `escrow_mechanism=None` and no offer-escrow builder.
+- [x] 6.1 The container passes `escrow_mechanism=None` and no offer-escrow builder.
       An offer states its settlement clauses, each with its `usage`, as D6's
       sketch, and no `rate_card`, `token` or `chain`; the model card carries no
       rate card (D6). Both configurations take that form; confirm the lane
@@ -816,7 +816,23 @@ and its test parties `tests/integration/deal_parties.py`.
       - application integration: `tests/integration/test_publish_reconcile.py`,
         "A clause-compiled listing publishes no escrow" (the published listing
         has its option, with usage, and no accepted escrow).
-- [ ] 6.2 The request-priced option guard (`option_guard.py`) refuses, naming what
+
+      Done, as the work in progress left it (Notes, below): the container leaves
+      `escrow_mechanism` unset and builds no offer escrow; both configurations
+      state one `alkahest.v1` clause with `usage` and no `rate_card`, `token` or
+      `chain`. The lane token, `0x9fe4…a6e0`, is the development chain's
+      MockERC20, which the repository records as reporting 18 decimals
+      (`e2e-tests/tests/e2e/roles/scenarios/vms/test_buy_oneshot_buyer_cli.py`),
+      so `rate = "0.000000000000000001"` is one base unit per credit; confirmed
+      from that record, not by a lane run. Unit: `test_contributions.py`,
+      `test_model_card.py` pass. Application integration:
+      `test_publish_reconcile.py` passes, the published option carrying its
+      escrow's token and its demand paying the seller wallet, with no accepted
+      escrow or top-level demand; the wallet case of `test_alkahest_wallet.py`
+      reads the recipient under the published option's own escrow demand.
+      `test_contributions.py` no longer asserts the derivation's private terms;
+      the derivation's refusals (6.2) show the guard composed.
+- [x] 6.2 The request-priced option guard (`option_guard.py`) refuses, naming what
       it refuses (D7; D6, 09 F2):
       - a non-zero token or image rate;
       - a request rate that is not a whole number of at least one;
@@ -830,7 +846,25 @@ and its test parties `tests/integration/deal_parties.py`.
         covering "A per-token rate is configured", "A free or fractional request
         rate is configured", "Two Alkahest options share an escrow contract" and
         "Two Alkahest options cannot be told apart".
-- [ ] 6.3 The deal parties (`tests/integration/deal_parties.py`) propose the
+
+      Done: `unbuyable_refusal` names the first pair
+      `arkhai_api_selling_alkahest.listing_view.unbuyable_option_pairs` finds
+      (`settlement options <id> and <id>: <reason>`), and `RequestPricedTerms`
+      refuses with it after the rate check; the storefront takes
+      `arkhai-api-selling-alkahest>=0.4.0`. Unit (`test_option_guard.py`, 17):
+      each pair refused naming both option IDs, through the guard and through
+      the terms; one token on two chains, tokens on two escrow contracts and two
+      release conditions pass the guard, and one token on two chains passes the
+      terms. Application integration (`test_option_guard_refusal.py`,
+      6), a derivation pass through the admin client: per-token, free and
+      fractional request rates refused naming the rate; two tokens on one escrow
+      contract and two clauses one proposal names refused `payload_unbuildable`,
+      the error naming two option IDs and the pair's reason, nothing published; a request rate past 2^53
+      publishes. The test cards gain a second token in the token cache. One token
+      on two chains is shown at unit only: the suite configures one chain.
+      Against `e04427a3b` the refusal file fails at collection on the second
+      token, which shows less.
+- [x] 6.3 The deal parties (`tests/integration/deal_parties.py`) propose the
       selected option's accepted escrow under its demand. The storefront's
       negotiation and settlement suites pass against the published options-only
       listing (D6). Prove at application integration, through the typed client:
@@ -844,7 +878,25 @@ and its test parties `tests/integration/deal_parties.py`.
       - "One clause offers two release models": with two release models offered,
         the listing publishes, and a buyer proposing either release condition
         buys that condition's option.
-- [ ] 6.4 The projection fills the accepted terms from the selected option's price
+
+      Done: `open_negotiation` proposes an option's accepted escrow under its
+      demand, the listing's one option or the one it is handed. The storefront's
+      negotiation and settlement suites pass against the published options-only
+      listing once section 3a's view is installed. Application integration
+      (`test_materialization_delivery.py`, through the typed client): "An
+      inference option is bought through its escrow", the Agreement's settlement
+      the listing's option with its usage rates, the stored listing carrying no
+      accepted escrow or demand, and `listing_hash` the digest of the stored
+      record as the seller encodes it; "A proposal names an escrow no option
+      offers", the option's escrow at another contract refused
+      `escrow_not_in_accepted_set`, the administrator's negotiation list for
+      the listing empty. "One clause offers two
+      release models" is not built: the inference storefront delivers only the
+      recipient model (`container.py`, `alkahest_stage`), so it never offers two,
+      and the scenario names a configuration this storefront refuses; options
+      differing only in release condition are bought apart at unit in section 3a
+      and pass the guard here (unit). Left for the round's review.
+- [x] 6.4 The projection fills the accepted terms from the selected option's price
       and the listing's attestation, and the request charge from that option's
       request rate; the public result's materialization carries the selected
       option (D14). Regenerate the inference case of
@@ -858,10 +910,38 @@ and its test parties `tests/integration/deal_parties.py`.
         listing are purchased") and
         `tests/integration/test_reprice_before_fulfillment.py` ("The seller
         reprices between acceptance and fulfillment").
-- [ ] 6.5 Verification point: `make -C domains/inference/storefront test` (unit and
+
+      Done: the projection and materialization as the work in progress left them;
+      the evidence helper of the tests carries the selected option as a delivery
+      does. The inference case of `issuance_pins.json` is regenerated with the
+      selected option's price (a token, one base unit per credit, zero token
+      rates, a request rate of 1) and no attestation, its keys sorted as the
+      file's are; the API-credits cases are unchanged, every changed line lying
+      in the inference case. Unit: `test_issuance_projection.py` (with "Two
+      options of one listing are purchased": the projection given each of two
+      options pins its own price and request rate) and `test_materialization.py`
+      pass. The plan places "Two options of one listing are purchased" at
+      application integration too; it is not built there, since a clause
+      compiles only the default escrow kind and two buyable options on one
+      listing need two chains, which the suite does not configure. The
+      storefront's fulfillment, called directly over a migrated database from
+      verified evidence as the suite's issuance tests are: the public result's
+      materialization carries the option the evidence names; the issuance
+      request pins the selected option. Application integration
+      (`test_reprice_before_fulfillment.py`): after a reprice to 9 the grant pins
+      the option accepted at 3 and the materialization carries it.
+      The api-selling suites pass against `DeliveryContext.settlement_option`.
+- [x] 6.5 Verification point: `make -C domains/inference/storefront test` (unit and
       application integration), `domains/api/tests/unit/test_issuance_pins.py`, and
       the `test-api*` targets of `domains/Makefile`. End-to-end:
       `e2e_inference_deal` (section 7 updates its assertions).
+
+      Done: `make -C domains/inference/storefront test` 130 passed (unit and
+      application integration); `domains/api/tests/unit/test_issuance_pins.py`
+      27 passed; every `test-api*` suite passed. `make -C domains/inference test`
+      runs the domain (215), service (62), storefront and buyer suites, and
+      stops at the gateway service, which fails 19 on the retired rate card that
+      section 7 replaces. End-to-end as planned; none ran here.
 
 Notes (section 6): work in progress, no task checked; the section stops on a design
 defect and proposes a return to design.
@@ -936,6 +1016,26 @@ retired rate card and fails to collect; `deal_parties.py` proposes the option's
 regenerated; the api-selling suite is not run against `DeliveryContext`'s new
 field. The offers' `rate = "0.000000000000000001"` assumes the lane token's 18
 decimals, unconfirmed by a lane run.
+
+From the return: the defect above is settled by D6's view, which section 3a
+installs in both Alkahest packages; with it the storefront's suite, failing 19
+before, passes whole, and the Agreement records the listing's option. The
+storefront suite's packages install the family's wheels, so a selling-alkahest
+edit needs `make -C domains/api/selling-alkahest build` and a resync before the
+storefront sees it. The gateway service's suite fails until section 7.
+
+Checks: the pre-commit's functional hook stops at `test-bare-metal-iac` on this
+macOS host and its skills check fails on the `engineering-guidance-intake` link,
+as before; every other check passed. The fresh-context check's findings were
+taken: two inaccurate test comments, the unused `ESCROW` constant, a private
+attribute asserted in `test_contributions.py`, the negotiation list read through
+the administrator's client, the pin file's key order, and the notes above, with
+a duplicate of the projection's unit case removed. Declined: the delivery case
+reads the stored listing from the store, since its `listing_hash` digests the
+stored record, which no route serves whole; and the fulfillment cases call the
+service directly, as the suite's issuance tests already do, rather than running
+a settlement for a public-result assertion the reprice case makes through the
+client.
 
 ## 7. The inference gateway and the end-to-end deal
 

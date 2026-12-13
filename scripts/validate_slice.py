@@ -121,6 +121,7 @@ DEFAULT_NAMESPACE = "default"
 STOREFRONT_PROJECT = "domains/vms/storefront"
 BARE_METAL_STOREFRONT_PROJECT = "domains/bare_metal/storefront"
 APICREDITS_SERVICE_PROJECT = "domains/apicredits/service"
+APICREDITS_STOREFRONT_PROJECT = "domains/apicredits/storefront"
 # The environments the chart-to-loader checks load each chart's rendered
 # configuration with, by the step that reinstalls each and the `make` target that
 # creates it.
@@ -130,6 +131,8 @@ LOADER_ENVIRONMENTS = (
      "init-bare-metal-storefront"),
     ("API-credit service environment", APICREDITS_SERVICE_PROJECT,
      "init-apicredits-service"),
+    ("API-credit storefront environment", APICREDITS_STOREFRONT_PROJECT,
+     "init-apicredits-storefront"),
 )
 # The end-to-end pipeline's scenario selections, one per lane; the Helm run reads
 # them from e2e-tests/Makefile so the two lists cannot drift apart.

@@ -81,7 +81,8 @@ def test_init_creates_every_environment_the_helm_render_checks_load_with() -> No
     printed = subprocess.run(["make", "-n", "init", "DIST_DIR=/nonexistent-dist"],
                              cwd=REPO_ROOT, env=environment, capture_output=True, text=True,
                              check=True).stdout
-    for project in ("domains/vms/storefront", "domains/bare_metal/storefront"):
+    for project in ("domains/vms/storefront", "domains/bare_metal/storefront",
+                    "domains/apicredits/storefront"):
         assert f"cd {project} && make init" in printed, project
     assert "cd domains/apicredits/service && make install" in printed
 
@@ -92,6 +93,7 @@ def test_init_creates_every_environment_the_helm_render_checks_load_with() -> No
     ("init-bare-metal-storefront", "domains/bare_metal/storefront"),
     ("init-arkhai-core-registry", "core/registry"),
     ("init-apicredits-service", "domains/apicredits/service"),
+    ("init-apicredits-storefront", "domains/apicredits/storefront"),
 ])
 def test_each_init_target_builds_every_wheel_its_lock_installs(tmp_path: Path, target: str,
                                                                 project: str) -> None:

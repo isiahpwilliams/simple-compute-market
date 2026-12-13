@@ -1,0 +1,19 @@
+{{/*
+ClusterIP by default: a buyer reaches the storefront through the deployment's
+own ingress, and the chart renders no Ingress.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "api-family-storefront.fullname" . }}
+  labels:
+    {{- include "api-family-storefront.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "api-family-storefront.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ include "api-family-storefront.port" . }}
+      targetPort: http
+      protocol: TCP

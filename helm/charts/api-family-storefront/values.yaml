@@ -1,0 +1,127 @@
+# The storefront of one api-family domain -- the seller's agent that publishes
+# the domain's listings, negotiates, and fulfils deals against the domain's
+# authority -- instantiated per domain under an alias of the umbrella chart
+# (helm/Chart.yaml). Each alias states the domain's image, commands, port and
+# database file, which have no default here; a release naming none is refused,
+# naming the value.
+
+global:
+  imageRepository: ""
+
+image:
+  repository: ""
+  name: arkhai
+  # The domain's storefront image, such as `apicredits-storefront`.
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+commands:
+  # The domain's migration command, run from the application's image as the
+  # pod's one init container, before the application, which refuses a database
+  # the command has not migrated.
+  migrate: []
+  # The domain's serve command, without its port: the chart appends
+  # `--port <port>`, so the container, its probes and the Service share one.
+  serve: []
+  # The domain's payments check, which the payments-check test pod runs with
+  # `--account <tests.paymentsAccount>` appended.
+  checkPayments: []
+
+# The port the storefront listens on; rendered into storefront.json, where a
+# different stated value is refused.
+port: null
+
+# The storefront's database file, under persistence.mountPath; the chart states
+# it as db_path where `config` states none.
+databaseFile: ""
+
+# ClusterIP by default: a buyer reaches the storefront through the deployment's
+# own ingress, whose address the operator states as `config`'s base_url. The
+# chart renders no Ingress.
+service:
+  type: ClusterIP
+
+identity:
+  # An existing Secret holding the storefront's signing credential, injected as
+  # ARKHAI_IDENTITY_CREDENTIAL. The chart renders only the reference, and the
+  # credential never enters the storefront's settings. A release naming none is
+  # refused.
+  credentialSecret:
+    name: ""
+    key: credential
+
+# An existing Secret whose `configKey` holds the overlay, mounted as
+# /etc/arkhai/storefront.secrets.toml: the settings `config` may not state, such
+# as [Wallet] private_key, [Settlement.arkhai_payments].api_key and
+# [credits].admin_key. An empty name mounts none. The chart never renders one.
+secret:
+  secretName: ""
+  configKey: storefront.secrets.toml
+
+# An existing ConfigMap holding an Alkahest address book, mounted read-only at
+# <mountPath>/<key>; an empty name mounts nothing. The chain's entry in
+# [settlement.alkahest.address_books] names that file.
+alkahestAddressBook:
+  configMapName: ""
+  key: alkahest_addresses.json
+  mountPath: /etc/arkhai/alkahest
+
+# The CA bundle the storefront's payments client trusts its payments service
+# under, from an existing ConfigMap key, or alternatively an existing Secret key,
+# never both, mounted read-only. The chart sets
+# [Settlement.arkhai_payments].ca_bundle_path in the rendered configuration to
+# the mounted file, and refuses a `config` stating another path or no such
+# section. The chart names no CA of its own; empty names mount none and set
+# nothing.
+caBundle:
+  configMapName: ""
+  secretName: ""
+  key: ca-bundle.pem
+
+tests:
+  # The account the payments check test pod reads the balance of: the seller's
+  # payee account. The pod renders only when `config` has
+  # [Settlement.arkhai_payments] and this names an account.
+  paymentsAccount: ""
+
+# The storefront's own configuration, in its own key names, rendered with its
+# null keys removed as storefront.json in the chart's ConfigMap and mounted at
+# /etc/arkhai/storefront.json; the pod's environment carries only
+# XDG_CONFIG_HOME and the signing credential. The chart adds only `port`,
+# always; `base_url`, the Service's URL; `db_path`, databaseFile under
+# persistence.mountPath -- these two only where `config` states none; and,
+# where caBundle names one, [Settlement.arkhai_payments].ca_bundle_path. It
+# derives no registry, credits service or site: the operator states each, by
+# the release's Service names. Keys are matched without regard to case, as the
+# storefront's loader matches them, and one key stated in two spellings is
+# refused.
+#
+# `config` is public, and the storefront validates it at startup. The values
+# schema refuses, in any spelling and as null, the settings that belong in the
+# Secret overlay: [Settlement.arkhai_payments] api_key and api_key_env, every
+# [[DisputeCredential]] entry, [Wallet] private_key and [credits] admin_key.
+# Write integers above 2^53 as strings; every number in a values file passes
+# through a float.
+config: {}
+
+# The storefront's SQLite database. The data volume is a ReadWriteOnce PVC and
+# the Deployment uses the Recreate strategy, so two pods never write the
+# database at once.
+persistence:
+  enabled: true
+  # Annotates the PVC helm.sh/resource-policy: keep, so `helm uninstall` leaves
+  # the volume and a reinstall recovers its state; false lets an uninstall
+  # delete it, so the next deploy starts from nothing.
+  retainOnUninstall: true
+  existingClaim: ""
+  storageClass: ""
+  size: 1Gi
+  accessMode: ReadWriteOnce
+  # Where the volume mounts, in a directory the image's user may write.
+  mountPath: /app/data
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

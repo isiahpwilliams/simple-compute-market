@@ -23,6 +23,11 @@ dependencies:
     version: "0.1.0"
     repository: "file://charts/api-family-authority"
     condition: api-credits-authority.enabled
+  - name: api-family-storefront
+    alias: api-credits-storefront
+    version: "0.1.0"
+    repository: "file://charts/api-family-storefront"
+    condition: api-credits-storefront.enabled
   - name: storefront
     version: "0.5.1"
     repository: "file://charts/storefront"

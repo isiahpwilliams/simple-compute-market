@@ -369,6 +369,14 @@ APICREDITS_SERVICE_ENV_PYTHON="$CHART_DIR/../domains/apicredits/service/.venv/bi
 if [[ -z "${APICREDITS_SERVICE_PYTHON:-}" && -x "$APICREDITS_SERVICE_ENV_PYTHON" ]]; then
     export APICREDITS_SERVICE_PYTHON="$APICREDITS_SERVICE_ENV_PYTHON"
 fi
+# The api-family storefront chart's rendered storefront.json is read with the
+# API-credit storefront's own loader and startup refusal when its environment
+# exists (make init-apicredits-storefront); without it the check says so and
+# skips.
+APICREDITS_STOREFRONT_ENV_PYTHON="$CHART_DIR/../domains/apicredits/storefront/.venv/bin/python"
+if [[ -z "${APICREDITS_STOREFRONT_PYTHON:-}" && -x "$APICREDITS_STOREFRONT_ENV_PYTHON" ]]; then
+    export APICREDITS_STOREFRONT_PYTHON="$APICREDITS_STOREFRONT_ENV_PYTHON"
+fi
 # The umbrella's own Python render tests (helm/tests/), such as the two-release
 # topology's, run beside the charts'.
 for chart_test in "$CHART_DIR"/charts/*/tests/test_render.py "$CHART_DIR"/tests/test_*.py; do

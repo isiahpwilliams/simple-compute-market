@@ -1,0 +1,5 @@
+apiVersion: v2
+name: api-family-storefront
+description: An api-family domain's storefront, instantiated per domain under an alias of the umbrella chart
+type: application
+version: 0.1.0

@@ -255,6 +255,18 @@ def test_a_command_or_port_the_alias_does_not_state_is_refused_naming_it() -> No
         assert f"api-family-authority {named} is required" in rendered.stderr, rendered.stderr
 
 
+def test_a_chart_level_value_removed_by_null_is_refused_naming_it() -> None:
+    """The templates read each of these objects' keys, so a `null` that removes
+    one is refused by the schema, naming it, rather than failing in a template."""
+    for value in ("image", "identity", "service", "persistence"):
+        rendered = _render({value: None})
+        _refused_at(rendered, "")
+        assert f"missing property '{value}'" in rendered.stderr, rendered.stderr
+    rendered = _render({"identity": {"credentialSecret": {"name": None}}})
+    _refused_at(rendered, "/identity/credentialSecret")
+    assert "missing property 'name'" in rendered.stderr, rendered.stderr
+
+
 def test_a_value_the_chart_does_not_read_is_refused() -> None:
     """A misspelled value would otherwise be dropped silently: `route` renders
     no document, `persistance` leaves the defaults."""
@@ -478,6 +490,7 @@ if __name__ == "__main__":
     test_the_migration_runs_first_from_the_application_image_over_its_database()
     test_the_pod_environment_holds_only_the_resolver_variables()
     test_a_command_or_port_the_alias_does_not_state_is_refused_naming_it()
+    test_a_chart_level_value_removed_by_null_is_refused_naming_it()
     test_a_value_the_chart_does_not_read_is_refused()
     test_the_profile_passes_config_through_with_its_nulls_removed()
     test_the_credential_mounts_from_its_secret_and_names_its_file()

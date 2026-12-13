@@ -1,0 +1,40 @@
+{{/*
+Helm test pod, rendered when the configuration has a [Settlement.arkhai_payments]
+section and tests.paymentsAccount names the account to read: the storefront's
+payments check, an authenticated read of that account's balance from the
+storefront's own image, configuration, Secret overlay holding the payments key,
+credential, and CA bundle. Those come from the helpers the Deployment renders
+them with, so a mount or variable the storefront lacks fails here too.
+
+It leaves out what the command does not use: the data volume, whose
+ReadWriteOnce claim a pod on another node could not attach while the storefront
+holds it, and the /health probes, since no server starts.
+*/}}
+{{- $account := ((.Values.tests | default dict).paymentsAccount) | default "" }}
+{{- if and $account (include "api-family-storefront.paymentsSection" . | fromJson) }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "api-family-storefront.fullname" . }}-payments-check
+  labels:
+    {{- include "api-family-storefront.testLabels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  restartPolicy: Never
+  # As the Deployment: Service-link variables could land in the loader's
+  # override layer.
+  enableServiceLinks: false
+  containers:
+    - name: payments-check
+      image: {{ include "api-family-storefront.image" . | quote }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      command: {{ concat (include "api-family-storefront.command" (dict "root" . "name" "checkPayments") | fromJsonArray) (list "--account" $account) | toJson }}
+      env:
+        {{- include "api-family-storefront.env" . | nindent 8 }}
+      volumeMounts:
+        {{- include "api-family-storefront.configMounts" . | nindent 8 }}
+  volumes:
+    {{- include "api-family-storefront.configVolumes" . | nindent 4 }}
+{{- end }}

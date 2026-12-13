@@ -57,7 +57,7 @@ gate), and `domains/apicredits/service/tests/`.
       both and neither cases passed, as unchanged behaviour should. The unit file
       fails there at collection, as `refuse_credential_without_principals` does
       not exist.
-- [ ] 1.3 Verify: the service's unit and integration suites
+- [x] 1.3 Verify: the service's unit and integration suites
       (`make -C domains/apicredits/service test`), then `change-workflow run
       pre-commit chart-api-family-domains`.
       End-to-end: `e2e_credits_deal` and `e2e_credits_payment_deal` in the
@@ -75,7 +75,9 @@ gate), and `domains/apicredits/service/tests/`.
       may not write. Every
       other check passed: the index, tasks, spec-index, decisions,
       change-names, task-references and guidance checks, the strict OpenSpec
-      validation, and `make check-repository`.
+      validation, and `make check-repository`. (Checked with section 3's
+      commit: section 1's commit recorded this evidence but left the box
+      unchecked.)
 
 ## 2. The api-family authority chart
 
@@ -148,6 +150,13 @@ Touches `helm/charts/api-family-authority/` (`Chart.yaml`, `values.yaml`,
       Done: `patternProperties` of `false` over each key spelled
       case-insensitively; Helm's error names the key as spelled
       (`at '/config/Site_Signing_Key_File': false schema`).
+      Correction, with section 3: each object whose keys the templates read
+      without a default (`image`, `identity` and its `credentialSecret`,
+      `service`, `persistence`) is now `required`, with the keys the templates
+      read, so a `null` removing one is refused naming it rather than failing
+      in a template with a nil pointer; `commands`, `config` and `routes`,
+      which the templates read through a default, stay removable.
+      `test_render.py` gains that case (20 static tests).
 - [x] 2.4 Write `helm/charts/api-family-authority/tests/test_render.py` (standard
       library only, values passed as JSON, as `chart-render-tests.md`, "Writing one
       here", requires), called from `helm/scripts/test-render.sh`: exactly one
@@ -245,7 +254,7 @@ Touches `helm/charts/api-family-storefront/` (`Chart.yaml`, `values.yaml`,
 `helm/scripts/test-render.sh`, the root `Makefile` (`init-apicredits-storefront`, and
 `init`), `scripts/validate_slice.py` (`LOADER_ENVIRONMENTS`).
 
-- [ ] 3.1 Write the chart, version `0.1.0`, in the bare-metal storefront chart's
+- [x] 3.1 Write the chart, version `0.1.0`, in the bare-metal storefront chart's
       single-agent shape (D3): `config`, its `null` keys removed and its keys
       matched without regard to case, two spellings of one key refused, rendered as
       `storefront.json` in JSON syntax and mounted at `/etc/arkhai/storefront.json`;
@@ -268,12 +277,37 @@ Touches `helm/charts/api-family-storefront/` (`Chart.yaml`, `values.yaml`,
       configuration, overlay and CA mounts and no data volume or probes, rendered
       only with a payments section and an account, both through the chart's
       `testLabels` helper.
-- [ ] 3.2 The values schema types the chart's own values and leaves `config` untyped
+      Done: `helm/charts/api-family-storefront/`, the bare-metal chart's
+      helpers adapted (case-folded key lookup, the doubled-spelling refusal,
+      `dropNulls`, the CA bundle's derivation and refusals, one environment and
+      mount set shared by the migration, the application and the payments
+      check). `commands.migrate`, `commands.serve`, `port`, `image.tag`,
+      `databaseFile` (where `config` states no `db_path`) and
+      `identity.credentialSecret.name` are required, each refusal naming its
+      value. Beyond the plan: the payments check's command is the alias's
+      `commands.checkPayments` list, with `--account <account>` appended, so
+      the chart names no domain's executable; a `config.port` that is not a
+      number is refused; and `databaseFile` is a file name, the schema
+      refusing a `/`. The umbrella's `api-credits-storefront` dependency, off,
+      is listed in this section, as 2.1's handoff requires.
+- [x] 3.2 The values schema types the chart's own values and leaves `config` untyped
       but for refusing, in any spelling and as `null`,
       `Settlement.arkhai_payments.api_key`, `Settlement.arkhai_payments.api_key_env`,
       every `DisputeCredential` entry, `Wallet.private_key` and `credits.admin_key`
       (D3). No schema is generated from the storefront's settings.
-- [ ] 3.3 Write `helm/charts/api-family-storefront/tests/test_render.py` (standard
+      Done: `patternProperties` of `false`, each key spelled
+      case-insensitively at each level, and the schema closed at the top level
+      and in each of the chart's own objects, as the authority's is. Each
+      object whose keys the templates read without a default (`image`,
+      `service`, `identity` and its `credentialSecret`, `secret`,
+      `alkahestAddressBook`, `persistence`) is `required`, with its keys as the
+      bare-metal chart's schema requires them, so a `null` removing one is
+      refused naming it rather than failing in a template with a nil pointer
+      (the fresh-context check found the template failure); `commands`,
+      `caBundle`, `tests` and `config`, which the templates read through a
+      default, stay removable, so an overlay may unset a CA bundle's source
+      with `null`.
+- [x] 3.3 Write `helm/charts/api-family-storefront/tests/test_render.py` (standard
       library only, values as JSON), called from `test-render.sh`: exactly one init
       container running the migrate command, no `wait-for-` container, a startup
       probe (`deployment-state` modified scenario "A storefront chart renders");
@@ -287,7 +321,22 @@ Touches `helm/charts/api-family-storefront/` (`Chart.yaml`, `values.yaml`,
       payments-check pod rendered only with a section and an account, with the
       mounts and no data volume; and a ClusterIP Service with no Ingress. Break the
       CA mount once and confirm the test fails.
-- [ ] 3.4 Load one rendered `storefront.json`, from values stating a credits
+      Done, 21 tests passing: 19 static render tests, 3.4's loader check, and
+      "A storefront offers only payments" for this chart (Wallet, Chains and
+      Alkahest removed by `null`, the payments section and CA bundle rendered,
+      no RPC setting, and the document loaded as 3.4 loads it). Beside the
+      plan's cases: the overlay's mount and volume and its absence; the Alkahest
+      address book's mount and volume, in the payments-check pod too; a
+      missing required value refused naming it, `commands.checkPayments`
+      among them, and a `databaseFile` holding a `/`; a chart-level object
+      removed by `null` refused naming it; a misspelled top-level value
+      refused; a `null` removing its key at depth and inside a list element,
+      and a removed `port`, `base_url` or `db_path` rendering as the release's
+      ("An overlay removes a value the release knows"); a stated `base_url`
+      and `db_path` kept; persistence's four modes; and the health pod's
+      labels. The CA mount's directory was changed once while writing; the CA
+      test failed, and the helper was restored.
+- [x] 3.4 Load one rendered `storefront.json`, from values stating a credits
       service, a capacity site and a settlement mechanism, with the API-credit
       storefront's own loader and startup refusal through the interpreter
       `APICREDITS_STOREFRONT_PYTHON` names, which accepts it (`deployment-state`
@@ -296,13 +345,50 @@ Touches `helm/charts/api-family-storefront/` (`Chart.yaml`, `values.yaml`,
       `APICREDITS_STOREFRONT_PYTHON` from `domains/apicredits/storefront/.venv`;
       the root `Makefile` gains `init-apicredits-storefront`, which `init` runs; and
       `LOADER_ENVIRONMENTS` gains it (D9, 03 F6).
-- [ ] 3.5 Verify: `make -C helm test-render` with the storefront environment present
+      Done: the check writes the rendered document as `arkhai/storefront.json`
+      under a temporary `XDG_CONFIG_HOME`, strips every `APICREDITS_STOREFRONT_`
+      variable, and in the storefront's interpreter runs the two checks the
+      storefront's startup runs over its configuration before its signer,
+      `startup_refusal.require_startable_storefront()` and
+      `settlement_composition.validate_mechanism_configuration()`, then reads
+      back the
+      port, `base_url`, `db_path`, the credits service URL, the capacity sites
+      and the derived `ca_bundle_path` through `utils.config`. The storefront's
+      packaged `settings.toml` sits beneath the document and states a
+      `credits.service_url` of its own, so the check asserts the rendered URL
+      is the one read rather than relying on the refusal to see it; with the
+      capacity sites removed from the values the refusal fired
+      (`[capacity.sites] must define explicit trusted site IDs`), so the check
+      can fail. The values enable payments beside Alkahest, so their priority
+      names both mechanisms, as the mechanism validation requires (the
+      fresh-context check found the first draft's priority missing
+      `arkhai.payments.v1` and that validation not run). It stops short of
+      the signer and the database, which need the credential and the overlay
+      no render mounts. `init-apicredits-storefront`
+      runs the project's `make init`; `test_init_targets.py` and
+      `test_validate_slice.py` gain its cases.
+- [x] 3.5 Verify: `make -C helm test-render` with the storefront environment present
       runs the storefront's render and loader checks, none skipped; `make init`
       creates the environment; then `change-workflow run pre-commit
       chart-api-family-domains`.
       End-to-end: none in the pipeline, which deploys no chart. The helm kind's
       render step runs these checks, and `e2e_credits_deal` against the Helm
       release (section 7) exercises the chart deployed.
+      Confirmed: no pipeline scenario; the helm kind's render step, and
+      `e2e_credits_deal` once sections 6 and 7 enable the alias. Done: `make
+      init-apicredits-storefront` created the environment (`make init` as a
+      whole not run, as in 2.6); `make -C helm test-render` passed, both family
+      charts' checks run and none of theirs skipped (the one skip line is
+      still the provisioning chart's); `make test-release-tooling` over
+      `test_validate_slice.py` and `test_init_targets.py`, 157 passed.
+      `change-workflow run pre-commit` failed only as sections 1 and 2's did
+      (the bare-metal IaC suite's `/proc` tests on macOS, which stop `make
+      test` before its later targets, and the skills check's missing Codex
+      link); every other check passed, `make check-repository` included.
+      Handoff: both aliases are listed, off; 4.1 states their values. The
+      storefront alias must state `commands.checkPayments` too
+      (`apicredits-storefront check-payments`), or a release with a payments
+      section and `tests.paymentsAccount` is refused naming it.
 
 ## 4. The umbrella's API-credits aliases and release images
 

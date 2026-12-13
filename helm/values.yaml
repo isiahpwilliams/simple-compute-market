@@ -196,6 +196,13 @@ api-credits-authority:
   enabled: false
 
 # ---------------------------------------------------------------------------
+# API-credits storefront: the api-family storefront chart under the domain's
+# alias (helm/charts/api-family-storefront). Off by default.
+# ---------------------------------------------------------------------------
+api-credits-storefront:
+  enabled: false
+
+# ---------------------------------------------------------------------------
 # storefront subchart
 # ---------------------------------------------------------------------------
 storefront:

@@ -2,6 +2,12 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
+  "required": [
+    "image",
+    "identity",
+    "service",
+    "persistence"
+  ],
   "properties": {
     "enabled": {
       "type": "boolean"
@@ -12,6 +18,10 @@
     "image": {
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "name",
+        "pullPolicy"
+      ],
       "properties": {
         "repository": {
           "type": "string"
@@ -67,10 +77,17 @@
     "identity": {
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "credentialSecret"
+      ],
       "properties": {
         "credentialSecret": {
           "type": "object",
           "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
           "properties": {
             "name": {
               "type": "string"
@@ -117,6 +134,9 @@
     "service": {
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "type"
+      ],
       "properties": {
         "type": {
           "type": "string",
@@ -131,6 +151,14 @@
     "persistence": {
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "enabled",
+        "retainOnUninstall",
+        "storageClass",
+        "size",
+        "accessMode",
+        "existingClaim"
+      ],
       "properties": {
         "enabled": {
           "type": "boolean"

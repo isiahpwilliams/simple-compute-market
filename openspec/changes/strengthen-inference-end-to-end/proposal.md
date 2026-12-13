@@ -100,8 +100,9 @@ token-derived amount, and only a balance read proves it.
   `openspec/specs/test-compatibility/spec.md`, "The model stub answers from
   programmed controls", "Lane double controls are typed deterministic steps"
   and "Each lane double reads injected time the scenario sets";
-  `openspec/specs/test-compatibility/architecture.md`,
-  the lane-double controls paragraph; `tools/lane-double-controls/README.md`.
+  `openspec/specs/test-compatibility/architecture.md`, "Lane time and the
+  doubles' controls"; `tools/lane-double-controls/README.md`, "The controls";
+  `docs/development/TESTING.md`, "Lane time".
 - D5: what the journal records — `openspec/specs/test-compatibility/spec.md`,
   "The model stub answers from programmed controls".
 - D6: refusals by status, code and body —
@@ -122,7 +123,8 @@ token-derived amount, and only a balance read proves it.
   "Scenarios hold shared services for the whole module" and "Pipeline
   scenarios advance only by their own steps";
   `docs/guidance/repository/deterministic-tests.md`, "Pause the loop, then
-  advance it explicitly".
+  advance it explicitly"; `openspec/specs/test-compatibility/architecture.md`,
+  "Current limits".
 - D12: no permanent destination — the module's shape is the code's, under
   "Dependency-aware e2e stages".
 - D13: no permanent destination — where requirements sit is the

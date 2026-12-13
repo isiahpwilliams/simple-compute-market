@@ -447,9 +447,21 @@ One round, implemented in two sessions, then closeout:
   this change places on the meter (a reserve always asks the authority; a failed
   upstream answer is relayed) are stated in `meter-inference-usage`'s documents, or
   D7 and D9 are revisited.
-- **The held loops the deal steps.** Planning reads the inference storefront's purchase
-  and top-up path to name which of `settlement-servicing` and `capacity-events` a stage
-  steps under D11's holds, and where.
+- **The held loops the deal steps.** Read at planning from the storefront's purchase
+  path, which the family's selling library gives both api-family storefronts: the
+  buyer's purchase and top-up need no timer. Negotiation is answered inside the
+  buyer's requests, and settle verifies, issues and delivers inside its own request
+  (`domains/api/selling/src/arkhai_api_selling/route_services.py`, `settle`).
+  `settlement-servicing` only collects a delivered deal's escrow, `capacity-events`
+  only follows the quota ledger after a sale — the lane's routes carry capacities far
+  above what the deal buys, so both listings stay open — and `negotiation-watchdog`
+  only abandons an idle negotiation, which the deal never leaves. No assertion needs
+  any of these transitions, so under D11 no stage steps them: the purchase's and the
+  top-up's escrows stay uncollected while the module runs, as
+  `hold-the-api-credit-lane-timers`' Q1 (a) describes for its lane. The stages step
+  only `alkahest-chain-probe`, `listing-derivation` and the usage-ledger loop (D11).
+  A run that shows a stage waiting on another loop's timer is a finding for the
+  implementation's review, not a step added in passing.
 - **Test levels**, provisional. The stub's table, journal and controls at application
   integration level, through the typed client over HTTP in the stub's suite; the hold
   check by `e2e-tests/tests/unit/test_scenario_lane_holds.py` and

@@ -63,7 +63,7 @@ class ExampleListing(BaseModel):
     listing_resource: ExampleResource
 
 
-def _subject(listing_resource: Mapping[str, Any]) -> IssuanceSubject:
+def _subject(listing_resource: Mapping[str, Any], _settlement_option: Any = None, /) -> IssuanceSubject:
     return IssuanceSubject(
         service=str(listing_resource.get("product") or ""),
         resource_id=listing_resource.get("quota"),
@@ -123,7 +123,7 @@ def with_extension(extension) -> SellingContributions:
 def with_terms(accepted_terms: Mapping[str, Any], *, request_charge: int) -> SellingContributions:
     """The bundle whose projection pins ``accepted_terms`` and ``request_charge`` on every subject."""
 
-    def projection(listing_resource: Mapping[str, Any]) -> IssuanceSubject:
+    def projection(listing_resource: Mapping[str, Any], _settlement_option: Any = None, /) -> IssuanceSubject:
         return replace(
             _subject(listing_resource),
             accepted_terms=accepted_terms,

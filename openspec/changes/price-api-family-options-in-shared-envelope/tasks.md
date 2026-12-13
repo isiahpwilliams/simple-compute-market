@@ -193,14 +193,26 @@ issuance subject may carry accepted terms" (the selected option). Touches
 storefront's projection in
 `domains/apicredits/storefront/src/apicredits_storefront/container.py`.
 
-- [ ] 3.1 With `escrow_mechanism=None`, `OfferSettlementTerms` drops the escrow wires
+- [x] 3.1 With `escrow_mechanism=None`, `OfferSettlementTerms` drops the escrow wires
       a clause compiles and their demands, as it already refuses supplied ones; a
       storefront naming a mechanism publishes as today (D6, 03 F1). Verify with
       cases in `domains/api/selling/tests/unit/test_listings.py` (unit) and
       `domains/api/selling/tests/integration/test_publication.py` (library
       integration): an Alkahest clause under `None` yields its option and no
       accepted escrow; under `alkahest.v1` it yields both, as before.
-- [ ] 3.2 `settlement_evidence` records the accepted Agreement's selected settlement
+      Done: with `escrow_mechanism=None`, `OfferSettlementTerms` empties the
+      escrow wires the composition compiled before demands are derived, so no
+      demand follows them. Unit (`test_listings.py`, a fake composition returning a
+      wire beside each option): under `None` the option and no escrow or demand;
+      under a named mechanism the option, the wire and its demand. Library
+      integration through a real `build_selling_settlement_composition` with a stub
+      mechanism whose builder returns an option and its escrow wire, the clause
+      compiled by the settlement registry: placed in
+      `tests/integration/test_settlement_composition.py`, beside that file's
+      composition fixtures, not `test_publication.py`, which composes no settlement;
+      the stub stands in for Alkahest, whose kit the selling library does not
+      depend on. Against section 2's commit the unit case under `None` fails.
+- [x] 3.2 `settlement_evidence` records the accepted Agreement's selected settlement
       option in the delivery, and `Delivery` carries it as an optional field, so
       evidence a released store holds without it still parses; `IssuanceProjection`
       takes the selected option beside the listing resource, optional, and the
@@ -213,10 +225,48 @@ storefront's projection in
       `domains/apicredits/storefront/tests/unit/test_settlement_fulfillment.py`
       passes unchanged, and the API-credits pins in
       `domains/api/tests/unit/test_issuance_pins.py` stay byte-identical.
-- [ ] 3.3 Verification point: the suites of 3.1–3.2 (unit and library integration)
+      Done: `Delivery.settlement_option` is a `SettlementOption`, so a recorded
+      option is validated against its ID when read; `settlement_evidence` records
+      the Agreement's option. `IssuanceProjection` is a protocol taking the
+      listing resource and the option, optional and positional;
+      `issuance_subject` passes the delivery's option where a delivery issues
+      (`delivery`, `prepare_issuance_request`, `fulfill`) and none
+      elsewhere; `carryover.py` and `negotiation.py` pass `None`. The API-credits
+      projection and, outside the plan's list here, the inference storefront's
+      (section 6 makes it read the option) accept and ignore it, as do the
+      projections of the selling, selling-alkahest and selling-arkhai-payments
+      test bundles, since the library now calls every projection with two
+      arguments. Unit (`test_issuance.py`): the delivery carries the Agreement's
+      option; evidence without the field parses and issues; the projection
+      receives the option through `prepare_issuance_request` and `fulfill`, `None`
+      from evidence without it, and `None` from `issuance_subject` called without
+      one, the default the publication-time callers (`derivation.py`,
+      `quota_listing.py`) rely on; no test drives `carryover.py` or
+      `negotiation.py`, which pass `None` explicitly. The first three cases fail
+      against section 2's commit. The API-credits `test_settlement_fulfillment.py`
+      passes unchanged and `test_issuance_pins.py` passes with its pins unchanged.
+- [x] 3.3 Verification point: the suites of 3.1–3.2 (unit and library integration)
       and `make -C domains/api test`. End-to-end: `e2e_credits_deal` and
       `e2e_credits_payment_deal` (API credits' publication and issuance unchanged);
       `e2e_inference_deal` exercises the seams once section 7 composes them.
+      Done: `domains/api/selling` 381 passed (unit and library integration); every
+      api-family target of `domains/Makefile` (`test-api` through
+      `test-api-gateway`, the gate ports' Rust tests included), `test-apicredits`
+      and `test-inference` pass. `make -C domains/api test` runs only the
+      vocabulary package's 81 cases; the family's suites are the `test-api*`
+      targets of `domains/Makefile`. `arkhai-api-selling` takes 0.9.0: a
+      projection must accept the second argument. End-to-end as planned; none ran
+      here.
+
+Notes (section 3): reading evidence without `settlement_option` is for evidence a
+store recorded before the field existed; from this section every delivery is
+written with it. Whether that reading is a compatibility path owing a retirement
+row in the release handbook, or permanent because settlement evidence is retained
+and may still be issued from, the design does not say (D14 states only that the
+field is optional); left for the round's review and triage. The selling library's
+dropping of compiled escrows under `escrow_mechanism=None` is family-library
+behaviour that closeout's promotion (15.9) names no destination for in
+`openspec/specs/api-family/architecture.md` ("Escrow handling"); left for closeout.
 
 ## 4. The inference vocabulary: usage rates in each option, exact charges
 

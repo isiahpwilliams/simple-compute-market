@@ -9,10 +9,11 @@ import enum
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from arkhai_api.issuance import IssuanceResult
 from arkhai_api.labels import IssuanceLabel
+from market_core.schemas import SettlementOption
 from market_negotiation_runtime import Acceptance
 from pydantic import BaseModel
 
@@ -52,8 +53,21 @@ class DeliveryContext:
     settlement_ref: str | None
 
 
-IssuanceProjection = Callable[[Mapping[str, Any]], IssuanceSubject]
-"""Maps a listing's ``listing_resource`` to its issuance subject."""
+class IssuanceProjection(Protocol):
+    """Maps a listing's ``listing_resource``, and the settlement option the
+    accepted Agreement selected, to its issuance subject.
+
+    The option is present where a delivery issues and absent where a caller
+    reads only the subject's service and resource, such as publication and
+    carry-over; a domain whose subject does not depend on it ignores it.
+    """
+
+    def __call__(
+        self,
+        listing_resource: Mapping[str, Any],
+        settlement_option: SettlementOption | None = None,
+        /,
+    ) -> IssuanceSubject: ...
 
 
 @dataclass(frozen=True)

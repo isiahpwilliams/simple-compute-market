@@ -7,10 +7,13 @@ from typing import Any
 
 from arkhai_api.issuance import accepted_terms_digest
 from arkhai_api_selling.contributions import IssuanceSubject
+from market_core.schemas import SettlementOption
 from arkhai_inference.listings import InferenceModelCard, accepted_terms, coerce_resource_dict
 
 
-def issuance_projection(listing_resource: Mapping[str, Any]) -> IssuanceSubject:
+def issuance_projection(
+    listing_resource: Mapping[str, Any], _settlement_option: SettlementOption | None = None, /,
+) -> IssuanceSubject:
     """Project the accepted card onto the issuance subject.
 
     The served model name is the digested service, so a grant binds to what the

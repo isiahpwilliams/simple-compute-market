@@ -252,7 +252,7 @@ def make_quota_guard(contributions: SellingContributions) -> NegotiationMiddlewa
         snapshot = context.available_resources or {}
         if "resources" not in snapshot:
             return None, context
-        resource_id = contributions.issuance_projection(listing_resource).resource_id
+        resource_id = contributions.issuance_projection(listing_resource, None).resource_id
         for row in snapshot.get("resources") or []:
             if resource_id and str(row.get("resource_id")) != str(resource_id):
                 continue

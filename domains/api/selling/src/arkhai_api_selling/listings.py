@@ -124,6 +124,12 @@ class OfferSettlementTerms:
     refused as waiting on it, so its open listing is held and none is first
     published without that mechanism's options. A mechanism the configuration
     rules out leaves the candidate refused as having no option.
+
+    A storefront naming no ``escrow_mechanism`` publishes no accepted escrow:
+    it refuses escrows an offer supplies, and drops the escrow wires a clause
+    compiles beside its option, with their demands. Each option keeps its own
+    escrow and demand under ``settlement.accepted_escrow``, and the seller's
+    selection matches options alone, so a buyer loses no choice.
     """
 
     def __init__(
@@ -200,6 +206,8 @@ class OfferSettlementTerms:
             )
         if supplied and not _ready(escrow_readiness, self._escrow_mechanism):
             supplied = []
+        if self._escrow_mechanism is None:
+            configured_escrows = []
         accepted_escrows = [*supplied, *configured_escrows]
         readiness = (*readiness, *escrow_readiness)
         try:

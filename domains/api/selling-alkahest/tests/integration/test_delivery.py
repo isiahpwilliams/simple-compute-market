@@ -239,7 +239,7 @@ async def test_a_published_attestation_is_recorded_and_completes_the_fulfillment
 async def test_the_published_evidence_carries_the_terms_its_request_pinned(tmp_path):
     terms = {"rate": {"per_request": 2}}
 
-    def pinned(listing_resource):
+    def pinned(listing_resource, _settlement_option=None, /):
         return replace(
             EXAMPLE.issuance_projection(listing_resource),
             accepted_terms=terms, terms_digest=accepted_terms_digest(terms), request_charge=2,
@@ -508,7 +508,7 @@ class AddressedSubject(IssuanceSubject):
 
 
 async def test_a_projection_naming_an_address_is_refused_before_any_issuance_is_requested(tmp_path):
-    def addressed(listing_resource):
+    def addressed(listing_resource, _settlement_option=None, /):
         subject = EXAMPLE.issuance_projection(listing_resource)
         return AddressedSubject(service=subject.service, resource_id=subject.resource_id, endpoint=LISTING["url"])
 

@@ -82,7 +82,7 @@ def _route_listing(
     }
 
 
-def _subject(listing_resource: Mapping[str, Any]) -> IssuanceSubject:
+def _subject(listing_resource: Mapping[str, Any], _settlement_option: Any = None, /) -> IssuanceSubject:
     return IssuanceSubject(
         service=str(listing_resource.get("product") or ""),
         resource_id=listing_resource.get("quota"),

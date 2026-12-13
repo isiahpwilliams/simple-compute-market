@@ -28,7 +28,7 @@ from arkhai_api.purchase import provision_terms_model
 from arkhai_api_client import AuthorityClient, AuthorityError
 from arkhai_api_contracts.refusals import ROUTE_NOT_REGISTERED
 from market_core import SettlementEvidence
-from market_core.schemas import Agreement
+from market_core.schemas import Agreement, SettlementOption
 from market_identity import Identity
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -77,11 +77,13 @@ def issuance_subject(
     listing_resource: Mapping[str, Any],
     *,
     listing_id: str | None = None,
+    settlement_option: SettlementOption | None = None,
 ) -> IssuanceSubject:
     """The listing's issuance subject, refusing one that names no service or quota
     resource, or that carries anything beyond the subject's fields: an address
-    among them, which is the route's, never the listing's."""
-    subject = contributions.issuance_projection(listing_resource)
+    among them, which is the route's, never the listing's. ``settlement_option``
+    is the option the accepted Agreement selected, where a delivery issues."""
+    subject = contributions.issuance_projection(listing_resource, settlement_option)
     named = f"listing {listing_id!r}" if listing_id else "the listing"
     if type(subject) is not IssuanceSubject or set(vars(subject)) - _SUBJECT_FIELDS:
         raise UnfitIssuanceSubject(f"the issuance subject of {named} carries fields beyond the subject's")
@@ -93,7 +95,13 @@ def issuance_subject(
 
 
 class Delivery(BaseModel):
-    """Validated purchase inputs produced by the authoritative settlement stage."""
+    """Validated purchase inputs produced by the authoritative settlement stage.
+
+    ``settlement_option`` is the option the accepted Agreement selected, which
+    the issuance projection reads beside the listing resource. It is optional
+    because evidence recorded before deliveries carried it has none, and such
+    evidence still issues.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     owner: Identity
@@ -102,6 +110,7 @@ class Delivery(BaseModel):
     key_mode: str
     key_id: str | None = None
     listing_id: str | None = None
+    settlement_option: SettlementOption | None = None
 
 
 def delivery(
@@ -126,7 +135,9 @@ def delivery(
     accepted = Delivery.model_validate(payload.get("delivery"))
     KeyDisposition.model_validate({"mode": accepted.key_mode, "key_id": accepted.key_id})
     try:
-        issuance_subject(contributions, accepted.listing_resource)
+        issuance_subject(
+            contributions, accepted.listing_resource, settlement_option=accepted.settlement_option,
+        )
     except MissingQuotaResource as exc:
         raise ValueError(
             "credit settlement evidence requires a service and a quota resource"
@@ -191,6 +202,7 @@ def settlement_evidence(
         "listing_resource": listing.listing_resource.model_dump(mode="json"),
         "quantity": terms.quantity, "key_mode": terms.key_mode, "key_id": terms.key_id,
         "listing_id": agreement.listing_id,
+        "settlement_option": agreement.settlement.model_dump(mode="json"),
     }
     evidence = SettlementEvidence(
         agreement.negotiation_id, agreement.settlement.settlement_schema, reference, status,
@@ -210,7 +222,9 @@ def prepare_issuance_request(
 ) -> IssuanceRequest:
     """Authorize the exact validated purchase over the operator-authenticated channel."""
     accepted = delivery(contributions, evidence)
-    subject = issuance_subject(contributions, accepted.listing_resource)
+    subject = issuance_subject(
+        contributions, accepted.listing_resource, settlement_option=accepted.settlement_option,
+    )
     return issuance_request(
         contributions.label,
         negotiation_id=evidence.negotiation_id,
@@ -300,7 +314,10 @@ async def fulfill(
         if held_reservation and held_reservation.get("capacity_reservation_id")
         else None
     )
-    subject = issuance_subject(contributions, listing_resource, listing_id=listing_id)
+    subject = issuance_subject(
+        contributions, listing_resource, listing_id=listing_id,
+        settlement_option=accepted.settlement_option,
+    )
     resource_id = subject.resource_id
 
     async def _fail(reason: str, message: str) -> dict[str, Any]:

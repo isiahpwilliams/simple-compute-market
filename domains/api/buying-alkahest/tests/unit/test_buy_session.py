@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import copy
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,6 +16,7 @@ from market_alkahest.schemas import EscrowProposal
 from rich.console import Console
 
 import arkhai_api_buying_alkahest.stage as alkahest_stage
+from arkhai_api_buying_alkahest.listing_view import negotiation_listing
 from arkhai_api_buying_alkahest.stage import AlkahestBuyerStage
 
 # A deterministic development address and key for these tests only; never used on any network.
@@ -252,3 +256,54 @@ def test_a_negotiation_chooses_among_the_chains_of_escrows_the_policy_admits():
 ])
 def test_an_escrow_creation_is_unresolved_only_when_it_may_have_reached_the_chain(events, unresolved):
     assert alkahest_stage.escrow_creation_unresolved(events) is unresolved
+
+
+_OPTIONS_ONLY = json.loads(
+    (Path(__file__).parents[3] / "tests" / "fixtures" / "alkahest" / "options_only_listing.json").read_text()
+)
+
+
+def _options_only() -> dict:
+    return copy.deepcopy(_OPTIONS_ONLY["listing"])
+
+
+def test_the_buyers_view_of_an_options_only_listing_is_the_fixtures():
+    stage = AlkahestBuyerStage()
+    with_escrows = _OPTIONS_ONLY["view"]
+
+    assert negotiation_listing(_options_only()) == with_escrows
+    assert stage.negotiation_listing(_options_only()) == with_escrows
+    assert stage.negotiation_listing(with_escrows) is with_escrows
+    stored = {**_options_only(), "accepted_escrows": "[]", "settlement_options": json.dumps(_options_only()["settlement_options"])}
+    assert negotiation_listing(stored)["accepted_escrows"] == with_escrows["accepted_escrows"]
+
+
+def test_a_buy_proposes_an_options_only_listings_option_escrow():
+    entry = _OPTIONS_ONLY["listing"]["settlement_options"][3]["settlement"]["accepted_escrow"]
+    session = _session(
+        (ADDRESS, KEY), compatible=lambda candidate: candidate["escrow_address"] == entry["escrow_address"],
+    )
+
+    proposal = session.propose(_options_only(), expiration_unix=1_800_000_000)
+
+    assert proposal.escrow_address == entry["escrow_address"]
+    assert proposal.literal_fields == entry["literal_fields"]
+    assert proposal.demand.model_dump(exclude_none=True) == entry["demand"]
+
+
+def test_a_selected_options_proposal_settles_under_that_options_release_condition():
+    option = _OPTIONS_ONLY["listing"]["settlement_options"][1]
+    selected = _Selected(
+        option=SimpleNamespace(settlement_params=option["settlement"]),
+        selection=SimpleNamespace(expiration_unix=1_800_000_000),
+    )
+
+    proposal = AlkahestBuyerStage().proposal(_options_only(), selected)
+
+    assert proposal.demand.model_dump(exclude_none=True) == option["settlement"]["accepted_escrow"]["demand"]
+
+
+def test_an_options_only_listing_records_its_options_release_conditions():
+    assert AlkahestBuyerStage().listing_record(_options_only()) == {
+        "release_conditions": _OPTIONS_ONLY["view"]["demands"]
+    }

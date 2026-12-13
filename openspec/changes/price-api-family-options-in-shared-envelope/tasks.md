@@ -351,7 +351,7 @@ an option of a listing that publishes no accepted escrow". Touches:
 
 `kit/alkahest` and `kit/policy` are unchanged.
 
-- [ ] 3a.1 Write the seller's view in a new `listing_view` module of
+- [x] 3a.1 Write the seller's view in a new `listing_view` module of
       `arkhai_api_selling_alkahest` (D6, "The view"):
       - it applies to a listing record carrying `alkahest.v1` options whose
         `accepted_escrows` is absent or empty, as a list or as stored text;
@@ -371,7 +371,22 @@ an option of a listing that publishes no accepted escrow". Touches:
       - a listing with accepted escrows is returned as itself;
       - the plan built from a proposal for an option's escrow releases under that
         option's demand.
-- [ ] 3a.2 On the view's path only, `accepted_escrow_artifacts` records as the
+
+      Done: `listing_view.py` holds `alkahest_options`, `publishes_options_only`
+      and `negotiation_listing` (the view), reading `accepted_escrows` and
+      `settlement_options` as lists or stored JSON text. `AlkahestEscrowAcceptance`
+      answers `negotiation_listing` with it, and `offer` and `accept` hand the kit
+      the view of `acceptance.listing_record`. The shared fixture is
+      `domains/api/tests/fixtures/alkahest/options_only_listing.json`: four options
+      (two alkahest options on one escrow contract and token differing only in
+      demand, a payments option, and an alkahest option on a second escrow
+      contract), and the expected view of three escrows and two demands. Unit
+      (`test_negotiation.py`): the view equals the fixture's; a stored listing and
+      one without an `accepted_escrows` key read the same; a listing with accepted
+      escrows is returned as the same object; the plan built from a proposal for
+      option 1's escrow pays its recipient arbiter under option 1's demand
+      (`obligation_data`'s arbiter and its encoded recipient).
+- [x] 3a.2 On the view's path only, `accepted_escrow_artifacts` records as the
       Agreement's settlement the listing option whose accepted escrow the
       authorized proposal is (chain, escrow contract, literal fields, and a demand
       equal to the authorized condition), and the selection names its
@@ -392,7 +407,30 @@ an option of a listing that publishes no accepted escrow". Touches:
       - the pair helper names each unbuyable pair and passes release models on one
         clause and one token on two chains;
       - with accepted escrows, the synthesized option is recorded as before.
-- [ ] 3a.3 The buying library's `BuyerStage` protocol gains
+
+      Done: `option_for_escrow(listing, proposal)` matches the authorized proposal
+      against each alkahest option's accepted escrow with the kit's
+      `require_accepted_escrow` and `authorized_release_condition`, refusing
+      `escrow_option_ambiguous` for two matches and `escrow_not_in_accepted_set`
+      for none; `accepted_escrow_artifacts` takes the stored record as
+      `listing_record=` and, when the record publishes options only, records that
+      option (`SettlementOption.model_validate`) and its `option_id` as the
+      selection; otherwise the synthesized `{asset, rates: []}` option as before.
+      The acceptance turns either refusal into `OfferUnfulfillableError`, raised
+      before any artifact is returned; the unit cases assert the refusal, not a
+      store.
+      `unbuyable_option_pairs` names each pair `escrow_contract_shared` or
+      `escrow_indistinguishable` (`UnbuyablePair`). Unit (`test_negotiation.py`):
+      an inference option bought through its escrow (the Agreement's option is the
+      listing's, usage rates included, the selection names its `option_id`, the
+      record unchanged); the two options differing only in demand matched apart;
+      an ambiguous twin refused; a proposal pairing one option's escrow with
+      another option's demand refused `escrow_not_in_accepted_set`; with accepted
+      escrows, the synthesized option; the pair helper over a shared contract, an
+      indistinguishable pair, demands differing by recipient and by arbiter (the
+      shape release models compiled from one clause take, not the models
+      themselves), one token on two chains, and the fixture's options.
+- [x] 3a.3 The buying library's `BuyerStage` protocol gains
       `negotiation_listing(listing)`; a stage that does not define it reads the
       listing itself. The settlement composition asks its escrow stage for that
       listing. `select_settlement_for_matches` resolves the proposal against it
@@ -403,7 +441,23 @@ an option of a listing that publishes no accepted escrow". Touches:
         is kept, its proposal resolves to the option's escrow, and the kept
         listing carries the options' demands;
       - a listing with accepted escrows selects and keeps as before.
-- [ ] 3a.4 Write the buyer's view in a new `listing_view` module of
+
+      Done: `BuyerStage.negotiation_listing(listing)`, documented as optional;
+      `BuyerSettlementComposition.negotiation_listing` asks its escrow stage with
+      `getattr`, reading the listing itself when the stage lacks it;
+      `select_settlement_for_matches` takes `negotiation_listing=`, resolves the
+      proposal with `selected_settlement_artifact` against that listing and keeps
+      a copy of it, and the buy command passes the composition's. Unit
+      (`test_buy_selection.py`), calling `select_settlement_for_matches` with a
+      hook answering the fixture's view: the options-only listing is kept, its
+      proposal resolving to option 3's escrow on its own contract, the kept
+      listing carrying both demands; without the hook the same listing is
+      skipped; a listing with accepted escrows selects and keeps as before. No
+      test here runs the buy command, so its wiring of the composition's hook is
+      exercised first by `e2e_inference_deal` once sections 6 and 7 compose it.
+      `test_settlement_composition.py`: the escrow path reads the listing its
+      escrow stage answers.
+- [x] 3a.4 Write the buyer's view in a new `listing_view` module of
       `arkhai_api_buying_alkahest`.
       `AlkahestBuyerStage` answers `negotiation_listing` with it and applies it in
       the buy session's `propose`, in `proposal`, `listing_record` and
@@ -419,7 +473,27 @@ an option of a listing that publishes no accepted escrow". Touches:
       The inference buyer's `VerifyingAlkahestStage`
       (`domains/inference/buyer/src/arkhai_inference_buyer/verification.py`)
       delegates to these unchanged. `domains/inference/buyer/tests/` passes.
-- [ ] 3a.5 Pin API credits' path (D6, D14; api-family "An API-credits purchase is
+
+      Done: the buyer's `listing_view.negotiation_listing` is its own
+      one-function copy, as D6 decides, rather than a kit function.
+      `AlkahestBuyerStage` answers `negotiation_listing`, and its buy session's
+      `propose`, `listing_record` and `listing_rows` read the view. Unit
+      (`test_buy_session.py`, `test_listing_rows.py`): the buyer's view equals the
+      fixture's, the expected view the seller's suite asserts too, so the two views
+      are shown equal through the one fixture; a buy proposes option 3's escrow; the
+      proposal for a selected option 1 settles under option 1's condition; the
+      listing record names the options' release conditions; the listing rows show
+      the options' escrows. Library integration (`test_resume.py`, "A buyer resumes
+      an options-only purchase"): a buyer home whose Alkahest section names the
+      development address book, the stage composed with a recording
+      `create_escrow`, the kept listing taken from `select_settlement_for_matches`
+      with the stage's hook; the release conditions the stage records for the kept
+      listing (`listing_record`, set on the resumed deal by the test as a run sets
+      it) name the option's demand, and the escrow the resume funds from them
+      carries the `obligation_data` of the plan the seller's
+      `accepted_escrow_artifacts_from_proposal` derives from the view.
+      `domains/inference/buyer/tests/` 29 passed.
+- [x] 3a.5 Pin API credits' path (D6, D14; api-family "An API-credits purchase is
       accepted through its escrow"; design.md, "Notes for planning"). Record from
       the landing branch's code at this change's merge base:
       - an API-credits Alkahest acceptance's Agreement bytes
@@ -432,7 +506,25 @@ an option of a listing that publishes no accepted escrow". Touches:
       `domains/apicredits/storefront/tests/integration/test_alkahest_agreement_pins.py`
       drives the acceptance through the typed client with fixed identities and
       timestamps and matches both byte for byte.
-- [ ] 3a.6 Verification point:
+
+      Done: the case serves the storefront's negotiation and listing routes over a
+      migrated SQLite database, with the test signers, a listing seeded under its
+      own id with fixed timestamps in API credits' published shape (its accepted
+      escrow and the Alkahest option the kit's builder compiles from it under the
+      escrow's release condition), and an `InjectedTime` fixed at
+      2026-01-01T00:00:00Z that the canonical client signs at and the storefront
+      accepts at; the buyer reads the listing with `get_listing` and opens at the
+      listed 300 for three credits. The negotiation's identifier is the one value
+      the runtime draws at random (the API-credits composition exposes no
+      `id_factory`), so the pinned bytes hold `<negotiation_id>` in its place.
+      The release-conditions record is `AlkahestBuyerStage().listing_record` of
+      the published listing, pinned as sorted JSON; the storefront's dev group
+      gains `arkhai-api-buying-alkahest>=0.3.0` for it. Recorded at 2524b0fbd from
+      a clean `git archive` of it, every wheel built from it (`make dist`), since
+      `test-before` seeds its wheelhouse from the checkout and the checkout's
+      higher versions win over the rebuilt ones. Application integration: passes
+      at this section's code, as recorded at the merge base.
+- [x] 3a.6 Verification point:
       - `domains/api/selling-alkahest`, `domains/api/buying` and
         `domains/api/buying-alkahest` (unit and library integration);
       - `make -C domains/apicredits test` (application integration, 3a.5);
@@ -446,6 +538,58 @@ an option of a listing that publishes no accepted escrow". Touches:
       End-to-end: `e2e_credits_deal` and `e2e_credits_payment_deal` (the path
       with accepted escrows, unchanged); `e2e_inference_deal` once sections 6
       and 7 compose the view.
+
+      Done: `domains/api/selling-alkahest` 50 passed, `domains/api/buying` 74
+      passed, `domains/api/buying-alkahest` 35 passed (unit and library
+      integration), after rebuilding their wheels; `make -C domains/apicredits
+      test` passed (storefront 300, service 158, buyer 74, sample app 13, domain
+      27), its storefront installing the bumped wheels; `domains/inference/buyer`
+      29 passed. Bumps: `arkhai-api-selling-alkahest` 0.4.0,
+      `arkhai-api-buying` 0.5.0, `arkhai-api-buying-alkahest` 0.3.0 (a new
+      protocol method and module, and the stage's `create_escrow` argument).
+      Floors: `arkhai-api-selling-alkahest` needs `arkhai-api-selling>=0.9.0`
+      (the `negotiation_listing` hook), `arkhai-api-buying-alkahest` needs
+      `arkhai-api-buying>=0.5.0` and now declares `arkhai-core>=0.5.0`, which
+      its view imports. Against the round's base: `test_settlement_composition.py`'s new case
+      fails; `test_negotiation.py` and `test_buy_session.py` fail at collection on
+      the new `listing_view` modules, and `test_buy_selection.py`,
+      `test_listing_rows.py`'s new case and `test_resume.py` on the absent fixture,
+      which shows less. End-to-end scenarios as planned; none ran here.
+
+Notes (section 3a): the design says a proposal that is no option's escrow never
+reaches acceptance, but the view lists every option's escrow and every option's
+demand independently, so a proposal pairing option 3's escrow with option 2's
+demand passes the kit's authorization while matching no option. `accept` refuses
+it `escrow_not_in_accepted_set`, since it matches no option; the escrow
+acceptance's `offer`, which authorizes the seller's offer at an amount, matches no
+option and so does not refuse it. Left for the round's review: whether the seller
+should refuse it at the opening's shape guard or in `offer`.
+
+The buying library's selection keeps the kit's `selected_settlement_artifact`,
+which answers the first accepted escrow on the proposal's chain and contract. For
+two options differing only in demand the kept artifact is therefore the first
+one's; the stage's proposal and the recorded release conditions still carry every
+demand, and the seller matches by demand, so the purchase settles under the
+option the buyer's condition names.
+
+Outside the plan: `AlkahestBuyerStage` takes an injected `create_escrow`, the
+seam the resume case funds through; the stage called the module function
+directly. `scripts/test_before.py` seeds the earlier commit's wheelhouse from the
+checkout's, so a package the change bumped installs the checkout's wheel even when
+`TEST_BEFORE_DIST` rebuilds it from the earlier commit, and an internal
+dependency's code cannot be tested there; the pins were recorded from a clean
+extraction instead. Recorded here for the round's triage as deferred work; the
+script is the repository's workflow tooling, outside this change.
+
+Checks: the pre-commit's functional hook stops at `test-bare-metal-iac` on this
+macOS host and its skills check fails on the `engineering-guidance-intake` link,
+as before; every other check passed, the packaging check included once
+`arkhai-api-buying-alkahest` declared `arkhai-core`. `make -C domains test-api`
+passed. The fresh-context check's findings were taken: the undeclared import, the
+two lower bounds, the pins test's wording and listing shape, the release-model
+pair case, and the notes above. The shared fixture stays in
+`domains/api/tests/fixtures/alkahest/`, where the plan places it, though only the
+sibling packages read it.
 
 ## 4. The inference vocabulary: usage rates in each option, exact charges
 

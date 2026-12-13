@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from arkhai_api_buying_alkahest.stage import AlkahestBuyerStage, format_accepted_escrows
 
 # Deterministic development addresses for these tests only; never used on any network.
@@ -29,4 +32,15 @@ def test_an_unpriced_escrow_reads_as_a_hidden_reserve():
 def test_the_stage_contributes_the_accepted_escrows_row():
     (row,) = AlkahestBuyerStage().listing_rows({"accepted_escrows": _ESCROWS})
     assert row[0] == "Accepted escrows"
+    assert "anvil" in row[1]
+
+
+def test_an_options_only_listing_shows_its_options_escrows():
+    fixture = json.loads(
+        (Path(__file__).parents[3] / "tests" / "fixtures" / "alkahest" / "options_only_listing.json").read_text()
+    )
+
+    (row,) = AlkahestBuyerStage().listing_rows(fixture["listing"])
+
+    assert row == ("Accepted escrows", format_accepted_escrows(fixture["view"]["accepted_escrows"]))
     assert "anvil" in row[1]

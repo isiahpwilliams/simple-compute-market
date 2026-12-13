@@ -126,7 +126,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-buying"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -142,16 +142,17 @@ dependencies = [
     { name = "typer" },
 ]
 wheels = [
-    { path = "arkhai_api_buying-0.4.0-py3-none-any.whl" },
+    { path = "arkhai_api_buying-0.5.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-buying-alkahest"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "alkahest-py" },
     { name = "arkhai-api-buying" },
+    { name = "arkhai-core" },
     { name = "arkhai-core-buyer" },
     { name = "arkhai-kit-alkahest" },
     { name = "arkhai-kit-config" },
@@ -161,7 +162,7 @@ dependencies = [
     { name = "typer" },
 ]
 wheels = [
-    { path = "arkhai_api_buying_alkahest-0.2.0-py3-none-any.whl" },
+    { path = "arkhai_api_buying_alkahest-0.3.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -243,7 +244,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-selling-alkahest"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api-selling" },
@@ -255,7 +256,7 @@ dependencies = [
     { name = "arkhai-kit-storefront" },
 ]
 wheels = [
-    { path = "arkhai_api_selling_alkahest-0.3.0-py3-none-any.whl" },
+    { path = "arkhai_api_selling_alkahest-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -348,6 +349,7 @@ dependencies = [
 dev = [
     { name = "arkhai-api" },
     { name = "arkhai-api-buying" },
+    { name = "arkhai-api-buying-alkahest" },
     { name = "arkhai-api-buying-arkhai-payments" },
     { name = "arkhai-apicredits-buyer" },
     { name = "arkhai-core-buyer" },
@@ -399,6 +401,7 @@ requires-dist = [
 dev = [
     { name = "arkhai-api", specifier = ">=0.3.0" },
     { name = "arkhai-api-buying", specifier = ">=0.1.0" },
+    { name = "arkhai-api-buying-alkahest", specifier = ">=0.3.0" },
     { name = "arkhai-api-buying-arkhai-payments", specifier = ">=0.1.0" },
     { name = "arkhai-apicredits-buyer", specifier = ">=0.9.0" },
     { name = "arkhai-core-buyer", specifier = ">=0.9.0" },

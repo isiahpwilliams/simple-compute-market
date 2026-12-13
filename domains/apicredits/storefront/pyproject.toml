@@ -56,6 +56,9 @@ dev = [
     # The buying library's modules those tests drive the commands through. Test-only.
     "arkhai-api-buying>=0.1.0",
     "arkhai-api-buying-arkhai-payments>=0.1.0",
+    # The Alkahest buyer stage whose release-conditions record the Agreement
+    # pins test reads. Test-only.
+    "arkhai-api-buying-alkahest>=0.3.0",
     # Buyer orchestration and identity types the same tests drive and stand in
     # for directly: run results and the run log, the publisher-trust refresh,
     # the resolved buyer identity, and registry authorities. Test-only.

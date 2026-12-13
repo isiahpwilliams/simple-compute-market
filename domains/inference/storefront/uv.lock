@@ -185,7 +185,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-selling-alkahest"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api-selling" },
@@ -197,7 +197,7 @@ dependencies = [
     { name = "arkhai-kit-storefront" },
 ]
 wheels = [
-    { path = "arkhai_api_selling_alkahest-0.3.0-py3-none-any.whl" },
+    { path = "arkhai_api_selling_alkahest-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]

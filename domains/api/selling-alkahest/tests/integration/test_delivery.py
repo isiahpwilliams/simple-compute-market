@@ -3,7 +3,9 @@
 Issuance whose outcome is unknown stays open and is re-driven under the same
 fulfillment identity; the attestation is submitted at most once, and an
 attestation whose outcome is unknown, or a submission an attempt finds with no
-reference, waits for an operator with the delivered credential kept privately.
+reference, waits for an operator with the delivery's public record kept. No
+secret is recorded or carried by an outcome: the buyer's read of a ready
+delivery obtains one from the authority.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import asyncio
 import json
 import sqlite3
 from dataclasses import dataclass, replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -134,6 +137,25 @@ class Harness:
             local_principal=SELLER.identity,
         )
 
+    async def read(self):
+        """The buyer's own status read, through the stage; a read of an open
+        delivery re-drives it, as the stage's coordinator does."""
+        chain = Chain()
+        stage = self.stage()
+
+        async def start(**_fields):
+            await stage.deliver_prepared(self.prepared(), mechanism_client=chain)
+
+        self.composition.mechanism_resources = {"get_client": lambda _name: chain}
+        return await stage.status(
+            db=self.db, composition=self.composition, coordinator=SimpleNamespace(start=start),
+            reference=ESCROW_UID, body=SimpleNamespace(negotiation_id=NEGOTIATION, buyer_principal=BUYER),
+            signer=SELLER,
+        )
+
+    def stored_bytes(self) -> bytes:
+        return Path(self.db.db_path).read_bytes()
+
     def _event(self, stage, event, **_fields) -> None:
         self.events.append((stage, event))
 
@@ -206,9 +228,9 @@ async def test_an_uncertain_issuance_stays_open_and_is_redriven_under_its_identi
     assert first_request.request_digest == second_request.request_digest
     assert h.authority.rollbacks == [] and len(chain.submissions) == 1
     assert await h.db.load_capacity_hold(negotiation_id=NEGOTIATION) is None
-    progress = await h.db.load_issuance_progress(reference=ESCROW_UID)
-    projected = await project_progress(EXAMPLE, h.db, progress, owner=BUYER)
-    assert projected["tenant_credentials"]["secret"] == f"ak_new.s3cret-{len(h.authority.requests)}"
+    assert b"s3cret" not in h.stored_bytes()
+    read = await h.read()
+    assert read.payload["tenant_credentials"]["secret"] == h.authority.answered[-1].secret
 
 
 async def test_a_definite_refusal_fails_the_deal_and_runs_its_failure_policy(tmp_path):
@@ -229,6 +251,7 @@ async def test_a_published_attestation_is_recorded_and_completes_the_fulfillment
     outcome = await h.deliver(chain)
 
     assert outcome.status == "fulfilled" and outcome.fulfillment_ref == "0xattestation"
+    assert outcome.private_result is None and "s3cret" not in repr(outcome)
     operation = await h.fulfill_operation()
     assert operation["state"] == "succeeded"
     assert operation["receipt"] == {"fulfillment_ref": "0xattestation"}
@@ -269,14 +292,19 @@ async def test_unpinned_published_evidence_carries_no_terms(tmp_path):
     assert not {"terms_digest", "request_charge"} & set(json.loads(chain.submissions[0][0])["body"])
 
 
-async def test_an_unknown_attestation_outcome_parks_the_deal_with_its_credential_kept(tmp_path):
-    h = Harness(tmp_path, Authority())
+async def _parked(h: Harness, chain: Chain):
     await h.accept()
+    return await h.deliver(chain)
+
+
+async def test_an_unknown_attestation_outcome_parks_the_deal_with_its_public_record_and_no_secret(tmp_path):
+    h = Harness(tmp_path, Authority())
     chain = Chain(RuntimeError("rpc down"))
 
-    outcome = await h.deliver(chain)
+    outcome = await _parked(h, chain)
 
     assert outcome.status == "deferred" and "operator" in outcome.reason
+    assert outcome.private_result is None
     assert h.authority.rollbacks == []
     operation = await h.fulfill_operation()
     assert operation["state"] == "manual_required"
@@ -285,21 +313,48 @@ async def test_an_unknown_attestation_outcome_parks_the_deal_with_its_credential
     progress = await h.db.load_issuance_progress(reference=ESCROW_UID)
     assert progress["status"] == "provisioning"
     assert progress["fulfillment_uid"] is None
-    projected = await project_progress(EXAMPLE, h.db, progress, owner=BUYER)
-    assert projected["tenant_credentials"]["secret"] == "ak_new.s3cret-1"
+    assert {key: progress["public_result"][key] for key in ("key_id", "base_url", "balance")} == {
+        "key_id": "ak_new", "base_url": ROUTE_ADDRESS, "balance": 3,
+    }
+    assert b"s3cret" not in h.stored_bytes()
+
+    read = await h.read()
+
+    assert (read.status_code, read.payload["status"]) == (202, "provisioning")
+    assert "secret" not in read.payload["tenant_credentials"]
+    assert len(h.authority.requests) == 1 and len(chain.submissions) == 1
 
     again = await h.deliver(chain)
 
     assert again.status == "deferred"
     assert len(chain.submissions) == 1 and h.authority.rollbacks == []
     assert len(h.authority.requests) == 1
-    progress = await h.db.load_issuance_progress(reference=ESCROW_UID)
-    projected = await project_progress(EXAMPLE, h.db, progress, owner=BUYER)
-    assert projected["tenant_credentials"]["secret"] == "ak_new.s3cret-1"
-    resolved = await h.db.save_issuance_progress(
-        negotiation_id=NEGOTIATION, public_ref=ESCROW_UID, status="ready", fulfillment_uid="0xresolved",
-    )
-    assert resolved["fulfillment_uid"] == "0xresolved"
+
+
+async def test_after_an_operator_resolves_the_park_the_first_read_carries_a_re_delivered_secret(tmp_path):
+    h = Harness(tmp_path, Authority())
+    await _parked(h, Chain(RuntimeError("rpc down")))
+    # The operator confirms the attestation the chain holds and records it in
+    # the journal; the runtime offers no call that lifts a park, so the test
+    # writes the journal's state as the resolution leaves it.
+    with sqlite3.connect(h.db.db_path) as conn:
+        conn.execute(
+            "UPDATE settlement_operations SET state = 'succeeded', receipt = ? "
+            "WHERE obligation_ref = ? AND operation = 'fulfill'",
+            (json.dumps({"fulfillment_ref": "0xresolved"}), h.obligation_ref),
+        )
+
+    redriven = await h.deliver(Chain())
+
+    assert (redriven.status, redriven.fulfillment_ref, redriven.private_result) == ("fulfilled", "0xresolved", None)
+    assert (await h.db.load_issuance_progress(reference=ESCROW_UID))["status"] == "ready"
+    assert b"s3cret" not in h.stored_bytes()
+
+    read = await h.read()
+
+    assert (read.status_code, read.payload["status"]) == (200, "ready")
+    assert read.payload["tenant_credentials"]["secret"] == h.authority.answered[-1].secret
+    assert len(h.authority.requests) == 3
 
 
 async def test_a_process_stopped_after_submitting_never_submits_again(tmp_path):
@@ -320,9 +375,8 @@ async def test_a_process_stopped_after_submitting_never_submits_again(tmp_path):
     assert (await h.obligation_record()).mechanism_state[MANUAL_REASON_KEY] == OUTCOME_UNKNOWN
     progress = await h.db.load_issuance_progress(reference=ESCROW_UID)
     assert progress["status"] == "provisioning"
-    # The restart's issuance rotated the secret; the kept credential is the live one.
-    projected = await project_progress(EXAMPLE, h.db, progress, owner=BUYER)
-    assert projected["tenant_credentials"]["secret"] == f"ak_new.s3cret-{len(h.authority.requests)}"
+    assert progress["public_result"]["key_id"] == "ak_new"
+    assert b"s3cret" not in h.stored_bytes()
 
 
 @pytest.mark.parametrize("chain_error", ["execution reverted", "insufficient funds for gas"])
@@ -408,7 +462,7 @@ class StopsAfterParking:
         raise asyncio.CancelledError()
 
 
-async def test_a_process_stopped_right_after_parking_keeps_the_buyers_credential(tmp_path):
+async def test_a_process_stopped_right_after_parking_keeps_the_deliverys_public_record(tmp_path):
     h = Harness(tmp_path, Authority())
     await h.accept()
     h.composition.runtime = StopsAfterParking(h.runtime)
@@ -423,7 +477,8 @@ async def test_a_process_stopped_right_after_parking_keeps_the_buyers_credential
     assert len(h.authority.requests) == 1
     progress = await h.db.load_issuance_progress(reference=ESCROW_UID)
     projected = await project_progress(EXAMPLE, h.db, progress, owner=BUYER)
-    assert projected["tenant_credentials"]["secret"] == "ak_new.s3cret-1"
+    assert projected["tenant_credentials"]["key_id"] == "ak_new"
+    assert "secret" not in projected["tenant_credentials"]
 
 
 class UnreadableJournal:
@@ -480,7 +535,7 @@ async def test_the_delivery_serves_the_address_issued_after_the_routes_address_c
     assert json.loads(projected["connection_details"])["base_url"] == ROUTE_ADDRESS
 
 
-async def test_the_signed_evidence_states_no_address_and_the_authoritys_answer_is_kept_as_received(tmp_path):
+async def test_the_signed_evidence_states_no_address_and_the_authoritys_answer_is_kept_without_its_secret(tmp_path):
     kept = []
     h = Harness(tmp_path, Authority())
     stage = h.stage()
@@ -498,7 +553,7 @@ async def test_the_signed_evidence_states_no_address_and_the_authoritys_answer_i
 
     body = json.loads(chain.submissions[0][0])["body"]
     assert "base_url" not in body and ROUTE_ADDRESS not in chain.submissions[0][0]
-    assert kept == h.authority.answered
+    assert kept == [answer.model_copy(update={"secret": None}) for answer in h.authority.answered]
     assert (kept[0].schema, kept[0].base_url) == (EXAMPLE.label.addressed_issuance_result_schema, ROUTE_ADDRESS)
 
 

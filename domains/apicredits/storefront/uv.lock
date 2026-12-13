@@ -243,7 +243,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-selling-alkahest"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api-selling" },
@@ -255,12 +255,12 @@ dependencies = [
     { name = "arkhai-kit-storefront" },
 ]
 wheels = [
-    { path = "arkhai_api_selling_alkahest-0.3.0-py3-none-any.whl" },
+    { path = "arkhai_api_selling_alkahest-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-selling-arkhai-payments"
-version = "0.1.0"
+version = "0.2.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -273,7 +273,7 @@ dependencies = [
     { name = "arkhai-kit-storefront" },
 ]
 wheels = [
-    { path = "arkhai_api_selling_arkhai_payments-0.1.0-py3-none-any.whl" },
+    { path = "arkhai_api_selling_arkhai_payments-0.2.0-py3-none-any.whl" },
 ]
 
 [[package]]

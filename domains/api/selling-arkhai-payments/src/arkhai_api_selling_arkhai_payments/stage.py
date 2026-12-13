@@ -247,6 +247,7 @@ class ArkhaiPaymentsSellerStage:
             body.negotiation_id,
             buyer_principal=body.buyer_principal,
             seller_principal=signer.identity,
+            answers_owner=True,
         )
 
     async def status(self, *, db: Any, composition: SellingSettlementComposition, body: Any, signer: Any, **_context: Any) -> SettleResult | None:

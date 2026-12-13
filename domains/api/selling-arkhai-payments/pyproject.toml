@@ -1,12 +1,12 @@
 [project]
 name = "arkhai-api-selling-arkhai-payments"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 description = "The api family's selling-side Arkhai payments library: the seller's payment stage and its quota hold, receipt-gated issuance and refunds, the payer and clause validators, and the payment reconciliation loop."
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "arkhai-api>=0.1.0",
-    "arkhai-api-selling>=0.4.0",
+    "arkhai-api-selling>=0.9.0",
     "arkhai-core>=0.5.0",
     "arkhai-kit-arkhai-payments>=0.6.0",
     "arkhai-kit-identity>=0.4.0",
@@ -39,4 +39,9 @@ filterwarnings = [
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23.8,<1.0.0",
+    # The storefront chain's floor, the listing models the tests build, and
+    # the authority's refusal they double. Test-only.
+    "arkhai-api-client>=0.2.0",
+    "arkhai-kit-schema-migrations>=0.2.0",
+    "pydantic>=2",
 ]

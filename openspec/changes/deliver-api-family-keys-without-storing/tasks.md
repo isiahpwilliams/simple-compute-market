@@ -132,9 +132,9 @@ in place, unused, until section 3 removes them with their storefront wiring.
       moved) and `make validate-local`, which stops at the Linux-only
       `domains/bare_metal/provisioning/iac` suite on this macOS host before it
       reaches the api family's suites, and `make check-repository`, which
-      passed every check; its skills check fails on the missing
-      `.codex/skills/engineering-guidance-intake` link, as it did at planning,
-      the landing branch lacking it too. End-to-end: confirmed — the three
+      passed every check; its skills check fails on the Codex link to the
+      engineering-guidance-intake skill, which is missing, as it was at
+      planning, the landing branch lacking it too. End-to-end: confirmed — the three
       scenarios read the secret from the buyer's `ready` read, which carries a
       re-delivered one once section 2 has the stages pass `answers_owner`; no
       `Owed by validation:` line.
@@ -161,7 +161,7 @@ D4, D6; `api-family` "Escrow delivery is retried without repeating an effect";
 `domains/api/selling-arkhai-payments/src/arkhai_api_selling_arkhai_payments/service.py`
 and `stage.py`.
 
-- [ ] 2.1 Escrow stage (D2, D4, D6):
+- [x] 2.1 Escrow stage (D2, D4, D6):
       - `settle` and `status` answer the owner, so they pass it to
         `progress_result` and re-deliver.
       - `keep_credential` records the delivery's public record (key id, address
@@ -179,7 +179,26 @@ and `stage.py`.
       - after an operator's resolution, the re-drive makes the delivery `ready`
         and the first read carries a re-delivered secret;
       - no settlement outcome carries a secret.
-- [ ] 2.2 Payment stage (D2): `PaymentSettlementService.settle` takes from its
+
+      Done: `test_delivery.py` (library integration: the stage, the selling
+      library and a real SQLite storefront; the authority and the escrow
+      contract doubled) 42 passed. It covers:
+      - the parked read: 202 `provisioning`, no secret, no request beyond the
+        issuance;
+      - the resolution: the re-drive is fulfilled and the first read carries
+        the secret the authority last answered;
+      - the uncertain issuance, the process stopped after submitting, and the
+        process stopped right after parking: each keeps the public record and
+        no secret, and the database file holds no secret's bytes;
+      - every fulfilled outcome's `private_result` is `None`.
+
+      `keep_credential` is now `keep_public_record`, since what it keeps is no
+      longer a credential. The resolution is set up by writing the parked
+      operation's journal row `succeeded` with a receipt, because the
+      settlement runtime has no call that lifts a park: `complete_fulfillment`
+      refuses a parked operation ("lease was lost"). The test therefore proves
+      what happens after the operator's resolution, not the resolution itself.
+- [x] 2.2 Payment stage (D2): `PaymentSettlementService.settle` takes from its
       caller whether it answers the owner and re-delivers only then. The settle
       and status routes (`stage.py`'s `settle`, `status` through `self.settle`)
       say they do, and `reconcile_once` says it does not, so a reconciliation
@@ -190,10 +209,43 @@ and `stage.py`.
       - the buyer's later status read repeats once and carries the secret the
         stub accepts;
       - a buyer's inline settle that issues answers with a re-delivered secret.
-- [ ] 2.3 Bump `arkhai-api-selling-alkahest` and
+
+      Done, at a different place and level from the plan:
+      `domains/api/selling-arkhai-payments/tests/integration/test_settlement.py`
+      (library integration: the stage, its settlement service, the selling
+      library's issuance and a migrated SQLite storefront; the payments kit's
+      receipt checks and the authority doubled) 12 passed with the package's
+      unit tests. A unit test over a stubbed database could not show that the
+      reconciliation's completed issuance leaves no secret in the file. Cases:
+      - the reconciliation issues once;
+      - the buyer's status read repeats once with the same request digest, and
+        its secret is the one the authority accepts;
+      - an inline settle answers with the second rotation's secret;
+      - a status read whose repeat the authority does not answer is refused
+        503 `key_authority_unavailable` after exactly one repeat.
+
+      `status` swallows a ≥500 refusal of its own settle and reads again. A
+      refusal of the re-delivery, `RedeliveryRefusal` (a `SettlementRefusal`
+      subclass that `redeliver` raises), is re-raised instead, so a refused
+      read repeats the issuance once, not twice.
+
+      Test-before at `981a3b644` (`TEST_BEFORE_DIST=dist-domains`): all three
+      cases failed, each because base makes no repeat:
+      - base's buyer read and inline settle sent the authority one request,
+        not two;
+      - the refused read was never refused.
+- [x] 2.3 Bump `arkhai-api-selling-alkahest` and
       `arkhai-api-selling-arkhai-payments` minor versions (D8) and run `make
       lock`. Verify: the version-bumps check in `change-workflow run pre-commit`.
-- [ ] 2.4 Verification point: `domains/api/selling-alkahest` and
+      Done: `arkhai-api-selling-alkahest` 0.3.0 → 0.4.0 and
+      `arkhai-api-selling-arkhai-payments` 0.1.0 → 0.2.0, each now taking
+      `arkhai-api-selling>=0.9.0`. Their test groups now declare what the
+      tests import:
+      - both: `arkhai-kit-schema-migrations`;
+      - payments: `arkhai-api-client` and `pydantic`.
+      `make lock` moved their locks. `make check-repository` (in the
+      pre-commit) passed its version-bumps check.
+- [x] 2.4 Verification point: `domains/api/selling-alkahest` and
       `domains/api/selling-arkhai-payments` suites pass (unit and library
       integration), with `domains/api/selling`'s.
       End-to-end: `e2e_credits_deal` and `e2e_inference_deal` settle through the
@@ -201,6 +253,50 @@ and `stage.py`.
       including its run-log re-drive after the key was used, which now carries no
       secret. No scenario parks an obligation or runs a reconciliation that issues;
       none is owed, since the integration and unit cases prove them.
+      Done: `domains/api/selling-alkahest` 42 passed,
+      `domains/api/selling-arkhai-payments` 12 passed, `domains/api/selling`
+      395 passed.
+
+      Test-before at `981a3b644` (`TEST_BEFORE_DIST=dist-domains`):
+      `test_delivery.py` 6 failed and 15 passed; `test_settlement.py` 3
+      failed.
+
+      The pre-commit ran:
+      - `make lock`;
+      - `make validate-local`, which stops at the Linux-only bare-metal
+        `iac` suite, as in section 1;
+      - `make check-repository`, which passed.
+      Its skills check fails as in section 1.
+
+      End-to-end: confirmed as planned. Correction: the payment scenario's
+      re-drive after the key was used is the buyer's `ready` read. The
+      authority answers it with no secret, so the read carries none. No
+      `Owed by validation:` line.
+
+      Handoff:
+      - Until section 3, the apicredits and inference storefront suites still
+        wire the private-result store and assert stored secrets.
+      - 3.7 raises their floors to `arkhai-api-selling>=0.9.0`,
+        `arkhai-api-selling-alkahest>=0.4.0` and
+        `arkhai-api-selling-arkhai-payments>=0.2.0`.
+      - A payment read answering `refunded` re-delivers nothing, because only
+        a `ready` delivery does. This holds even when credits were issued
+        before the refund.
+      - The delta's "No other call MAY repeat the issuance" is not quite true
+        of the escrow park. After an operator's resolution, the stage's
+        re-drive repeats the issuance before the buyer's first `ready` read
+        repeats it again. The secret the read carries is still the newest.
+        5.9's promotion should state the re-drive as the exception, or the
+        closeout review should weigh it.
+      - The fresh-context check found no guidance break. Taken:
+        - the test-only declarations;
+        - the status refusal being re-raised;
+        - the composition returned from the payments test's setup in place of
+          the stage's private accessor;
+        - the signed-evidence test's name, which now says the secret is not
+          kept.
+        Recorded rather than changed: the direct journal write that sets up
+        the resolution (above), and the storefront floors (3.7).
 
 ## 3. The storefronts, the migration and the recorded digest
 

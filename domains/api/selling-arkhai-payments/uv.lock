@@ -209,7 +209,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-selling-arkhai-payments"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "arkhai-api" },
@@ -224,6 +224,9 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "arkhai-api-client" },
+    { name = "arkhai-kit-schema-migrations" },
+    { name = "pydantic" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
 ]
@@ -231,7 +234,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "arkhai-api", specifier = ">=0.1.0" },
-    { name = "arkhai-api-selling", specifier = ">=0.4.0" },
+    { name = "arkhai-api-selling", specifier = ">=0.9.0" },
     { name = "arkhai-core", specifier = ">=0.5.0" },
     { name = "arkhai-kit-arkhai-payments", specifier = ">=0.6.0" },
     { name = "arkhai-kit-identity", specifier = ">=0.4.0" },
@@ -242,6 +245,9 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "arkhai-api-client", specifier = ">=0.2.0" },
+    { name = "arkhai-kit-schema-migrations", specifier = ">=0.2.0" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-asyncio", specifier = ">=0.23.8,<1.0.0" },
 ]

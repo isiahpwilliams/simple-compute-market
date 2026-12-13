@@ -21,11 +21,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from arkhai_api_selling.issuance import (
+    RedeliveryRefusal,
     SettlementRefusal,
     SettleResult,
     accepted_agreement,
     persist_delivery,
     project_progress,
+    redeliver,
     settlement_evidence,
 )
 from arkhai_api_selling.quota_listing import accepted_listing_resource
@@ -95,6 +97,7 @@ class PaymentSettlementService:
         data: PaymentSettlementData,
         buyer: Identity,
         seller: Identity,
+        answers_owner: bool,
         progress: Mapping[str, Any] | None = None,
         status: str | None = None,
         retryable: bool = False,
@@ -107,6 +110,11 @@ class PaymentSettlementService:
             payload = {"escrow_uid": negotiation_id, "negotiation_id": negotiation_id}
         if status is not None:
             payload["status"] = status
+        if answers_owner:
+            payload = await redeliver(
+                self.composition.contributions, self.db, payload,
+                credits_client=self.composition.credits_client,
+            )
         payload.update(
             negotiation_id=negotiation_id,
             escrow_uid=negotiation_id,
@@ -124,7 +132,9 @@ class PaymentSettlementService:
 
         Takes deals with no verified receipt, credit issuance whose outcome is
         still open, and refunds left `refunding`; the same settle path a buyer's
-        call takes advances each.
+        call takes advances each. No buyer receives its answer, so it
+        re-delivers no secret: a repeat would rotate an unused key's secret and
+        leave the buyer's next read the only one carrying a working secret.
         """
         candidates = await self.db.list_unsettled_payment_negotiations(
             mechanism=self.mechanism, limit=limit
@@ -136,6 +146,7 @@ class PaymentSettlementService:
                 negotiation_id,
                 buyer_principal=Identity.model_validate(thread["buyer_principal"]),
                 seller_principal=Identity.model_validate(thread["seller_principal"]),
+                answers_owner=False,
             )
 
         return await reconcile_accepted_payments(candidates, settle, logger=logger)
@@ -230,8 +241,16 @@ class PaymentSettlementService:
             raise SettlementRefusal(500, "payments integration needs operator action")
 
     async def settle(
-        self, negotiation_id: str, *, buyer_principal: Identity, seller_principal: Identity
+        self, negotiation_id: str, *, buyer_principal: Identity, seller_principal: Identity,
+        answers_owner: bool,
     ) -> SettleResult:
+        """Advance the deal and report it to its buyer.
+
+        ``answers_owner`` says the answer reaches the buyer, as the buyer's own
+        settle and status calls do; only then is a delivered key's secret
+        re-delivered from the authority, so an issuance made inline for the
+        buyer is issued, its secret dropped, and repeated for the answer.
+        """
         thread = await self.db.load_negotiation_thread_row(negotiation_id=negotiation_id)
         agreement, raw, agreement_json, data, buyer, seller = self._accepted(negotiation_id, thread)
         if buyer != buyer_principal or seller != seller_principal:
@@ -240,7 +259,7 @@ class PaymentSettlementService:
         async def payload(progress: Mapping[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
             return await self._payload(
                 negotiation_id=negotiation_id, data=data, buyer=buyer, seller=seller,
-                progress=progress, **kwargs,
+                answers_owner=answers_owner, progress=progress, **kwargs,
             )
 
         evidence = await self.db.load_settlement_evidence(negotiation_id=negotiation_id)
@@ -326,7 +345,12 @@ class PaymentSettlementService:
                     negotiation_id,
                     buyer_principal=buyer_principal,
                     seller_principal=seller_principal,
+                    answers_owner=True,
                 )
+            except RedeliveryRefusal:
+                # Delivered, but its secret not obtained: reading again would
+                # repeat the issuance for the same answer.
+                raise
             except SettlementRefusal as exc:
                 if exc.status_code < 500:
                     raise
@@ -348,7 +372,7 @@ class PaymentSettlementService:
             200,
             await self._payload(
                 negotiation_id=negotiation_id, data=data, buyer=buyer, seller=seller,
-                progress=progress, status=status,
+                answers_owner=True, progress=progress, status=status,
             ),
         )
 

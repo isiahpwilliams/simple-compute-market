@@ -76,6 +76,12 @@ class SettlementRefusal(RuntimeError):
         self.detail = detail
 
 
+class RedeliveryRefusal(SettlementRefusal):
+    """An owner's read refused because the key's authority did not re-deliver
+    its secret: the read's own answer, which a caller retrying the settlement
+    passes on rather than retrying."""
+
+
 @dataclass(frozen=True)
 class SettleResult:
     """A stage's settle, status or refund response and its HTTP status."""
@@ -645,8 +651,8 @@ async def redeliver(
         return answer
     request = prepare_issuance_request(contributions, evidence=evidence)
 
-    def unavailable(condition: str) -> SettlementRefusal:
-        return SettlementRefusal(
+    def unavailable(condition: str) -> RedeliveryRefusal:
+        return RedeliveryRefusal(
             503,
             f"{KEY_AUTHORITY_UNAVAILABLE}: the key's authority gave no readable answer "
             f"({condition}); read the delivery again",
@@ -660,7 +666,7 @@ async def redeliver(
     except AuthorityError as error:
         if error.reason != ROUTE_NOT_REGISTERED and _unanswered(error.status_code):
             raise unavailable(f"it answered {error.reason}") from error
-        raise SettlementRefusal(
+        raise RedeliveryRefusal(
             502,
             f"{KEY_AUTHORITY_REFUSED}: {error.reason}: the key's authority refused to "
             "re-deliver its secret",

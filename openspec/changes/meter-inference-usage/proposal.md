@@ -92,6 +92,19 @@ keeps the commercial account, must price what the provider reports.
 - `qualify-inference-market` replays the metered trace in the other gates and
   follows this design for a response with no usage block.
 
+## New paths
+
+The paths this change creates, each marked possible where its design decides whether it does:
+
+- `domains/inference/meter/` — the meter's distribution, `arkhai-inference-meter`, with its tests (D14)
+- `domains/inference/src/arkhai_inference/openai.py` — the OpenAI request and response parsing (D14)
+- `domains/inference/tests/test_openai.py`
+- `domains/api/gate-ports/conformance/metered.json` — the metered conformance trace (D6)
+- `domains/api/gate/tests/test_metered_conformance.py`
+- `domains/api/authority/tests/integration/test_metering.py`
+- `domains/inference/service/tests/integration/test_metering_routes.py`
+- `domains/api/selling/tests/integration/test_usage_ledger.py`
+
 ## Impact
 
 - Touched: the api family's authority (reserve, settle, holds, usage reports),

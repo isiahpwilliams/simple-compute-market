@@ -1,0 +1,478 @@
+# Tasks
+
+Implementation waits for `price-api-family-options-in-shared-envelope` and
+`report-api-family-balances-to-buyers` (D12): before section 1's session starts, the
+orchestrating session brings both changes' branches into this one, or the landing
+branch once they have merged there. Every file and requirement below is named as
+those two changes leave it.
+
+Each section ends at its verification point. Every section bumps, once per change,
+the version of each distribution it changes, which `make check-version-bumps` holds
+against the landing branch
+([`package-versions.md`, "Versioning policy"](../../../docs/guidance/repository/package-versions.md#versioning-policy)),
+and runs `change-workflow run pre-commit meter-inference-usage` before its commit.
+The workspace lock follows any dependency bound a section raises (`make lock`, the
+repository's after-functional-change hook).
+
+## 1. The deltas stand on the dependencies' specifications
+
+Delivers this change's deltas rebased onto the specifications the two dependencies
+leave (D12, and the design's "Notes for planning", "Before implementation").
+Touches `openspec/changes/meter-inference-usage/specs/` only.
+
+- [ ] 1.1 Confirm both dependencies are in this branch (the orchestrator's merge,
+      made before the session starts): `git merge-base --is-ancestor` holds for each
+      dependency branch's head, and `openspec/specs/api-family/spec.md` carries the
+      report change's "A buyer reads its own keys through its storefront" and the
+      pricing change's "Quantities and balances are exact beyond 2^53". If either is
+      missing, stop: the section cannot start.
+- [ ] 1.2 Rebase the deltas (D11, D12): re-copy every MODIFIED requirement of the
+      `inference`, `api-family`, `test-compatibility` and `deployment-state` deltas
+      from the specification as the dependencies leave it, keeping this change's
+      edits; fold the added inference requirement "An inference grant pins no
+      per-request charge" into "The issuance projection names the served model and
+      pins the accepted terms" as the pricing change leaves it, rewording its "the
+      model name the gateway admits" to the meter; remove the pricing change's
+      "Only request-priced options are publishable without metered consumption" in
+      place of the rate-card requirement this delta removes now; add to api-family
+      "A key is scoped to its first grant" the `metered_key` refusal beside
+      `charge_mismatch` and reword its scenario "A key is presented at another
+      offering's gateway" to the meter; extend the report change's key-read
+      requirement with the `ledger` rule in place of this delta's separate
+      requirement, if the report change's wording makes that the narrower edit.
+      Verify with `change-workflow openspec validate meter-inference-usage --strict`.
+- [ ] 1.3 Verification point: `change-workflow openspec validate meter-inference-usage
+      --strict` and `change-workflow run pre-commit meter-inference-usage`.
+      End-to-end: none; the section changes specifications only.
+
+## 2. The inference vocabulary: `unmeasured`, the debit in evidence, the usage contribution
+
+Delivers the record's new outcome, the evidence's `debited`, and the pure functions
+the authority composes to price a bound and a record (D3, D5, D7, D11); implements
+inference "Usage record and deterministic charge derivation" and "Usage evidence is
+secret-free". Touches `domains/inference/src/arkhai_inference/usage/` (package
+`arkhai-inference-domain`).
+
+- [ ] 2.1 Add `unmeasured` to the usage record's outcomes, charged zero like `failed`
+      (D5, D11); verify with `domains/inference/tests/test_usage.py` (unit): "Upstream
+      fails to answer", "The model server reports no usage" and the existing charge
+      scenarios against the pinned price.
+- [ ] 2.2 Add `debited` to `InferenceUsageEvidenceBodyV1`, its validator requiring a
+      whole base-unit amount at most `charge` (D7); verify with
+      `domains/inference/tests/test_usage_evidence.py` (unit): "Evidence states a
+      debit above its charge", and the canary scenarios unchanged.
+- [ ] 2.3 Add the inference usage contribution's functions: validate a bound and a
+      measured usage, price a bound with the prompt tokens at the higher of the
+      prompt and cached-prompt rates (D4), and derive a record's charge over the
+      pinned price (D11). Verify in `domains/inference/tests/test_usage.py` (unit)
+      over a fixed price, including an image part's bound and a zero request rate.
+- [ ] 2.4 Verification point: `make -C domains test-inference` for the domain package
+      (unit). End-to-end: none; nothing composes these until section 4.
+
+## 3. The authority: reserve, settle, holds, signed reports and the `metered_key` refusal
+
+Delivers metered admission in the family's authority library and its contracts (D3,
+D7, D15, D17, D18); implements api-family "A key's grant is a spending allowance
+enforced at admission", "The authority admits metered usage by reserve and settle"
+and "The authority signs each usage report and serves them by position". Touches
+`domains/api/contracts/src/arkhai_api_contracts/` (`routes.py`, `operations.py`,
+`models.py`, `refusals.py`; package `arkhai-api-contracts`) and
+`domains/api/authority/src/arkhai_api_authority/` (`keys_service.py`, `models.py`,
+`migrations.py`, `route_services.py`, `profile.py`; package `arkhai-api-authority`).
+
+- [ ] 3.1 Declare the reserve, settle and usage-report routes as plain data (D3, D7):
+      reserve and settle to `service` with `path_resource: key_id` and `exact_retry`
+      rerun, the report read to `seller`; their wire models with the pricing change's
+      amount forms; the refusals `request_mismatch`, `request_settled` and
+      `metered_key`, the last outside `CONSUME_REFUSALS`. Verify with
+      `domains/api/contracts/tests/unit/test_models.py` (unit) and the gate's
+      `domains/api/gate/tests/test_contract_parity.py` once section 5 spells the
+      routes.
+- [ ] 3.2 Append the holds and usage-report migrations to the authority's chain
+      (D15): additive tables, amounts stored as the pricing change's D10 stores them,
+      report positions dense. Verify with
+      `domains/api/authority/tests/integration/test_migrations.py` (library
+      integration): the released API-credits schema's floor fixture migrates to two
+      empty tables, and an image without the migrations refuses the database as
+      ahead.
+- [ ] 3.3 Add the usage contribution to the authority's configuration, absent by
+      default, and implement reserve and settle in `KeysService` (D3): the free
+      allowance; `available`, `balance` and `required` on every reserve answer;
+      `hold_seconds` answered as a duration; settle's debit capped at the hold plus
+      the free allowance; the consumption event; the signed report carrying the debit,
+      in one transaction; every repeat and refusal rule of D3; lapsed holds deleted at
+      the key's next reserve or settle; `consume` and each batched item refused
+      `metered_key` for a key of a metering domain. Verify with
+      `domains/api/authority/tests/integration/test_metering.py` (library
+      integration), one case per api-family scenario: "A purchase sets the
+      allowance", "Concurrent requests cannot overrun the allowance", "A request is
+      settled for less than its hold", "A settle is repeated", "A settle is repeated
+      with other usage", "A reserve is repeated", "A charge overruns beside another
+      live hold", "A key is revoked while its request runs", "A hold is never
+      settled", "A settle arrives after its hold lapsed", "A metered key is consumed"
+      and "API credits meters nothing", with concurrent reserves under the
+      authority's lock.
+- [ ] 3.4 Serve the report read by position, a page at a time, and prune by the
+      configured retention, unlimited by default (D7). Verify in
+      `domains/api/authority/tests/integration/test_metering.py`: "The storefront
+      reads reports after its position", a pruned position seen as missing.
+- [ ] 3.5 Verification point: `make -C domains test-api` for the contracts and
+      authority packages (unit and library integration). End-to-end:
+      `e2e_credits_deal`, whose authority composes no usage contribution and whose
+      consumes are unchanged.
+
+## 4. The inference service composes metering
+
+Delivers the inference service root's usage contribution and settings (D3, D7, D17);
+implements the api-family metering requirements through the running service and
+inference "The inference authority refuses an unscoped call". Touches
+`domains/inference/service/src/inference_service/` (`config.py`, `container.py`,
+`main.py`, `controllers/keys_controller.py`; package `arkhai-inference-service`).
+
+- [ ] 4.1 Compose the contribution of section 2 into the authority, sign reports with
+      the service's signing credential, and read `metering.hold_seconds` and
+      `metering.report_retention_days` through the shared loader (D3, D7); bind the
+      three routes in `controllers/keys_controller.py`. Verify with
+      `domains/inference/service/tests/unit/test_config.py` (unit) and
+      `domains/inference/service/tests/unit/test_route_contract_coverage.py`.
+- [ ] 4.2 Verify the metering routes through the typed client in
+      `domains/inference/service/tests/integration/test_metering_routes.py`
+      (application integration): reserve, settle and the report read; a reserve
+      without a scope refused `scope_required` ("A caller names no scope"); a consume
+      on an inference key refused `metered_key`; a report that verifies with
+      `verify_inference_usage_evidence` against the service's principal.
+- [ ] 4.3 Verification point: `make -C domains test-inference-service`
+      (unit and application integration). End-to-end: none until section 9 wires the
+      meter into the lane.
+
+## 5. The gate reserves and settles, with a metered conformance trace
+
+Delivers the Python gate's metered operations and the trace (D6); implements
+api-family "The gate reserves and settles metered requests" and test-compatibility "A
+metered conformance trace pins reserve and settle". Touches
+`domains/api/gate/src/arkhai_api_gate/` (`gate.py`, `client.py`; package
+`arkhai-api-gate`, a minor bump), `domains/api/gate-ports/conformance/metered.json`
+and `domains/api/gate-ports/conformance/README.md`.
+
+- [ ] 5.1 Add `reserve(verified, request_id, bound)` and `settle(request_id, usage)` to
+      the gate, the bound and the usage opaque JSON, settle retried a bounded number of
+      times under one request identity, and the local route spelling (D6). Verify with
+      `domains/api/gate/tests/test_gate.py` (unit): "A metered request is admitted and
+      settled", "A settle answer is lost"; and
+      `domains/api/gate/tests/test_contract_parity.py` (unit) for the new routes.
+- [ ] 5.2 Write the metered trace beside `session.json`: a bound held and settled for
+      less, a bound refused for insufficient allowance, a settle repeated under one
+      request identity, a hold left to lapse; document its steps in the conformance
+      README's "What a step asserts" (D6). Verify with
+      `domains/api/gate/tests/test_metered_conformance.py` (unit), and that
+      `session.json` is unchanged ("A port without metered operations replays the
+      session trace").
+- [ ] 5.3 Verification point: `make -C domains test-api` for the gate (unit).
+      End-to-end: `e2e_credits_deal`, whose gate is unchanged in what it calls; no
+      lane runs the metered operations until section 9.
+
+## 6. The OpenAI parsing in the domain package
+
+Delivers `arkhai_inference.openai`: a request's model, stream flag and pre-flight
+bound, the forced `stream_options`, the usage in a body and in a server-sent-event
+stream, and the count of content-bearing deltas (D4, D5, D14); implements inference
+"The pre-flight bound is computed without a tokenizer". Touches
+`domains/inference/src/arkhai_inference/openai.py` (package `arkhai-inference-domain`).
+
+- [ ] 6.1 Compute the bound (D4): prompt tokens per prompt form, a non-text chat part
+      bounded by the route's context, completion tokens by prompts, `n`, `best_of`
+      and the least limit. Verify with `domains/inference/tests/test_openai.py`
+      (unit): "A request states its completion limit", "A chat request carries an
+      image", "A completions request carries several prompts", "A completions prompt
+      is a list of token ids", "A request states no completion limit".
+- [ ] 6.2 Rewrite a streamed request's `stream_options` (`include_usage`, and
+      `continuous_usage_stats` for a `continuous_usage` route), read usage from a body
+      and from an event stream, strip a usage-only chunk and per-chunk usage the
+      client did not ask for, and count content-bearing deltas (D5). Verify in
+      `domains/inference/tests/test_openai.py` (unit) over recorded event streams.
+- [ ] 6.3 Verification point: `make -C domains test-inference` (unit). End-to-end:
+      none until section 9.
+
+## 7. The metering service
+
+Delivers the meter executable (D1, D2, D3, D5, D14); implements inference "The
+metering service admits a request against its grant before the model server", "One
+meter serves the routes its configuration names", "The meter measures what each
+response consumed", "The buyer's credential stops at the meter", "Streaming
+responses are relayed unbuffered", "The meter and buyer carry verification seams for
+a later proof" (the meter's half) and "Each inference party, the meter included, sets
+its time through its own control" (the meter's part). Touches
+`domains/inference/meter/` (new package `arkhai-inference-meter`: `pyproject.toml`,
+`Dockerfile`, `Makefile`, `src/inference_meter/`, `tests/`).
+
+- [ ] 7.1 Create the distribution and its settings through the shared configuration
+      loader (D14): `[[routes]]` with `route_id`, `upstream_base_url`,
+      `upstream_credential_file` and `continuous_usage`; the storefront and registry
+      addresses; the authority; `time.source`; the control token in a secret
+      profile; two routes with one served name refused at startup; its
+      `test-inference-meter` target in `domains/Makefile`. Verify with
+      `domains/inference/meter/tests/unit/test_config.py` and
+      `domains/inference/meter/tests/unit/test_dockerfile.py` (unit; the image sets
+      only resolver variables and builds from digest-pinned inputs).
+- [ ] 7.2 Read the authority's routes as `service` on a period, build one gate per
+      configured route with its scope and purchase pointer, serve `GET /v1/models`,
+      and answer an unknown, unconfigured or withdrawn model `404` uncharged (D2).
+      Verify with `domains/inference/meter/tests/integration/test_meter_against_authority.py`
+      (application integration, a running inference service and a stub model
+      server): "One meter serves two models", "A client lists the models", "A
+      configured route is withdrawn", "A request names an unlisted model", "A key
+      bought for another model is presented".
+- [ ] 7.3 Admit and forward (D3): verify, run the hook, reserve the bound, refuse `402`
+      with `balance`, `available`, `required` and the pointer, replace the buyer's
+      credential with the route's, relay unbuffered, then settle. Verify in
+      `test_meter_against_authority.py`: "The bound exceeds the free allowance", "A
+      metered request is charged what it consumed", "A request is forwarded", "A
+      completion is streamed", "No proof format is configured".
+- [ ] 7.4 Measure and cut off (D5): the meter's deadline from `hold_seconds` less its
+      settle margin; a disconnect closed at the last cumulative usage or drained;
+      a stream cut off settling `cancelled` from cumulative usage or counted deltas;
+      an unstreamed cut-off answered `504` and settled `unmeasured`; a `hold_seconds`
+      within the margin answered `503` with nothing forwarded; `failed` and
+      `unmeasured`. Verify with `domains/inference/meter/tests/integration/test_streams.py`
+      (application integration, the stub model server stepping its chunks): every
+      scenario of "The meter measures what each response consumed".
+- [ ] 7.5 Serve the time control behind the control token (D14). Verify with
+      `domains/inference/meter/tests/integration/test_time_control.py` (application
+      integration): "The meter's time is set before it has read its routes", "A
+      control call carries another token", "An injected meter has no control token",
+      "A wall-time meter serves no control", and with
+      `domains/inference/service/tests/integration/test_system_time.py`, "The meter's
+      role reaches the service's time routes".
+- [ ] 7.6 Verification point: `make -C domains test-inference-meter` (unit and
+      application integration). End-to-end: `e2e_inference_deal` once section 9 puts
+      the meter in the lane.
+
+## 8. The inference storefront: no pinned charge, no image rate
+
+Delivers the projection that pins no per-request charge and the guard refusing an
+image rate in place of the flat-charge guard (D11); implements inference "The
+issuance projection names the served model and pins the accepted terms" (as section
+1 folds it) and "A listing publishes no image rate the meter cannot count". Touches
+`domains/inference/storefront/src/inference_storefront/issuance.py` and the
+request-priced guard (`rate_card_guard.py` as the pricing change leaves it), package
+`arkhai-inference-storefront`.
+
+- [ ] 8.1 The projection pins the selected option's price and no request charge
+      (D11). Verify with the storefront's issuance tests under
+      `domains/inference/storefront/tests/` (unit) and the application-integration
+      case "A token-priced option with no request rate is bought" in
+      `domains/inference/storefront/tests/integration/` (issuance succeeds and the
+      key's `verify` returns no charge).
+- [ ] 8.2 Replace the flat-charge guard by the image-rate guard (D11): an option with
+      token rates publishes; one with a non-zero image rate is refused naming it.
+      Verify with the guard's unit tests and the application-integration case "An
+      image rate is configured" (nothing published).
+- [ ] 8.3 Verification point: `make -C domains test-inference-storefront`
+      (unit and application integration). End-to-end: `e2e_inference_deal` in
+      section 9.
+
+## 9. The gateway goes; the stack and the lane run the meter
+
+Delivers the gateway's removal and the meter in the stack, the lane and the release
+declarations (D1, D6, D14, D15); implements api-family's removal of "A gateway in
+front of a model server is one family library", deployment-state "Local inference
+stack composition", and test-compatibility "Every party in a lane shares one lane
+time the scenario sets" and "The inference lane runs every party on lane time".
+Touches `domains/api/gateway/` and `domains/inference/gateway-service/` (removed),
+`Makefile`, `domains/Makefile`, `domains/inference/Makefile`,
+`domains/inference/compose.yml`, `compose.inference-local.yml`,
+`compose.inference-lane.yml`, `domains/inference/routes.inference.yaml`,
+`domains/inference/routes.inference.lane.yaml`, `e2e-tests/config/config-docker.yml`,
+`e2e-tests/config/config-inference-lane.yml`, `e2e-tests/model-stub/`,
+`e2e-tests/tests/e2e/roles/scenarios/inference/test_inference_deal_buyer_cli.py`,
+`manifests/release-components.json`, `docs/guidance/repository/published-packages.md`
+and the other files `git grep -i gateway` names outside `openspec/`.
+
+- [ ] 9.1 Remove `domains/api/gateway` and `domains/inference/gateway-service` with
+      their tests, workspace members, Make targets, image build and release
+      components; add the meter's (`build-inference-meter`, its `dist` and `test`
+      targets, its release component and its row in `published-packages.md`'s
+      distribution table) (D6, D14, D15). Verify with `make check-packaging` and
+      `make check-release-components`, and that `git grep -i -E
+      'arkhai[-_]api[-_]gateway|gateway[-_]service'` outside `openspec/` and the
+      archive finds nothing.
+- [ ] 9.2 Put the meter in the stacks (D1, D2): the route documents' addresses are the
+      meter's; the lane overlay runs it on injected time with its control token; the
+      lane-time profile names it in the gateway's place; the model stub honours
+      `include_usage` with a usage-only final chunk at fixed counts. Verify with
+      `e2e-tests/tests/unit/test_domain_stack_configuration.py`,
+      `e2e-tests/tests/unit/test_lane_time_profiles.py` and
+      `scripts/tests/test_lane_compose.py` (unit): "The full stack is brought up"
+      (configuration), "The lane's parties are set together".
+- [ ] 9.3 Update `e2e_inference_deal` so the deal's requests are charged the stub's
+      fixed usage at the option's token rates, refused `402` when the bound exceeds
+      the free allowance, and charged after a lane-time advance ("A request is
+      charged after an advance"). Verify by running the inference lane locally as
+      `docs/development/VALIDATION_RUNBOOK.md` runs a lane, or record that the
+      pipeline evidence of validation stands for it.
+- [ ] 9.4 Verification point: `make check-packaging`, the unit suites of 9.2 and
+      `make -C domains test-inference`. End-to-end: `e2e_inference_deal`, which buys
+      a token-priced listing and is charged through the meter; `e2e_credits_deal`,
+      unchanged.
+
+## 10. The storefront's commercial ledger
+
+Delivers the ledger in the family's selling library and the inference storefront's
+usage verifier (D7, D8, D13, D17); implements api-family "A storefront keeps a
+commercial ledger of reported usage" and market-composition "Marketplace roles hold
+no payment ledger". Touches `domains/api/selling/src/arkhai_api_selling/`
+(`contributions.py`, `migrations.py`, a new `usage_ledger.py`, `lifecycle.py`;
+package `arkhai-api-selling`) and `domains/inference/storefront/src/inference_storefront/`
+(`container.py`; package `arkhai-inference-storefront`).
+
+- [ ] 10.1 Add the optional usage contribution to `SellingContributions` and the
+      ledger's tables to `selling`'s chain under the table prefix (D8). Verify with
+      `domains/api/selling/tests/unit/test_contributions.py` (unit) and
+      `domains/api/selling/tests/integration/test_migrations.py` (library
+      integration).
+- [ ] 10.2 Implement the ledger's loop (D8): read reports from the last position,
+      verify each against the issued grant and the price recorded at acceptance,
+      derive the charge, record each key and request once, charge the reported debit
+      and record the derived charge beside it, record refusals with their reasons and
+      gaps with their positions, and leave the ledger and position unchanged when the
+      authority cannot be read. Verify with
+      `domains/api/selling/tests/integration/test_usage_ledger.py` (library
+      integration over a stubbed report read): "A report is priced into the ledger",
+      "A report is under another price", "A debit falls short of the derived
+      charge", "A refused report leaves the ledger above the balance", "A report is
+      read twice", "A storefront prices reported usage", a gap in positions.
+- [ ] 10.3 The inference storefront contributes its verifier and registers the loop;
+      API credits contributes none and runs none. Verify with an application
+      integration case in `domains/inference/storefront/tests/integration/` reading a
+      running inference service's reports into the ledger, and with the API-credits
+      storefront's suites unchanged.
+- [ ] 10.4 Verification point: `make -C domains test-api` for the selling library and
+      `make -C domains test-inference-storefront`. End-to-end:
+      `e2e_inference_deal` runs the loop; asserting the ledger in the lane is
+      `strengthen-inference-end-to-end`'s.
+
+## 11. A buyer's key read states the ledger
+
+Delivers the key read's optional `ledger` and the buyer's command printing it (D9);
+implements api-family "A buyer's key read states the ledger of a metered key" (as
+section 1 places it). Touches the key read's model in
+`domains/api/contracts/src/arkhai_api_contracts/models.py`, its route service in
+`domains/api/selling/src/arkhai_api_selling/route_services.py`, and the `keys`
+command in `domains/api/buying/` (packages `arkhai-api-contracts`,
+`arkhai-api-selling`, `arkhai-api-buying`).
+
+- [ ] 11.1 The model gains an optional `ledger` of `purchased`, `charged` and
+      `remaining`; the storefront fills it from its ledger for a metered key and
+      passes the authority's `balance` through unchanged (D9). Verify with the
+      storefront route's integration tests over a stubbed authority (application
+      integration): "A buyer reads a metered key", "A buyer reads an API-credits
+      key".
+- [ ] 11.2 The `keys` command prints each key's ledger beside its balance, and
+      `--json` carries it. Verify with the command's unit tests over a recorded
+      answer.
+- [ ] 11.3 Verification point: `make -C domains test-api` and `make -C domains
+      test-inference`. End-to-end: none asserts the ledger; that is
+      `strengthen-inference-end-to-end`'s.
+
+## 12. Configuration and operation
+
+Delivers the operator's and the deployment's account of the meter and its settings
+(D2, D3, D5, D14); repository obligation:
+[`docs/guidance/engineering/documentation.md`](../../../docs/guidance/engineering/documentation.md)
+places a configuration key's meaning beside the capability and an operator's
+procedure in the handbook. Touches `docs/development/DEPLOYMENT_AND_CONFIG.md` and
+`docs/operator-handbook.md`.
+
+- [ ] 12.1 In `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack
+      composition" places the meter in the inference stack in the gateway's place,
+      and "The time source" names its `time.source` (D14). Verify with `make
+      check-doc-citations CHANGE=meter-inference-usage`.
+- [ ] 12.2 In `docs/operator-handbook.md`, a new "The inference meter" after "Route
+      definitions", under "Definition documents": the meter's `[[routes]]` against
+      the registered routes, `continuous_usage`, and setting
+      `metering.hold_seconds` above each route's longest generation, with
+      `metering.report_retention_days` above the storefront's read lag (D2, D5, D7).
+      Verify with `make check-doc-citations CHANGE=meter-inference-usage`.
+- [ ] 12.3 Verification point: `make check-doc-citations CHANGE=meter-inference-usage`
+      and `change-workflow run pre-commit meter-inference-usage`. End-to-end: none;
+      documentation only.
+
+## 13. Closeout
+
+Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
+[`openspec/README.md`, "This repository's closeout parts"](../../README.md#this-repositorys-closeout-parts),
+in that guidance's order. Closeout changes documentation only; a part needing a code
+edit returns the change to implementation.
+
+- [ ] 13.1 **Comment hygiene.** `change-workflow check change-names
+      meter-inference-usage`, `change-workflow check task-references
+      meter-inference-usage`, and `make check-comment-hygiene`.
+- [ ] 13.2 **Import placement.** Every import sections 1–12 and their review rounds
+      added is module-level, or its note records why not.
+- [ ] 13.3 **Documentation compliance.** Re-check D1–D19 against the placement rules
+      and the destinations 13.9 names; the deltas state current behaviour and record
+      no decision history.
+- [ ] 13.4 **Narrative compression.** Shorten the notes of sections 1–12 and their
+      review rounds to what a later reader needs.
+- [ ] 13.5 **Roadmap currency.** In `docs/development/ROADMAP.md`'s Goal 10, remove
+      this change's gap row ("Every request costs the same; …") and absorb its result
+      into the current state: a meter any ingress forwards to, reserve and settle at
+      the authority, signed usage reports, the storefront's commercial ledger, and no
+      gateway; name the update in the design-promotion record.
+- [ ] 13.6 **Campaign index currency.** This change's row in
+      `openspec/changes/README.md`, status `in closeout`, its notes rewritten; add
+      the unowned rows the design names — the buyer's record of usage reports (D7,
+      trigger the first dispute over a metered charge) and the report read filtered
+      by grant (D7, trigger an authority selling through a second storefront) —
+      under the inference goal; the goal's graph lines unchanged, since dependents
+      are released at archive cleanup; `change-workflow check index`; name the update
+      in the design-promotion record.
+- [ ] 13.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
+      CHANGE=meter-inference-usage`; the change owns no architecture row. `make
+      check-agent-skills` only if the change touched `.agents/`, `.claude/` or
+      `.codex/`.
+- [ ] 13.8 **End-to-end pipeline.** Record the latest passing validation's pipeline
+      run, with `e2e_inference_deal` and `e2e_credits_deal` as the scenarios that
+      exercise the change.
+- [ ] 13.9 **Promotion.** Write, and complete the design-promotion record in
+      `design.md` for each of D1–D19:
+      - `docs/development/ARCHITECTURE.md`: "Family kits" (ten distributions, no
+        gateway — D6); "Runtime service map" (the inference seller stack's meter
+        behind the deployment's ingress, in the response path, the storefront off it
+        — D1, D2); "Authority boundaries" (the api-family row's grant allowances and
+        metered usage reports, a row making the storefront the authority for its
+        commercial ledger, and usage beyond a grant the provider's loss — D13, D17).
+      - `openspec/specs/inference/architecture.md`: "Role composition over the family
+        kit" (four roles with the meter; its routes, gates and settings — D1, D2,
+        D14), "Usage, charge, and evidence" (the bound, streams, disconnects, the
+        cut-off and `unmeasured`, the signed debit — D4, D5, D7, D11), "Verification
+        seams" (the meter's hook — D1), and "Current limits" (the flat-charge and
+        no-meter limits removed; image units not metered — D11).
+      - `openspec/specs/api-family/architecture.md`: "Conceptual model" (the
+        distribution table without the gateway, the allowance — D6, D18), "The gate"
+        (reserve and settle, holds, `metered_key`, the authority pricing — D3, D6),
+        "The gateway" removed, "A buyer's key reads" (the `ledger` — D9), a new
+        "Usage reports and the commercial ledger" after "The gate" (D7, D8, D17), and
+        "Current limits" (renewal deferred — D10; one storefront per authority —
+        D7).
+      - `docs/development/TESTING.md`, "One part, zoomed in": the inference lane's
+        meter and the metered trace (D6).
+      - The spec deltas merge by the archive (13.12) into
+        `openspec/specs/{inference,api-family,market-composition,test-compatibility,deployment-state}/spec.md`;
+        after it, reword the `inference` and `api-family` Purposes, which name the
+        gateway and no delta can rename.
+      - D10, D12, D14, D15, D16 and D19 have no permanent destination beyond those
+        named, as the proposal records.
+      None of the touched capabilities has an `index.md`; `make check-spec-index
+      CHANGE=meter-inference-usage`.
+- [ ] 13.10 **Guidance placement.** The plan adds no guidance edit; confirm the
+      change made none, or read each against the layer test and adjacency and
+      record the reading; then `make check-guidance` and `change-workflow check
+      guidance`.
+- [ ] 13.11 **Documentation citations.** `make check-doc-citations
+      CHANGE=meter-inference-usage` and `make check-citations
+      CHANGE=meter-inference-usage`, every citation resolved; then `change-workflow
+      openspec validate meter-inference-usage --strict`.
+- [ ] 13.12 **Archival.** `change-workflow openspec archive meter-inference-usage -y`,
+      merging the deltas; then read each permanent `spec.md` it touched against the
+      shipped code and fix text behind it there.

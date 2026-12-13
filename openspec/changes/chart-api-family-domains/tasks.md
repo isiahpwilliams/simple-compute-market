@@ -70,8 +70,9 @@ gate), and `domains/apicredits/service/tests/`.
       test` stopped at `domains/bare_metal/provisioning/iac`'s integration suite,
       whose ledger and cleanup tests read `/proc`, which this macOS host lacks
       (82 errors, 2 failures, each `FileNotFoundError: /proc/self/fdinfo/…`); and
-      the skills check names `.codex/skills/engineering-guidance-intake`, a link
-      the branch's committed tree lacks and this session may not write. Every
+      the skills check reports the Codex link of the engineering-guidance-intake
+      skill missing, a link the branch's committed tree lacks and this session
+      may not write. Every
       other check passed: the index, tasks, spec-index, decisions,
       change-names, task-references and guidance checks, the strict OpenSpec
       validation, and `make check-repository`.
@@ -90,7 +91,7 @@ Touches `helm/charts/api-family-authority/` (`Chart.yaml`, `values.yaml`,
 `helm/scripts/test-render.sh`, the root `Makefile` (`init-apicredits-service`, and
 `init`), `scripts/validate_slice.py` (`LOADER_ENVIRONMENTS`).
 
-- [ ] 2.1 Write the chart, version `0.1.0`, following the provisioning chart's
+- [x] 2.1 Write the chart, version `0.1.0`, following the provisioning chart's
       pass-through profile (D4): `config` rendered, its `null` keys removed, as
       `config-production.yml` in JSON syntax in the chart's ConfigMap, mounted at
       `CONFIG_DIRECTORY`; `CONFIG_DIRECTORY` and `ACTIVE_PROFILES` the pod's whole
@@ -108,7 +109,21 @@ Touches `helm/charts/api-family-authority/` (`Chart.yaml`, `values.yaml`,
       labelled through the chart's own `testLabels` helper, carrying no
       `app.kubernetes.io/name`; and a `checksum/config` annotation over the
       ConfigMap.
-- [ ] 2.2 Render the route-definitions document from `routes`, a map from
+      Done: `helm/charts/api-family-authority/`. The data volume is fixed at
+      `/app/data`, not a value, because both family service images name their
+      database there in their own environment (`APICREDITS_DATABASE_URL`,
+      `INFERENCE_DATABASE_URL`) and `database_url` is refused. `commands.migrate`
+      and `commands.serve` are lists (the container's command), `port`,
+      `image.tag` and both commands required, each refusal naming its value.
+      The migration mounts the profile and route document but not the
+      credential, as the registry chart's does. Outside the plan: the umbrella
+      renders every chart under `helm/charts/` its `Chart.yaml` does not list,
+      so a chart added there with required values breaks `make -C helm
+      test-render` until its alias is listed; this section therefore adds the
+      `api-credits-authority` dependency entry, `enabled: false` in
+      `helm/values.yaml`, and raises the umbrella to 0.9.0 (4.1 fills the
+      alias's values and adds the storefront's).
+- [x] 2.2 Render the route-definitions document from `routes`, a map from
       `route_id` to the rest of the route: each entry becomes an element of the
       document's `routes` list carrying its key as `route_id`, rendered as
       `route-definitions.yaml` in the ConfigMap, mounted read-only at
@@ -120,11 +135,20 @@ Touches `helm/charts/api-family-authority/` (`Chart.yaml`, `values.yaml`,
       a float; every other route field passes through. The values file's comment
       says that a route the document stops naming is kept by the authority, so a
       route is withdrawn with `enabled: false` (D5, 03 F1, 03 F9).
-- [ ] 2.3 The values schema types the chart's own values and leaves `config`
+      Done: each entry is written as one JSON object on a line (`route_id`
+      first, then `capacity` with `units` printed from the digit string, then
+      the other fields in key order), so no number passes through Helm's float.
+      Beyond the plan, the schema's digit pattern refuses a leading zero
+      (`^(0|[1-9][0-9]*)$`), which PyYAML reads as octal, and an entry stating
+      its own `route_id` is refused rather than silently replaced by its key.
+- [x] 2.3 The values schema types the chart's own values and leaves `config`
       untyped but for refusing, in any spelling, `site_signing_key_file`,
       `route_definitions_path`, `database_url`, `storefront_admin_key` and
       `storefront_admin_key_file` (D4, 03 F8); a refusal stays a refusal as `null`.
-- [ ] 2.4 Write `helm/charts/api-family-authority/tests/test_render.py` (standard
+      Done: `patternProperties` of `false` over each key spelled
+      case-insensitively; Helm's error names the key as spelled
+      (`at '/config/Site_Signing_Key_File': false schema`).
+- [x] 2.4 Write `helm/charts/api-family-authority/tests/test_render.py` (standard
       library only, values passed as JSON, as `chart-render-tests.md`, "Writing one
       here", requires), called from `helm/scripts/test-render.sh`: exactly one
       init container running the migrate command over the data volume, no
@@ -142,12 +166,33 @@ Touches `helm/charts/api-family-authority/` (`Chart.yaml`, `values.yaml`,
       string refused; a changed route changing the Deployment's checksum; and a
       ClusterIP Service with no Ingress. Break the mount once while writing the
       test and confirm it fails (`helm-render-tests.md`'s "How to write one").
-- [ ] 2.5 Load the rendered profile and route document with the API-credit
+      Done, 19 static render tests and 2.5's loader check, passing: beside the
+      plan's cases, the profile's pass-through with its nulls removed and hex
+      identifiers as strings, a missing command, port or tag refused naming it,
+      a value the chart does not read refused (the schema is closed at the top
+      level, so a misspelled `routes` or `persistence` is not dropped
+      silently), persistence's four modes, and the health pod's labels. The route mount and, separately,
+      the credential's `path` were broken once each while writing; the route
+      helper and the credential helper each failed, and were restored.
+- [x] 2.5 Load the rendered profile and route document with the API-credit
       service's own loaders through the interpreter `APICREDITS_SERVICE_PYTHON`
       names: the profile resolves through `settings_source` with the credential
       path and route path as rendered, and the document through the authority's
       `parse_route_definitions`, the 21-digit `units` loading as that exact
       integer (D9, 03 F1); without the interpreter the check reports a skip.
+      Done: the check imports the service's `apicredits_service.config` over the
+      rendered profile — the credential's path, the resolved route path, the
+      admission settings and the time source through its accessors, and
+      `trusted_principals` resolved by
+      `market_site.identity.resolve_trusted_principals` — and runs
+      `arkhai_api_authority.routes.parse_route_definitions` over the rendered
+      document, the 21-digit `units` loading as that integer. It stops short of
+      `apicredits_service.identity`, which reads the credential no render
+      mounts; that the service starts on the release is the Helm deal's
+      evidence. `init-apicredits-service` runs the project's `make
+      install` (its `reinit`), as the service's Makefile has no `init`.
+      `scripts/tests/test_init_targets.py` and `test_validate_slice.py` cover the
+      target, the loader environment's preflight, and its reinstall step.
       `helm/scripts/test-render.sh` exports `APICREDITS_SERVICE_PYTHON` from
       `domains/apicredits/service/.venv` as it exports the others; the root
       `Makefile` gains `init-apicredits-service` (building the environment as
@@ -155,7 +200,7 @@ Touches `helm/charts/api-family-authority/` (`Chart.yaml`, `values.yaml`,
       `scripts/validate_slice.py`'s `LOADER_ENVIRONMENTS` gains it, so Helm
       validation reinstalls the environment and its render step runs the check
       (03 F6).
-- [ ] 2.6 Verify: `make -C helm test-render` with the service environment present
+- [x] 2.6 Verify: `make -C helm test-render` with the service environment present
       runs the authority's render and loader checks, none skipped; `make init`
       creates the environment; `scripts/tests/` covering `validate_slice.py`'s
       loader environments pass; then `change-workflow run pre-commit
@@ -163,6 +208,27 @@ Touches `helm/charts/api-family-authority/` (`Chart.yaml`, `values.yaml`,
       End-to-end: none in the pipeline, which deploys no chart. The helm kind's
       render step runs these checks, and `e2e_credits_deal` against the Helm
       release (section 7) exercises the chart deployed.
+      Confirmed: no pipeline scenario; the helm kind's render step, and its
+      `e2e_credits_deal` once sections 6 and 7 enable the alias. Done: `make
+      init-apicredits-service` created the environment; `make init` as a whole
+      was not run, as it also updates submodules and every other role's
+      environment, and `test_init_targets.py` holds that it runs the target; `make -C
+      helm test-render` passed with the service environment present, the
+      authority's checks run and none of its own skipped (the one skip line is
+      the provisioning chart's `PROVISIONING_PYTHON`, whose environment this
+      checkout lacks and Helm validation does not reinstall); `make
+      test-release-tooling` over `test_validate_slice.py` and
+      `test_init_targets.py`, 155 passed. `change-workflow run pre-commit`
+      failed only as section 1's did (the bare-metal IaC suite's `/proc` tests
+      on macOS, which stop `make test` before its later targets, and the
+      skills check's missing Codex link); every other check passed, `make
+      check-repository` included.
+      Handoff: a chart added under `helm/charts/` must be listed in
+      `helm/Chart.yaml` in the same commit, or the umbrella renders it with no
+      values. Both family charts are closed at the top level
+      (`additionalProperties: false`), so an alias passing a value the chart
+      does not type (4.1's) must add it to the chart's schema. 4.1's umbrella
+      version raise is already made (0.9.0).
 
 ## 3. The api-family storefront chart
 

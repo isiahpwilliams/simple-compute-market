@@ -120,13 +120,16 @@ KIND_CONTEXT_PREFIX = "kind-"
 DEFAULT_NAMESPACE = "default"
 STOREFRONT_PROJECT = "domains/vms/storefront"
 BARE_METAL_STOREFRONT_PROJECT = "domains/bare_metal/storefront"
-# The environments the chart-to-loader checks load each storefront chart's
-# rendered configuration with, by the step that reinstalls each and the `make`
-# target that creates it.
+APICREDITS_SERVICE_PROJECT = "domains/apicredits/service"
+# The environments the chart-to-loader checks load each chart's rendered
+# configuration with, by the step that reinstalls each and the `make` target that
+# creates it.
 LOADER_ENVIRONMENTS = (
     ("storefront environment", STOREFRONT_PROJECT, "init-storefront"),
     ("bare-metal storefront environment", BARE_METAL_STOREFRONT_PROJECT,
      "init-bare-metal-storefront"),
+    ("API-credit service environment", APICREDITS_SERVICE_PROJECT,
+     "init-apicredits-service"),
 )
 # The end-to-end pipeline's scenario selections, one per lane; the Helm run reads
 # them from e2e-tests/Makefile so the two lists cannot drift apart.
@@ -955,7 +958,7 @@ def _validate_helm(validation: Validation, *, change: str | None, context: str,
     validation.summary.not_run = {marker: NOT_SERVED for marker in markers
                                   if marker not in selected}
 
-    # Each loader check runs in its storefront's own environment, which holds the
+    # Each loader check runs in its service's own environment, which holds the
     # internal wheels it last synced. The images are built first, rebuilding the
     # wheelhouse from this tree, and each environment is then reinstalled from
     # it, so the checks load the tree's code rather than another branch's.

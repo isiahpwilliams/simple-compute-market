@@ -318,8 +318,8 @@ def _validation(tmp_path: Path, fake: Fake, kind: str,
                                 echo=echo, now=lambda: now)
 
 
-def _storefront_env(tmp_path: Path, *, skip: str | None = None) -> None:
-    """Each storefront's loader environment but the one `skip` names."""
+def _loader_envs(tmp_path: Path, *, skip: str | None = None) -> None:
+    """Each chart-to-loader check's environment but the one `skip` names."""
     for _, project, _ in validator.LOADER_ENVIRONMENTS:
         if project == skip:
             continue
@@ -343,7 +343,7 @@ def _helm(tmp_path: Path, fake: Fake, *, change: str | None = CHANGE,
           memory: int | None = None, **options: object) -> object:
     if not any((tmp_path / project / ".venv").exists()
                for _, project, _ in validator.LOADER_ENVIRONMENTS):
-        _storefront_env(tmp_path)
+        _loader_envs(tmp_path)
     options.setdefault("sleep", lambda seconds: None)
     options.setdefault("credentials", lambda: None)
     options.setdefault("capacity", _capacity(tmp_path, memory))
@@ -493,6 +493,7 @@ def test_helm_runs_every_step_for_a_change_in_its_namespace(tmp_path: Path) -> N
         "make build-dev IMAGE_SUFFIX=-pilot",
         "make -C domains/vms/storefront reinit",
         "make -C domains/bare_metal/storefront reinit",
+        "make -C domains/apicredits/service reinit",
         "make -C helm test-render CHANGE=pilot",
         f"kubectl delete pods --namespace {NAMESPACE} --selector "
         f"app.kubernetes.io/instance={RELEASE} --ignore-not-found --wait=false",
@@ -1102,11 +1103,13 @@ def test_helm_pins_the_context_named_whatever_context_is_selected(tmp_path: Path
     ("domains/vms/storefront", "storefront environment", "make init-storefront"),
     ("domains/bare_metal/storefront", "bare-metal storefront environment",
      "make init-bare-metal-storefront"),
+    ("domains/apicredits/service", "API-credit service environment",
+     "make init-apicredits-service"),
 ])
 def test_helm_without_a_loader_environment_names_how_to_create_it(
         tmp_path: Path, missing: str, step: str, target: str) -> None:
     fake = Fake()
-    _storefront_env(tmp_path, skip=missing)
+    _loader_envs(tmp_path, skip=missing)
     summary = validator.validate_helm(_validation(tmp_path, fake, "helm"), change=CHANGE,
                                       credentials=lambda: None,
                                       capacity=_capacity(tmp_path))
@@ -1483,7 +1486,7 @@ def test_the_measurement_time_is_the_last_samples(tmp_path: Path) -> None:
     moments = iter([datetime(2026, 10, 22, 6, minute, tzinfo=timezone.utc)
                     for minute in range(60)])
     fake = Fake(memory=("400Mi", "700Mi"))
-    _storefront_env(tmp_path)
+    _loader_envs(tmp_path)
     validation = validator.Validation("helm", root=tmp_path, runner=fake.run, read=fake.read,
                                       tree=fake.tree, clock=lambda: 0.0,
                                       echo=lambda line: None, now=lambda: next(moments))

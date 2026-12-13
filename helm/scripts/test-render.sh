@@ -362,6 +362,13 @@ REGISTRY_ENV_PYTHON="$CHART_DIR/../core/registry/.venv/bin/python"
 if [[ -z "${REGISTRY_PYTHON:-}" && -x "$REGISTRY_ENV_PYTHON" ]]; then
     export REGISTRY_PYTHON="$REGISTRY_ENV_PYTHON"
 fi
+# The api-family authority chart's rendered profile and route document are read
+# with the API-credit service's own loaders when its environment exists (make
+# init-apicredits-service); without it the check says so and skips.
+APICREDITS_SERVICE_ENV_PYTHON="$CHART_DIR/../domains/apicredits/service/.venv/bin/python"
+if [[ -z "${APICREDITS_SERVICE_PYTHON:-}" && -x "$APICREDITS_SERVICE_ENV_PYTHON" ]]; then
+    export APICREDITS_SERVICE_PYTHON="$APICREDITS_SERVICE_ENV_PYTHON"
+fi
 # The umbrella's own Python render tests (helm/tests/), such as the two-release
 # topology's, run beside the charts'.
 for chart_test in "$CHART_DIR"/charts/*/tests/test_render.py "$CHART_DIR"/tests/test_*.py; do

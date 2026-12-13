@@ -189,6 +189,13 @@ api-credits-registry:
     existingClaim: ""
 
 # ---------------------------------------------------------------------------
+# API-credits authority: the api-family authority chart under the domain's
+# alias (helm/charts/api-family-authority). Off by default.
+# ---------------------------------------------------------------------------
+api-credits-authority:
+  enabled: false
+
+# ---------------------------------------------------------------------------
 # storefront subchart
 # ---------------------------------------------------------------------------
 storefront:

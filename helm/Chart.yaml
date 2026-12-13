@@ -2,7 +2,7 @@ apiVersion: v2
 name: arkhai-node-operator
 description: Arkhai node operator cloud stack
 type: application
-version: 0.8.0
+version: 0.9.0
 
 dependencies:
   - name: dev-env
@@ -18,6 +18,11 @@ dependencies:
     version: "0.4.0"
     repository: "file://charts/registry"
     condition: api-credits-registry.enabled
+  - name: api-family-authority
+    alias: api-credits-authority
+    version: "0.1.0"
+    repository: "file://charts/api-family-authority"
+    condition: api-credits-authority.enabled
   - name: storefront
     version: "0.5.1"
     repository: "file://charts/storefront"

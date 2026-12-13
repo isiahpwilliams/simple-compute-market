@@ -368,21 +368,29 @@ def _dotted(profile: dict, path: str) -> object:
 
 def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None:
     """local-values.yaml's lane_time, passed through e2e-tests.config, runs the
-    release's scenarios in wall mode and names its storefront, provisioning
-    service and registry, stating none of their topology or credentials: each
-    URL and pin is named by the shared helm profile's setting the chart derives,
-    and each credential by the e2e-secret profile's key. The doubles it runs
-    are not named."""
+    release's scenarios in wall mode and names Bob's storefront, the
+    provisioning service, the registry, and the API-credits storefront and
+    registry, stating none of their topology or credentials: each URL and pin is
+    named by a setting of the profiles the scenario pods layer before the secret
+    one -- the shared helm profile the chart derives, or the e2e-tests profile's
+    api_credits section -- and each credential by the e2e-secret profile's key.
+    The doubles, the sample app and the API-credits authority are not named."""
     manifest = _release_one()
     profile = _smoke_profile(manifest)
-    lane_time = _e2e_profile(manifest)["lane_time"]
-    parties = {party["kind"]: party for party in lane_time["parties"].values()}
+    e2e = _e2e_profile(manifest)
+    lane_time = e2e["lane_time"]
+    parties = lane_time["parties"]
     secrets = _e2e_secret_settings()
+
+    def setting(path: str) -> object:
+        return _dotted(profile, path) or _dotted(e2e, path)
 
     assert "lane_time" not in profile
     assert lane_time["mode"] == "wall" and lane_time["target"]
-    assert sorted(parties) == ["provisioning", "registry", "storefront"]
-    for party in lane_time["parties"].values():
+    assert {name: party["kind"] for name, party in parties.items()} == {
+        "bob-storefront": "storefront", "provisioning": "provisioning", "registry": "registry",
+        "api-credits-storefront": "storefront", "api-credits-registry": "registry"}
+    for party in parties.values():
         assert not any(key.endswith(("url", "_identifier", "_id", "_credential", "_key"))
                        for key in party), party
         for key, path in party.items():
@@ -391,16 +399,28 @@ def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None
             if key.endswith(("_credential_setting", "_key_setting")):
                 assert path in secrets, (key, path, secrets)
             else:
-                assert _dotted(profile, path), (key, path)
-    resolved = {kind: {key.removesuffix("_setting"): _dotted(profile, path)
+                assert setting(path), (key, path)
+    resolved = {name: {key.removesuffix("_setting"): setting(path)
                        for key, path in party.items() if key.endswith("_setting")}
-                for kind, party in parties.items()}
-    assert resolved["storefront"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-storefront-bob")
+                for name, party in parties.items()}
+    assert resolved["bob-storefront"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-storefront-bob")
     assert resolved["provisioning"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-provisioning")
     assert resolved["registry"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-registry")
+    assert resolved["api-credits-storefront"]["url"] == _service_url(
+        manifest, f"{RELEASE_ONE}-api-credits-storefront")
+    assert resolved["api-credits-registry"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-api-credits-registry")
     bob = json.loads(_block(_source(manifest, "charts/storefront/templates/configmap.yaml"), "storefront.json"))
-    assert resolved["storefront"]["publisher_scheme"] == bob["Identity"]["principal"]["scheme"]
-    assert resolved["storefront"]["publisher_identifier"] == bob["Identity"]["principal"]["identifier"]
+    assert resolved["bob-storefront"]["publisher_scheme"] == bob["Identity"]["principal"]["scheme"]
+    assert resolved["bob-storefront"]["publisher_identifier"] == bob["Identity"]["principal"]["identifier"]
+    credits = _api_credits_storefront_document(manifest)
+    assert resolved["api-credits-storefront"]["publisher_identifier"] == credits["identity"]["identifier"]
+    alias = _registry_profile(manifest, "api-credits-registry")
+    assert (resolved["api-credits-registry"]["authority_id"], resolved["api-credits-registry"]["authority_identifier"]) == (
+        alias["REGISTRY_AUTHORITY_ID"], alias["REGISTRY_AUTHORITY_IDENTIFIER"])
+    # The alias reads the registry's administrator key from the same secret
+    # profile.
+    assert parties["api-credits-registry"]["admin_key_setting"] == parties["registry"]["admin_key_setting"]
+    assert 'secretName: "arkhai-registry-runtime"' in _source(manifest, "charts/api-credits-registry/templates/deployment.yaml")
     # The registry's administrator key, which its status route takes, arrives
     # in the secret profile topology-secrets writes.
     registry = _source(manifest, "charts/registry/templates/deployment.yaml")
@@ -625,6 +645,54 @@ def test_release_ones_api_credits_components_name_each_other_by_service() -> Non
     assert sample_app_url == "http://sample-app:8085"
     assert f'"endpoint":{{"base_url":"{sample_app_url}"}}' in routes
     assert '"route_id":"weather-quota","capacity":{"units":100}' in routes
+
+
+_CREDITS_SCENARIO = UMBRELLA.parent / "e2e-tests" / "tests" / "e2e" / "roles" / "scenarios" / "apicredits"
+
+
+def _api_credits_settings_read() -> set[str]:
+    """The ``API_CREDITS`` settings the API-credit scenarios read, in lower
+    case: each name a ``lane_setting`` call states whole, and each a registry
+    pin builds from its prefix."""
+    names: set[str] = set()
+    for source in _CREDITS_SCENARIO.glob("*.py"):
+        text = source.read_text()
+        names |= set(re.findall(r'"API_CREDITS\.([A-Z_]+)"', text))
+        suffixes = re.findall(r'"API_CREDITS\.\{prefix\}_([A-Z_]+)"', text)
+        for prefix in re.findall(r'_registry_pin\("([A-Z_]+)"\)', text):
+            names |= {f"{prefix}_{suffix}" for suffix in suffixes}
+    return {name.lower() for name in names}
+
+
+def test_release_ones_api_credit_deal_settings_are_the_release_s_own() -> None:
+    """Every API_CREDITS setting the API-credit deal reads is in release 1's
+    e2e-tests profile or, a credential, in the e2e-secret profile
+    topology-secrets writes; each URL is a Service the release renders, and
+    each pin the identity its component signs as."""
+    manifest = _release_one()
+    settings = _e2e_profile(manifest)["api_credits"]
+    secrets = {path.split(".", 1)[1] for path in _e2e_secret_settings() if path.startswith("api_credits.")}
+    storefront = _api_credits_storefront_document(manifest)
+    alias = _registry_profile(manifest, "api-credits-registry")
+    compute = _registry_profile(manifest)
+    read = _api_credits_settings_read()
+
+    assert "storefront_url" in read and "compute_registry_identifier" in read, read
+    assert read <= set(settings) | secrets, sorted(read - set(settings) - secrets)
+    assert secrets == {"storefront_admin_credential"}
+    assert not set(settings) & secrets
+    assert settings["storefront_url"] == _service_url(manifest, f"{RELEASE_ONE}-api-credits-storefront")
+    assert settings["registry_url"] == _service_url(manifest, f"{RELEASE_ONE}-api-credits-registry")
+    assert settings["compute_registry_url"] == _service_url(manifest, f"{RELEASE_ONE}-registry")
+    assert (settings["storefront_scheme"], settings["storefront_identifier"]) == (
+        storefront["identity"]["scheme"], storefront["identity"]["identifier"])
+    assert {"scheme": settings["storefront_admin_scheme"], "identifier": storefront["identity"]["identifier"]} in (
+        storefront["identity"]["admin_principals"]["identities"])
+    for prefix, registry in (("registry", alias), ("compute_registry", compute)):
+        assert (settings[f"{prefix}_authority_id"], settings[f"{prefix}_scheme"],
+                settings[f"{prefix}_identifier"]) == (
+            registry["REGISTRY_AUTHORITY_ID"], registry["REGISTRY_AUTHORITY_SCHEME"],
+            registry["REGISTRY_AUTHORITY_IDENTIFIER"]), prefix
 
 
 _PUBLIC_HALVES = """

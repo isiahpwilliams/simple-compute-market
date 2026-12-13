@@ -334,7 +334,8 @@ echo "  arkhai-api-credits-sample-app: $API_CREDITS_GATED_APP_CREDENTIAL_FILE"
 # credential, and the buyer CLI's profile credential. The end-to-end session's
 # lane_time parties (local-values.yaml's e2e-tests.config) name the
 # administrator credentials here by key: Bob's, provisioning's, and the
-# registry's administrator key.
+# registry's administrator key. The API-credit deal steps the API-credits
+# storefront's loops as its administrator, the storefront's own account.
 cat >"$work/config-e2e-secret.yml" <<EOF
 buyer:
   marketplace_credential: "$(key "$DEV_ACCOUNT_BUYER")"
@@ -348,9 +349,11 @@ provisioning:
   authority_identifier: "$(address "$DEV_ACCOUNT_PROVISIONING")"
 registry:
   admin_key: "$registry_admin_key"
+api_credits:
+  storefront_admin_credential: "$(key "$DEV_ACCOUNT_API_CREDITS_STOREFRONT")"
 EOF
 apply arkhai-e2e-credentials "config-e2e-secret.yml=$work/config-e2e-secret.yml"
-echo "  arkhai-e2e-credentials: buyer $DEV_ACCOUNT_BUYER, seller $DEV_ACCOUNT_BOB, provisioning admin $DEV_ACCOUNT_PROVISIONING_ADMIN and service $DEV_ACCOUNT_PROVISIONING, registry admin key $DEV_ACCOUNT_REGISTRY_ADMIN"
+echo "  arkhai-e2e-credentials: buyer $DEV_ACCOUNT_BUYER, seller $DEV_ACCOUNT_BOB, provisioning admin $DEV_ACCOUNT_PROVISIONING_ADMIN and service $DEV_ACCOUNT_PROVISIONING, registry admin key $DEV_ACCOUNT_REGISTRY_ADMIN, API-credits storefront admin $DEV_ACCOUNT_API_CREDITS_STOREFRONT"
 credential arkhai-buyer-profile-credential "$DEV_ACCOUNT_BUYER"
 
 # Both releases' storefronts' CA bundle, the committed lane CA, which

@@ -584,7 +584,8 @@ def test_topology_secrets_gives_the_api_credits_domain_its_development_credentia
     account its Compose stacks pin, and the registry alias signs as account 4;
     the authority and the sample app sign with the committed Ed25519
     credentials the Compose stacks mount, and the sample app's Secret holds no
-    administrator key."""
+    administrator key. The API-credit deal's end-to-end profile steps the
+    storefront as its administrator, account 3 again."""
     stored = tmp_path / "secrets"
     log = tmp_path / "kubectl.log"
     _fake_kubectl(tmp_path, log, namespaces=NAMESPACE, secrets=stored)
@@ -612,6 +613,9 @@ def test_topology_secrets_gives_the_api_credits_domain_its_development_credentia
     assert {path.name for path in (stored / "arkhai-api-credits-sample-app").iterdir()} == {"credential"}
     assert (stored / "arkhai-api-credits-sample-app" / "credential").read_bytes() == (
         identities / "api-credits-gated-app.ed25519").read_bytes()
+    secret = yaml.safe_load((stored / "arkhai-e2e-credentials" / "config-e2e-secret.yml").read_text())
+    assert secret["api_credits"] == {
+        "storefront_admin_credential": "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"}
 
 
 def _cast_answering_account_zero(tmp_path: Path) -> None:
@@ -786,7 +790,8 @@ def test_topology_secrets_holds_every_credential_the_helm_lane_time_parties_name
              if key.endswith(("_credential_setting", "_key_setting"))}
     assert lane_time["mode"] == "wall"
     assert named == {"seller.admin_credential", "provisioning.admin_credential",
-                     "buyer.marketplace_credential", "registry.admin_key"}
+                     "buyer.marketplace_credential", "registry.admin_key",
+                     "api_credits.storefront_admin_credential"}
     assert all(_dotted(secret, path) for path in named), named
     profile = local["registry"]["secretProfile"]
     admin_env = (stored / profile["secretName"] / f"config-{profile['profile']}.env").read_text()

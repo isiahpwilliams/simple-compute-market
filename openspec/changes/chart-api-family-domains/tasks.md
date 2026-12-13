@@ -757,17 +757,71 @@ Touches `helm/local-values.yaml` (`e2e-tests.config`), `helm/scripts/topology-se
 (`config-e2e-secret.yml`), `scripts/validate_slice.py` (`HELM_SCENARIOS` and its
 comment), and its tests under `scripts/tests/`.
 
-- [ ] 7.1 State the API-credit scenario's settings in `e2e-tests.config`'s
+- [x] 7.1 State the API-credit scenario's settings in `e2e-tests.config`'s
       `api_credits` section — the storefront, the authority, the alias registry and
       its pin, the compute registry and its pin, and the storefront's publisher
       principal — each a release Service name or committed development value; and
       write the storefront administrator's credential into
       `arkhai-e2e-credentials`' `config-e2e-secret.yml`. The e2e-tests chart's
       schema refuses no key these need.
-- [ ] 7.2 Add `e2e_credits_deal` to `HELM_SCENARIOS` and correct the comment above
+      Done: `e2e-tests.config.api_credits` in `helm/local-values.yaml` states
+      the storefront, the alias registry and
+      its pin (`registry-api-credits`, account 4), the compute registry and
+      its pin (`global.registryIdentity`, `registry-a`), and the storefront's
+      publisher principal and administrator scheme. Each pin is stated rather
+      than named by a `_setting` field, since the scenario reads
+      `API_CREDITS.*` directly. `topology-secrets` writes
+      `api_credits.storefront_admin_credential`, account 3's key, into
+      `config-e2e-secret.yml`. Differences from the plan: no authority
+      setting — the plan names one, as the Compose lane's profile states
+      `service_url`, but no scenario reads it, so the release states none;
+      and the release's `lane_time` names the API-credits storefront and the
+      alias registry as wall-time parties beside Bob's storefront, the
+      provisioning service and the registry, since `deal-scenarios.md` has a
+      run's session fail naming a party on another time source and the deal
+      now reaches them (the fresh-context check found them unnamed). Their
+      URLs and pins are the `api_credits` section's settings, the storefront
+      administrator's credential and the registry's administrator key the
+      e2e-secret profile's (the alias layers the registry's secret profile).
+      Not named: the authority, whose release configuration names no
+      administrator to read its status, and the sample app, whose control
+      token, like the doubles', is in no Secret the pods mount.
+      A new static render test,
+      `test_release_ones_api_credit_deal_settings_are_the_release_s_own` in
+      `helm/tests/test_release_topology.py`, reads the `API_CREDITS` setting
+      names the API-credit scenarios' sources ask `lane_setting` for (the
+      payment deal's among them, which the release does not run), and holds
+      each to the e2e-tests profile or, the credential alone, the secret
+      profile; each URL to the Service the release renders; and each pin to
+      the identity its component states (the storefront's document, each
+      registry's rendered profile). Stating the compute registry as
+      `registry-b` failed it, and the value was restored. The deal's `BUYER`
+      settings are the shared helm profile's and the secret profile's, which
+      existing topology tests hold; this test does not. The lane-time test,
+      `test_the_local_release_s_lane_time_names_its_services_on_wall_time`,
+      now keys parties by name, resolves each `_setting` across the helm and
+      e2e-tests profiles, and holds the two new parties' URLs and pins to the
+      release's. In `scripts/tests/test_change_build_and_helm_targets.py`, the
+      API-credits test added in 6.3 now also reads the secret's
+      `api_credits.storefront_admin_credential` back as account 3's key, and
+      the lane-time credentials test expects that key among those the
+      parties name.
+- [x] 7.2 Add `e2e_credits_deal` to `HELM_SCENARIOS` and correct the comment above
       it, which says the charts deploy none of the API-credits services; the tests
       of `validate_slice.py`'s scenario selection pass.
-- [ ] 7.3 Verify: run the scenario pod alone against the local release (`helm test
+      Done: the comment now says the release runs the API-credits domain and
+      the deal reports its lane-time stage blocked on wall time; it keeps
+      saying the charts deploy no second compute storefront and registry,
+      none of the bare-metal services, and no Mailpit. Beyond the plan,
+      `NOT_SERVED`, the reason a scenario is reported not run, no longer says
+      the release has no settlement mechanism, which the local release's
+      Alkahest and payments made false. The scenario-selection
+      unit tests (`scripts/tests/test_validate_slice.py`) expect the deal in
+      the overlay's markers and no longer among the scenarios not run; the
+      all-scenarios selection is unchanged, the deal being a pipeline marker
+      already. `make test-release-tooling` over that suite and
+      `test_change_build_and_helm_targets.py`: 212 passed.
+- [x] 7.3 Verify: run the scenario pod alone against the local release (`helm test
       --filter name=<release>-e2e-tests-e2e-scenarios` with `scenarios.markers`
       naming `e2e_credits_deal`): discovery, a key bought, consumption to
       exhaustion, a top-up and consumption again pass, and the lane-time stage
@@ -775,6 +829,32 @@ comment), and its tests under `scripts/tests/`.
       chart-api-family-domains`.
       End-to-end: `e2e_credits_deal` against the Helm release, run by the helm kind
       as a served scenario.
+      Confirmed: the helm kind runs `e2e_credits_deal` as a served scenario
+      from this commit on. Not run here: the scenario pod needs release 1
+      deployed, which this machine's images cannot do (6.5's note), so the
+      deal's stages — discovery, a key bought, consumption to exhaustion, a
+      top-up, consumption again, the lane-time stage blocked and the pod
+      exiting 0 — are this round's helm validation's to show, and the
+      section's own evidence is static: 7.1's render test and 7.2's
+      selection tests. The scenario reaches the sample app at
+      `http://sample-app:8085`, the address the route registers, which the
+      sample app's fixed Service name makes resolvable from the scenario pod
+      in the release's namespace. The `deployment-state` scenarios this
+      section's heading names, "An operator installs API credits" and "The
+      storefront starts before its authority", are likewise shown only by a
+      deployed release, this round's helm validation; here only their static
+      parts are: the release's values and Secrets (section 6's tests) and
+      `topology-up`'s order (6.1).
+      `change-workflow run pre-commit` failed only as sections 1–6's did (the
+      bare-metal IaC suite's `/proc` tests on macOS, and the skills check's
+      missing Codex link). The fresh-context check found the unnamed
+      lane-time parties, an unread setting, the `e2e-tests.config` comment no
+      longer true of the `api_credits` section, `NOT_SERVED`'s stale reason,
+      and notes overstating the new test's reach and crediting 6.3 with this
+      section's assertion; all fixed above. Left for section 8:
+      `chart-render-tests.md`'s account of the topology test and the release
+      tooling read-backs gains the deal-settings test and the secret's
+      `api_credits` entry.
 
 ## 8. The documents
 

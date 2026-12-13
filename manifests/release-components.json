@@ -436,6 +436,14 @@
     {
       "name": "frp-grant-admission",
       "local": "frp-grant-admission"
+    },
+    {
+      "name": "apicredits-service",
+      "local": "apicredits-service"
+    },
+    {
+      "name": "apicredits-storefront",
+      "local": "apicredits-storefront"
     }
   ],
   "chart": {

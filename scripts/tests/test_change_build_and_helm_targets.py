@@ -56,8 +56,6 @@ def _tags(commands: str) -> list[str]:
 # --- IMAGE_SUFFIX ---------------------------------------------------------------
 
 ROOT_IMAGE_TARGETS = {
-    "build-apicredits-service": ["arkhai:apicredits-service"],
-    "build-apicredits-storefront": ["arkhai:apicredits-storefront"],
     "build-apicredits-sample-app": ["arkhai:apicredits-sample-app"],
     # The lane doubles, built through tools/Makefile.
     "build-tools": ["arkhai:payments-lane-double", "arkhai:mediation-lane-double",
@@ -104,6 +102,8 @@ def _commit() -> str:
 @pytest.mark.parametrize("target, image", [
     ("build-frp-grant-admission", "arkhai:frp-grant-admission"),
     ("build-bare-metal-storefront", "arkhai:bare-metal-storefront"),
+    ("build-apicredits-service", "arkhai:apicredits-service"),
+    ("build-apicredits-storefront", "arkhai:apicredits-storefront"),
 ])
 def test_a_release_image_the_root_builds_is_tagged_with_its_commit_unless_suffixed(
         target: str, image: str) -> None:

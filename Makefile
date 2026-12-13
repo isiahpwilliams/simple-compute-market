@@ -409,8 +409,8 @@ build-e2e-bare-metal: build-e2e-base ## Build the bare-metal end-to-end lane's i
 		build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
 
 build-e2e-apicredits: build-e2e-base ## Build the API-credit end-to-end lane's images
-	$(MAKE) -j5 $(call e2e_release_builds,build-registry) build-apicredits-service \
-		build-apicredits-storefront build-apicredits-sample-app build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
+	$(MAKE) -j5 $(call e2e_release_builds,build-registry build-apicredits-service build-apicredits-storefront) \
+		build-apicredits-sample-app build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
 
 # The native Ansible gate's image: only the provisioning image and the wheels it
 # installs, since the gate composes no stack, so no dev chain and no test image.
@@ -518,15 +518,26 @@ test-provisioning-iac-native: ## Run family and VM IaC native Ansible tests in t
 	docker run --rm --network none -e ANSIBLE_LOG_PATH=/dev/null \
 		$(PROVISIONING_IMAGE) bash /opt/provisioning/compute/iac/scripts/image_syntax_gate.sh
 
-# API-credits domain images (item 6). Built from the repo root so each
+# API-credits domain images. Built from the repo root so each
 # Dockerfile's `COPY .dist/` + `COPY domains/` resolve. The api-credits
 # registry reuses arkhai:registry (built by build-registry) with a
-# different filter-spec mounted at runtime.
+# different filter-spec mounted at runtime. The service's and the storefront's
+# images are release images: each records the wheelhouse's digest, which a
+# missing declared wheel refuses, and a build with no suffix writes the
+# revision tag a push reads.
 build-apicredits-service:
-	docker build --ulimit nofile=65536:65536 -f domains/apicredits/service/Dockerfile -t arkhai:apicredits-service$(IMAGE_SUFFIX) .
+	digest=$$(python3 scripts/wheelhouse_digest.py) && \
+	docker build --ulimit nofile=65536:65536 -f domains/apicredits/service/Dockerfile \
+		--build-arg WHEELHOUSE_DIGEST=$$digest \
+		-t arkhai:apicredits-service$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:apicredits-service arkhai:apicredits-service-$(GIT_SUFFIX))
 
 build-apicredits-storefront:
-	docker build --ulimit nofile=65536 -f domains/apicredits/storefront/Dockerfile -t arkhai:apicredits-storefront$(IMAGE_SUFFIX) .
+	digest=$$(python3 scripts/wheelhouse_digest.py) && \
+	docker build --ulimit nofile=65536 -f domains/apicredits/storefront/Dockerfile \
+		--build-arg WHEELHOUSE_DIGEST=$$digest \
+		-t arkhai:apicredits-storefront$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:apicredits-storefront arkhai:apicredits-storefront-$(GIT_SUFFIX))
 
 build-apicredits-sample-app:
 	docker build --ulimit nofile=65536:65536 -f domains/apicredits/sample-app/Dockerfile -t arkhai:apicredits-sample-app$(IMAGE_SUFFIX) .
@@ -739,6 +750,7 @@ build-candidate: ## Build the market binary, the chart's package, and the releas
 	$(MAKE) build-market-binary
 	$(MAKE) dist-helm
 	$(MAKE) -j4 build-registry build-storefront build-bare-metal-storefront build-provisioning build-frp-grant-admission
+	$(MAKE) -j4 build-apicredits-service build-apicredits-storefront
 	$(MAKE) build-dev-env
 	$(MAKE) build-test-image
 

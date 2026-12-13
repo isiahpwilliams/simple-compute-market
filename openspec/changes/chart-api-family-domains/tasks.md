@@ -400,7 +400,7 @@ Touches `helm/Chart.yaml`, `helm/values.yaml`, `helm/values.schema.json` where i
 types subchart values, `helm/tests/`, `manifests/release-components.json`, the root
 `Makefile` (`build-candidate`), `domains/apicredits/compose.yml`.
 
-- [ ] 4.1 Add `api-family-authority` as `api-credits-authority` and
+- [x] 4.1 Add `api-family-authority` as `api-credits-authority` and
       `api-family-storefront` as `api-credits-storefront` to `helm/Chart.yaml`'s
       dependencies, each with its subchart's own version and an `enabled`
       condition, and raise the umbrella's version, as `package-versions.md`, "A
@@ -415,7 +415,27 @@ types subchart values, `helm/tests/`, `manifests/release-components.json`, the r
       `test_image_overlay.py` pass unchanged in shape; a render test asserts the
       defaults render nothing of either alias and that each alias enabled renders
       its role.
-- [ ] 4.2 Declare `apicredits-service` and `apicredits-storefront` in
+      Done: both dependency entries and the umbrella's 0.9.0 were made in
+      sections 2 and 3 (2.1's note); this section states the aliases' values in
+      `helm/values.yaml`, the storefront's `commands.checkPayments`
+      (`apicredits-storefront check-payments`) among them, as 3.1's chart
+      requires, and `databaseFile: storefront.db`, the path the API-credit
+      lanes' configuration names. `helm/values.schema.json` is not changed: it
+      types only some subcharts' values (not `dev-env` or
+      `validate-contracts`), leaves the umbrella's other keys open, and each
+      family chart's own closed schema types its alias's values. The render
+      test is `helm/tests/test_api_credit_aliases.py`, run by
+      `test-render.sh`: the defaults render no document of either alias; each
+      enabled with the umbrella's values alone renders its Deployment,
+      ConfigMap, PVC, Service and health pod with the umbrella's image,
+      commands, port and Secret, the authority's credential at
+      `/run/secrets/arkhai/api-credits-authority/credential`, and the
+      storefront's document holding only the port, `base_url` and `db_path`;
+      and the storefront's payments check runs the alias's command. The three
+      named tests pass unchanged; `test_image_overlay.py` gains one case, the
+      local release with both aliases enabled deploying only the change's
+      images.
+- [x] 4.2 Declare `apicredits-service` and `apicredits-storefront` in
       `manifests/release-components.json`'s `images` by published and local name;
       `build-candidate` builds both beside the five, each build writing its
       revision tag; `domains/apicredits/compose.yml`'s two image lines take
@@ -424,7 +444,24 @@ types subchart values, `helm/tests/`, `manifests/release-components.json`, the r
       release-components reader's tests (`scripts/tests/test_release_components.py`,
       `test_check_release_components.py`) and `build-candidate`'s dry-run test
       pass.
-- [ ] 4.3 Verify: `make -C helm test-render`, `make check-packaging`, the
+      Done, with two consequences of declaring them the plan did not name.
+      A declared image installing the wheelhouse must record its digest
+      (`test_image_publication_contract.py`, followed through
+      `build-candidate`), so both Dockerfiles take `ARG WHEELHOUSE_DIGEST`
+      before copying `.dist/` and label the runtime stage before its
+      cross-stage copy, as the bare-metal storefront's does, and both build
+      targets pass the digest; that test's expected set of wheelhouse images
+      grows from five to seven. And a lane on release images builds none of
+      them (`test_release_images.py`), so `build-e2e-apicredits` now drops both
+      builds under `RELEASE_IMAGES=1`, as it drops the registry's. Both build
+      targets now write the revision tag a bare build writes, so
+      `test_change_build_and_helm_targets.py` holds them with the other release
+      images the root builds rather than with the sample app's (the
+      fresh-context check found that test failing). The images
+      were not built in this session: the edits are the bare-metal
+      storefront's lines, and `make -n` over `build-candidate` and the lanes
+      holds the commands; a validation's build exercises them.
+- [x] 4.3 Verify: `make -C helm test-render`, `make check-packaging`, the
       `scripts/tests/` suites named in 4.2, and `docker compose -f
       compose.apicredits.yml -f compose.apicredits-local.yml config` resolving
       both images with and without `IMAGE_SUFFIX`; then `change-workflow run
@@ -432,6 +469,40 @@ types subchart values, `helm/tests/`, `manifests/release-components.json`, the r
       End-to-end: `e2e_credits_deal` and `e2e_credits_payment_deal` in the
       pipeline's API-credit lane, which runs the suffixed images; the helm kind
       deploys the aliases from section 6.
+      Confirmed: those two scenarios, none added. The lane's Compose files now
+      name both images with `${IMAGE_SUFFIX:-}`, so its release-image mode runs
+      a candidate's; the pipeline's build mode leaves the suffix empty, as
+      before, and no lane was run in this session. Done: `make -C helm
+      test-render` passed (the alias test run; the one skip line still the
+      provisioning chart's); `make check-packaging` passed; `make
+      check-release-components` passed; `make test-release-tooling`, the whole
+      suite, 1598 passed, 22 skipped and 5 failed, none this section's: four
+      cases of `test_publish_matrix.py`'s internal-dependency table, which fail
+      the same at the round's base (`change-workflow run test-before`), and
+      `test_validate_slice.py`'s credential-helper timeout case, which passes
+      run alone; the suites 4.2 names and `test_image_publication_contract.py`,
+      `test_release_images.py` and `test_change_build_and_helm_targets.py`
+      among those passing (4 of `test_release_bom.py`'s skipped: the helm on
+      PATH, v4.3.1, is not `.helm-version`'s v4.3.0);
+      `docker compose -f compose.apicredits.yml -f
+      compose.apicredits-local.yml config` resolves `arkhai:apicredits-service`
+      and `arkhai:apicredits-storefront` bare without `IMAGE_SUFFIX` and with
+      it suffixed, the sample app's bare in both.
+      `change-workflow run pre-commit` failed only as sections 1–3's did (the
+      bare-metal IaC suite's `/proc` tests on macOS, and the skills check's
+      missing Codex link); because `make test` stops at the first, its later
+      targets, `test-release-tooling` among them, did not run there, and the
+      whole suite was run on its own as above. Every other check passed, `make
+      check-repository` included.
+      Handoff: section 6 enables the aliases in `helm/local-values.yaml`; the
+      umbrella's values already state everything but each release's `config`,
+      `routes`, `secret`, `caBundle` and `alkahestAddressBook`.
+      `published-packages.md`'s count of release images becoming seven is
+      closeout's (D12). Left for triage: `test_publish_matrix.py`'s four
+      failing cases (`published-packages.md`'s internal-dependency table
+      behind the `api-selling`, `inference-storefront` and API-credit
+      projects' dependencies), failing on the round's base and outside this
+      change's plan.
 
 ## 5. The sample app's local-only subchart
 

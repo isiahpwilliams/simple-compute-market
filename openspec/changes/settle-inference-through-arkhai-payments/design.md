@@ -1,0 +1,398 @@
+# Design — settle inference through Arkhai payments
+
+## Context
+
+An inference purchase can be paid only in tokens through Alkahest. The inference
+storefront's stage table composes the Alkahest stage alone
+(`domains/inference/storefront/src/inference_storefront/container.py`,
+`SELLER_STAGES`), and its startup check refuses any `[settlement].priority`
+mechanism that table does not compose (`startup_refusal.py`,
+`mechanism_configuration_problems`). Its settlement composition passes no dispute
+policy (`settlement_composition.py`), so it could not publish the `adjudication`
+term an `arkhai.payments.v1` option carries. The inference buyer composes only
+`VerifyingAlkahestStage` (`domains/inference/buyer/src/arkhai_inference_buyer/cli.py`).
+
+The family already sells through Arkhai payments: API credits composes the
+family's `ArkhaiPaymentsSellerStage`
+(`domains/api/selling-arkhai-payments/src/arkhai_api_selling_arkhai_payments/stage.py`)
+beside Alkahest, with a registry dispute policy and the mediation interface
+(`domains/apicredits/storefront/src/apicredits_storefront/settlement_composition.py`),
+and its buyer composes `PaymentBuyerStage`
+(`domains/api/buying-arkhai-payments/src/arkhai_api_buying_arkhai_payments/stage.py`).
+A purchase is one `once` part whose hold is `{afterStop: dispute_window}`
+(`kit/arkhai-payments/src/market_arkhai_payments/mandates.py`,
+`derive_part_terms`), so earnings are already held through the option's dispute
+window wherever the stage is composed.
+
+No api-family role reads a payment reversal. The payment stage's reconciliation
+advances unsettled deals only (`service.py`, `reconcile_once`); the seller's own
+refund after issuance keeps the credits ("Credits issued before a refund are
+recorded beside it", `service.py`); and the `api-credits` and `deal-lifecycle`
+companions both state that the consequences of reversing already-issued credits
+are unspecified. The authority keeps one balance per key; a consumption row names
+only its key, and a grant row records a purchase's or an adjustment's quantity
+(`domains/api/authority/src/arkhai_api_authority/migrations.py`), so no spending is
+attributed to a purchase. `adjust` is not idempotent (`keys_service.py`). No api-family
+role composes a case-filing path.
+
+The kit already projects what a reversal needs: `PaymentAdapter.read()`
+(`kit/arkhai-payments/src/market_arkhai_payments/adapter.py`) verifies a
+transaction's signed snapshot and yields its `reverse` events, with their amount,
+actor and record reference, and each part's payout. `MediationAdapter`
+(`kit/arkhai-mediation/src/market_arkhai_mediation/adapter.py`) files a `dispute`
+command with a claim, a requested outcome and evidence items.
+
+The maintainers' design review of the inference fork (2026-11-11) asks for Stripe
+through `arkhai.payments`, sold as once-only credit purchases, and leaves periodic
+billing until the payments service has a contract for it. The owner decided the
+reversal rule (decision 7 of their handoff): for a reversed payment, earnings are
+held through the dispute window under `arkhai.payments.v1`; the ruling sets the
+money; the storefront cancels that purchase's unused allowance, which needs
+first-in-first-out attribution across top-ups and an idempotent cancellation, and
+applies to API credits too.
+
+Four changes run beside this one, and this design is written against their designs
+as recorded:
+
+- `price-api-family-options-in-shared-envelope` puts usage rates in each option's
+  `price.usage` (its D1), in base units of the option's asset with fractions
+  admitted (D2), retires the one-asset rule (D5), makes inference publish
+  settlement options only (D6), pins the selected option's price on a grant (D14),
+  carries quantities and balances as exact uint256 values (D3, D8–D10), and leaves
+  settling a USD price for inference to this change (D17).
+- `meter-inference-usage` adds reserve and settle at the authority (its D3),
+  authority-signed usage reports carrying `debited` that the storefront reads by
+  position (D7), the storefront's commercial ledger (D8) and its figures in the
+  key read (D9), and the grant as an allowance equal to the purchase, usage beyond
+  it the provider's loss (D17). Its D7 leaves the buyer with no copy of a report,
+  an unowned row whose trigger is the first dispute over a metered charge.
+- `report-api-family-balances-to-buyers` (archived on its branch) adds the
+  storefront's owner key read relaying the authority, and the buyer `keys` command.
+- `deliver-api-family-keys-without-storing` makes only an owner's read re-deliver a
+  secret, never the payment reconciler (its D2), and appends a migration to
+  `selling`'s chain.
+
+`chart-api-family-domains` charts the family's storefront with its payments section,
+secrets and `check-payments` Helm test; the inference alias is
+`chart-inference-domain`'s.
+
+The release this change is measured against is `marketplace-v0.4.0`. It carries
+API credits' authority, storefront, buyer and middleware, and nothing of
+inference: inference is owed no compatibility; API credits' persisted state and
+wire are.
+
+## Decisions
+
+Every decision below was settled by the owner, answered by the orchestrating
+session under the owner's standing delegation, each as recommended and each
+conforming to `docs/development/ARCHITECTURE.md` and the maintainers' review. D2
+states the owner's decision 7 as it applies here.
+
+### D1 — The payment stage's reconciliation reads each purchase's reversals
+
+The family payment stage's reconciliation loop (`payment_reconciliation`) also
+reads every payment purchase with verified settlement evidence through the kit's
+stateless `PaymentAdapter.read()`, which verifies the transaction's signed snapshot
+and yields its `reverse` events and each part's payout. A purchase stops being read
+once every part has paid out with no open extension — no `reverse` can then be
+recorded — or once its reversal is handled (D5). The pass pages under the
+reconciliation's existing limit, and each purchase is read in its own error
+handler, so one failed read skips no other purchase. It re-delivers no secret
+(`deliver-api-family-keys-without-storing`, D2).
+
+Rejected:
+
+- **Composing `kit/deal-servicing`'s watch.** It brings the durable per-record
+  cursor, end service and respondent machinery of a compute deal, for one event
+  kind on a once-only part.
+- **A notification from the payments service.** No published payments contract
+  carries one.
+- **An operator command alone.** A person would have to notice each ruling, and
+  the owner's rule is that the storefront cancels.
+
+Conforms: the payments service stays the authority for money and SCM verifies its
+signed records (`ARCHITECTURE.md`, "Authority boundaries"); nothing bills by the
+period.
+
+### D2 — A reversal cancels the purchase's unused allowance, once
+
+The owner's decision, as it applies to the api family: any `reverse` recorded on a
+purchase's part — a ruling's, or the seller's own refund, partial or whole —
+cancels that purchase's whole unused allowance, once. The ruling sets the money;
+the storefront acts on the allowance only, and never computes or applies a
+financial remedy. A reverse observed before the purchase's issuance starts blocks
+issuance, as refund intent does today (`claim_credit_delivery_start`), and nothing
+is cancelled because nothing was granted.
+
+This changes released API credits: a seller's refund after issuance no longer
+leaves the credits standing. D5 keeps the change from reaching refunds recorded
+before the upgrade.
+
+The api family reads no dispute record. A ruling reaches a purchase through the
+reverse it applies at the payment authority; a ruling's delivery end has nothing
+further to end, since the cancellation already removes what the purchase funds.
+
+### D3 — First-in-first-out attribution is derived at the authority
+
+The authority derives each purchase's unused allowance when the purchase is
+cancelled, under its existing lock, and stores no attribution of individual debits.
+
+A key's lots are its grants of positive quantity — purchases and positive
+adjustments — in grant order, less any lot already cancelled. Every debit lowers
+the key's balance *B*: a consume, a batched consume, the meter's settle, and a
+negative adjustment. Spending drains the oldest lots first, so what remains belongs
+to the newest, and the unused allowance of lot *i* is
+
+```text
+unused(i) = clamp(B − Σ quantity(j) over uncancelled lots j after i, 0, quantity(i))
+```
+
+A key bought with 1000 credits (lot A) and topped up with 500 (lot B), having spent
+1200, holds B = 300: A's unused allowance is clamp(300 − 500) = 0, and B's is
+clamp(300 − 0) = 300. Cancelling B removes 300; cancelling A removes nothing.
+
+Cancelling a lot leaves the rule first-in-first-out: a lot with any unused
+allowance has every older lot fully spent, so removing its unused allowance and
+excluding it leaves every older lot's figure at zero and every newer lot's
+unchanged.
+
+Rejected:
+
+- **A remaining amount stored per grant, decremented on each debit.** It changes
+  every debit path, the meter's settle included, and backfills a released table.
+- **Attribution in the storefront's ledger.** The storefront sees neither live
+  holds nor the order of a top-up against a settle (`meter-inference-usage`, D7),
+  and API credits runs no ledger.
+
+Conforms: the authority owns keys, balances and grants (`ARCHITECTURE.md`,
+"Authority boundaries").
+
+### D4 — The authority cancels a grant's unused allowance by its fulfillment identity
+
+A new `seller`-role route at the authority cancels one grant's unused allowance,
+keyed by the grant's fulfillment identity:
+
+```json
+POST /api/v1/grants/f_9c2e4a7b/cancel
+{"reason": "payment_reversed", "reference": "3f1c…:events:7"}
+```
+
+```json
+{"key_id": "inf_7Qx2mL", "fulfillment_id": "f_9c2e4a7b", "cancelled": 300, "balance": 0}
+```
+
+The authority computes the figure by D3, lowers the key's balance by it, and
+records the cancellation in a `grant_cancellations` table appended to its chain,
+one row per grant, in one transaction. A repeat answers the recorded cancellation
+and changes nothing, so a grant is cancelled at most once whatever its caller
+retries; an unknown grant is refused. The key keeps its status, so a later top-up
+funds it as before. A live meter hold the lowered balance no longer covers is
+settled from what remains, and the difference is the provider's loss
+(`meter-inference-usage`, D3 and D17). Amounts take the pricing change's forms: a
+JSON integer within 2^53 − 1 and decimal text beyond it (its D9), stored as its D10
+stores a balance.
+
+Rejected:
+
+- **`adjust`.** It is not idempotent, and its caller would have to know the
+  first-in-first-out figure, which only the authority can derive.
+- **Revoking the key.** It cancels every other purchase's allowance on the key,
+  where the rule cancels only the reversed purchase's.
+
+Conforms: the api-family authority row of `ARCHITECTURE.md`, "Authority
+boundaries".
+
+### D5 — The storefront records each reversal it acts on
+
+The family's `selling` chain gains a table, `<prefix>_payment_reversals`, keyed by
+negotiation, recording the reverse's record reference and when it was observed,
+then the outcome: `cancelled`, with the authority's signed answer and the amount it
+cancelled, or `nothing_issued`. A reversal is recorded `observed` before the
+cancellation is sent and completed after its answer, so a restart resends the
+same idempotent cancellation (D4) and never a second one. The migration records
+every purchase whose evidence is already `refunded` as handled, so an upgrade
+cancels nothing a seller deliberately refunded under the earlier rule; a ruling's
+reversal the storefront never saw is acted on at its first read.
+
+Both this table and the authority's `grant_cancellations` are additive migrations
+to released chains, read against `marketplace-v0.4.0`.
+
+Conforms: each party keeps the records that protect it (`adversarial-design.md`).
+
+### D6 — The commercial ledger shows the cancellation
+
+The commercial ledger `meter-inference-usage` adds (its D8) records each
+cancellation the storefront made, at the figure the authority answered, and the
+key read's `ledger` (its D9) states it:
+
+```json
+"ledger": {"purchased": "2000000", "charged": "1700000", "cancelled": "300000", "remaining": "0"}
+```
+
+`remaining` is `purchased − charged − cancelled`, so it agrees with the authority's
+`balance` once every report is read, as meter D9 states for charges. An API-credits
+key carries no ledger, and its balance already reflects the cancellation.
+
+Consequence of meter D8 and D13: a commercial ledger that records what the
+authority did, never a payment ledger.
+
+### D7 — The inference storefront composes the payment stage
+
+Convention: API credits' composition. The inference container adds a
+`payments_stage()` beside its Alkahest stage, its settlement composition passes a
+`RegistryDisputePolicy` with the mediation interface, its CLI gains
+`check-payments`, and its configuration gains `[Settlement.arkhai_payments]` and
+`payment_reconciliation_interval`. The startup check is unchanged: it refuses any
+priority mechanism the stage table does not compose, which now admits
+`arkhai.payments.v1` and still refuses every other, such as `contact`. The
+requirement "Alkahest is the only inference settlement mechanism" is replaced by
+one naming both mechanisms.
+
+### D8 — The inference buyer composes a verifying payment stage
+
+Consequence of the inference requirement that the buyer carry a verification seam
+for a later proof: a `VerifyingPaymentsStage` runs the purchase-time attestation
+hook before selection and proposal, as `VerifyingAlkahestStage` does, over
+`PaymentBuyerStage` with `payer_section="inference"` and the mediation interface.
+The buyer's configuration gains `[inference].payer_account`.
+
+### D9 — An api-family payment option is a once-only purchase
+
+Consequence of the pricing change's D1, D2, D5 and D6 and of the maintainers'
+review. An inference payment option is compiled from a settlement clause carrying
+its usage rates in base units of its asset, with the one purchase rate of one base
+unit per credit (provisional; planning places it):
+
+```toml
+{ mechanism = "arkhai.payments.v1", asset = "USD/2", rate = "1", per = "credit",
+  usage = [{ per = "million_prompt_tokens", value = "7.5" }, { per = "million_completion_tokens", value = "30" }],
+  mechanism_input = { payee_account = "00000000-0000-4000-8000-0000000000b2", asset = "USD/2", window = "P7D", dispute_window_seconds = 1296000 } }
+```
+
+The family's payment-clause check (`validate_payment_publication_clause`) also
+refuses a clause stating `period`, `reserve_ahead_seconds` or `setup_amount`,
+naming the term, for both api-family domains: such a clause cannot settle today,
+since the mandate refuses a rate part without a term, and periodic billing waits
+for the payments service.
+
+### D10 — A buyer files a case with the seller's signed usage reports
+
+The family's `buying-arkhai-payments` gains a buyer command, `dispute
+<negotiation>`, that files a case at the Agreement's dispute authority through
+`MediationAdapter`'s `dispute` command: a free claim and a requested outcome, for
+example
+
+```json
+{"effects": [{"kind": "reverse", "part": 0, "amount": "300"}]}
+```
+
+with the evidence the buyer holds — the exact Agreement, the payment receipt, the
+delivery — and the key's authority-signed usage reports. A buyer's case has no
+mechanical ruling, so an operator rules it by hand, the minimum the period-billing
+goal set.
+
+The buyer reads those reports through a new owner read on the storefront,
+`GET /api/v1/keys/{key_id}/usage-reports?after=&limit=`, authenticated as
+`report-api-family-balances-to-buyers`' key read is and refused with its codes, which
+relays the exact report bytes the storefront's ledger keeps beside each entry
+(`meter-inference-usage`, D7 and D8). This closes the meter's unowned row on the
+buyer's record of a report. An API-credits key has no reports, and its case carries
+the rest.
+
+Rejected:
+
+- **Exporting the evidence for filing elsewhere.** The reports would never reach
+  the buyer.
+- **The seller appending its reports as respondent.** It needs respondent
+  discovery, which no api-family storefront composes.
+- **Deferring disputes.** The proposal places manual disputes in this change.
+
+Conforms: the buyer's protection is its own action at an authority and the
+evidence and case it retains (`ARCHITECTURE.md`, "Post-commitment counterparts").
+
+### D11 — Implementation waits for the pricing and metering changes
+
+`price-api-family-options-in-shared-envelope` and `meter-inference-usage` are
+dependencies gating implementation. The meter creates the signed reports D10
+relays, the ledger D6 amends, and the settle debit D3 covers; the pricing change
+gives the usage rates, the options-only listing, the pinned price and the exact
+amount forms. `report-api-family-balances-to-buyers` arrives with the meter, which
+depends on it. Rejected: no metering dependency, which lands sooner but designs for
+two consumption models and redoes the evidence and the ledger once the meter lands.
+
+### D12 — Capabilities and documentation
+
+Convention: the pricing change's D15. The deltas are `inference`, `api-family` and
+`deal-lifecycle`. `api-credits` takes no requirement change: its reversal rule is
+the family's. Its companion's "Consequences of reversing already-issued credits are
+unspecified", and `deal-lifecycle`'s current limit saying the same, are replaced.
+The cross-capability rule — a reversal cancels the purchase's unused allowance and
+the ruling sets the money — is described in `docs/development/ARCHITECTURE.md`,
+"Settlement servicing"; the inference stack's payments configuration in
+`docs/development/DEPLOYMENT_AND_CONFIG.md`.
+
+### D13 — Compatibility
+
+Read against `marketplace-v0.4.0`. Inference is owed nothing. API credits gains
+two additive migrations (D4, D5), one additive route (D4), and the refund change of
+D2, which D5 keeps from reaching earlier refunds. Its buyer, middleware and wire
+are unchanged.
+
+### D14 — Lanes and test levels
+
+Convention: the API-credits lane's `e2e_credits_payment_deal`. Provisional for
+planning and review:
+
+- The inference lane gains its payment storefront's `check-payments` and a scenario
+  that buys in `USD/2`, uses the key, tops it up, files a case, has the mediation
+  double's operator ruling reverse the first purchase, and reads that only that
+  purchase's unused allowance is cancelled.
+- The API-credits payment scenario adds that a refund after issuance cancels the
+  unused credits.
+- First-in-first-out attribution and the cancellation's idempotency are proven at
+  integration level against the authority's database; the reversal pass against a
+  payments double at integration level; the migrations by migration-chain tests
+  from the released schemas' fixtures.
+
+### D15 — Implementation cadence
+
+Two rounds, one session each, each reviewed before the next:
+
+1. **The reversal rule across the family** (D1–D5, D9's clause check, D13): the
+   authority's attribution, cancellation route and migration; the payment stage's
+   reversal pass, its record and migration, and the refund's cancellation; the
+   `deal-lifecycle` delta; API credits proven.
+2. **Inference** (D6–D8, D10, D14): the storefront's and buyer's payment
+   composition and configuration, the verifying stage, the ledger's `cancelled`,
+   the buyer's `dispute` command and the usage-report relay, the inference lane,
+   and the permanent documents.
+
+## Notes for planning
+
+- **Before implementation.** This branch starts from
+  `feat/compose-inference-domain-stack` without its dependencies' code. Before
+  implementation starts, the orchestrating session brings the pricing
+  (`price-api-family-options-in-shared-envelope`), report
+  (`report-api-family-balances-to-buyers`) and meter (`meter-inference-usage`)
+  branches into this one, or the landing branch once they have merged there. The
+  deltas under `specs/` are then rebased onto the specifications as those changes
+  leave them: the ledger and key-read requirements the meter adds, and the inference
+  requirements the pricing change modifies.
+- The tests pinning the Alkahest-only rule change with D7 and D8:
+  `domains/inference/storefront/tests/integration/test_startup_refusal.py`,
+  `domains/inference/storefront/tests/unit/test_import_boundaries.py`,
+  `domains/inference/storefront/tests/unit/test_settlement_composition.py`,
+  `domains/inference/buyer/tests/test_settlement_composition.py` and
+  `domains/inference/buyer/tests/test_packaging.py`.
+- `compose.payments-double.yml`'s header says the inference lane has no payment
+  storefront; the inference lane already layers both doubles, and gains the
+  `check-payments` step and the payment scenario (D14).
+- Anything that cannot run on macOS may be waived, on the owner's word.
+
+## Open Questions
+
+None.
+
+## Design promotion record
+
+Filled at closeout.

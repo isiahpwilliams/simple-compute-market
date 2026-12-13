@@ -592,7 +592,7 @@ Touches `helm/local-values.yaml`, `helm/bare-metal-release-values.yaml`,
 `helm/Makefile` (`LOCAL_SECRETS`), `helm/scripts/topology-secrets.sh`,
 `helm/tests/test_release_topology.py`, `scripts/tests/test_change_build_and_helm_targets.py`.
 
-- [ ] 6.1 In `helm/local-values.yaml` enable `api-credits-registry`,
+- [x] 6.1 In `helm/local-values.yaml` enable `api-credits-registry`,
       `api-credits-authority`, `api-credits-storefront` and `api-credits-sample-app`
       with `persistence.retainOnUninstall: false`: the authority with the
       development stack's `weather-quota` route (`units: "100"`, the address
@@ -606,9 +606,39 @@ Touches `helm/local-values.yaml`, `helm/bare-metal-release-values.yaml`,
       seller account; the sample app's settings naming the authority, the
       storefront and the registry by Service (D7, D8). Every value is a committed
       development value, said so in a comment.
-- [ ] 6.2 In `helm/bare-metal-release-values.yaml` set `enabled: false` for the four
+      Done: the four blocks follow the registry's in `helm/local-values.yaml`
+      under one comment saying every value is a committed development value.
+      The authority trusts the storefront's `eip191` principal (Anvil account
+      3) and the gated application's `ed25519` principal, its route
+      `weather-quota` on pool `default` with `units: "100"`, the address and
+      OpenAPI document on `http://sample-app:8085`. The storefront is
+      `tokenseller`'s configuration with every host a release Service: the
+      alias registry (`arkhai-node-operator-api-credits-registry:8080`, pinned
+      to `registry-api-credits`, account 4), the authority as credits service
+      and capacity site (pinned to the service's committed principal),
+      `dev-env`'s chain and address book (the `dev-env` ConfigMap at
+      `/etc/arkhai/alkahest`), the payments double with the CA bundle option,
+      and `tests.paymentsAccount` the double's seller account. Differences from
+      the plan: the storefront's principal and wallet are Anvil account 3, the
+      same account as the compute registry's signer, as the Compose stack's
+      `tokenseller` is — one principal per role within each domain, and no
+      registry reads the other domain's listings; its offer states no payment
+      clause, so the listing offers Alkahest alone, as the Compose stack's
+      does, and the payments interface is exercised by the payments-check pod
+      only; the sample app states no administrator key (5.1's optional key).
+      `helm/Makefile`'s `TOPOLOGY_ROLLOUT_ORDER`, which only `topology-up`'s
+      restarts read (`deploy-local` waits through `helm upgrade --wait`),
+      gains the four components, since a render test holds it to every
+      Deployment: the alias after the compute registry, then the API-credits
+      storefront before its authority — the delta forbids ordering the
+      storefront after the authority, and the first draft did, which the
+      fresh-context check found — and the sample app last; the authority
+      fetches nothing from the sample app, whose OpenAPI address is listing
+      metadata only, so restarting it after the authority cannot stall.
+- [x] 6.2 In `helm/bare-metal-release-values.yaml` set `enabled: false` for the four
       components (D7, 03 F3).
-- [ ] 6.3 `helm/scripts/topology-secrets.sh` writes, idempotently, the storefront's
+      Done, with its header naming the API-credits domain among release 1's.
+- [x] 6.3 `helm/scripts/topology-secrets.sh` writes, idempotently, the storefront's
       credential Secret, its runtime overlay (Anvil account 3's wallet key and the
       payments double's seller token as `[Settlement.arkhai_payments] api_key`),
       the authority's credential Secret, the registry alias's identity Secret, and
@@ -617,13 +647,64 @@ Touches `helm/local-values.yaml`, `helm/bare-metal-release-values.yaml`,
       `LOCAL_SECRETS` names each, so `check-local-secrets` reports one missing. The
       release tooling test (`scripts/tests/test_change_build_and_helm_targets.py`)
       reads back the overlay's token and wallet key.
-- [ ] 6.4 `helm/tests/test_release_topology.py`: release 1 renders the four
+      Done: `arkhai-api-credits-registry-identity` (account 4) and
+      `arkhai-api-credits-identity` (account 3) through the script's
+      `credential` helper; `arkhai-api-credits-runtime` holds
+      `storefront.secrets.toml`, the wallet key and the payments key; the
+      authority's `arkhai-api-credits-service-identity` and the sample app's
+      `arkhai-api-credits-sample-app` hold the committed Ed25519 credentials
+      under `dev-env/identities/`, which `helm/Makefile` passes as two file
+      inputs beside the two account numbers. Differences from the plan: the
+      overlay's table is `[settlement.arkhai_payments]`, lower case, the
+      spelling of the domain's Compose overlay and of its storefront's
+      configuration, where the compute storefronts' overlays capitalise it;
+      the sample app's Secret holds the credential alone (6.1). All five
+      Secrets are in `LOCAL_SECRETS`. The release tooling test
+      (`scripts/tests/test_change_build_and_helm_targets.py`, a unit test of
+      the script against fake `cast` and `kubectl`) reads back the third
+      overlay's wallet key and payments token beside the other two, and a new
+      test reads back the two signers' keys and the two Ed25519 credentials;
+      `LOCAL_SECRETS` naming each Secret is held by the topology test's
+      existing `test_topology_secrets_creates_every_secret_both_releases_read`,
+      which requires the Secrets created, referenced and checked to be one
+      set.
+- [x] 6.4 `helm/tests/test_release_topology.py`: release 1 renders the four
       components and their expected test pods (the two health tests and the
       storefront's payments check); release 2 renders nothing of API credits; no
       new test pod carries a workload selector's labels. The storefront's render
       test loads release 1's rendered `storefront.json` with its loader (section
       3.4's interpreter).
-- [ ] 6.5 Verify: `make -C helm test-render` with the loader environments present,
+      Done, static render tests: release 1 renders the four components'
+      workloads and the test pods `api-credits-registry-smoke-test`, the
+      authority's and the storefront's health tests and the storefront's
+      payments check, none carrying `app.kubernetes.io/name`; release 2
+      renders none of them; release 1's components name each other by
+      Service, each pin equal to the principal the other side states; and
+      the Ed25519 pins — the authority's trust of the gated application, the
+      storefront's credits and capacity pins, the sample app's authority
+      principal — are the public halves derived from the committed
+      credentials under `dev-env/identities/`, through the service's loader
+      environment (`APICREDITS_SERVICE_PYTHON`; a missing environment prints
+      a skip, which validation's render step refuses). The `eip191` pins of
+      Anvil accounts 3 and 4 are not derived by a test: they are held to the
+      addresses the components state, and to the accounts `topology-secrets`
+      signs with, only by the published Anvil addresses written in both. The payments-fixtures test
+      covers the API-credits storefront's settlement section and account.
+      The topology test's Bob checks now name `charts/storefront/...`, since a
+      bare `storefront/templates/...` also matched the api-family storefront.
+      The storefront's render test loads release 1's rendered
+      `storefront.json` with its loader. The sample app's render test gains
+      release 1 running it with its credential Secret and release 2 running
+      none. `test-render.sh`'s retained render enables the authority and the
+      storefront, so its PVC check covers both data volumes, and its local
+      render no longer forces the alias on, as local values now do.
+      Left for section 8 (the fresh-context check found the description
+      documents now stale): `DEPLOYMENT_AND_CONFIG.md`'s "both storefronts'
+      runtime overlays" (now three) and its restart order; and
+      `chart-render-tests.md`'s release-tooling bullet and its account of the
+      topology test's loader environments, which now include
+      `APICREDITS_SERVICE_PYTHON`.
+- [x] 6.5 Verify: `make -C helm test-render` with the loader environments present,
       none skipped; `make test-release-tooling`; then `make -C helm deploy-local`
       after `make helm-topology-secrets` on the local cluster, every API-credits
       pod ready, the authority having applied its route, and `helm test` passing
@@ -631,6 +712,40 @@ Touches `helm/local-values.yaml`, `helm/bare-metal-release-values.yaml`,
       `change-workflow run pre-commit chart-api-family-domains`.
       End-to-end: `e2e_credits_deal` against the Helm release (section 7); the
       helm kind also runs the storefront's payments-check pod.
+      Confirmed: no pipeline scenario; the helm kind (`make validate-helm`)
+      deploys release 1 from the change's own images and runs its Helm tests,
+      the two health tests and the payments check among them, and, once
+      section 7 lists it, `e2e_credits_deal`. Done: `make -C helm
+      test-render` passed with both API-credits loader environments present,
+      the one skip line still the provisioning chart's; the topology suite,
+      the storefront's and the sample app's render tests among it, passed
+      again after the rollout fix; `make test-release-tooling
+      TESTS=scripts/tests/test_change_build_and_helm_targets.py`, 63 passed.
+      `make -C helm topology-secrets CHANGE=chart-api-family-domains` on the
+      local cluster created the namespace `validate-chart-api-family-domains`
+      and every Secret, ConfigMap and volume, the five new Secrets among them.
+      The deployment did not come up, and not for a reason in this section:
+      `make -C helm deploy-local` runs the bare `arkhai:*` tags, and this
+      machine's were built four days earlier from another tree — the
+      registry's image has no `registry-migrate` (its init container failed
+      with "executable file not found"), and the API-credits images are
+      `amd64` on an `arm64` node ("no match for platform in manifest"). Only
+      `dev-env` and the lane doubles, built here, ran. Rebuilding every image
+      is the helm kind's own first step, so the deployed evidence the plan
+      asks for — every API-credits pod ready, the authority's route applied,
+      `helm test` passing, and the `subPath` mounts satisfying the gate's
+      regular-file check (5.3) — is the helm kind's to gather in this round's
+      validation. The release was uninstalled and the namespace deleted.
+      `change-workflow run pre-commit` failed only as sections 1–5's did (the
+      bare-metal IaC suite's `/proc` tests on macOS, which stop `make test`,
+      and the skills check's missing Codex link); `make check-packaging`,
+      `make check-repository` and the strict OpenSpec validation passed.
+      The fresh-context check found the rollout order above, two notes that
+      overstated (6.3's `LOCAL_SECRETS` test, 6.4's derived pins, both
+      corrected), a `test-render.sh` comment that no longer named every use of
+      the service's environment, and an empty values file the storefront's
+      release-loader test passed for nothing, all fixed; and the stale
+      documents, left for section 8 as 6.4's note says.
 
 ## 7. The Helm release completes an API-credit deal
 

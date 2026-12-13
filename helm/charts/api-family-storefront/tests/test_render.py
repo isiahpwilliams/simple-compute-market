@@ -10,8 +10,8 @@ the pod's one init container, and the application states its own command.
 Standard library only: values are written as JSON, which is YAML, and the
 rendered ``storefront.json`` is read back with ``json``. Set
 ``APICREDITS_STOREFRONT_PYTHON`` to the API-credit storefront environment's
-interpreter to also load a rendered document with that storefront's own loader
-and startup refusal.
+interpreter to also load a rendered document, and the local release's, with
+that storefront's own loader and startup refusal.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import textwrap
 from pathlib import Path
 
 CHART = Path(__file__).resolve().parents[1]
+UMBRELLA = CHART.parents[1]
 RELEASE = "rt"
 FULLNAME = f"{RELEASE}-api-family-storefront"
 CA_FILE = "/etc/arkhai/ca/ca-bundle.pem"
@@ -497,7 +498,21 @@ print(json.dumps({
 """
 
 
-def _loaded(rendered: dict) -> dict | None:
+#: What the local release's storefront reads beyond ``_PROBE``: the pins and
+#: accessors its server resolves before it serves.
+_RELEASE_PROBE = _PROBE.replace("print(json.dumps({", """print(json.dumps({
+    "registries": {
+        url: [trust.authority, [[str(principal.scheme.value), principal.identifier]
+                                for principal in trust.principals.identities]]
+        for url, trust in config.resolve_registry_authorities().items()
+    },
+    "credits_authorities": [principal.identifier for principal in config.credits_expected_authorities().identities],
+    "admins": [principal.identifier for principal in config.resolve_admin_identities().identities],
+    "address_books": config.chain_address_books(),
+    "wallet": config.seller_wallet_address(),""")
+
+
+def _loaded(rendered: dict, probe: str = _PROBE) -> dict | None:
     """What the storefront's own loader reads from ``rendered``, written where
     the pod reads it, once its startup refusal and its mechanism validation
     accept it; None, saying so, without the storefront's interpreter."""
@@ -512,7 +527,7 @@ def _loaded(rendered: dict) -> dict | None:
         Path(home, "arkhai").mkdir()
         Path(home, "arkhai", "storefront.json").write_text(json.dumps(rendered), "utf-8")
         loaded = subprocess.run(
-            [python, "-c", _PROBE], env={**environment, "XDG_CONFIG_HOME": home}, cwd=home,
+            [python, "-c", probe], env={**environment, "XDG_CONFIG_HOME": home}, cwd=home,
             capture_output=True, text=True, timeout=120, check=False,
         )
     assert loaded.returncode == 0, loaded.stderr
@@ -535,6 +550,44 @@ def test_the_rendered_document_loads_with_the_storefront_loader() -> None:
         "base_url": f"http://{FULLNAME}:8000",
         "db_path": "/app/data/storefront.db",
         "credits": "http://rt-api-credits-authority:8082",
+        "sites": ["default"],
+        "payments": CA_FILE,
+    }
+
+
+def test_the_local_releases_document_loads_with_the_storefront_loader() -> None:
+    """The API-credits storefront's document as release 1 renders it, through
+    the umbrella's alias and helm/local-values.yaml, is accepted by the
+    storefront's startup refusal and mechanism validation, and its loader
+    resolves the release's registry, authority and chain from it."""
+    rendered = subprocess.run(
+        ["helm", "template", "arkhai-node-operator", str(UMBRELLA), "--values", str(UMBRELLA / "values.yaml"),
+         "--values", str(UMBRELLA / "local-values.yaml")],
+        check=False, capture_output=True, text=True,
+    )
+    manifest = _ok(rendered)
+    prefix = "# Source: arkhai-node-operator/charts/api-credits-storefront/templates/"
+    alias = "\n---\n".join(
+        document.replace(prefix, "# Source: api-family-storefront/templates/")
+        for document in manifest.split("\n---\n") if prefix in document
+    )
+    read = _loaded(_config(alias), _RELEASE_PROBE)
+    if read is None:
+        return
+
+    service = "http://arkhai-node-operator-api-credits-authority:8082"
+    registry = "http://arkhai-node-operator-api-credits-registry:8080"
+    storefront_principal = "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
+    assert read == {
+        "registries": {registry: ["registry-api-credits", [["eip191", "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65"]]]},
+        "credits_authorities": ["MheGyI4OZPRUijPSgdBucxha4zXw5mJ5hSELYon6x_c"],
+        "admins": [storefront_principal],
+        "address_books": {"anvil": "/etc/arkhai/alkahest/alkahest_anvil_addresses.json"},
+        "wallet": storefront_principal,
+        "port": 8000,
+        "base_url": "http://arkhai-node-operator-api-credits-storefront:8000",
+        "db_path": "/app/data/storefront.db",
+        "credits": service,
         "sites": ["default"],
         "payments": CA_FILE,
     }
@@ -578,5 +631,6 @@ if __name__ == "__main__":
     test_the_data_volume_honours_persistence()
     test_the_health_test_pod_carries_no_workload_selector_label()
     test_the_rendered_document_loads_with_the_storefront_loader()
+    test_the_local_releases_document_loads_with_the_storefront_loader()
     test_a_storefront_offering_only_payments_renders_its_payments_access_and_nothing_removed()
     print("api-family storefront chart render checks passed")

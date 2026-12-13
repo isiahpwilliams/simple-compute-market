@@ -17,6 +17,8 @@ from pathlib import Path
 CHART = Path(__file__).resolve().parents[1]
 UMBRELLA = CHART.parents[1]
 VALUES = UMBRELLA / "values.yaml"
+LOCAL = UMBRELLA / "local-values.yaml"
+TOPOLOGY = UMBRELLA / "bare-metal-release-values.yaml"
 RELEASE = "arkhai-node-operator"
 CREDENTIAL_FILE = "/run/secrets/arkhai/api-credits-sample-app/credential"
 ADMIN_KEY_FILE = "/run/secrets/arkhai/api-credits-sample-app/admin-key"
@@ -40,11 +42,13 @@ ENABLED = {
 }
 
 
-def _command(*overlays: dict, chart: Path) -> tuple[list[str], tempfile.TemporaryDirectory]:
+def _command(*overlays: dict, chart: Path, files: tuple[Path, ...] = ()) -> tuple[
+        list[str], tempfile.TemporaryDirectory]:
     directory = tempfile.TemporaryDirectory()
     command = ["helm", "template", RELEASE, str(chart)]
     if chart == UMBRELLA:
-        command += ["--values", str(VALUES)]
+        for path in (VALUES, *files):
+            command += ["--values", str(path)]
     for index, overlay in enumerate(overlays):
         path = Path(directory.name, f"overlay-{index}.json")
         path.write_text(json.dumps(overlay), "utf-8")
@@ -52,8 +56,8 @@ def _command(*overlays: dict, chart: Path) -> tuple[list[str], tempfile.Temporar
     return command, directory
 
 
-def _render(*overlays: dict, chart: Path = UMBRELLA) -> str:
-    command, directory = _command(*overlays, chart=chart)
+def _render(*overlays: dict, chart: Path = UMBRELLA, files: tuple[Path, ...] = ()) -> str:
+    command, directory = _command(*overlays, chart=chart, files=files)
     with directory:
         rendered = subprocess.run(command, check=False, capture_output=True, text=True)
     assert rendered.returncode == 0, rendered.stderr
@@ -223,6 +227,29 @@ def test_a_release_naming_no_credential_secret_is_refused() -> None:
     refusal = _refusal({"api-credits-sample-app": {"enabled": True}})
 
     assert "api-credits-sample-app identity.credentialSecret.name is required" in refusal, refusal
+
+
+def test_the_local_release_runs_the_sample_app_with_its_credential() -> None:
+    documents = _documents(_render(files=(LOCAL,)))
+    (deployment,) = _kind(documents, "Deployment")
+    (configmap,) = _kind(documents, "ConfigMap")
+    settings = _settings(configmap)
+
+    _assert_secret_file(deployment, settings, setting="APICREDITS_MIDDLEWARE_IDENTITY_CREDENTIAL_FILE",
+                        path=CREDENTIAL_FILE, secret="arkhai-api-credits-sample-app", key="credential")
+    _assert_secret_file(deployment, settings, setting="APICREDITS_MIDDLEWARE_ADMIN_KEY_FILE",
+                        path=ADMIN_KEY_FILE, secret=None)
+    # The gate verifies the authority's signed responses, and re-verifies a key
+    # at every request, so a top-up is seen at once.
+    assert settings["APICREDITS_MIDDLEWARE_SERVICE_URL"] == f"http://{RELEASE}-api-credits-authority:8082"
+    assert settings["APICREDITS_MIDDLEWARE_AUTHORITY_PRINCIPALS"]
+    assert settings["APICREDITS_MIDDLEWARE_VERIFY_TTL_SECONDS"] == "0"
+
+
+def test_the_bare_metal_release_runs_no_sample_app() -> None:
+    """The Service name is not release-scoped, so the namespace's second release
+    runs none."""
+    assert not _documents(_render(files=(LOCAL, TOPOLOGY)))
 
 
 def test_the_chart_alone_names_its_service_sample_app() -> None:

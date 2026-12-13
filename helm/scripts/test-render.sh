@@ -67,11 +67,12 @@ render "$BARE_METAL_RENDERED" "$RELEASE-bare-metal" "$CHART_DIR" \
 # umbrella's own, then the bare-metal release's.
 render "$RETAINED_RENDERED" "$RELEASE-retained" "$CHART_DIR" \
     --values "$CHART_DIR/values.yaml" \
-    --set 'api-credits-registry.enabled=true'
+    --set 'api-credits-registry.enabled=true' \
+    --set 'api-credits-authority.enabled=true' \
+    --set 'api-credits-storefront.enabled=true'
 render "$LOCAL_RENDERED" "$RELEASE-local" "$CHART_DIR" \
     --values "$CHART_DIR/values.yaml" \
-    --values "$CHART_DIR/local-values.yaml" \
-    --set 'api-credits-registry.enabled=true'
+    --values "$CHART_DIR/local-values.yaml"
 render "$RETAINED_BARE_METAL_RENDERED" "$RELEASE-retained" "$CHART_DIR" \
     --values "$CHART_DIR/values.yaml" \
     --values "$CHART_DIR/bare-metal-release-values.yaml"
@@ -204,7 +205,8 @@ check_pvcs() {
     done
 }
 check_pvcs "$RETAINED_RENDERED" "$LOCAL_RENDERED" \
-    api-credits-registry-data provisioning-data registry-data storefront-bob-data
+    api-credits-authority-data api-credits-registry-data api-credits-storefront-data \
+    provisioning-data registry-data storefront-bob-data
 check_pvcs "$RETAINED_BARE_METAL_RENDERED" "$LOCAL_BARE_METAL_RENDERED" \
     bare-metal-storefront-data provisioning-data
 expect_present "$DEFAULT_REGISTRY" "^ +REGISTRY_DESCRIPTOR_BASE_URL='http://localhost:8080'$" "registry renders its public descriptor URL"
@@ -363,8 +365,10 @@ if [[ -z "${REGISTRY_PYTHON:-}" && -x "$REGISTRY_ENV_PYTHON" ]]; then
     export REGISTRY_PYTHON="$REGISTRY_ENV_PYTHON"
 fi
 # The api-family authority chart's rendered profile and route document are read
-# with the API-credit service's own loaders when its environment exists (make
-# init-apicredits-service); without it the check says so and skips.
+# with the API-credit service's own loaders, and the local release's Ed25519
+# pins derived from the committed development credentials with its identity
+# package, when its environment exists (make init-apicredits-service); without
+# it each check says so and skips.
 APICREDITS_SERVICE_ENV_PYTHON="$CHART_DIR/../domains/apicredits/service/.venv/bin/python"
 if [[ -z "${APICREDITS_SERVICE_PYTHON:-}" && -x "$APICREDITS_SERVICE_ENV_PYTHON" ]]; then
     export APICREDITS_SERVICE_PYTHON="$APICREDITS_SERVICE_ENV_PYTHON"

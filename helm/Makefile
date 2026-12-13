@@ -18,14 +18,17 @@ VALUES       := values.yaml
 LOCAL_VALUES := local-values.yaml
 # Secrets the release's workloads read with the default values, which the chart
 # never creates: they are provisioned out of band (for local development,
-# `make topology-secrets` creates them). Enabling api-credits-registry adds
-# arkhai-api-credits-registry-identity. Under $(LOCAL_VALUES), which configures
-# Bob for payments, arkhai-bob-runtime's overlay also holds his payments key,
+# `make topology-secrets` creates them). Under $(LOCAL_VALUES), which runs the
+# API-credits domain, its registry, authority, storefront and sample app read
+# their signers' Secrets, and the storefront its runtime overlay's; Bob, whom it
+# configures for payments, finds in arkhai-bob-runtime's overlay his payments key,
 # his introduction custody keyset and his credential toward the mediation double
 # the release's registry recommends, and the registry reads its administrator
 # key and its introduction custody keyset from arkhai-registry-runtime.
 LOCAL_SECRETS := arkhai-registry-identity arkhai-registry-runtime arkhai-bob-identity \
-	arkhai-bob-runtime arkhai-provisioning-identity arkhai-provisioning-runtime
+	arkhai-bob-runtime arkhai-provisioning-identity arkhai-provisioning-runtime \
+	arkhai-api-credits-registry-identity arkhai-api-credits-service-identity \
+	arkhai-api-credits-identity arkhai-api-credits-runtime arkhai-api-credits-sample-app
 # ConfigMaps the release's workloads read under $(LOCAL_VALUES) and no chart
 # creates, provisioned out of band the same way: the storefronts' CA bundle,
 # which holds the lane doubles' committed lane CA.
@@ -49,6 +52,13 @@ BARE_METAL_COMPOSE_SECRETS_FILE := ../dev-env/identities/bare-metal.storefront.s
 # custody keyset line topology-secrets copies into release 1's registry's secret
 # profile. A public development value, never for a public network.
 REGISTRY_CUSTODY_PROFILE_FILE := ../dev-env/registry/config-introduction-custody.env
+# The API-credit service's and its gated application's Ed25519 credentials, which
+# the Compose stacks mount and topology-secrets writes into the authority's and
+# the sample app's Secrets, so one committed copy serves both. Public development
+# values, never for a public network; their public halves are the principals
+# $(LOCAL_VALUES) pins.
+API_CREDITS_SERVICE_CREDENTIAL_FILE := ../dev-env/identities/api-credits-service.ed25519
+API_CREDITS_GATED_APP_CREDENTIAL_FILE := ../dev-env/identities/api-credits-gated-app.ed25519
 # The file the storefront chart mounts an agent's caBundle as (its
 # storefront.caBundleFile), which topology-secrets writes as the copied dispute
 # credential's ca_bundle_path in place of the Compose lane's mount. A release
@@ -188,7 +198,8 @@ check-local-secrets:
 # The local two-release topology: several storefronts per registry, each in its
 # own release with its own provisioning service, in one namespace.
 #   $(RELEASE)           as deploy-local installs it: the registry, Bob's VM
-#                        storefront, its provisioning service, and dev-env.
+#                        storefront, its provisioning service, dev-env, and the
+#                        API-credits domain.
 #   $(TOPOLOGY_RELEASE)  the same chart under $(TOPOLOGY_VALUES): the
 #                        bare-metal storefront and its own provisioning service,
 #                        publishing to $(RELEASE)'s registry.
@@ -207,8 +218,12 @@ TOPOLOGY_VALUES  := bare-metal-release-values.yaml
 TOPOLOGY_SECRETS := arkhai-bare-metal-storefront-identity arkhai-bare-metal-storefront-runtime \
 	arkhai-bare-metal-provisioning-identity
 # The components (app.kubernetes.io/name) whose Deployments topology-up restarts
-# after its upgrades, in this order: the registry the storefronts publish to,
-# then the provisioning services they read, then the storefronts. dev-env is
+# after its upgrades, in this order: the registries the storefronts publish to,
+# then the compute storefronts' provisioning service, then the storefronts, then
+# the API-credits authority, and the sample app its route names. The authority
+# follows its storefront: that storefront starts and serves with its authority
+# absent, retrying its capacity reads, and no release orders it after the
+# authority, whose readiness waits on its routes. dev-env is
 # not among them: its Anvil reloads its state file, so the contracts survive a
 # restart, but every transaction since start-up -- escrows, attestations,
 # balances -- is lost while the other services' volumes still refer to them. A
@@ -217,7 +232,8 @@ TOPOLOGY_SECRETS := arkhai-bare-metal-storefront-identity arkhai-bare-metal-stor
 # transaction the storefronts' databases refer to, and mediation-lane-double
 # every case filed on them; their images do not roll either. A render
 # test holds this list to the Deployments both releases render.
-TOPOLOGY_ROLLOUT_ORDER := registry provisioning storefront bare-metal-storefront
+TOPOLOGY_ROLLOUT_ORDER := registry api-credits-registry provisioning storefront \
+	bare-metal-storefront api-credits-storefront api-credits-authority api-credits-sample-app
 
 # Development values topology-secrets derives every key from, never for a public
 # network: Foundry's published default mnemonic, and the Anvil account index of
@@ -234,6 +250,12 @@ DEV_ACCOUNT_PROVISIONING_ADMIN      := 5
 DEV_ACCOUNT_REGISTRY_ADMIN          := 6
 DEV_ACCOUNT_BARE_METAL_STOREFRONT   := 8
 DEV_ACCOUNT_BARE_METAL_PROVISIONING := 9
+# The API-credits storefront signs as the account its Compose stacks pin
+# (domains/apicredits/storefront/storefront.credits.toml), which release 1's
+# compute registry also signs as; the API-credits registry alias's signer is
+# values.yaml's.
+DEV_ACCOUNT_API_CREDITS_STOREFRONT  := 3
+DEV_ACCOUNT_API_CREDITS_REGISTRY    := 4
 
 # $(TOPOLOGY_VALUES) names both releases' Services by the release names above,
 # so the topology targets refuse a RELEASE or TOPOLOGY_RELEASE given on the
@@ -304,6 +326,10 @@ topology-secrets:
 	DEV_ACCOUNT_REGISTRY_ADMIN="$(DEV_ACCOUNT_REGISTRY_ADMIN)" \
 	DEV_ACCOUNT_BARE_METAL_STOREFRONT="$(DEV_ACCOUNT_BARE_METAL_STOREFRONT)" \
 	DEV_ACCOUNT_BARE_METAL_PROVISIONING="$(DEV_ACCOUNT_BARE_METAL_PROVISIONING)" \
+	DEV_ACCOUNT_API_CREDITS_STOREFRONT="$(DEV_ACCOUNT_API_CREDITS_STOREFRONT)" \
+	DEV_ACCOUNT_API_CREDITS_REGISTRY="$(DEV_ACCOUNT_API_CREDITS_REGISTRY)" \
+	API_CREDITS_SERVICE_CREDENTIAL_FILE="$(API_CREDITS_SERVICE_CREDENTIAL_FILE)" \
+	API_CREDITS_GATED_APP_CREDENTIAL_FILE="$(API_CREDITS_GATED_APP_CREDENTIAL_FILE)" \
 	TEST_VOLUMES="$(TEST_VOLUMES)" TEST_VOLUME_SIZE="$(TEST_VOLUME_SIZE)" \
 		./scripts/topology-secrets.sh
 

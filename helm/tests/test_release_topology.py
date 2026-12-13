@@ -4,7 +4,8 @@ Release 1 is the umbrella as ``make -C helm deploy-local`` installs it; release 
 is the same chart under ``bare-metal-release-values.yaml``: the bare-metal
 storefront and its own provisioning service, publishing to release 1's registry.
 Release 1 also runs the payments lane double, which both storefronts are
-configured to reach through the values a deployment supplies. Each test renders
+configured to reach through the values a deployment supplies, and the
+API-credits domain, which release 2 switches off. Each test renders
 both releases with the names ``helm/Makefile``'s topology
 targets install them under, and reads the documents the charts render as JSON
 back with ``json``. Standard library only.
@@ -286,7 +287,7 @@ def test_release_one_runs_bob_on_its_own_provisioning_service() -> None:
     manifest = _release_one()
     charts = {source.split("/")[2] for source in _sources(manifest) if source.split("/")[1] == "charts"}
     provisioning = _provisioning_document(manifest)
-    bob = json.loads(_block(_source(manifest, "storefront/templates/configmap.yaml"), "storefront.json"))
+    bob = json.loads(_block(_source(manifest, "charts/storefront/templates/configmap.yaml"), "storefront.json"))
 
     assert {"registry", "storefront", "provisioning", "dev-env"} <= charts
     assert "bare-metal-storefront" not in charts
@@ -397,7 +398,7 @@ def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None
     assert resolved["storefront"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-storefront-bob")
     assert resolved["provisioning"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-provisioning")
     assert resolved["registry"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-registry")
-    bob = json.loads(_block(_source(manifest, "storefront/templates/configmap.yaml"), "storefront.json"))
+    bob = json.loads(_block(_source(manifest, "charts/storefront/templates/configmap.yaml"), "storefront.json"))
     assert resolved["storefront"]["publisher_scheme"] == bob["Identity"]["principal"]["scheme"]
     assert resolved["storefront"]["publisher_identifier"] == bob["Identity"]["principal"]["identifier"]
     # The registry's administrator key, which its status route takes, arrives
@@ -416,7 +417,7 @@ def test_release_ones_smoke_profile_carries_the_pins_and_wallets_the_release_sta
     manifest = _release_one()
     profile = _smoke_profile(manifest)
     registry = _registry_profile(manifest)
-    bob = json.loads(_block(_source(manifest, "storefront/templates/configmap.yaml"), "storefront.json"))
+    bob = json.loads(_block(_source(manifest, "charts/storefront/templates/configmap.yaml"), "storefront.json"))
 
     assert profile["registry"]["authority_id"] == registry["REGISTRY_AUTHORITY_ID"]
     assert profile["registry"]["identifier"] == registry["REGISTRY_AUTHORITY_IDENTIFIER"]
@@ -549,10 +550,121 @@ def test_topology_up_restarts_every_deployment_but_the_chain() -> None:
     deployments = _labelled(_release_one(), "Deployment") + _labelled(_release_two(), "Deployment")
     components = {component for _, component in deployments}
 
-    assert order == ["registry", "provisioning", "storefront", "bare-metal-storefront"]
+    assert order == ["registry", "api-credits-registry", "provisioning", "storefront", "bare-metal-storefront",
+                     "api-credits-storefront", "api-credits-authority", "api-credits-sample-app"]
+    # The API-credits storefront is never ordered after its authority: it
+    # starts and serves while the authority is absent.
+    assert order.index("api-credits-storefront") < order.index("api-credits-authority")
     # The lane doubles are left out for the same reason as the chain: they keep
     # every payment and case in memory, which a restart loses.
     assert components == {*order, "dev-env", "payments-lane-double", "mediation-lane-double"}
+
+
+# --- the API-credits domain -------------------------------------------------
+
+_API_CREDITS = ("api-credits-registry", "api-credits-authority", "api-credits-storefront", "api-credits-sample-app")
+
+
+def test_release_one_runs_the_api_credits_domain_and_release_two_none_of_it() -> None:
+    """Release 1 runs each API-credits component and its Helm tests: the
+    registry alias's smoke test, the authority's and the storefront's health
+    tests, and the storefront's payments check. Release 2 layers the same local
+    values and switches every one off, since the sample app's Service is not
+    release-scoped."""
+    release_one, release_two = _release_one(), _release_two()
+
+    assert {component for _, component in _labelled(release_one, "Deployment")} >= set(_API_CREDITS)
+    tests = {name for name in _test_templates(release_one) if "-api-credits-" in name}
+    assert tests == {
+        f"{RELEASE_ONE}-api-credits-registry-smoke-test",
+        f"{RELEASE_ONE}-api-credits-authority-health-test",
+        f"{RELEASE_ONE}-api-credits-storefront-health-test",
+        f"{RELEASE_ONE}-api-credits-storefront-payments-check",
+    }, sorted(tests)
+    assert not {source for source in _sources(release_two) if "/charts/api-credits-" in source}
+    assert "api-credits" not in release_two and "sample-app" not in release_two
+
+
+def _api_credits_storefront_document(manifest: str) -> dict:
+    return json.loads(_block(_source(manifest, "charts/api-credits-storefront/templates/configmap.yaml"),
+                             "storefront.json"))
+
+
+def test_release_ones_api_credits_components_name_each_other_by_service() -> None:
+    """The storefront reaches the registry alias and the authority, and the
+    sample app the authority, by the Services the release renders; the
+    authority's route registers the sample app's fixed Service; and each pin is
+    the principal the other side signs as."""
+    manifest = _release_one()
+    storefront = _api_credits_storefront_document(manifest)
+    authority = json.loads(_block(_source(manifest, "charts/api-credits-authority/templates/configmap.yaml"),
+                                  "config-production.yml"))
+    routes = _block(_source(manifest, "charts/api-credits-authority/templates/configmap.yaml"), "route-definitions.yaml")
+    sample_app = _source(manifest, "charts/api-credits-sample-app/templates/configmap.yaml")
+    registry_url = _service_url(manifest, f"{RELEASE_ONE}-api-credits-registry")
+    authority_url = _service_url(manifest, f"{RELEASE_ONE}-api-credits-authority")
+    storefront_url = _service_url(manifest, f"{RELEASE_ONE}-api-credits-storefront")
+    registry = _registry_profile(manifest, "api-credits-registry")
+
+    assert storefront["registry"]["urls"] == [registry_url]
+    assert storefront["registry"]["authorities"] == {registry_url: {
+        "authority": registry["REGISTRY_AUTHORITY_ID"],
+        "identities": [{"scheme": registry["REGISTRY_AUTHORITY_SCHEME"],
+                        "identifier": registry["REGISTRY_AUTHORITY_IDENTIFIER"]}],
+    }}
+    assert storefront["credits"]["service_url"] == authority_url
+    assert storefront["capacity"]["sites"]["default"]["url"] == authority_url
+    assert storefront["base_url"] == storefront_url
+    # The storefront signs as the seller the authority trusts.
+    assert authority["trusted_principals"]["seller"] == [
+        {"scheme": storefront["identity"]["scheme"], "identifier": storefront["identity"]["identifier"]}]
+    assert f"APICREDITS_MIDDLEWARE_SERVICE_URL: {json.dumps(authority_url)}" in sample_app
+    assert f"APICREDITS_MIDDLEWARE_PURCHASE_STOREFRONT_URL: {json.dumps(storefront_url)}" in sample_app
+    assert f"APICREDITS_MIDDLEWARE_PURCHASE_REGISTRY_URL: {json.dumps(registry_url)}" in sample_app
+    sample_app_url = _service_url(manifest, "sample-app")
+    assert sample_app_url == "http://sample-app:8085"
+    assert f'"endpoint":{{"base_url":"{sample_app_url}"}}' in routes
+    assert '"route_id":"weather-quota","capacity":{"units":100}' in routes
+
+
+_PUBLIC_HALVES = """
+import json
+import sys
+from market_identity import create_signer
+
+print(json.dumps([create_signer("ed25519", open(path).read().strip()).identity.identifier for path in sys.argv[1:]]))
+"""
+
+
+def test_the_api_credits_pins_are_the_committed_development_identities() -> None:
+    """The authority's own principal, which the storefront and the sample app
+    pin, and the sample app's, which the authority trusts, are the public halves
+    of the committed credentials `topology-secrets` mounts, derived through the
+    interpreter ``APICREDITS_SERVICE_PYTHON`` names; without it this reports a
+    skip."""
+    python = os.environ.get("APICREDITS_SERVICE_PYTHON")
+    if not python:
+        print("skip: APICREDITS_SERVICE_PYTHON unset; the API-credits pins were not derived")
+        return
+    identities = UMBRELLA.parent / "dev-env" / "identities"
+    derived = subprocess.run(
+        [python, "-I", "-c", _PUBLIC_HALVES, str(identities / "api-credits-service.ed25519"),
+         str(identities / "api-credits-gated-app.ed25519")],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert derived.returncode == 0, derived.stderr
+    service, gated_app = json.loads(derived.stdout)
+    manifest = _release_one()
+    storefront = _api_credits_storefront_document(manifest)
+    authority = json.loads(_block(_source(manifest, "charts/api-credits-authority/templates/configmap.yaml"),
+                                  "config-production.yml"))
+    sample_app = _source(manifest, "charts/api-credits-sample-app/templates/configmap.yaml")
+    service_pin = [{"scheme": "ed25519", "identifier": service}]
+
+    assert storefront["credits"]["expected_authorities"]["identities"] == service_pin
+    assert storefront["capacity"]["sites"]["default"]["expected_authorities"]["identities"] == service_pin
+    assert json.dumps(json.dumps(service_pin, separators=(",", ":"))) in sample_app
+    assert authority["trusted_principals"]["service"] == [{"scheme": "ed25519", "identifier": gated_app}]
 
 
 def _mapping_under(lines: list[str], header: str) -> dict[str, str]:
@@ -623,6 +735,7 @@ _EXPECTED_TEST_TEMPLATES = {
         "templates/tests/chain-environment-test.yaml",
         "templates/tests/payments-check-test.yaml",
         "templates/tests/mediation-check-test.yaml",
+        "templates/tests/health-test.yaml",
     },
     RELEASE_TWO: {
         "templates/tests/provisioning-smoke-test.yaml",
@@ -772,7 +885,7 @@ def _lane_runner_payments() -> dict:
 
 
 def _bob_document(manifest: str) -> dict:
-    return json.loads(_block(_source(manifest, "storefront/templates/configmap.yaml"), "storefront.json"))
+    return json.loads(_block(_source(manifest, "charts/storefront/templates/configmap.yaml"), "storefront.json"))
 
 
 def test_the_two_releases_run_one_payments_double_and_both_storefronts_reach_it() -> None:
@@ -801,8 +914,9 @@ def _recommended_dispute_authorities(manifest: str) -> list:
 
 def test_the_local_payments_values_are_the_payments_doubles_committed_fixtures() -> None:
     """Each payments value the two releases state restates the double's
-    fixtures: the receipt identity and fee both storefronts pin, the seller
-    account both payments checks read, and the e2e-tests chart's PAYMENTS
+    fixtures: the receipt identity and fee each storefront pins -- Bob, the
+    API-credits storefront, and release 2's -- the seller account each payments
+    check reads, and the e2e-tests chart's PAYMENTS
     settings, which are the ones a Compose lane's runner receives. The registry
     recommends the mediation double, restating its fixture. No storefront uses
     development authentication."""
@@ -810,11 +924,14 @@ def test_the_local_payments_values_are_the_payments_doubles_committed_fixtures()
     release_one, release_two = _release_one(), _release_two()
     seller = accounts["accounts"]["seller"]["account"]
 
-    for manifest, document, check in (
-        (release_one, _bob_document(release_one), "storefront/templates/tests/payments-check-test.yaml"),
-        (release_two, _storefront_document(release_two), "bare-metal-storefront/templates/tests/payments-check-test.yaml"),
+    for manifest, document, settlement, check in (
+        (release_one, _bob_document(release_one), "Settlement", "charts/storefront/templates/tests/payments-check-test.yaml"),
+        (release_one, _api_credits_storefront_document(release_one), "settlement",
+         "charts/api-credits-storefront/templates/tests/payments-check-test.yaml"),
+        (release_two, _storefront_document(release_two), "Settlement",
+         "charts/bare-metal-storefront/templates/tests/payments-check-test.yaml"),
     ):
-        payments = document["Settlement"]["arkhai_payments"]
+        payments = document[settlement]["arkhai_payments"]
         assert payments["enabled"] is True
         assert payments["service_identity"] == accounts["receipt_identity"]
         assert payments["fee_bps"] == accounts["fee_bps"]
@@ -823,8 +940,12 @@ def test_the_local_payments_values_are_the_payments_doubles_committed_fixtures()
         # is in the runtime overlay, never named or stated in the public document.
         assert payments["ca_bundle_path"] == "/etc/arkhai/ca/ca-bundle.pem"
         assert not {"api_key", "api_key_env", "development_auth"} & set(payments)
-        assert "arkhai.payments.v1" in document["Settlement"]["priority"]
-        assert f'- "{seller}"' in {line.strip() for line in _source(manifest, check).splitlines()}
+        assert "arkhai.payments.v1" in document[settlement]["priority"]
+        # The compute charts list the check's command one argument a line; the
+        # api-family chart writes it as one JSON list.
+        command = _source(manifest, check)
+        assert f'- "{seller}"' in {line.strip() for line in command.splitlines()} or (
+            f'"--account","{seller}"]' in command), check
         assert "development_auth" not in manifest
 
     assert _recommended_dispute_authorities(release_one) == [_recommended_mediation_double()]
@@ -865,7 +986,7 @@ def test_bobs_mediation_check_reads_the_mediation_double_his_credential_names() 
     assert port, "Service mediation-double renders no port"
     origin = f"https://mediation-double:{port.group(1)}"
 
-    check = _source(release_one, "storefront/templates/tests/mediation-check-test.yaml")
+    check = _source(release_one, "charts/storefront/templates/tests/mediation-check-test.yaml")
     assert f'- "{origin}"' in {line.strip() for line in check.splitlines()}
     assert _recommended_mediation_double()["origin"] == origin
     with BOB_COMPOSE_SECRETS.open("rb") as handle:

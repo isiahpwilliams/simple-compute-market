@@ -170,15 +170,189 @@ registry:
   secretProfile:
     secretName: arkhai-registry-runtime
     profile: admin
+# The API-credits domain: its registry, its authority (the API-credit service),
+# its storefront, and the sample gated app the authority's route registers, on
+# dev-env's chain and address book. An api-family storefront's site is its own
+# domain's authority, which serves no other storefront, so it runs in this
+# release beside Bob. Every value below is a committed development value, never
+# for a public network: each principal is a well-known Anvil account or a
+# committed dev-env/identities/ credential's public half, and each URL a Service
+# of this release. Signing material is never here: `make -C helm
+# topology-secrets` writes the Secrets each component names, from the same
+# mnemonic and committed files (helm/scripts/topology-secrets.sh says what each
+# holds), and `check-local-secrets` requires them.
 api-credits-registry:
+  enabled: true
   persistence:
     retainOnUninstall: false
-  # Where the release enables it, the API-credit registry offers RFQs too, so it
-  # layers the same development secret profile as the registry above, carrying
-  # introduction custody's keyset and the administrator key.
+  # The API-credit registry offers RFQs too, so it layers the same development
+  # secret profile as the registry above, carrying introduction custody's keyset
+  # and the administrator key.
   secretProfile:
     secretName: arkhai-registry-runtime
     profile: admin
+api-credits-authority:
+  enabled: true
+  persistence:
+    retainOnUninstall: false
+  config:
+    # Who may call, by role: the storefront, which mints keys and credits,
+    # signing as Anvil account 3, and the sample app, which spends credits,
+    # signing as dev-env/identities/api-credits-gated-app.ed25519's public half.
+    # The service signs as dev-env/identities/api-credits-service.ed25519,
+    # mounted from arkhai-api-credits-service-identity.
+    trusted_principals:
+      seller:
+        - scheme: eip191
+          identifier: "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
+      service:
+        - scheme: ed25519
+          identifier: w75DsOFODAFDR0gVcITNTSeEvG_SRQU9GyTulF2w7IM
+  # The development stack's route (domains/apicredits/routes.credits.yaml): the
+  # sample app, at its fixed Service, sold under the storefront's `weather-api`
+  # offer. A route the document stops naming is kept by the authority, so a
+  # route is withdrawn by setting its `enabled` to false, never by removing it.
+  routes:
+    weather-quota:
+      pool_id: default
+      capacity:
+        units: "100"
+      enabled: true
+      endpoint:
+        base_url: http://sample-app:8085
+      resource:
+        kind: api_credits.route.v1
+        service: weather-api
+        openapi_url: http://sample-app:8085/openapi.json
+api-credits-storefront:
+  enabled: true
+  persistence:
+    retainOnUninstall: false
+  # The overlay holds [wallet] private_key, Anvil account 3's key, and
+  # [settlement.arkhai_payments] api_key, the payments lane double's seller
+  # token.
+  secret:
+    secretName: arkhai-api-credits-runtime
+  # The dev-env chart's ConfigMap of its Anvil's contract addresses; the address
+  # book below names the file it mounts.
+  alkahestAddressBook:
+    configMapName: arkhai-node-operator-dev-env-alkahest-addresses
+    key: alkahest_anvil_addresses.json
+    mountPath: /etc/arkhai/alkahest
+  # Arkhai payments through the values a deployment supplies, as Bob's are: the
+  # lane CA, from which the chart derives the payments section's
+  # ca_bundle_path, and the double's seller account, whose balance the payments
+  # check reads. The storefront publishes no payment clause, so its listing
+  # offers Alkahest alone.
+  caBundle:
+    configMapName: payments-ca-bundle
+    key: ca-bundle.pem
+  tests:
+    paymentsAccount: 00000000-0000-4000-8000-0000000000b2
+  # `tokenseller`, domains/apicredits/storefront/storefront.credits.toml, with
+  # this release's Services in place of the Compose stack's and payments enabled.
+  config:
+    agent_id: tokenseller
+    enable_registry_discovery: true
+    # Anvil account 3, the storefront's principal, administrator and wallet.
+    identity:
+      scheme: eip191
+      identifier: "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
+      admin_principals:
+        identities:
+          - scheme: eip191
+            identifier: "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
+    wallet:
+      address: "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
+    settlement:
+      schema_version: 1
+      priority:
+        - alkahest.v1
+        - arkhai.payments.v1
+      alkahest:
+        enabled: true
+        address_books:
+          anvil: /etc/arkhai/alkahest/alkahest_anvil_addresses.json
+        release_models: [recipient]
+        trusted_oracle_addresses: []
+      # The payments lane double: its Service, its receipt identity, and its fee
+      # policy, restated from its committed fixtures.
+      arkhai_payments:
+        enabled: true
+        service_url: https://payments-double:8443
+        service_identity:
+          scheme: ed25519
+          identifier: kaKKC3Q4FZOk2UaVeSCJJq_IrYLIg5t2RDWbnrqaSzo
+        fee_bps: 250
+        livemode: false
+    chains:
+      anvil:
+        rpc_url: ws://arkhai-node-operator-dev-env:8545
+        chain_id: 31337
+    # The API-credit registry alias, pinned to the signer values.yaml gives it,
+    # Anvil account 4, under its authority.
+    registry:
+      urls:
+        - http://arkhai-node-operator-api-credits-registry:8080
+      discovery_timeout: 5.0
+      authorities:
+        http://arkhai-node-operator-api-credits-registry:8080:
+          authority: registry-api-credits
+          identities:
+            - scheme: eip191
+              identifier: "0x15d34aaf54267db7d7c367839aaf71a00a2c6a65"
+    # The authority, both the credits service the storefront sells for and its
+    # `default` capacity site, pinned to its principal: the public half of
+    # dev-env/identities/api-credits-service.ed25519.
+    credits:
+      service_url: http://arkhai-node-operator-api-credits-authority:8082
+      expected_authorities:
+        identities:
+          - scheme: ed25519
+            identifier: MheGyI4OZPRUijPSgdBucxha4zXw5mJ5hSELYon6x_c
+    capacity:
+      poll_interval: 1
+      hold_ttl_seconds: 900
+      sites:
+        default:
+          url: http://arkhai-node-operator-api-credits-authority:8082
+          expected_authorities:
+            identities:
+              - scheme: ed25519
+                identifier: MheGyI4OZPRUijPSgdBucxha4zXw5mJ5hSELYon6x_c
+    negotiation:
+      policies: []
+    pricing:
+      default_min_price: "1"
+    # The dev chain's test ERC-20, deployed at a deterministic address on
+    # dev-env's Anvil, as the Compose stacks sell.
+    offers:
+      - service: weather-api
+        description: Prepaid weather-API credits
+        price_per_token: "1"
+        token: "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+        chain: anvil
+# The gated application the authority's route registers, at its fixed Service
+# `sample-app`. Its credential, dev-env/identities/api-credits-gated-app.ed25519,
+# is in arkhai-api-credits-sample-app. It names no administrator key: the
+# authority verifies its signed requests and reads none.
+api-credits-sample-app:
+  enabled: true
+  identity:
+    credentialSecret:
+      name: arkhai-api-credits-sample-app
+      key: credential
+  settings:
+    APICREDITS_MIDDLEWARE_SERVICE_URL: http://arkhai-node-operator-api-credits-authority:8082
+    # Whose signed responses the gate accepts: the authority's principal.
+    APICREDITS_MIDDLEWARE_AUTHORITY_PRINCIPALS: '[{"scheme":"ed25519","identifier":"MheGyI4OZPRUijPSgdBucxha4zXw5mJ5hSELYon6x_c"}]'
+    APICREDITS_MIDDLEWARE_AMOUNT_PER_REQUEST: "1"
+    # No verify cache, so the request after a top-up re-verifies the key and
+    # sees it, as the API-credit deal scenario asserts.
+    APICREDITS_MIDDLEWARE_VERIFY_TTL_SECONDS: "0"
+    APICREDITS_MIDDLEWARE_PURCHASE_SERVICE_NAME: weather-api
+    APICREDITS_MIDDLEWARE_PURCHASE_STOREFRONT_URL: http://arkhai-node-operator-api-credits-storefront:8000
+    APICREDITS_MIDDLEWARE_PURCHASE_REGISTRY_URL: http://arkhai-node-operator-api-credits-registry:8080
 bare-metal-storefront:
   persistence:
     retainOnUninstall: false

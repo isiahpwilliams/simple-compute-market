@@ -13,16 +13,18 @@ reversal, so a reversed payment leaves the credits it bought standing.
   check, which refuses any mechanism the storefront does not compose, then admits
   it.
 - **A purchase is a once-only payment part** funding a block of credit, as API
-  credits sells today; a payment clause stating a period or setup is refused.
+  credits sells today; a payment clause carrying a recurring preset, a period
+  or a setup is refused at startup.
 - **Earnings held through the dispute window** the option states, by the once
   part's existing hold.
 - **Manual disputes** follow the period-billing goal's minimum: a buyer command
   files a case over held earnings at the Agreement's dispute authority, with the
-  authority-signed usage reports the storefront relays to the key's owner as
-  evidence; an operator rules it.
+  authority-signed usage reports the storefront relays to the key's owner, which
+  the buyer keeps as it reads its key, as evidence; an operator rules it.
 - **A reversed payment.** The ruling sets the money; the storefront reads each
-  purchase's reversals from the payment authority and cancels the unused
-  allowance of the purchase reversed, at the authority, through an idempotent
+  purchase's reversals from the payment authority and, once a purchase is wholly
+  reversed, cancels its unused allowance at the authority (a partial reverse
+  leaves the allowance intact), through an idempotent
   cancellation that derives the unused allowance first-in-first-out across a
   key's top-ups. The same applies to API credits, including a seller's own refund
   after issuance.
@@ -33,7 +35,7 @@ reversal, so a reversed payment leaves the credits it bought standing.
 
 - `inference`: listings may settle through `arkhai.payments.v1`; the buyer
   composes a verifying payment stage.
-- `api-family`: a reversed payment cancels the purchase's unused allowance,
+- `api-family`: a wholly reversed payment cancels the purchase's unused allowance,
   attributed first-in-first-out by the authority; the authority's cancellation
   route; a payment option is once-only; the buyer's `dispute` command and the
   storefront's usage-report read; the commercial ledger's `cancelled` figure.
@@ -92,8 +94,8 @@ reversal, so a reversed payment leaves the credits it bought standing.
 
 - D1: the reversal pass over payment purchases — `openspec/specs/api-family/spec.md`
   and its companion's "Mechanism stages".
-- D2: a reversal cancels the purchase's unused allowance once, the ruling setting
-  the money — `openspec/specs/api-family/spec.md`;
+- D2: a whole reversal cancels the purchase's unused allowance once, a partial
+  reverse leaving it intact, the ruling setting the money — `openspec/specs/api-family/spec.md`;
   `docs/development/ARCHITECTURE.md`, "Settlement servicing"; the `api-credits`
   and `deal-lifecycle` companions' current limits.
 - D3: first-in-first-out attribution derived at the authority —
@@ -108,7 +110,9 @@ reversal, so a reversed payment leaves the credits it bought standing.
 - D9: a payment option is a once-only purchase — `openspec/specs/api-family/spec.md`.
 - D10: the buyer's `dispute` command and the usage-report read —
   `openspec/specs/api-family/spec.md` and its companion;
-  `openspec/specs/deal-lifecycle/spec.md`.
+  `openspec/specs/deal-lifecycle/spec.md`; the `api-credits` companion's sentence
+  that API-credit roles compose no buyer case-filing path
+  (`openspec/specs/api-credits/architecture.md`), replaced.
 - D11: no permanent destination — sequencing against two other changes.
 - D12: no permanent destination — where the other decisions are documented.
 - D13: no permanent destination — held by the migrations and their tests.

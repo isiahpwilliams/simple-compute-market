@@ -86,7 +86,10 @@ wire are.
 Every decision below was settled by the owner, answered by the orchestrating
 session under the owner's standing delegation, each as recommended and each
 conforming to `docs/development/ARCHITECTURE.md` and the maintainers' review. D2
-states the owner's decision 7 as it applies here.
+states the owner's decision 7 as it applies here. The triage of design review 03
+amended D1–D5, D9, D10 and D13, each as that triage recommended, on the
+orchestrating session's dispositions under the same delegation; its reading of
+decision 7 in D2 waits for the owner's review (Open Questions).
 
 ### D1 — The payment stage's reconciliation reads each purchase's reversals
 
@@ -95,10 +98,14 @@ reads every payment purchase with verified settlement evidence through the kit's
 stateless `PaymentAdapter.read()`, which verifies the transaction's signed snapshot
 and yields its `reverse` events and each part's payout. A purchase stops being read
 once every part has paid out with no open extension — no `reverse` can then be
-recorded — or once its reversal is handled (D5). The pass pages under the
-reconciliation's existing limit, and each purchase is read in its own error
-handler, so one failed read skips no other purchase. It re-delivers no secret
-(`deliver-api-family-keys-without-storing`, D2).
+recorded — or once its reversal is handled (D5). Its candidates stay open for a
+whole hold, so the pass does not inherit the oldest-first order of today's
+unsettled-deal query (`settlement_store.py`, `unsettled_negotiations`): it reads
+the open purchases least recently read first, under the reconciliation's existing
+limit, recording when each was last read beside its evidence, so every open
+purchase is read within ⌈open ÷ limit⌉ passes (03 F7). Each purchase is read in
+its own error handler, so one failed read skips no other purchase. It re-delivers
+no secret (`deliver-api-family-keys-without-storing`, D2).
 
 Rejected:
 
@@ -114,15 +121,32 @@ Conforms: the payments service stays the authority for money and SCM verifies it
 signed records (`ARCHITECTURE.md`, "Authority boundaries"); nothing bills by the
 period.
 
-### D2 — A reversal cancels the purchase's unused allowance, once
+### D2 — A whole reversal cancels the purchase's unused allowance, once
 
-The owner's decision, as it applies to the api family: any `reverse` recorded on a
-purchase's part — a ruling's, or the seller's own refund, partial or whole —
-cancels that purchase's whole unused allowance, once. The ruling sets the money;
-the storefront acts on the allowance only, and never computes or applies a
-financial remedy. A reverse observed before the purchase's issuance starts blocks
-issuance, as refund intent does today (`claim_credit_delivery_start`), and nothing
-is cancelled because nothing was granted.
+The owner's decision, as it applies to the api family: once a purchase's part is
+wholly reversed — its recorded `reversed` equals its `gross`, whether by a
+ruling's reverse, the seller's own refund, or several reverses that together
+reverse it all — that purchase's whole unused allowance is cancelled, once. A
+partial reverse is the ruling setting the money, and leaves the allowance intact,
+as a compute deal's partial reverse is a discount that leaves the term running
+(`deal-lifecycle`, "An outcome is a list of per-part effects"); cancelling the
+whole remainder after a partial ruling would apply a remedy no authority ruled
+(03 F1). The seller's own refund reverses every still-held part
+(`kit/arkhai-payments/src/market_arkhai_payments/client.py`, `reverse`), so only
+a ruling is ever partial. The ruling sets the money; the storefront acts on the
+allowance only, and never computes or applies a financial remedy.
+
+This reads decision 7 ("the ruling sets the money; the storefront cancels that
+purchase's unused allowance") as applying to a reversal of the purchase. The
+reading is the orchestrating session's, under the owner's standing delegation, and
+waits for the owner's review (Open Questions).
+
+A whole reversal observed before the purchase's issuance starts is recorded through
+the same serialized write as refund intent, so exactly one of delivery start
+(`claim_credit_delivery_start`) and the reversal wins (03 F6): a reversal that
+wins blocks issuance, and nothing is cancelled because nothing was granted; one
+read after delivery start won is acted on as D5 says once the issuance's outcome
+is known.
 
 This changes released API credits: a seller's refund after issuance no longer
 leaves the credits standing. D5 keeps the change from reaching refunds recorded
@@ -140,21 +164,32 @@ cancelled, under its existing lock, and stores no attribution of individual debi
 A key's lots are its grants of positive quantity — purchases and positive
 adjustments — in grant order, less any lot already cancelled. Every debit lowers
 the key's balance *B*: a consume, a batched consume, the meter's settle, and a
-negative adjustment. Spending drains the oldest lots first, so what remains belongs
-to the newest, and the unused allowance of lot *i* is
+negative adjustment. A live meter hold is spending in flight: the meter's settle
+debits at most the hold plus the free allowance (`meter-inference-usage`, D3), so
+held credit is counted as spent, from the oldest lots first, and the derivation
+reads the key's free allowance *F* = *B* − *H*, its balance less its live holds *H*
+(03 F2). Spending drains the oldest lots first, so what remains belongs to the
+newest, and the unused allowance of lot *i* is
 
 ```text
-unused(i) = clamp(B − Σ quantity(j) over uncancelled lots j after i, 0, quantity(i))
+unused(i) = clamp(F − Σ quantity(j) over uncancelled lots j after i, 0, quantity(i))
 ```
 
 A key bought with 1000 credits (lot A) and topped up with 500 (lot B), having spent
-1200, holds B = 300: A's unused allowance is clamp(300 − 500) = 0, and B's is
-clamp(300 − 0) = 300. Cancelling B removes 300; cancelling A removes nothing.
+1200 with nothing held, holds B = F = 300: A's unused allowance is clamp(300 − 500)
+= 0, and B's is clamp(300 − 0) = 300. Cancelling B removes 300; cancelling A
+removes nothing. Had it spent 900 with 100 held, B = 600 and F = 500: A's unused
+allowance is clamp(500 − 500) = 0, so cancelling A takes nothing, the settle
+debits the in-flight request from its hold, and B keeps its 500. Counting the hold
+as unused would have cancelled 100 of A and left the settle to take it from B.
 
-Cancelling a lot leaves the rule first-in-first-out: a lot with any unused
-allowance has every older lot fully spent, so removing its unused allowance and
-excluding it leaves every older lot's figure at zero and every newer lot's
-unchanged.
+The cancelled figure is at most *F* less the later lots, so the balance never falls
+below the live holds, and a cancellation never touches held credit.
+
+Cancelling a lot leaves the rule first-in-first-out: a lot partly spent has every
+older lot fully spent and every newer lot whole, so removing a lot's unused
+allowance and excluding it leaves every newer lot whole and every older lot's
+figure unchanged (03 F10).
 
 Rejected:
 
@@ -185,10 +220,18 @@ The authority computes the figure by D3, lowers the key's balance by it, and
 records the cancellation in a `grant_cancellations` table appended to its chain,
 one row per grant, in one transaction. A repeat answers the recorded cancellation
 and changes nothing, so a grant is cancelled at most once whatever its caller
-retries; an unknown grant is refused. The key keeps its status, so a later top-up
-funds it as before. A live meter hold the lowered balance no longer covers is
-settled from what remains, and the difference is the provider's loss
-(`meter-inference-usage`, D3 and D17). Amounts take the pricing change's forms: a
+retries; an unknown grant is refused, and the storefront resolves that answer by
+D5. The key keeps its status, so a later top-up funds it as before. The lowered
+balance still covers every live hold (D3), so the meter settles each in-flight
+request from its hold as before (`meter-inference-usage`, D3); a charge beyond
+the hold and the free allowance remains the provider's loss only as it was before
+the cancellation (its D17) (03 F2).
+
+The cancellation leaves the quota the grant committed committed: it is not the
+owning operation's release that makes capacity sellable again (`api-credits`,
+"Finite quota commitment"), and a seller restores capacity by the explicit
+increase it uses today. Releasing a cancelled grant's capacity is unowned work in
+`openspec/changes/README.md` (03 F8). Amounts take the pricing change's forms: a
 JSON integer within 2^53 − 1 and decimal text beyond it (its D9), stored as its D10
 stores a balance.
 
@@ -209,9 +252,18 @@ negotiation, recording the reverse's record reference and when it was observed,
 then the outcome: `cancelled`, with the authority's signed answer and the amount it
 cancelled, or `nothing_issued`. A reversal is recorded `observed` before the
 cancellation is sent and completed after its answer, so a restart resends the
-same idempotent cancellation (D4) and never a second one. The migration records
-every purchase whose evidence is already `refunded` as handled, so an upgrade
-cancels nothing a seller deliberately refunded under the earlier rule; a ruling's
+same idempotent cancellation (D4) and never a second one.
+
+The outcome follows the purchase's issuance progress (03 F6). A reversal that won
+the serialized write against delivery start (D2), or whose issuance failed, is
+`nothing_issued`. While issuance is `provisioning`, the authority's refusal of an
+unknown grant leaves the row `observed`, and the next pass sends the cancellation
+again; once issuance has failed, that refusal resolves the row `nothing_issued`,
+and once it has fulfilled, the cancellation is answered.
+
+The migration records every purchase whose evidence is already `refunded` or
+`refunding` as handled — a `refunding` refund completes under the earlier rule —
+so an upgrade cancels nothing a seller deliberately refunded under it; a ruling's
 reversal the storefront never saw is acted on at its first read.
 
 Both this table and the authority's `grant_cancellations` are additive migrations
@@ -270,10 +322,16 @@ unit per credit (provisional; planning places it):
 ```
 
 The family's payment-clause check (`validate_payment_publication_clause`) also
-refuses a clause stating `period`, `reserve_ahead_seconds` or `setup_amount`,
-naming the term, for both api-family domains: such a clause cannot settle today,
-since the mandate refuses a rate part without a term, and periodic billing waits
-for the payments service.
+refuses, at configuration validation and naming the term, a clause carrying the
+top-level `recurring` preset, or `period`, `reserve_ahead_seconds` or
+`setup_amount` in its `mechanism_input`, for both api-family domains (03 F3).
+Such a clause cannot publish today: the kit refuses `period` and `setup_amount` in
+`mechanism_input` at publication (`settlement_config.py`, "recurring payment
+publication requires the injected preset helper"), and a `recurring` clause, the
+form a seller would write for periodic billing, is refused only as a publication
+diagnosis when no preset helper is composed (`rate_publication.py`). The check
+turns both late refusals into one at startup; periodic billing waits for the
+payments service.
 
 ### D10 — A buyer files a case with the seller's signed usage reports
 
@@ -291,13 +349,34 @@ delivery — and the key's authority-signed usage reports. A buyer's case has no
 mechanical ruling, so an operator rules it by hand, the minimum the period-billing
 goal set.
 
-The buyer reads those reports through a new owner read on the storefront,
+The filing's seam (03 F5). The buyer builds its `MediationClient` for the
+Agreement's dispute authority from the same `[disputes]` buyer credential its
+selection already resolves (`domains/api/buying/src/arkhai_api_buying/disputes.py`,
+as a compute buyer builds its client in its lifecycle module), and binds the case
+with a `DisputeBinding` from the Agreement. It keeps the filing's operation key
+(`OperationKeys`) and the returned case reference in its run store, so a retried
+`dispute` refiles the same operation and files one case. Evidence items reach the
+dispute authority byte for byte and stay in its record
+(`kit/arkhai-mediation/src/market_arkhai_mediation/adapter.py`, `_check_items`),
+so the delivery item is the purchase's public delivery result, never the private
+result that carries the key's bearer secret, which the family keeps private.
+
+The buyer's reports (03 F4). A storefront serves a key's owner a new read,
 `GET /api/v1/keys/{key_id}/usage-reports?after=&limit=`, authenticated as
-`report-api-family-balances-to-buyers`' key read is and refused with its codes, which
-relays the exact report bytes the storefront's ledger keeps beside each entry
-(`meter-inference-usage`, D7 and D8). This closes the meter's unowned row on the
-buyer's record of a report. An API-credits key has no reports, and its case carries
-the rest.
+`report-api-family-balances-to-buyers`' key read is and refused with its codes. It
+relays, by position, the exact report bytes the storefront's ledger keeps beside
+each entry (`meter-inference-usage`, D7 and D8), the reports the storefront refused
+and the positions it found pruned or missing, each marked as such, and names the
+authority's principal the buyer verifies the bytes against. The buyer does not wait
+for a dispute to read them: each `keys` read syncs the key's reports after the last
+position it kept, verifies them against the principal, and keeps them in its run
+store, so `dispute` files what the buyer already holds, and a later refusal to
+relay costs it only reports not yet read. Its protection is then its own act at the
+dispute authority with the evidence it kept (`adversarial-design.md`, "No party's
+protection depends on its counterparty"). This closes the meter's unowned row on
+the buyer's record of a report, which asks for exactly the signed reports, the
+refused ones included, beside the authority's principal. An API-credits key has no
+reports, and its case carries the rest.
 
 Rejected:
 
@@ -325,9 +404,11 @@ two consumption models and redoes the evidence and the ledger once the meter lan
 Convention: the pricing change's D15. The deltas are `inference`, `api-family` and
 `deal-lifecycle`. `api-credits` takes no requirement change: its reversal rule is
 the family's. Its companion's "Consequences of reversing already-issued credits are
-unspecified", and `deal-lifecycle`'s current limit saying the same, are replaced.
-The cross-capability rule — a reversal cancels the purchase's unused allowance and
-the ruling sets the money — is described in `docs/development/ARCHITECTURE.md`,
+unspecified", and `deal-lifecycle`'s current limit saying the same, are replaced,
+as is the companion's sentence that API-credit roles compose no buyer case-filing
+path (03 F9). The cross-capability rule — a whole reversal cancels the purchase's
+unused allowance, a partial reverse leaves it, and the ruling sets the money — is
+described in `docs/development/ARCHITECTURE.md`,
 "Settlement servicing"; the inference stack's payments configuration in
 `docs/development/DEPLOYMENT_AND_CONFIG.md`.
 
@@ -335,8 +416,10 @@ the ruling sets the money — is described in `docs/development/ARCHITECTURE.md`
 
 Read against `marketplace-v0.4.0`. Inference is owed nothing. API credits gains
 two additive migrations (D4, D5), one additive route (D4), and the refund change of
-D2, which D5 keeps from reaching earlier refunds. Its buyer, middleware and wire
-are unchanged.
+D2, which D5 keeps from reaching earlier refunds. Its buyer gains the family's
+`dispute` command and the run-store records D10 keeps for it (the filing's
+operation key and case reference; an API-credits key has no reports to sync). Its
+middleware, its wire and the state it stored at the release are unchanged (03 F9).
 
 ### D14 — Lanes and test levels
 
@@ -345,14 +428,16 @@ planning and review:
 
 - The inference lane gains its payment storefront's `check-payments` and a scenario
   that buys in `USD/2`, uses the key, tops it up, files a case, has the mediation
-  double's operator ruling reverse the first purchase, and reads that only that
-  purchase's unused allowance is cancelled.
+  double's operator ruling reverse the first purchase wholly, and reads that only
+  that purchase's unused allowance is cancelled.
 - The API-credits payment scenario adds that a refund after issuance cancels the
   unused credits.
-- First-in-first-out attribution and the cancellation's idempotency are proven at
-  integration level against the authority's database; the reversal pass against a
-  payments double at integration level; the migrations by migration-chain tests
-  from the released schemas' fixtures.
+- First-in-first-out attribution, live holds and the cancellation's idempotency
+  are proven at integration level against the authority's database; the reversal
+  pass — partial and whole reverses, a reverse racing issuance, and paging past the
+  limit — against a payments double at integration level; the buyer's report sync
+  and one-case `dispute` against the mediation double at integration level; the
+  migrations by migration-chain tests from the released schemas' fixtures.
 
 ### D15 — Implementation cadence
 
@@ -391,7 +476,14 @@ Two rounds, one session each, each reviewed before the next:
 
 ## Open Questions
 
-None.
+- **For the owner's review: the reading of decision 7 (03 F1).** D2 reads "the
+  ruling sets the money; the storefront cancels that purchase's unused allowance"
+  as applying to a reversal of the purchase: a whole reversal cancels the unused
+  allowance, and a partial reverse is the ruling setting the money, leaving the
+  allowance intact. The orchestrating session made this reading under the owner's
+  standing delegation, since it interprets the owner's own decision. It does not
+  block planning: should the owner read decision 7 otherwise, D2, the api-family
+  delta's reversal requirement and its partial-ruling scenario change with it.
 
 ## Design promotion record
 

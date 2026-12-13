@@ -77,11 +77,13 @@ def test_build_refuses_another_mechanisms_declaration():
     assert isinstance(refusal, RatePresetRefusal) and refusal.code == "rate_servicing_undeclared"
 
 
-def _encoded(*, setup: str | None, **mechanism_input: Any) -> SettlementOption:
+def _encoded(*, setup: str | None, usage: list | None = None, **mechanism_input: Any) -> SettlementOption:
     clause = _clause(**mechanism_input).model_copy(deep=True)
     recurring = {"period": "PT15M", "reserve_ahead_seconds": 1800, "payee_notice_seconds": 30,
                  **({"setup_amount": setup} if setup is not None else {})}
-    clause = SettlementPublicationClause.model_validate({**clause.model_dump(mode="json"), "recurring": recurring})
+    clause = SettlementPublicationClause.model_validate({
+        **clause.model_dump(mode="json"), "recurring": recurring, **({"usage": usage} if usage else {}),
+    })
     servicing = RateServicing({ARKHAI_PAYMENTS_MECHANISM: RateServicingDeclaration(
         ARKHAI_PAYMENTS_MECHANISM, frozenset({"charged", "returned"}), setup=setup is not None,
     )})
@@ -110,6 +112,16 @@ def test_build_encodes_the_rate_parameters_under_their_option_identity(setup):
         price=option.price, settlement=option.settlement, lifecycle=option.lifecycle,
     )
     assert option.price.rates[0].value == 6000 and option.price.asset == "USD/2"
+
+
+def test_build_carries_the_clause_s_usage_rates_into_the_option_identity():
+    usage = [{"per": "request", "value": "2.5"}]
+    option = _encoded(setup=None, usage=usage)
+    assert [entry.model_dump() for entry in option.price.usage] == usage
+    assert option.option_id == derive_settlement_option_id(
+        price=option.price, settlement=option.settlement, lifecycle=option.lifecycle,
+    )
+    assert option.option_id != _encoded(setup=None).option_id
 
 
 def test_build_writes_approval_window_whichever_name_the_clause_used():

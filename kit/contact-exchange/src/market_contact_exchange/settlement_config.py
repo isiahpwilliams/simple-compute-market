@@ -393,6 +393,9 @@ def contact_option_builder(
         )
     if clause.rate is not None:
         raise ValueError("contact exchange declines scalar rates")
+    if clause.usage:
+        # A rateless introduction has no price to carry usage rates in.
+        raise ValueError("contact exchange declines usage rates")
     publication_input = ContactPublicationInput.model_validate(clause.mechanism_input)
     profile = config.profiles.get(publication_input.profile)
     if profile is None:

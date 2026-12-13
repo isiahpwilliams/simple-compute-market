@@ -162,6 +162,28 @@ async def test_option_builder_rejects_scalar_rate_clauses() -> None:
         )
 
 
+async def test_option_builder_rejects_usage_rate_clauses() -> None:
+    registry = _registry()
+    config = registry.resolve(_seller_raw(), role="seller")
+    (readiness,) = await registry.ordered_readiness(config, role="seller")
+    with pytest.raises(ValueError, match="declines usage rates"):
+        registry.build_option(
+            readiness,
+            config,
+            role="seller",
+            resources={
+                "origin": "default",
+                "publication_clause": {
+                    "mechanism": "contact-exchange.v1",
+                    "asset": "introduction",
+                    "usage": [{"per": "request", "value": "1"}],
+                    "mechanism_input": {"profile": "default"},
+                },
+                "claimant_principal": _CLAIMANT,
+            },
+        )
+
+
 async def test_option_builder_refuses_leaking_contact_into_the_option() -> None:
     registry = _registry()
     config = registry.resolve(

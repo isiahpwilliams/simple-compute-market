@@ -10,7 +10,7 @@ dependencies = [
     "pydantic>=2",
     "arkhai-kit-deal-lifecycle>=0.4.0",
     "arkhai-kit-deal-lifecycle-contracts>=0.1.0",
-    "arkhai-kit-settlement-runtime>=0.8.0",
+    "arkhai-kit-settlement-runtime>=0.10.0",
     "arkhai-kit-config>=0.4.1",
     "alkahest-py==1.1.2",
     "web3>=7.14.0",

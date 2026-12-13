@@ -103,8 +103,8 @@ fails only where the host is not Linux or the failure predates the change:
 `test-release-tooling`'s `test_publish_matrix.py` (4 failed: `published-packages.md`
 lists `arkhai-kit-site-client` where `arkhai-api-selling`, the API-credits and the
 inference storefronts declare `arkhai-api-contracts`; the change moves only versions,
-not dependency names). The pre-commit's skills check fails on
-`.codex/skills/engineering-guidance-intake`, as at planning. The relock also moves
+not dependency names). The pre-commit's skills check fails on the `engineering-guidance-intake` skill's
+missing Codex link, as at planning. The relock also moves
 `tomlkit` 0.15.2 to 0.15.3 in `provisioning/compute/uv.lock`; it is the repository's
 `make lock` output, kept as the hook wrote it.
 
@@ -117,13 +117,23 @@ Touches `kit/settlement-runtime/src/market_settlement_runtime/publication.py`,
 `kit/alkahest/src/market_alkahest/settlement_config.py` and
 `kit/arkhai-payments/src/market_arkhai_payments/settlement_config.py`.
 
-- [ ] 2.1 Add an optional `usage` list of section 1's entries to
+- [x] 2.1 Add an optional `usage` list of section 1's entries to
       `SettlementPublicationClause` (still `extra="forbid"`), validated by the core
       model, and accept it from the clause's TOML table and its CLI-edge compiler
       (D6). Verify with unit cases in
       `kit/settlement-runtime/tests/unit/test_publication_rates.py`: a clause with
       usage round-trips; a malformed usage entry is refused naming it.
-- [ ] 2.2 Copy a clause's `usage` into the `price` the Alkahest builder hashes into
+      Done: the clause's `usage` is core's `UsageRates` (each unit once), omitted
+      from the clause's dump when empty, so a clause without usage serializes as
+      before. The CLI-edge form is one `usage.<per>=<value>` term per rate
+      (`mechanism=… asset=… rate=1/credit usage.million_prompt_tokens=7.5`), in
+      the order stated. Unit (`test_publication_rates.py`): a clause with usage
+      compiles identically from a mapping, its JSON dump, the clause itself, a TOML
+      table and the DSL; a clause without usage dumps no key; a number, exponent,
+      sign, non-canonical unit, a unit stated twice and a malformed DSL term are
+      each refused naming the usage value or unit. `kit/settlement-runtime`: 332
+      passed.
+- [x] 2.2 Copy a clause's `usage` into the `price` the Alkahest builder hashes into
       `option_id` (its hand-built identity payload) and returns, and into the
       Arkhai-payments builder's `SettlementPrice` (D6). Verify with unit cases in
       `kit/alkahest/tests/unit/test_settlement_config.py` and
@@ -133,10 +143,46 @@ Touches `kit/settlement-runtime/src/market_settlement_runtime/publication.py`,
       planning"); two clauses in one asset with different usage compile to two
       options with different IDs; a clause without usage compiles to the option and
       ID it compiled to before.
-- [ ] 2.3 Verification point: the three kit suites of 2.1–2.2 (unit). End-to-end:
+      Done: the Alkahest builder adds `usage` to its identity payload's price only
+      when stated, as core omits an empty list; no escrow wire carries it. The
+      Arkhai-payments builder passes the clause's usage to its `SettlementPrice`,
+      and so does its recurring preset's `build` (outside the plan's list, but the
+      same builder's other path, which would otherwise drop a clause's usage).
+      Unit: Alkahest (`test_settlement_config.py`) — the option carries the usage,
+      its ID equals core's derivation and survives `SettlementOption` validation,
+      no escrow wire or settlement parameter carries usage; two clauses in one
+      token with different usage give two IDs; a clause without usage has no
+      `usage` key and core's ID. Arkhai-payments (`tests/test_settlement_config.py`)
+      — a `USD/2` once option with a `"7.5"` rate carries the usage, its ID equals
+      core's derivation, and different usage gives a different ID; a clause with
+      `usage = []` builds the option a clause without it builds;
+      `tests/test_presets.py` — the recurring preset's option carries the clause's
+      usage under core's ID. That a clause without usage compiles to the ID it
+      compiled to before rests on the builders' unchanged payload code for such a
+      clause and core's derivation, which section 1 pins for one released option;
+      no test pins a builder's pre-change ID. `kit/alkahest` 470,
+      `kit/arkhai-payments` 366 passed. Against section 1's commit the new
+      Alkahest cases fail at the shared builder helper, which passes `usage` to a
+      clause model without it, so that run shows the field's absence, not a
+      builder dropping it.
+      Outside the plan: contact exchange, which publishes a rateless introduction,
+      now refuses a clause stating usage rates, as it refuses one stating a rate,
+      rather than publishing an option without them
+      (`kit/contact-exchange/tests/unit/test_settlement_config.py`); and
+      `kit/alkahest` declares `arkhai-kit-settlement-runtime>=0.10.0`, the first
+      clause with `usage`.
+- [x] 2.3 Verification point: the three kit suites of 2.1–2.2 (unit). End-to-end:
       `e2e_credits_deal` and `e2e_credits_payment_deal` publish clause-compiled
       options without usage, unchanged; section 7's `e2e_inference_deal` publishes
       one with usage.
+      Done: the three suites above. End-to-end scenarios as planned; none ran here.
+
+Notes (section 2): the Alkahest builder's tests patch its token resolver and escrow
+address lookup at module level, as the existing cases there do; the builder offers
+no injected seam for either. The CLI-edge `usage.<per>=<value>` term is described by
+no document yet: `openspec/specs/cli-query-language/architecture.md` lists a clause's
+common fields as mechanism, asset, rate and unit, and closeout's promotion (15.9)
+names only `settlement-configuration/configuration.md` for the clause's `usage`.
 
 ## 3. The selling library: no compiled escrow, and the selected option reaches the projection
 

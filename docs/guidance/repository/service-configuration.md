@@ -72,8 +72,11 @@ secrets — its wallet key, a registry write token, its payments `api_key`, its
 `[[DisputeCredential]]` entries — are settings in its Secret overlay, never pod
 variables, so a storefront pod's environment holds only `XDG_CONFIG_HOME` and the
 signing credential. A storefront does not refuse to start because a value reached
-it through its environment. Both storefront charts set
+it through its environment. The three storefront charts — the VM storefront's,
+the bare-metal storefront's, and the api-family storefront's, which each api-family
+domain instantiates under an alias — set
 `enableServiceLinks: false`
 ([`kubernetes.md`](../engineering/kubernetes.md#service-links-are-off-where-a-loader-reads-a-prefixed-override-layer)),
-since a Service named `storefront…` would land in the storefronts'
-`STOREFRONT_` override layer.
+since a Service named for a storefront's prefix, `storefront…` or
+`apicredits-storefront…`, would land in its `STOREFRONT_` or
+`APICREDITS_STOREFRONT_` override layer.

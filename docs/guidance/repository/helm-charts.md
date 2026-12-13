@@ -19,7 +19,9 @@ the application Deployment and the Helm test pods alike: a ConfigMap
 rendered from the chart's `values.yaml` mounts at `CONFIG_DIRECTORY` as a
 `config-<profile>.yml` file, a Secret holding its own `config-<profile>.yml`
 key mounts beside it, and a pod sets only `ACTIVE_PROFILES` and
-`CONFIG_DIRECTORY`.
+`CONFIG_DIRECTORY`. The local-only `api-credits-sample-app` chart does not yet meet
+the rule, which is deferred work: the family gate it runs reads its settings only
+from its environment, so the chart delivers them through `envFrom`.
 
 ## A deployment does not wait on a service's dependencies
 
@@ -27,17 +29,20 @@ key mounts beside it, and a pod sets only `ACTIVE_PROFILES` and
 ([`deployment.md`](../engineering/deployment.md#a-deployment-does-not-wait-on-a-services-dependencies)).
 The one init container a chart runs for a service is that service's own
 migration — the provisioning service's, each storefront agent's, the bare-metal
-storefront's, and each registry instance's (see
-[`migrations-at-startup.md`](migrations-at-startup.md)). Both
-storefront charts give their container a `startupProbe` on `/health`, a process
-check that calls no dependency
-([`kubernetes.md`](../engineering/kubernetes.md#a-startup-probe-on-a-process-check)).
+storefront's, each registry instance's, and each api-family alias's, the
+storefront's and the authority's migrate command (see
+[`migrations-at-startup.md`](migrations-at-startup.md)). The three
+storefront charts and the api-family authority chart give their container a
+`startupProbe` on `/health`, a process check that calls no dependency
+([`kubernetes.md`](../engineering/kubernetes.md#a-startup-probe-on-a-process-check)),
+so an api-family storefront starts and serves while its authority is absent, and no
+release orders it after the authority.
 Each storefront
-chart's render tests assert that no `wait-for-` container renders, that exactly
-one init container does — the storefront's migration command from the
-application's image over its data volume — and that the `startupProbe` does; the
-provisioning and registry charts' render tests assert their migration init
-container the same way.
+chart's render tests, and the authority chart's, assert that no `wait-for-`
+container renders, that exactly one init container does — the service's migration
+command from the application's image over its data volume — and that the
+`startupProbe` does; the provisioning and registry charts' render tests assert
+their migration init container the same way.
 
 ## A check of a setting the chart cannot see
 

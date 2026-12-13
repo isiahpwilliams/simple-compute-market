@@ -154,6 +154,42 @@ Where the charts differ:
   `.yaml` forms, which the service would load as profiles around the
   rendered one. Each file renders through `toYaml` and each mount's name is
   quoted, so content and name reach the container exactly as given.
+- The api-family charts, `api-family-authority` and `api-family-storefront`, are
+  each instantiated per domain under an alias in `helm/Chart.yaml`, as the registry
+  chart is as `api-credits-registry`; API credits, the one domain the umbrella
+  declares, runs `api-credits-authority` and `api-credits-storefront`. Each alias states its
+  image, its migrate and serve commands and its port, and each is off in
+  `helm/values.yaml` and switched on alone.
+- The authority chart passes its `config` through as the service's profile,
+  `config-production.yml`, in JSON syntax, at `CONFIG_DIRECTORY`; that and
+  `ACTIVE_PROFILES` are the pod's whole environment. Its signing credential mounts
+  from the existing Secret `identity.credentialSecret` names at
+  `/run/secrets/arkhai/<alias>/credential`, and the chart derives
+  `site_signing_key_file` from the mount; a release naming no such Secret is
+  refused naming the value. Its values schema refuses under `config`, in any
+  spelling, as the service's loader matches keys without regard to case, the two
+  keys the chart derives, `site_signing_key_file` and `route_definitions_path`;
+  `database_url`, which the image's `APICREDITS_DATABASE_URL` outranks, so a stated
+  value would be silently ignored; and `storefront_admin_key` and its `_file` form,
+  the shared-secret gate a signing authority never uses. The credential alone does
+  not make the authority verify signed requests: the API-credit service refuses to
+  start, naming `trusted_principals`, when a signing credential is configured
+  without any trusted principal.
+- The authority chart's `routes` is a map from each route's `route_id` to the rest
+  of its route, rendered as the route-definitions document's `routes` list, each
+  entry carrying its key as `route_id`, into `route-definitions.yaml`, mounted
+  read-only at `/etc/arkhai/routes/route-definitions.yaml`, with
+  `route_definitions_path` set to it; an empty map renders no document, mount or
+  path. A route's `capacity.units` is a decimal digit string, which the chart
+  writes as a bare integer literal, so the service's strict route loader reads that
+  exact integer and no quantity passes through Helm's float
+  ([`helm-charts.md`, "An integer above 2^53 is a string"](../guidance/repository/helm-charts.md#an-integer-above-253-is-a-string));
+  every other route field passes through. An edit changes the ConfigMap's
+  checksum, so the pod rolls and the authority applies the document at its start.
+  The authority keeps a route the document stops naming, so a route is withdrawn
+  by `enabled: false`: an overlay setting a route to `null`, or a `helm rollback`
+  to values without it, leaves the authority serving it as it last applied it, and
+  an unchanged document is not applied again at a restart.
 
 What a storefront takes outside its configuration files is
 [`service-configuration.md`, "A storefront's configuration"](../guidance/repository/service-configuration.md#a-storefronts-configuration).
@@ -381,7 +417,7 @@ generators refuse it rather than the model. Untyped sections such as
 `provisioning`, `negotiation`, and `pricing` pass through unchecked, and a
 misspelled key there is ignored by the storefront. A chart passing a service's
 configuration through otherwise carries no schema of it, as the provisioning chart
-carries none; the storefront charts' generated definitions stand in for refusals the
+carries none; the VM and bare-metal storefront charts' generated definitions stand in for refusals the
 storefront's loader does not yet make, and moving those refusals into the loader is
 unowned work recorded in the [change index](../../openspec/changes/README.md)
 ([`chart-render-tests.md`, "A chart's values schema types the chart's own values"](../guidance/repository/chart-render-tests.md#a-charts-values-schema-types-the-charts-own-values)).
@@ -436,6 +472,26 @@ reads back; `docs/development/VALIDATION_RUNBOOK.md` gives the commands.
 `storefront.json` is JSON so every string, including a 160-bit address, is read
 back as a string; how a values file writes a large integer is
 [`helm-charts.md`](../guidance/repository/helm-charts.md#an-integer-above-253-is-a-string)'s.
+
+**The api-family storefront.** The `api-family-storefront` chart, the third
+storefront chart, takes the bare-metal storefront chart's single-agent shape: its
+`config` is the storefront's own configuration, its `null` keys removed and its keys
+matched without regard to case, rendered as `storefront.json` and mounted at
+`/etc/arkhai/storefront.json` beside the overlay the existing Secret
+`secret.secretName` names, mounted as `storefront.secrets.toml`;
+`XDG_CONFIG_HOME=/etc` and `ARKHAI_IDENTITY_CREDENTIAL`, from a `secretKeyRef`, are
+the pod's whole environment. The chart adds only `port`, refusing a different stated
+value, the CA bundle's `ca_bundle_path` below, and, where `config` states none,
+`base_url` as its Service's URL and `db_path` under the persistence mount. It derives no registry, site or authority
+URL: the operator states `registry`, `credits.service_url` and the capacity site,
+which the release's Service names make known. Its `alkahestAddressBook` and
+`caBundle` mount as the other storefront charts' do, the CA bundle deriving
+`Settlement.arkhai_payments.ca_bundle_path`, and its payments check renders where
+`config` has a payments section and `tests.paymentsAccount` names an account. Its
+values schema types the chart's own values and leaves `config` untyped but for
+refusing, in any spelling and as `null`, `Settlement.arkhai_payments.api_key` and
+`api_key_env`, every `DisputeCredential` entry, `Wallet.private_key` and
+`credits.admin_key`, each a secret the overlay carries.
 
 ## Per-domain stack composition
 
@@ -620,8 +676,8 @@ cluster follows from this
 ### Release topology
 
 Several storefronts per registry is the supported Kubernetes topology: each
-storefront runs in its own release of the umbrella chart with its own provisioning
-service, publishing to one release's registry. A provisioning service trusts one
+compute storefront runs in its own release of the umbrella chart with its own
+provisioning service, publishing to one release's registry. A provisioning service trusts one
 storefront principal and calls back one storefront, so several storefronts per site
 is unsupported: a second storefront on the same provisioning service would have its
 signed requests refused and its capacity-released callbacks sent to the first. The
@@ -651,12 +707,32 @@ value (Anvil accounts 8 and 9) never for a public network. Release 2 reuses rele
 1's provisioning runtime Secret and reads three of its own. Both releases run mock
 provisioning, so neither mounts an SSH key or reads a Secret for one.
 
+Release 1 also runs the API-credits domain: the `api-credits-registry` alias, the
+API-credits authority with the development stack's `weather-quota` route, the
+API-credits storefront, and the gated sample app, the storefront settling on
+`dev-env`'s chain through its address book, each reaching the others by the
+release's Service names. An
+api-family storefront's site is its own domain's authority, which serves no other
+storefront, so it shares release 1 with Bob's storefront without sharing a site; that
+admits no second storefront on any provisioning service. The authority trusts the
+storefront's principal and the sample app's, and its route registers the sample
+app's address, `http://sample-app:8085`: the `api-credits-sample-app` subchart,
+which `helm/local-values.yaml` alone enables, names its Service `sample-app` in every
+release, so a namespace runs one, as it runs one payments double. The family gate
+reads its configuration only from its environment, so the sample app's chart
+delivers its settings through `envFrom` from its ConfigMap and its credential as a
+mounted file its `_FILE` setting names, short of
+[`kubernetes.md`, "Configuration travels through mounted files"](../guidance/engineering/kubernetes.md#configuration-travels-through-mounted-files).
+Release 2 layers the same local values, so `helm/bare-metal-release-values.yaml`
+switches all four off, as it does the lane doubles.
+
 In the local release
 ([`local-clusters.md`](../guidance/repository/local-clusters.md#a-local-release-configures-a-service-through-the-values-a-deployment-uses)),
-both storefronts settle in `arkhai.payments.v1` against the payments lane double
-through `[Settlement.arkhai_payments]` in their `config`, the `caBundle` option on
-the `payments-ca-bundle` ConfigMap, and the payments `api_key` in their runtime
-Secret's overlay. The double is the `payments-lane-double`
+both compute storefronts settle in `arkhai.payments.v1` against the payments lane
+double through `[Settlement.arkhai_payments]` in their `config`, the `caBundle`
+option on the `payments-ca-bundle` ConfigMap, and the payments `api_key` in their
+runtime Secret's overlay; the API-credits storefront is configured for the double
+the same way, though its listing offers Alkahest alone. The double is the `payments-lane-double`
 subchart, which `helm/local-values.yaml` enables and no release values do. Its
 Service is named `payments-double`, the name its certificate is issued for, in
 every release, so a namespace runs one: release 2's values disable the subchart,
@@ -676,8 +752,9 @@ double's respondent listing. The release serves no payment or dispute scenario.
 The local release runs on wall time, every party in both releases with no time
 source set: it serves interactive use, where a frozen release would sit still, and
 pre-review validation, whose scenarios set no time. The end-to-end session reads
-the time section of release 1's storefront, provisioning service and registry
-through the `lane_time` section of the e2e-tests profile, and fails naming any
+the time section of release 1's storefront, provisioning service and registry, and
+of its API-credits storefront and registry, through the `lane_time` section of the
+e2e-tests profile, and fails naming any
 that reports injected time before a scenario runs; a stage needing an instant the
 Agreement does not fix is a blocked skip there.
 
@@ -690,8 +767,7 @@ Agreement does not fix is a blocked skip there.
   provisioning mounts none. It takes the committed lane CA, from
   `tools/lane-double-controls/tls/`, for the ConfigMap, and from the payments lane
   double's committed fixtures the seller's token, which it
-  writes as `[Settlement.arkhai_payments] api_key` into both storefronts' runtime
-  overlays, and it copies Bob's `[[DisputeCredential]]` from his Compose secret
+  writes as the payments `api_key` into every storefront's runtime overlay, and it copies Bob's `[[DisputeCredential]]` from his Compose secret
   overlay, `dev-env/identities/bob.storefront.secrets.toml`, so both stacks hold one
   value, but for each copied entry's `ca_bundle_path`, which names the Compose
   mount and so is rewritten to the storefront chart's CA file
@@ -710,13 +786,20 @@ Agreement does not fix is a blocked skip there.
   development introduction custody keyset, the `REGISTRY_INTRODUCTION_CUSTODY_KEYSET`
   line of `dev-env/registry/config-introduction-custody.env`, the secret profile
   the Compose stacks' registries layer, refusing a profile stating no Tink JSON
-  keyset on one single-quoted line.
+  keyset on one single-quoted line. For the API-credits domain it writes the
+  storefront's and the registry alias's signers (Anvil accounts 3 and 4), the
+  storefront's overlay with its wallet key and the payments key, and the
+  authority's and the sample app's Ed25519 credentials, committed under
+  `dev-env/identities/` for the Compose stacks, and it adds the storefront
+  administrator's credential to `arkhai-e2e-credentials` for the API-credit deal.
   `helm/scripts/topology-secrets.sh` says what each Secret holds. It also
   creates, if absent, the deal test's buyer-profile volume, `arkhai-buyer-profiles`,
   which no chart creates, and leaves an existing claim as it is.
 - `make helm-topology-up` installs or upgrades release 1, then release 2, each with
-  `--wait`, and then restarts both releases' Deployments — the registry, then the
-  provisioning services, then the storefronts, each restart waited on — because local
+  `--wait`, and then restarts both releases' Deployments — the registries, then the
+  provisioning services, then the storefronts, then the API-credits authority and
+  the sample app its route names, each restart waited on, so the API-credits
+  storefront is never ordered after its authority — because local
   images keep bare tags, so an upgrade alone leaves every pod on its old image. It
   never restarts `dev-env`: its Anvil reloads its state file, so the contracts
   survive, but a restart loses every transaction since start-up that the other
@@ -787,7 +870,10 @@ The API-credit pair upgrades in the order its Compose stack enforces. The credit
 storefront `depends_on` the credits service being healthy, and each container runs
 its migration before its application. The service migrates first, and a failed
 service migration leaves the storefront's database untouched
-(`scripts/tests/test_apicredits_compose.py`). Each in-house migration commits with its record, so a
+(`scripts/tests/test_apicredits_compose.py`). Under Helm nothing orders the pair:
+each family chart's init container migrates its own database before its
+application starts, so a failed service migration holds back the authority alone,
+and the storefront migrates and serves without it. Each in-house migration commits with its record, so a
 failure leaves the migrations before it applied and recorded; under Alembic,
 SQLite DDL is not transactional, so a fresh registry database whose migration
 fails partway is unsupported and is replaced by a fresh one. The family authority's chain ends at
@@ -1014,7 +1100,10 @@ The selected-site authority owns inventory, executor routing, provisioning crede
 
 This document describes the pattern as implemented for services with
 their own Deployment and profile-resolved settings. A service without a
-Kubernetes deployment topology (no Helm chart), such as the API-credit
-storefront and service, runs only under Compose: it migrates through the same
-command before its application (see "Migrations at startup"), but has no
-equivalent of a chart's configuration delivery.
+Kubernetes deployment topology, such as the inference storefront and service,
+for which the umbrella declares no alias of the api-family charts, runs only under
+Compose: it migrates through the same command before its
+application (see "Migrations at startup"), but has no equivalent of a chart's
+configuration delivery. The API-credits sample app, which the local release alone
+runs, takes its settings from its environment rather than a mounted file, since the
+family gate reads no other source.

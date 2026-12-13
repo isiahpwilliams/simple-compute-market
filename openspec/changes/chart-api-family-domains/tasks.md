@@ -867,7 +867,7 @@ Touches `docs/development/DEPLOYMENT_AND_CONFIG.md`, `docs/development/TESTING.m
 `chart-render-tests.md`, `service-configuration.md`, `published-packages.md`,
 `migrations-at-startup.md`.
 
-- [ ] 8.1 `docs/development/DEPLOYMENT_AND_CONFIG.md`: under "Kubernetes: ConfigMap
+- [x] 8.1 `docs/development/DEPLOYMENT_AND_CONFIG.md`: under "Kubernetes: ConfigMap
       and Secret mounting", the two family charts, their aliases, the authority's
       profile, credential mount and refusals, and the route document with `units`
       rendered from a decimal string (D2, D4, D5); under "Storefront agents:
@@ -878,13 +878,38 @@ Touches `docs/development/DEPLOYMENT_AND_CONFIG.md`, `docs/development/TESTING.m
       api-family storefront beside a compute storefront (D5, D7, D8); under
       "Current limits", the API-credit storefront and service no longer named as
       chartless (D6).
-- [ ] 8.2 `docs/development/TESTING.md`, "4. System Integration Tests
+      Done: "Kubernetes: ConfigMap and Secret mounting" gains three bullets —
+      the family charts and their aliases, the authority's profile, credential
+      mount, refusals and the service's own refusal of a credential without
+      trusted principals, and the route map with `units` as a decimal string,
+      a route withdrawn by `enabled: false`, a `null` or a `helm rollback`
+      leaving the authority serving it. "Storefront agents: pass-through
+      configuration" ends with the api-family storefront. "Release topology"
+      gains release 1's API-credits paragraph (the four components, the
+      api-family storefront beside a compute storefront without sharing a
+      site, the sample app's fixed Service and its environment-only gate,
+      release 2 switching them off), and its existing text now says the
+      compute storefronts settle with the double and the API-credits
+      storefront is configured the same way, the lane-time parties include
+      the API-credits storefront and registry, `topology-secrets` writes the
+      payments key into every storefront's overlay and the domain's Secrets,
+      and `topology-up` restarts the authority after its storefront (the
+      handoffs of 6.4 and 7.3). "Current limits" names the inference services
+      as chartless and the sample app's environment-only settings.
+- [x] 8.2 `docs/development/TESTING.md`, "4. System Integration Tests
       (End-to-End)": the Helm release serves `e2e_credits_deal`, blocked after the
       top-up on wall time (D9). `docs/development/VALIDATION_RUNBOOK.md`, "5.
       Optional Environment-Dependent Local Tests": the two loader environments and
       their `init-*` targets; "20. Kubernetes App Bootstrap In Mock Mode": API
       credits in the local release (D7, D9).
-- [ ] 8.3 `docs/guidance/repository/helm-charts.md`: the family charts' init
+      Done: TESTING.md's Helm validation paragraph describes the served deal
+      and its blocked lane-time stage, and its lane-time paragraph the two new
+      parties and the authority's and sample app's absence. The runbook's §5
+      gives the loader environments and their `init-*` targets; §20, the
+      ops-cluster bootstrap, gives the steps that run API credits there, the
+      local release's values and Secrets its worked example, and the restart
+      order.
+- [x] 8.3 `docs/guidance/repository/helm-charts.md`: the family charts' init
       containers and startup probes in "A deployment does not wait on a service's
       dependencies"; `chart-render-tests.md`, "Where they live and how they run":
       the three charts' render and loader checks (D9);
@@ -893,10 +918,49 @@ Touches `docs/development/DEPLOYMENT_AND_CONFIG.md`, `docs/development/TESTING.m
       release images (D10); `migrations-at-startup.md`, "The command and its
       phase": the API-credit storefront and service run as init containers in their
       family charts (D4).
-- [ ] 8.4 Verify: `make check-doc-citations CHANGE=chart-api-family-domains` and
+      Done, each as the plan names it; beyond it, `helm-charts.md` says an
+      api-family storefront starts while its authority is absent, so no release
+      orders it after the authority, and `chart-render-tests.md` also gains the
+      topology test's API-credits assertions and the release tooling's new
+      read-backs (the handoffs of 6.4 and 7.3), and its payments-interface
+      bullet now names the storefront charts rather than two of them.
+      `service-configuration.md` gives the api-family storefront's override
+      prefix as the reason it turns service links off.
+- [x] 8.4 Verify: `make check-doc-citations CHANGE=chart-api-family-domains` and
       `make check-guidance`; then `change-workflow run pre-commit
       chart-api-family-domains`.
       End-to-end: none; this section changes documentation only.
+      Confirmed: none. Done: `make check-doc-citations
+      CHANGE=chart-api-family-domains` and `make check-guidance` passed before
+      and after the fresh-context check's fixes; `change-workflow run
+      pre-commit`, which ran its default checks alone since only inert paths
+      changed, failed only on the skills check's missing Codex link, as every
+      section's has, `make check-repository` and the strict OpenSpec
+      validation passing. The fresh-context check verified each claim against
+      the charts and scripts and found five false or overstated, all
+      corrected: Helm validation refuses a missing loader environment rather
+      than creating it; the umbrella's alias test, not the family charts'
+      own, asserts the defaults render nothing of either alias (now named);
+      the family charts are aliased for API credits alone; the api-family
+      storefront also derives `ca_bundle_path`; and a route removed from the
+      document is served as last applied, not necessarily enabled. It also
+      found stale text in the touched files, all corrected: `helm-charts.md`'s
+      mounted-files rule now names the sample app as its deferred shortfall;
+      the storefront-schema rule and its description name the VM and
+      bare-metal charts; "Release topology" opens on compute storefronts; the
+      API-credit pair's upgrade order says nothing orders it under Helm; the
+      runbook's §20 is a procedure rather than a description; and the
+      `migrations-at-startup.md` reason and the chain sentence no longer
+      overreach.
+      Left for the round's triage, outside this section's files and no task's:
+      the permanent `deployment-state` scenario "A service has no separate
+      deployment step for migrations" still names the API-credit service as
+      chartless, in a requirement no delta of this change modifies, so the
+      archive will not correct it; `openspec/specs/deployment-state/architecture.md`
+      and `openspec/specs/api-credits/architecture.md` describe the pair's
+      upgrade order and migration phase as Compose's only; and the operator
+      handbook's "Route definitions" gives no procedure for the authority
+      chart's `routes` map under Helm.
 
 ## 9. Closeout
 

@@ -53,9 +53,11 @@ from arkhai_api_buying.common import (
     resolve_recovery_buyer_identity,
     resolve_registry_api_keys,
     resolve_registry_authorities,
+    waiting_for_run,
 )
 from arkhai_api_buying.credentials import (
     DeliveryRunLog,
+    SettlementReads,
     end_run,
     error_text,
     public_text,
@@ -530,12 +532,17 @@ def register(
             validate_acceptance=settlement.validate_acceptance,
             accepted_listing_record=settlement.accepted_listing_record,
         )
+        reads = SettlementReads(
+            settlement.credential_store, run_log.run_id,
+            waiting=waiting_for_run(console, run_log.run_id),
+        )
         run = BuyRun(
             config=config,
             quantity=int(quantity),
             poll_interval=poll_interval,
             settlement_timeout=settlement_timeout,
             interactive=not assume_yes and os.isatty(0),
+            hold_reads=reads.hold,
         )
 
         def invoke_stage(stage, negotiation, on_event):
@@ -543,26 +550,27 @@ def register(
 
         settle_hook = make_settle_hook(stages=settlement.stages, invoke=invoke_stage)
 
-        try:
-            result = run_buy(
-                config=config,
-                constraints=constraints,
-                provision=provision,
-                negotiate=negotiate_hook,
-                settle=settle_hook,
-                matches=matches,
-                max_matches_to_try=max_matches,
-                on_event=_observe,
+        with reads:
+            try:
+                result = run_buy(
+                    config=config,
+                    constraints=constraints,
+                    provision=provision,
+                    negotiate=negotiate_hook,
+                    settle=settle_hook,
+                    matches=matches,
+                    max_matches_to_try=max_matches,
+                    on_event=_observe,
+                )
+            except RuntimeError as exc:
+                reason = error_text(exc, run_log.secrets)
+                run_log.end("error", error=reason)
+                typer.secho(f"Buy failed: {reason}", err=True, fg=typer.colors.RED)
+                raise typer.Exit(3)
+            delivery = record_delivery(
+                run_log, result.tenant_credentials, settlement.credential_store,
+                connection_details=result.connection_details,
             )
-        except RuntimeError as exc:
-            reason = error_text(exc, run_log.secrets)
-            run_log.end("error", error=reason)
-            typer.secho(f"Buy failed: {reason}", err=True, fg=typer.colors.RED)
-            raise typer.Exit(3)
-        delivery = record_delivery(
-            run_log, result.tenant_credentials, settlement.credential_store,
-            connection_details=result.connection_details,
-        )
         delivery = end_run(
             run_log,
             delivery,

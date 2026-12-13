@@ -307,7 +307,9 @@ def test_the_secret_reaches_only_the_store_and_the_panel(secret_everywhere, tmp_
 def test_a_failed_private_write_shows_the_key_once_and_exits_8(secret_everywhere, tmp_path):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    (tmp_path / "arkhai" / "buy-credentials").symlink_to(elsewhere)
+    store = tmp_path / "arkhai" / "buy-credentials"
+    store.mkdir(mode=0o700)
+    (store / f"{secret_everywhere}.json").symlink_to(elsewhere / "record.json")
 
     result = _settle(secret_everywhere)
 
@@ -319,6 +321,23 @@ def test_a_failed_private_write_shows_the_key_once_and_exits_8(secret_everywhere
     assert unsaved["error"] == "CredentialStoreError"
     assert not [e for e in events if e.get("event") == "credentials_delivered"]
     assert _SECRET not in json.dumps(events)
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_a_store_that_cannot_hold_the_runs_lock_is_refused_before_any_read(secret_everywhere, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (tmp_path / "arkhai" / "buy-credentials").symlink_to(elsewhere)
+
+    result = _settle(secret_everywhere)
+
+    assert result.exit_code == 5, (result.output, result.exception)
+    assert "could not lock run" in result.output
+    assert _SECRET not in result.output
+    events = read_run(secret_everywhere)
+    assert not [e for e in events if e.get("event") in ("settle_submitted", "settle_status", "settle_terminal")]
+    assert events[-1]["event"] == "run_ended" and events[-1]["status"] == "error"
+    assert "settle_lock" in events[-1]["error"]
     assert list(elsewhere.iterdir()) == []
 
 

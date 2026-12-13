@@ -136,9 +136,15 @@ def settle_payment(
     poll_interval: float,
     total_timeout: float,
     on_event: Callable[[str, dict[str, Any]], None],
+    hold_reads: Callable[[], None],
     confirm_payment: Callable[[Any, str], bool] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Approve the seller mandate, then ask the seller to provision from its own poll."""
+    """Approve the seller mandate, then ask the seller to provision from its own poll.
+
+    ``hold_reads`` takes the run's lock in the buyer's credential store before
+    the first settlement read, which the caller keeps until it has saved what
+    the reads delivered.
+    """
     if settlement_selection is None:
         raise ValueError("buyer settlement selection is missing for payment approval")
     selected = None
@@ -227,6 +233,7 @@ def settle_payment(
         listing=dict(listing),
         on_update=on_event,
     )
+    hold_reads()
     response = submit_settlement_request(
         seller_url=seller_url,
         escrow_uid=negotiation_id,
@@ -272,9 +279,10 @@ def settle_negotiation(
     poll_interval: float,
     total_timeout: float,
     on_event: Callable[[str, dict[str, Any]], None],
+    hold_reads: Callable[[], None],
     confirm_payment: Callable[[Any, str], bool] | None = None,
 ) -> BuyResult:
-    """Settle an agreed payment-backed negotiation."""
+    """Settle an agreed payment-backed negotiation; ``hold_reads`` is ``settle_payment``'s."""
     outcome = negotiation.outcome
     match = negotiation.match or {}
     if outcome is None or outcome.agreement is None or outcome.negotiation_id is None:
@@ -305,6 +313,7 @@ def settle_negotiation(
             poll_interval=poll_interval,
             total_timeout=total_timeout,
             on_event=on_event,
+            hold_reads=hold_reads,
             confirm_payment=confirm_payment,
         )
     except PaymentApprovalDeclined as exc:

@@ -629,7 +629,7 @@ private delivery"). Touches:
 - `domains/api/buying-arkhai-payments/src/arkhai_api_buying_arkhai_payments/payments.py`;
 - the store's doubles.
 
-- [ ] 4.1 Add the lock to the `CredentialStore` protocol (D7): a context manager
+- [x] 4.1 Add the lock to the `CredentialStore` protocol (D7): a context manager
       `lock(run_id)`. `FileCredentialStore` implements it by holding
       `<run_id>.lock` beside the run's record under `flock`, opened through the
       store's no-follow directory descriptor. A holder already waiting is told
@@ -640,7 +640,42 @@ private delivery"). Touches:
       - the waiting message is printed once;
       - the lock file is created `0600`;
       - a lock file that is a symbolic link is refused.
-- [ ] 4.2 Hold the lock from a command's first settlement read until it has saved
+
+      Done. `CredentialStore.lock(run_id, *, waiting)` is the protocol's
+      operation. `FileCredentialStore` opens `<run_id>.lock` with
+      `O_NOFOLLOW` and mode `0600` through the store's checked directory
+      descriptor, refuses anything but a regular file of the user's, and
+      tries `flock(LOCK_EX | LOCK_NB)`. On contention it calls `waiting` once,
+      then blocks. Closing the descriptor releases the lock, and so does the
+      process ending.
+
+      Beside it, `SettlementReads` (`credentials.py`) is one command's hold:
+      `hold()` takes the lock on its first call only, and closing it
+      releases. Without that guard, a second `flock` from the same process
+      on a newly opened descriptor would wait on the first forever.
+      `common.waiting_for_run` is the message: "Waiting for another command
+      reading run <run> to finish…".
+
+      The plan named `tests/unit/test_credentials.py`, but its store and
+      run-log cases run real storage. They moved, with the new cases, to
+      `domains/api/buying/tests/integration/test_credential_store.py`
+      (library integration: the real file store and run log on a temporary
+      state directory). Its pure-function cases stay in
+      `tests/unit/test_credentials.py`.
+
+      The new cases pass:
+      - a holder in a subprocess keeps a second holder waiting, with the
+        message printed once, until it releases. Every wait is bounded,
+        including the wait for the holder to take the lock;
+      - the lock file is `0600`;
+      - a symlinked lock file is refused, and its target is never created;
+      - a FIFO at the lock's name is refused;
+      - a command's reads take the lock once and release it on close.
+
+      Test-before at section 3's commit (`cb68f11da`) failed at collection
+      importing `waiting_for_run`, which shows less than a behavioural
+      failure.
+- [x] 4.2 Hold the lock from a command's first settlement read until it has saved
       what its reads delivered (D7):
       - in the escrow buyer stage's settle and resume path (`stage.py`, around
         `submit_settlement_request` through `resume.finish`);
@@ -656,7 +691,100 @@ private delivery"). Touches:
       - a poll through `provisioning` to `ready` stores the `ready` read's
         secret;
       - both suites pass, and `domains/inference/buyer`'s.
-- [ ] 4.3 Change the messages (D7), in `record_delivery` and the
+
+      Done. Where each command takes and releases the lock:
+      - **Escrow resume** (`AlkahestBuyerStage.resume`) takes it just before
+        `submit_settlement_request` and keeps it through `resume.finish`. A
+        store that cannot be locked ends the run `error` (`settle_lock: …`)
+        and exits 5 before any read.
+      - **Payment resume** (`PaymentBuyerStage.resume`) passes `hold_reads`
+        into `settle_payment`, which calls it just before its submit. The
+        stage keeps the lock through `resume.finish`.
+      - **The buy command** (`buy.py`), outside the plan's list of files,
+        holds a `SettlementReads` from `run_buy` through `record_delivery`.
+        `BuyRun.hold_reads` reaches the stage's session:
+        - the escrow session calls it as the hook builds its settlement
+          payload, once the escrow exists and just before its submit, so no
+          command waits on a confirmation prompt or an escrow creation;
+        - the payment session passes it to `settle_payment`.
+      - `settle_payment` and `settle_negotiation` take `hold_reads` as a
+        required keyword.
+      - `PaymentBuyerStage` gains a `settle_payment` seam, looked up when
+        called like the escrow stage's `submit_settlement`.
+
+      Store doubles:
+      - `test_resume.py` already used the real `FileCredentialStore`, so it
+        needed no double. Its two-commands case wraps the store in a subclass
+        that signals when a command waits.
+      - `test_delivered_credential.py`'s `MagicMock` store is now an
+        in-memory double with an uncontended `lock`.
+
+      Results:
+      - `domains/api/buying-alkahest`: 31 passed. `test_resume.py` is
+        library integration (the real run log, registry trust and file
+        store). Two commands over one run end with the later read's secret,
+        which is the authority's current one. The second command printed the
+        waiting message once, and was told the earlier secret no longer
+        works. A poll through `provisioning` to `ready` stores the `ready`
+        read's secret, and the run log holds no secret.
+        `test_buy_session.py` (unit) shows the escrow buy session's payload
+        builder taking the hold before it builds the payload. Its stand-in
+        hook writes the order of creation, payload and submit itself, so the
+        real order is core_buyer's `_settle_one` (payload built just before
+        submit), which no test here runs. Like the file's other cases, it
+        replaces `make_escrow_settle_hook` on the module, since the stage
+        has no seam for it.
+      - `domains/api/buying-arkhai-payments`: 12 passed. The two cases are
+        in the new `tests/integration/test_resume.py` (library integration:
+        the real buyer configuration, run log and file store). Approval and
+        the seller are doubled at the new `settle_payment` seam, and the
+        double takes the hold itself. So these cases show the stage holding
+        the lock through `finish`, and a second command waiting. They do
+        not show where the real `settle_payment` takes the hold.
+        Their "poll" case shows that `finish` saves the final read's secret
+        and that the run log does not hold it. The double emits secret-free
+        poll events itself, so the case shows nothing about polls.
+      - `domains/inference/buyer`: 23 passed.
+      - `domains/apicredits/buyer`: 75 passed (application integration,
+        through the CLI). It is outside the plan's list.
+
+      Test-before at `cb68f11da`:
+      - the escrow two-commands case failed, with the second command never
+        waiting;
+      - its poll case passed, as the base already saved the final read; it
+        guards against a regression;
+      - the payment cases failed constructing the stage, as the seam is new;
+      - the API-credit buyer's file passed, which shows nothing.
+        `TEST_BEFORE_DIST=dist-domains` rebuilt the base's 0.4.0 wheels,
+        but the project's reinit upgrades to the highest version in the
+        copied wheelhouse, and installed this section's 0.5.0 buying wheels.
+        The escrow result is behavioural, since it fails on its own
+        project's base source. The payment cases' failure is a construction
+        error and shows less.
+
+      Outside the plan:
+      - `domains/apicredits/buyer/tests/test_settle_credentials.py`'s
+        failed-write case symlinked the whole store directory. The lock now
+        refuses that store before any read, so the case exits 5 rather than
+        8.
+      - The case was split. A symlinked record file is the failed save:
+        the lock holds, the save fails, and the case shows the key once and
+        exits 8. A symlinked store directory is the new refusal before any
+        read: exit 5, the seller is never asked, and no secret is shown.
+      - Refusing is deliberate. A read the store cannot keep would rotate
+        an unused key's secret into a run that cannot hold it.
+      - The lock refusal case checks the run log: the run records no
+        submit and no status. It does not patch a module-level name.
+      - Not shown by a test:
+        - `settle_payment`'s call of `hold_reads` just before its submit,
+          on the resume and buy paths, since its approval is not doubled
+          anywhere in its package;
+        - `buy.py` holding the lock from `run_buy` through
+          `record_delivery`. `domains/apicredits/storefront/tests/integration/test_credits_buy_selection.py`
+          drives `credits buy` with `settle_negotiation` doubled, and the
+          double ignores `hold_reads`. Asserting the hold there is a
+          follow-up.
+- [x] 4.3 Change the messages (D7), in `record_delivery` and the
       delivered-credential panel in `common.py`:
       - a read whose secret replaces a different stored secret says the earlier
         secret no longer works and names `credentials show`;
@@ -668,11 +796,70 @@ private delivery"). Touches:
 
       Verify: `domains/api/buying/tests/unit/test_credentials.py` and
       `test_common.py` extended (unit).
-- [ ] 4.4 Bump `arkhai-api-buying`'s minor version (D8), and
+
+      Done. `record_delivery` reads the run's stored record before acting.
+      - A delivered secret differing from the stored one sets
+        `Delivery.replaced`.
+      - A delivery without a secret, for the key the store holds for the
+        run, sets `Delivery.stored` and the stored record's location. It
+        leaves the record as it is, and logs `credentials_delivered` with the
+        key id and no `delivery_ref`.
+      - Any other delivery without a secret is reported as a top-up's: it
+        is a top-up, or a new key's read whose secret the store does not
+        hold or cannot read.
+
+      This differs from the plan's wording. The new-key case is told apart
+      by the store holding a secret for the run's key, not by the deal's key
+      mode, which a resumed deal does not carry, so `record_delivery`'s
+      callers pass nothing new. A top-up run never stores a record.
+
+      This falls short of the spec delta in one case. A new-key run whose
+      secret was never saved, or whose record the store cannot read, still
+      says "no secret returned", since no stored copy can be named.
+
+      `end_run` now keeps `replaced` and `stored` when the run log refuses
+      the run's end. It had rebuilt the delivery without them, so the
+      replaced message was lost.
+
+      `render_credentials`:
+      - a replaced secret says "The secret saved earlier for this run no
+        longer works" and names `credentials show`; when the new secret
+        could not be saved, it says that command still shows the old one;
+      - a stored copy is titled "your stored copy is the credential", and
+        names the store's location and `credentials show`;
+      - "no secret returned" is the top-up's alone.
+
+      `tests/integration/test_credential_store.py` (library integration)
+      covers:
+      - the replaced and unchanged secrets;
+      - the stored copy left byte-identical, with its log event;
+      - the top-up;
+      - the replaced flag kept when the run's end is refused.
+      `test_common.py` (unit) covers the three panels. The buying suite: 82
+      passed. Test-before at `cb68f11da`: the
+      `test_common.py` cases failed on the new `Delivery` fields.
+- [x] 4.4 Bump `arkhai-api-buying`'s minor version (D8), and
       `arkhai-api-buying-alkahest` and `arkhai-api-buying-arkhai-payments` as
       `docs/guidance/repository/package-versions.md` gives each, and run `make
       lock`. Verify: the version-bumps check in `change-workflow run pre-commit`.
-- [ ] 4.5 Verification point: the suites of `domains/api/buying`,
+
+      Done. Each bump is a minor version, for an incompatible change before
+      1.0:
+      - `arkhai-api-buying` 0.4.0 → 0.5.0: `CredentialStore.lock` and the
+        required `BuyRun.hold_reads`;
+      - `arkhai-api-buying-alkahest` 0.2.0 → 0.3.0;
+      - `arkhai-api-buying-arkhai-payments` 0.1.2 → 0.2.0, as `settle_payment`
+        takes a required keyword.
+      Both stage libraries now require `arkhai-api-buying>=0.5.0`, with a
+      comment.
+
+      Outside the plan: the composing buyers depend on the lock and the
+      messages, so each raises its lower bounds to the new versions and
+      bumps its own minor version:
+      - `arkhai-apicredits-buyer` 0.11.0 → 0.12.0;
+      - `arkhai-inference-buyer` 0.1.0 → 0.2.0.
+      `make lock` relocked the dependants.
+- [x] 4.5 Verification point: the suites of `domains/api/buying`,
       `domains/api/buying-alkahest`, `domains/api/buying-arkhai-payments` and
       `domains/inference/buyer` pass (unit and library integration), and
       `change-workflow run pre-commit deliver-api-family-keys-without-storing`
@@ -683,6 +870,81 @@ private delivery"). Touches:
       the stored-copy message and still records `credentials_delivered`. No
       scenario runs two commands over one run; none is owed, since 4.2's cases
       prove it.
+      Done:
+      - `domains/api/buying` 82 passed (unit and library integration);
+      - `domains/api/buying-alkahest` 31 passed;
+      - `domains/api/buying-arkhai-payments` 12 passed;
+      - `domains/inference/buyer` 23 passed;
+      - `domains/apicredits/buyer` 75 passed (application integration
+        through the CLI);
+      - `domains/apicredits/storefront` 308 passed. Its lock moved, and its
+        buy-selection case drives `buy.py`.
+
+      The pre-commit ran:
+      - `make lock`;
+      - `make validate-local`, which stops at the Linux-only bare-metal `iac`
+        suite as before;
+      - `make check-repository`, which passed every check, version bumps
+        included.
+      The skills check fails as in section 1.
+
+      End-to-end, corrected:
+      - `e2e_credits_deal`, `e2e_credits_payment_deal` and
+        `e2e_inference_deal` run each buy and settle under the lock.
+      - The payment scenario's run-log re-drive, after the key was used,
+        asserts `credentials_delivered` with the key id. Its output now
+        carries the stored-copy message, which the scenario does not assert.
+      - No `Owed by validation:` line.
+
+      The first fresh-context check found the following, all taken:
+      - `end_run` dropped `replaced`;
+      - the payment evidence was overstated;
+      - the buy command's wiring was untested, and is still only partly
+        shown;
+      - the store and lock cases sat among the unit tests (moved);
+      - the new API-credit case patched a module-level name (removed);
+      - the composing buyers' lower bounds did not require the lock
+        (raised);
+      - the escrow buy path held the lock across its confirmation prompt
+        and escrow creation (it now takes the lock just before its submit);
+      - the FIFO refusal was untested (tested);
+      - the misleading top-up docstring (corrected);
+      - the unbounded wait for the holder (bounded).
+      Declined: deduplicating the two stages' two-commands cases. The plan
+      asks for both, and each drives its own stage's resume.
+
+      A second fresh-context check found the following, all taken:
+      - three overstated notes (corrected);
+      - the missing `arkhai-kit-identity` dev dependency of the payment
+        tests (added);
+      - the lock-less store double in `test_settle.py` (given one);
+      - `SettlementReads` not resetting on close (reset);
+      - the proposal's Impact naming one bump (it names all five);
+      - a stray blank line.
+      Declined:
+      - patching `make_escrow_settle_hook` on the module in
+        `test_buy_session.py`, the technique of the file's existing cases;
+      - the spec shortfall below, which this note records for triage.
+
+      Handoff:
+      - **A gap against the spec delta.** "A buyer keeps the newest
+        delivered secret" asks that a new-key read carrying no secret say the
+        stored copy is the credential. The buyer says so only when the store
+        holds a secret for the run's key. A new-key run whose save failed,
+        or whose record is unreadable, still says "no secret returned".
+        Closing it needs the deal's key mode in `record_delivery`; a resumed
+        deal does not carry it today. This is for the round's triage.
+      - **Where each path takes the lock.** Every path takes it after the
+        escrow is funded or the mandate approved, just before the first
+        settlement read, as D7 places it. A store that cannot be locked is
+        found only then. `settle --from` recovers once the store is fixed,
+        since an unused key's read re-delivers.
+      - **Lock failure differs on the buy path.** On the escrow buy path it
+        ends the buy "Buy failed" (exit 3). On the payment buy path
+        `settle_negotiation` returns a `failed` result.
+      - **Test-before cannot isolate a dependency's bumped wheels.** The
+        project's reinit upgrades to the highest version in the copied
+        wheelhouse, so it installs the checkout's newer wheels anyway.
 
 ## 5. Closeout
 

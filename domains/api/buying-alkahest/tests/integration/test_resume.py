@@ -1,13 +1,14 @@
-"""A resumed Alkahest settlement reports a seller's refusal once and does not retry it, and funds no second escrow.
+"""A resumed Alkahest settlement reports a seller's refusal once and does not retry it, funds no second escrow, and keeps the newest secret.
 
 The seller calls are doubled at the stage's injected submit and status-poll
-collaborators; the chain configuration, the wallet, the registry trust, and the
-run log are the buyer's real ones.
+collaborators; the chain configuration, the wallet, the registry trust, the
+run log, and the credential store are the buyer's real ones.
 """
 
 from __future__ import annotations
 
 import io
+import threading
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -55,6 +56,7 @@ def buyer_home(tmp_path, monkeypatch):
 
 def _resume(
     identity: ResolvedBuyerIdentity, run_id: str, console: Console, *, escrow_uid: str | None = _ESCROW_UID,
+    store: FileCredentialStore | None = None,
 ) -> SettlementResume:
     deal = SimpleNamespace(
         accepted_escrow_proposal={"chain_name": "anvil"},
@@ -79,7 +81,7 @@ def _resume(
         poll_interval=0.0,
         settlement_timeout=1.0,
         console=console,
-        credential_store=FileCredentialStore(),
+        credential_store=store or FileCredentialStore(),
     )
 
 
@@ -128,3 +130,113 @@ def test_a_creation_whose_outcome_was_never_recorded_funds_no_second_escrow(buye
     assert names.count("escrow_create_start") == 1
     assert names[-2:] == ["escrow_create_refused", "run_ended"]
     assert events[-1]["status"] == "error"
+
+
+def _identity() -> ResolvedBuyerIdentity:
+    return ResolvedBuyerIdentity(
+        profile_id=uuid.uuid4(), principal=_SIGNER.identity, signer=_SIGNER, source="recovery",
+    )
+
+
+class _KeyAuthority:
+    """The seller's issuance authority: each read of an unused key's delivery rotates its secret."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    @property
+    def current(self) -> str:
+        return f"sk_rotated-{self.reads}"
+
+    def read(self) -> dict:
+        self.reads += 1
+        return {
+            "status": "ready",
+            "tenant_credentials": {"key_id": "ak_1", "secret": self.current, "base_url": "http://api"},
+        }
+
+
+class _SignallingStore(FileCredentialStore):
+    """The buyer's file store, signalling when a command finds the run's lock held."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waited = threading.Event()
+
+    def lock(self, run_id, *, waiting):
+        def signalled() -> None:
+            waiting()
+            self.waited.set()
+
+        return super().lock(run_id, waiting=signalled)
+
+
+def test_two_commands_over_one_run_end_holding_the_later_reads_secret(buyer_home):
+    identity = _identity()
+    run_id = RunLog.start(profile_id=identity.profile_id, principal=identity.principal).run_id
+    authority = _KeyAuthority()
+    store = _SignallingStore()
+    first_read, release_first = threading.Event(), threading.Event()
+
+    def first_wait(**_kwargs):
+        final = authority.read()
+        first_read.set()
+        assert release_first.wait(5)
+        return final
+
+    commands = {
+        "first": AlkahestBuyerStage(submit_settlement=MagicMock(return_value={"status": "queued"}), wait_settlement=first_wait),
+        "second": AlkahestBuyerStage(
+            submit_settlement=MagicMock(return_value={"status": "queued"}), wait_settlement=lambda **_kw: authority.read(),
+        ),
+    }
+    outputs = {name: io.StringIO() for name in commands}
+    errors = []
+
+    def run(name: str) -> None:
+        try:
+            commands[name].resume(_resume(identity, run_id, Console(file=outputs[name], width=200), store=store))
+        except BaseException as exc:
+            errors.append((name, exc))
+
+    threads = {name: threading.Thread(target=run, args=(name,)) for name in commands}
+    try:
+        threads["first"].start()
+        assert first_read.wait(5)
+        threads["second"].start()
+        assert store.waited.wait(5)
+        assert authority.reads == 1
+    finally:
+        release_first.set()
+        for thread in threads.values():
+            thread.join(5)
+
+    assert errors == []
+    assert authority.reads == 2
+    assert store.load(store.reference(run_id))["secret"] == authority.current
+    assert outputs["second"].getvalue().count(f"Waiting for another command reading run {run_id}") == 1
+    assert "Waiting for another command" not in outputs["first"].getvalue()
+    assert "The secret saved earlier for this run no longer works" in outputs["second"].getvalue()
+
+
+def test_a_poll_through_provisioning_to_ready_stores_the_ready_reads_secret(buyer_home):
+    identity = _identity()
+    run_id = RunLog.start(profile_id=identity.profile_id, principal=identity.principal).run_id
+    authority = _KeyAuthority()
+
+    def wait(*, on_poll, **_kwargs):
+        on_poll(1, {"status": "provisioning"})
+        on_poll(2, {"status": "provisioning"})
+        return authority.read()
+
+    stage = AlkahestBuyerStage(submit_settlement=MagicMock(return_value={"status": "queued"}), wait_settlement=wait)
+    store = FileCredentialStore()
+
+    stage.resume(_resume(identity, run_id, Console(file=io.StringIO(), width=200), store=store))
+
+    assert store.load(store.reference(run_id))["secret"] == authority.current
+    events = read_run(run_id, signer=_SIGNER, profile_id=identity.profile_id)
+    assert [event["body"]["status"] for event in events if event["event"] == "settle_status"] == [
+        "provisioning", "provisioning",
+    ]
+    assert authority.current not in repr(events)

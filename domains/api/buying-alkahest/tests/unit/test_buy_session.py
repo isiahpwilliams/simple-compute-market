@@ -164,22 +164,42 @@ def test_settlement_builds_its_adapters_on_the_accepted_chain(monkeypatch):
     monkeypatch.setattr(
         alkahest_stage, "make_create_escrow_fn", lambda **kw: built.setdefault("create", kw["chain_name"]),
     )
-    monkeypatch.setattr(
-        alkahest_stage, "make_escrow_settle_hook", lambda **_kw: lambda negotiation, on_event: "settled",
-    )
+    calls = []
+
+    def hook(**kw):
+        def settle(negotiation, on_event):
+            calls.append("escrow created")
+            payload = kw["build_settlement_payload"]("neg-1", _proposal("base"))
+            calls.append(f"submitted on {payload['chain_name']}")
+            return "settled"
+
+        return settle
+
+    monkeypatch.setattr(alkahest_stage, "make_escrow_settle_hook", hook)
     session = _session((ADDRESS, KEY), chains={"anvil": CHAIN, "base": BASE})
     outcome = SimpleNamespace(accepted_escrow_proposal=_proposal("base"), settlement_plan={"x": 1})
-    run = BuyRun(config=None, quantity=1, poll_interval=0, settlement_timeout=0, interactive=False)
+    run = BuyRun(
+        config=None, quantity=1, poll_interval=0, settlement_timeout=0, interactive=False,
+        hold_reads=lambda: calls.append("lock held"),
+    )
 
     assert session.settle(SimpleNamespace(outcome=outcome), lambda *_a: None, run) == "settled"
     assert built == {"create": "base"}
+    # The run's lock is taken once the escrow exists, just before the first settlement read.
+    assert calls == ["escrow created", "lock held", "submitted on base"]
+
+
+def _never() -> None:
+    raise AssertionError("a session that refuses to settle reads nothing")
 
 
 def test_an_unavailable_session_leaves_prices_and_refuses_to_settle():
     session = _session((None, None), chains={})
     assert session.scale_explicit_prices(2, 3, [{"_selected_buyer_proposal": _proposal()}]) == (2, 3)
     outcome = SimpleNamespace(accepted_escrow_proposal={"x": 1}, settlement_plan={"x": 1})
-    run = BuyRun(config=None, quantity=1, poll_interval=0, settlement_timeout=0, interactive=False)
+    run = BuyRun(
+        config=None, quantity=1, poll_interval=0, settlement_timeout=0, interactive=False, hold_reads=_never,
+    )
     with pytest.raises(ValueError, match="Alkahest settlement resources are unavailable"):
         session.settle(SimpleNamespace(outcome=outcome), lambda *_a: None, run)
 

@@ -67,9 +67,10 @@ longer, by more people, than the secret was meant to reach.
 
 - Touched: the api family's selling library (issuance, re-delivery, settlement
   composition, migrations) and its two mechanism stages; the buying library
-  (the credential store's per-run lock and its messages); both api-family
-  storefronts' composition wiring; the API-credits storefront's recorded
-  schema baseline. The api family's contracts only if this change lands before
+  (the credential store's per-run lock and its messages), its two mechanism
+  stages, and the two buyer plugins composing them, each taking a minor
+  version bump; both api-family storefronts' composition wiring; the
+  API-credits storefront's recorded schema baseline. The api family's contracts only if this change lands before
   `report-api-family-balances-to-buyers` (design D8).
 - Wire: no shape changes; a buyer's read of a delivery may be refused `503
   key_authority_unavailable` or `502 key_authority_refused`. Database: the

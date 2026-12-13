@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -46,6 +47,10 @@ class Store:
 
     def load(self, reference: str) -> dict[str, Any] | None:
         return self.saved.get(reference.partition(":")[2])
+
+    @contextmanager
+    def lock(self, run_id: str, *, waiting):
+        yield
 
 
 def _resume(store: Store | None = None) -> SettlementResume:

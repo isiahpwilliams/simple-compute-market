@@ -28,6 +28,7 @@ from arkhai_api_buying.contributions import BuyingContributions
 from arkhai_api_buying.credentials import (
     CredentialStore,
     DeliveryRunLog,
+    SettlementReads,
     end_run,
     public_text,
     record_delivery,
@@ -73,13 +74,19 @@ class BuyRequest:
 
 @dataclass(frozen=True)
 class BuyRun:
-    """The run a selected negotiation settles in."""
+    """The run a selected negotiation settles in.
+
+    ``hold_reads`` takes the run's lock in the credential store; a stage calls
+    it before its first settlement read, and the buy releases it once it has
+    saved what the reads delivered.
+    """
 
     config: BuyConfig
     quantity: int
     poll_interval: float
     settlement_timeout: float
     interactive: bool
+    hold_reads: Callable[[], None]
 
 
 class BuySession(Protocol):
@@ -180,6 +187,13 @@ class SettlementResume:
     settlement_timeout: float
     console: Console
     credential_store: CredentialStore
+
+    def settlement_reads(self) -> SettlementReads:
+        """The run's lock, for a stage to hold from its first settlement read until ``finish`` has saved."""
+        return SettlementReads(
+            self.credential_store, self.run_id,
+            waiting=common.waiting_for_run(self.console, self.run_id),
+        )
 
     def open_log(self) -> DeliveryRunLog:
         log = DeliveryRunLog.of(open_run_log(

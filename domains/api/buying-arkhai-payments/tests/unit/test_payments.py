@@ -91,6 +91,7 @@ def test_a_seller_error_body_never_reaches_the_settlement_events_or_reason(monke
         buyer=None, buy_config=None, settlement_config=None, payer_account="p",
         dispute_interfaces=frozenset(),
         poll_interval=0, total_timeout=0, on_event=lambda event, fields: events.append((event, fields)),
+        hold_reads=lambda: None,
     )
 
     assert result.status == "failed"

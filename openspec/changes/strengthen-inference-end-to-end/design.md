@@ -1,0 +1,375 @@
+# Design — strengthen the inference end-to-end lane
+
+## Context
+
+`e2e_inference_deal`
+(`e2e-tests/tests/e2e/roles/scenarios/inference/test_inference_deal_buyer_cli.py`)
+proves a purchase buys a number of requests by inferring each charge rather than
+observing it:
+
+- **Uncharged** is proven by spending every remaining credit (stage e), or by buying
+  again and reading the delivered balance (stage f).
+- **Exhaustion** is found by counting requests until one is refused (stage g).
+- **A top-up** is found by polling a request once a second for up to twenty seconds
+  (stage h). The poll outlasts two of the gate's windows: its verify cache, three
+  seconds in the stack (`INFERENCE_GATEWAY_VERIFY_TTL_SECONDS=3`,
+  `domains/inference/compose.yml`), which the lane does not override, and its
+  exhausted-recheck window, five seconds by default
+  (`domains/api/gate/src/arkhai_api_gate/config.py`, `exhausted_recheck_seconds`),
+  inside which the gate answers `402` without asking the authority
+  (`gate.py`, `_charge`). A verify cache of zero clears both, since a fresh
+  verification of a valid key resets the exhausted flag; the API-credits lane relies on
+  exactly that (`compose.apicredits-lane.yml`, `APICREDITS_MIDDLEWARE_VERIFY_TTL_SECONDS=0`).
+- **An unbuffered stream** is proven by timing (stage i): the arrivals must spread over
+  at least half the stub's 0.3-second pause per chunk.
+- **The unlisted model's refusal** is asserted by status alone (stage e), a status the
+  model stub also answers for an unknown model, though with another body
+  (`e2e-tests/model-stub/src/inference_model_stub/app.py`), and nothing shows the
+  request never reached the model server. The `402` (stage g) and the `403` (stage f)
+  already assert their codes.
+
+Once `meter-inference-usage` lands, a charge is a token-derived amount rather than one
+credit per request, and counting requests proves nothing; only a balance read does.
+
+The maintainers' review of the inference fork (2026-11-11) asks of this lane: no
+wall-clock waits; balances asserted directly through the buyer's balance route;
+distinct error codes for refusals; a model stub that logs requests; expected charges as
+literal constants, not read back from the response's usage.
+
+### The changes this design stands on
+
+Each is designed on its own branch; this change's dependencies gate its implementation
+only.
+
+- **`report-api-family-balances-to-buyers`** (archived on its branch) adds the
+  storefront route `GET /api/v1/keys`, signed by the buyer and answering
+  `OwnerKeysResponse` (its D4, D5), the typed call `arkhai_api_buying.keys.read_storefront_keys`,
+  the buyer command `keys` (its D8), and the authority's balance on the gate's `402`
+  (its D6). Its notes leave the lanes' balance assertions to this change.
+- **`meter-inference-usage`** (planned) replaces the gateway with a meter that reserves
+  a request's upper-bound charge before the model server and settles measured usage
+  after (its D3); refuses `404 model_not_found`, `403` and `402 insufficient_credits`
+  with `balance`, `available` and `required` (its D2, D3); has the authority sign usage
+  reports carrying `debited` and serve them to `seller` by position (its D7); and has the
+  storefront keep a commercial ledger it reads into the key read as `ledger` (its D8,
+  D9). Its section 9 rewrites this scenario so its requests are charged the stub's
+  fixed usage at the option's token rates, and its task 10.4 leaves asserting the ledger
+  in the lane to this change. This change builds on that rewrite.
+- **`price-api-family-options-in-shared-envelope`** (in implementation) states usage
+  rates in each settlement option's `price.usage` and on the offer's settlement clause
+  (its D1, D6), derives a charge as one exact ceiling over decimal rates (its D7), and
+  carries quantities and balances exactly (its D3, D9).
+- **`deliver-api-family-keys-without-storing`** (in implementation) leaves the lanes
+  unchanged; the scenario still reads a delivered secret from the buyer's private store.
+- **`chart-api-family-domains`** (in implementation) moves the inference chart to
+  `chart-inference-domain`, which runs `e2e_inference_deal` under Helm on wall time.
+
+`hold-the-api-credit-lane-timers` (ready for design) modifies "Scenarios hold shared
+services for the whole module" for the API-credits lane, as D11 here does for the
+inference lane; neither gates the other.
+
+The release this change is measured against is `marketplace-v0.4.0`, which carries no
+`domains/inference`.
+
+## Decisions
+
+Every decision below was settled by the owner, answered by the orchestrating session
+under the owner's standing delegation, each as recommended and each conforming to
+`docs/development/ARCHITECTURE.md` and the maintainers' review.
+
+### D1 — Balances are read through the storefront's key route
+
+Every balance the scenario asserts is read with `read_storefront_keys` against the
+inference storefront's `GET /api/v1/keys`, signed as the lane's buyer principal and
+verified against the storefront's publisher principal, the lane settings the scenario
+already reads. The checkpoints:
+
+- before the first purchase, the key ids the read lists are recorded, so a module rerun
+  against a running stack still passes;
+- after the first purchase, the read lists exactly one key beyond those, holding the
+  quantity bought;
+- after each charged request, its literal charge less;
+- after each refusal and after the upstream failure, unchanged;
+- after the top-up, the quantity added;
+- after the lane-time advance and its request, the literal charge less.
+
+Rejected: the buyer command, `market inference keys --json`. It asks only storefronts
+the buyer's runs name, so it cannot read before the first purchase, and the balance
+change proves the command by unit tests. Rejected also: the delivered credentials'
+`balance`, the reading this change replaces.
+
+Conforms: the read goes directly through the balance route, as the maintainers ask; no
+authority moves.
+
+### D2 — The storefront's ledger is asserted in the lane
+
+With the storefront's loops held (D11), the scenario steps the storefront's usage-ledger
+loop once through its `run-cycle` and then reads the key: `ledger.charged` is the sum of
+the literal charges the scenario expects, and `ledger.remaining` equals `balance`. This
+stands on `meter-inference-usage` registering that loop with the storefront's lifecycle
+controller, so the lifecycle pause holds it and a step runs it.
+
+Consequence of `meter-inference-usage`'s task 10.4. Conforms: the storefront is the
+authority for its commercial ledger (`meter-inference-usage` D13).
+
+### D3 — Expected charges are literal constants over the stub's token table
+
+The model stub reports usage from a token table in its source, keyed by prompt, with a
+default row for any prompt it does not hold:
+
+```python
+TOKEN_TABLE = {
+    "hello": Usage(prompt_tokens=9, completion_tokens=12),
+    "count to three": Usage(prompt_tokens=11, completion_tokens=7),
+}
+DEFAULT_USAGE = Usage(prompt_tokens=16, completion_tokens=16)
+```
+
+A streamed reply reports the same counts in its usage chunk. The scenario states each
+expected charge as a literal, with its arithmetic in a comment; it neither reads the
+response's `usage` nor imports the table:
+
+```python
+# "hello": 9 prompt tokens at 250000 per million, 12 completion tokens at 1000000
+# per million, and a request rate of 2: 2.25 + 12 + 2 = 16.25, charged 17.
+HELLO_CHARGE = 17
+```
+
+The lane's offer states usage rates chosen so at least one expected charge is a
+fractional sum, which exercises the derivation's one ceiling
+(`price-api-family-options-in-shared-envelope` D7). Each request is sent as fixed bytes
+with `max_tokens` set, so the bound the meter reserves (`meter-inference-usage` D4), and
+the `402`'s `required`, are literals too. The figures above are illustrative; the
+implementation fixes the table, the rates and the constants together.
+
+Rejected: one fixed usage for every request, as `meter-inference-usage`'s task 9.2
+leaves the stub — a flat per-request charge would pass the same assertions.
+
+Conforms: expected charges are literal constants, not read back from the response.
+
+### D4 — The stub serves controls on the lane-double control contract
+
+The model stub serves controls under `/test/`, on the shared contract of
+`tools/lane-double-controls`, behind a control token as a bearer token. It serves them
+only when `MODEL_STUB_CONTROL_TOKEN` is set, which the lane's overlay alone does; the
+full local stack's stub serves none.
+
+| Route | Control |
+|---|---|
+| `GET /test/journal?after=<seq>` | the requests received after `seq`, in order, and the last sequence number |
+| `POST /test/rules` | install a when→then rule: a `refusal` answering a status and code, or a hold of a matching stream after a number of chunks |
+| `GET /test/rules` | list rules with their matched and waiting counts |
+| `DELETE /test/rules/{rule_id}` | remove a rule |
+| `POST /test/rules/{rule_id}/resume` | release the streams a hold rule holds |
+
+The journal is never reset: it only grows, as lane time only moves forward. A
+stream-hold rule is a new field of the contract's `Rule`, its `resume` the route the
+mediation double's held ruling already uses. The typed client in `lane_double_controls`
+gains the journal read and the hold, and the stub's own suite proves each control
+through that client over HTTP, as "Lane double controls are typed deterministic steps"
+asks of every double's controls.
+
+Convention: the lane doubles' one typed control contract. Rejected: reading the stub's
+container log, which reaches a service other than through its interface; a control of
+the stub's own outside the contract, a second control surface for the harness.
+
+Conforms: a model stub that logs requests, reached through an explicit test controller.
+
+### D5 — The journal records what the model server received
+
+Each journal entry carries its sequence number, the request path, the JSON body as
+received, and whether the request carried an `Authorization` header:
+
+```json
+{"entries": [{"seq": 7, "path": "/v1/chat/completions",
+              "body": {"model": "stub-instruct", "stream": true, "max_tokens": 16,
+                       "stream_options": {"include_usage": true},
+                       "messages": [{"role": "user", "content": "hello"}]},
+              "authorization": false}],
+ "last": 7}
+```
+
+A stage that asserts no request reached the model server reads `last` before its
+request and finds no entry after it.
+
+Rejected: recording every header, or the `Authorization` value, which no stage asserts
+and which would keep a credential in a record the harness reads.
+
+### D6 — Each refusal is asserted by its status, code and body
+
+Each refusal asserts its exact status, its `error` code and its body, that the journal
+gained no entry, and that the balance is unchanged:
+
+| Request | Answer |
+|---|---|
+| A model no route of the meter serves | `404`, `{"error": "model_not_found"}` |
+| A bound above the key's free allowance | `402`, `error` `insufficient_credits` with `balance`, `available` and `required` as literals and the purchase pointer |
+| A key bought under the other route's listing | `403`, `{"error": "key_out_of_scope"}` |
+
+The balance read replaces the extra top-up purchase stage f made only to prove its key
+was uncharged.
+
+Consequence of `meter-inference-usage` D2 and D3 and
+`report-api-family-balances-to-buyers` D6. Conforms: distinct error codes for
+refusals.
+
+### D7 — The lane's meter keeps no verify cache and no recheck window
+
+Configuration only the lane loads sets the meter's gates' verify cache and
+exhausted-recheck window to zero, so every request re-verifies its key and asks the
+authority, and a top-up is visible to the key's next request. Where the meter's
+configuration does not already name them, this change adds them as a `[gate]` table,
+`verify_ttl_seconds` and `exhausted_recheck_seconds`, defaulting to the gate's own
+defaults. Stage h's poll is removed.
+
+Convention: the API-credits lane's `APICREDITS_MIDDLEWARE_VERIFY_TTL_SECONDS=0`, whose
+cache behaviour the gate's conformance trace proves. Rejected: running the gate's cache
+on injected time, which makes every top-up stage move lane time past the cache's
+lifetime.
+
+Conforms: no wall-clock waits.
+
+### D8 — A streamed charge and an unbuffered relay are proven by stepping
+
+The scenario installs a stub rule holding a matching stream after its first chunk and
+requests a streamed completion. It reads the first content event, bounded, while the
+rule reports one stream waiting, then resumes the rule and reads the stream to its end.
+It asserts:
+
+- the first event arrived while the stub held the rest, so the meter relays as it
+  receives;
+- the reply's pieces join to the stub's reply, and the client's stream carries no
+  usage-only chunk, as the client asked for none;
+- the journal shows the meter forwarded `stream_options.include_usage: true`;
+- the balance falls by the stream's literal charge.
+
+The lane drops the stub's chunk pause (`MODEL_STUB_CHUNK_DELAY_SECONDS` in
+`compose.inference-lane.yml`, `stub_chunk_delay_seconds` in
+`e2e-tests/config/config-inference-lane.yml`).
+
+Rejected: the arrival-spread assertion, a duration. Conforms: no wall-clock waits.
+
+### D9 — An upstream failure costs nothing
+
+The scenario installs a stub refusal rule answering `500` on the chat route, sends a
+request, and asserts that the client receives the stub's status and code as the meter
+relays them, that the journal shows the call reached the stub, and that the balance and
+the ledger's `charged` are unchanged. A transport failure before any answer is left to
+the meter's integration tests.
+
+Conforms: the review's failed upstream requests cost nothing.
+
+### D10 — A settle re-driven is debited once
+
+The harness reads the authority's latest usage report as `seller`, with the
+storefront's lane credential, taking the request identity and usage it records, and
+re-sends that settle to the authority as the meter's `service` principal, with the
+meter's public lane development identity given as a new lane setting:
+
+- the same usage answers the recorded outcome, and the balance is unchanged;
+- other usage is refused `request_mismatch`, and the balance is unchanged.
+
+Stepping the storefront's usage-ledger loop again then leaves the ledger unchanged.
+
+Rejected: leaving re-drive to the authority's integration tests and the metered
+conformance trace alone, which drops a scenario the proposal names; a fault proxy
+between the meter and the authority, a new double for one stage.
+
+Conforms: each call goes through a typed client, and the authority alone decides a
+debit.
+
+### D11 — The inference lane holds its timers and advances only by its own steps
+
+Every module `E2E_INFERENCE_MODULE` selects holds, for the whole module, the inference
+storefront's lifecycle loops and the lifecycle loops of the lane's three registries,
+through the lane's `storefront_loops_held` and `registry_loops_held` fixtures built on
+the shared helpers. `test_scenario_lane_holds.py`'s table of lanes gains
+`E2E_INFERENCE_MODULE` with those two holds, and `test_scenario_cleanup_order.py` gains
+the inference scenario directory. "Pipeline scenarios advance only by their own steps"
+extends to the inference lane.
+
+The meter's route refresh (`meter-inference-usage` D2) is the one timer left running:
+the lane changes no route during a module, so its effect is constant across the module.
+
+`hold-the-api-credit-lane-timers` modifies the same requirement for the API-credits
+lane; whichever of the two archives second folds the other's lane into its text. The
+API-credits lane's own gap stays that change's.
+
+Convention: `hold-the-api-credit-lane-timers` D1 and D2. Conforms: every lane that
+holds uses the same mechanism.
+
+### D12 — The module holds a deal test and a metering test
+
+The module keeps `test_inference_full_deal` — discovery through teardown, including the
+refusals, the streamed charge, the top-up and the lane-time advance — and adds
+`test_inference_metering`, which takes the deal's key through `require_state` and runs
+the upstream failure, the settle re-drive and the ledger's re-read. A metering stage
+whose prerequisite the deal did not produce skips naming the missing state field.
+
+Convention: "Dependency-aware e2e stages" and the shared `DomainDealState`.
+
+### D13 — The requirements are `test-compatibility`'s
+
+The inference lane's requirements are `test-compatibility`'s: "Inference end-to-end
+deal path" gains the balance, refusal, stream, failure, re-drive and ledger scenarios;
+"Scenarios hold shared services for the whole module" and "Pipeline scenarios advance
+only by their own steps" name the inference lane; and a new requirement states the
+model stub's controls. The `inference` specification is unchanged: nothing here changes
+what the domain does.
+
+### D14 — The remaining bounded waits stay
+
+The buyer CLI's polling of its own purchase (`--poll-interval`,
+`--settlement-timeout`) and the scenario's bounded `wait_for_event` reads wait only for
+an effect of the scenario's own request, which
+`docs/guidance/repository/deal-scenarios.md` admits.
+
+### D15 — Compatibility
+
+None is owed. The scenario, the model stub and the control contract are test code no
+release carries; the meter's configuration settings of D7 belong to an executable
+`marketplace-v0.4.0` does not carry.
+
+### D16 — Implementation cadence
+
+One round, implemented in two sessions, then closeout:
+
+1. **The stub and the lane's configuration**: the token table, the journal, the
+   controls and their typed client and suite, and the lane's meter configuration (D3,
+   D4, D5, D7).
+2. **The scenario and the lane's rules**: the scenario's rewrite, the holds and their
+   source checks, and the documentation (D1, D2, D6, D8–D12).
+
+## Notes for planning
+
+- **Before implementation.** Neither dependency is on this branch's base:
+  `report-api-family-balances-to-buyers` is archived on its own branch and
+  `meter-inference-usage` is planned. Before implementation starts, the orchestrating
+  session brings those branches into this one, or the landing branch once they have
+  merged there, and the deltas under `specs/` are rebased onto the specifications as
+  they leave them — the meter's rewrite of the lane names the meter where this branch's
+  text names the gateway.
+- **Test levels**, provisional. The stub's table, journal and controls at application
+  integration level, through the typed client over HTTP in the stub's suite; the hold
+  check by `e2e-tests/tests/unit/test_scenario_lane_holds.py` and
+  `test_scenario_cleanup_order.py`; everything else end to end in the inference lane.
+- **Validation on macOS.** The inference lane runs in Compose and in the pipeline; the
+  owner has said that anything that cannot run on macOS may be waived. The lane's own
+  run is the evidence for D1, D2 and D6–D12, and a section that relies on a
+  Linux-only probe says so.
+- **Documentation**, provisional: `test-compatibility`'s specification and companion
+  (the controls paragraph naming the stub); `docs/development/TESTING.md`, the inference
+  lane's bullet and its doubles; `docs/guidance/repository/deterministic-tests.md`, the
+  lanes the hold rule covers; `tools/lane-double-controls/README.md`, the stub's routes;
+  `docs/development/ROADMAP.md`, the goal's gap row at closeout.
+- **`chart-inference-domain`.** Under Helm, stages needing lane time are blocked skips
+  already; the stub's control token and the holds need that release's settings, which
+  its design carries.
+
+## Open Questions
+
+None.
+
+## Design promotion record
+
+Filled at closeout.

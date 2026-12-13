@@ -1,61 +1,128 @@
 ## Why
 
 The inference deal scenario proves a purchase buys a number of requests, but
-it waits on wall-clock windows (a one-second poll outlasting the gate's verify
-cache after a top-up), asserts only the status of a refusal, which the gateway
-and the model stub share for an unknown model, and reads a balance only from
-delivered credentials: a charge is inferred by counting requests until one is
-refused.
+it waits on wall-clock windows — a one-second poll outlasting the gate's verify
+cache and exhausted-recheck window after a top-up, and a stream proven
+unbuffered by the spread of its arrivals — asserts only the status of an
+unlisted model's refusal, a status the model stub also answers, and reads a
+balance only from delivered credentials: a charge is inferred by counting
+requests until one is refused. Once inference is metered, a charge is a
+token-derived amount, and only a balance read proves it.
 
 ## What Changes
 
-- **No wall-clock waits.** The lane runs the gate with no verify cache; the
-  model stub gains a request journal, a stepped release of stream chunks, and
-  programmed faults, so a scenario synchronizes on what happened rather than
-  on time.
-- **Balances asserted directly**, through the buyer balance route, before and
-  after the first purchase, after a request, and after a top-up. Expected
-  charges are literal constants from the stub's token table, not read back
-  from the response's usage.
-- **Precise refusals.** An unlisted model, an exhausted balance and an
-  out-of-scope key each have their own code and body, and the stub's journal
-  shows no upstream call for any of them.
+- **No wall-clock waits.** The lane's meter keeps no verify cache and no
+  recheck window; the model stub gains a request journal, a held stream the
+  scenario releases, and programmed faults, so a scenario synchronizes on what
+  happened rather than on time.
+- **Balances asserted directly**, through the storefront's key route, before
+  and after the first purchase, after each request, refusal and failure, after
+  a top-up and after a lane-time advance; the storefront's ledger is asserted
+  once its loop is stepped. Expected charges are literal constants over the
+  stub's token table, not read back from the response's usage.
+- **Precise refusals.** An unlisted model, a bound above the free allowance and
+  an out-of-scope key each have their own status, code and body, and the stub's
+  journal shows no upstream call for any of them.
 - **New scenarios:** a streamed charge, an upstream failure that costs
-  nothing, settlement re-drive and idempotency, and metered charges against
+  nothing, a settle re-driven and debited once, and metered charges against
   expected token counts.
-- **Lane parity**: whatever `test-compatibility` requires of every lane that
-  the inference lane still lacks; it already composes the payments and
-  mediation doubles.
+- **Lane parity**: the inference lane holds its storefront's and registries'
+  loops for the whole module and advances only by its own steps, enforced by
+  the source checks every holding lane meets.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `inference`: the end-to-end scenarios that prove its charging.
-- `test-compatibility`: the inference lane meets the lane requirements.
+- `test-compatibility`: the inference end-to-end deal path's scenarios, the
+  hold and stepping rules extended to the inference lane, and the model stub's
+  controls.
 
 ## Non-Goals
 
-- Multi-seller discovery, concurrency, revocation mid-stream, key rotation,
-  and a lane against a protected real model server: `qualify-inference-market`'s.
+- Multi-seller discovery, concurrency, cancellation and disconnect charging,
+  revocation mid-stream, key rotation, and a lane against a protected real
+  model server: `qualify-inference-market`'s.
+- A transport failure between the meter and the model server, proven by the
+  meter's integration tests.
+- The API-credits lane's holds: `hold-the-api-credit-lane-timers`'.
 
 ## Dependencies and Related Changes
 
 - **Depends on** `report-api-family-balances-to-buyers` (the route every
-  balance assertion reads) and `meter-inference-usage` (the charges asserted).
+  balance assertion reads) and `meter-inference-usage` (the charges asserted,
+  the ledger, and its rewrite of this scenario), each gating implementation.
+- `price-api-family-options-in-shared-envelope` gives the offer's usage rates
+  and the charge's derivation the constants follow.
+- `hold-the-api-credit-lane-timers` modifies the same hold requirement for the
+  API-credits lane; whichever archives second folds in the other's lane.
+- `chart-inference-domain` runs this scenario under Helm, where the stub's
+  control token and the holds need its release's settings.
 
 ## Impact
 
-- Touched: the inference scenarios, the model stub, the inference lane's
-  Compose stack and configuration.
-- Wire: none. Database: none.
+- Touched: the inference scenarios, the model stub and its suite, the
+  lane-double control contract and client, the lane hold checks, the inference
+  lane's Compose overlay and configuration, and possibly the meter's
+  configuration (two gate settings).
+- Wire: no market wire changes; the lane-double control contract gains the
+  stub's journal and stream hold. Database: none.
 
 ## Permanent documentation impact
 
-- [x] Existing subsystem specification — `inference`, `test-compatibility`.
+- [x] Existing subsystem specification — `test-compatibility` and its
+      companion.
 - [x] `docs/development/TESTING.md` — the inference lane and its doubles.
+- [x] `docs/guidance/repository/deterministic-tests.md` — the lanes the hold
+      rule covers.
+- [x] `tools/lane-double-controls/README.md` — the stub's controls.
+- [x] `docs/development/ROADMAP.md` — the inference goal's gap row.
+
+### Knowledge to promote
+
+- D1: balances read through the storefront's key route —
+  `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal
+  path"; `docs/development/TESTING.md`, the inference lane.
+- D2: the ledger asserted after a stepped cycle —
+  `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal
+  path".
+- D3: literal charges over the stub's token table —
+  `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal
+  path"; `docs/development/TESTING.md`, the inference lane's doubles.
+- D4: the stub's controls on the lane-double contract —
+  `openspec/specs/test-compatibility/spec.md`, "The model stub answers from
+  programmed controls"; `openspec/specs/test-compatibility/architecture.md`,
+  the lane-double controls paragraph; `tools/lane-double-controls/README.md`.
+- D5: what the journal records — `openspec/specs/test-compatibility/spec.md`,
+  "The model stub answers from programmed controls".
+- D6: refusals by status, code and body —
+  `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal
+  path".
+- D7: the lane's meter keeps no verify cache —
+  `docs/development/TESTING.md`, the inference lane.
+- D8: the stream proven by stepping — `openspec/specs/test-compatibility/spec.md`,
+  "Inference end-to-end deal path".
+- D9: an upstream failure costs nothing —
+  `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal
+  path".
+- D10: a settle re-driven is debited once —
+  `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal
+  path".
+- D11: the inference lane's holds — `openspec/specs/test-compatibility/spec.md`,
+  "Scenarios hold shared services for the whole module" and "Pipeline
+  scenarios advance only by their own steps";
+  `docs/guidance/repository/deterministic-tests.md`, "Pause the loop, then
+  advance it explicitly".
+- D12: no permanent destination — the module's shape is the code's, under
+  "Dependency-aware e2e stages".
+- D13: no permanent destination — where requirements sit is the
+  specifications' own placement.
+- D14: no permanent destination — `docs/guidance/repository/deal-scenarios.md`
+  already admits these waits.
+- D15: no permanent destination — nothing released changes.
+- D16: no permanent destination — the implementation cadence.
 
 ## Status
 
-Design phase. Starter proposal taken from the SCM maintainers' design review
+Design settled. Starter proposal taken from the SCM maintainers' design review
 of the inference fork (2026-11-11).

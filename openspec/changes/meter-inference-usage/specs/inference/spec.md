@@ -1,41 +1,386 @@
+## MODIFIED Requirements
+
+### Requirement: Usage record and deterministic charge derivation
+
+A usage record MUST carry the model and key the request ran under, a request
+identity, prompt, completion, and cached-prompt token counts, a count of image
+units, and an outcome of `completed`, `cancelled`, `failed`, or `unmeasured`.
+Its prompt token count MUST exclude the cached prompt tokens it counts
+separately. The charge for a record MUST be derived only from that record and
+the price the grant pins: the ceiling of the sum of each token count
+multiplied by its per-million rate, plus the image units multiplied by the
+per-unit image rate, plus the flat request charge, for `completed` and
+`cancelled` outcomes; and zero for `failed` and `unmeasured`. A cached-prompt
+or image rate the price does not name MUST be read as zero. Two independent
+implementations given the same record and price MUST derive the same integer
+charge.
+
+#### Scenario: Cached prompt tokens are priced at their own rate
+
+- **WHEN** a completed record carries 1,000,000 prompt tokens and 1,000,000
+  cached prompt tokens against a price of 500 credits per million prompt tokens
+  and a request charge of zero
+- **THEN** its charge is 500 credits where the price names no cached rate, and
+  600 where it names 100 credits per million cached prompt tokens
+
+#### Scenario: Streamed response is cancelled midway
+
+- **WHEN** a client stops a streamed request after 400 completion tokens were
+  produced against a price of 200 credits per million completion tokens with a
+  request floor of 1
+- **THEN** the record's outcome is `cancelled` and its charge is 2 credits: the
+  ceiling of 0.08, which is one, plus the request charge of one
+
+#### Scenario: Upstream fails to answer
+
+- **WHEN** the model server returns an error and no usable response
+- **THEN** the record's outcome is `failed` and its charge is zero regardless of
+  any token count it carries
+
+#### Scenario: The model server reports no usage
+
+- **WHEN** a record's outcome is `unmeasured`
+- **THEN** its charge is zero, including the request charge
+
+### Requirement: Inference roles are composed from independent distributions
+
+The inference domain MUST be served by four roles, each an independently
+installable distribution: a storefront that publishes model-card listings,
+negotiates, verifies settlement, requests issuance, and keeps the commercial
+ledger of reported usage; an authority that holds keys, grants and their
+allowances, the quota ledger, and the signed usage reports; a metering service
+that admits requests to the provider's model servers and measures what they
+consume; and a buyer plugin that discovers, negotiates, and settles. The
+storefront and buyer plugin MUST register through the market-domain entry
+points under the identity `inference`. No inference distribution may import an
+API-credits distribution.
+
+#### Scenario: Roles are installed
+
+- **WHEN** the inference storefront and buyer distributions are installed from
+  built wheels
+- **THEN** each registers the `inference.v1` contract once under its entry-point
+  group and loads without any API-credits distribution present
+
+#### Scenario: A sibling domain is imported
+
+- **WHEN** an inference module imports an API-credits module, including under
+  `TYPE_CHECKING`
+- **THEN** the boundary test fails naming the import
+
 ## ADDED Requirements
 
-### Requirement: Admission authority is synchronous and singular
+### Requirement: Each inference party, the meter included, sets its time through its own control
 
-The inference authority that holds keys, grants, pinned rate cards, and
-balances MUST be the only component consulted on whether a request may proceed.
-An external rating, metering, or billing system MAY receive usage records as a
-downstream feed and MUST NOT be consulted on the admission path or hold a
-balance the authority treats as authoritative.
+The inference service MUST install its process time source from `time.source`,
+`"wall"` by default or `"injected"`. It MUST serve
+`GET /api/v1/system/status`, a signed route admitting only the `admin` role,
+carrying the time section, in either mode. Under injected time alone it MUST
+serve `POST /api/v1/system/time`, a signed route admitting only the `admin`
+role, taking `{"now": <Unix seconds>}`, answering
+`{"source": "injected", "now": <Unix seconds>}`, refusing an earlier instant
+with `409 time_moves_forward` and an invalid body with `422 invalid_time`. It
+MUST serve both through the family authority's system route service, under the
+family authority's route contracts, and MUST admit the meter's `service` role
+to neither.
 
-#### Scenario: Downstream rating system is unavailable
+The inference storefront MUST take its time source, its time-setting route and
+its status's time section as `market-composition`'s "Storefront time is
+configured and set through one kit route service" requires of every storefront.
 
-- **WHEN** a configured downstream usage consumer cannot be reached
-- **THEN** admission decisions continue from the authority's own balance and the
-  undelivered records are retained for later delivery rather than blocking
-  requests
+The metering service MUST install its process time source from
+`INFERENCE_METER_TIME_SOURCE`, `"wall"` by default or `"injected"`, refusing
+to start on any other value, naming the setting and the value, and its gate
+MUST read that source for every timestamp it signs and every response it
+verifies. Under injected time alone the meter MUST serve `POST /test/time`,
+taking `{"now": <Unix seconds>}` and answering
+`{"source": "injected", "now": <Unix seconds>}`, and `GET /test/status`,
+reporting its source and now, each behind the control bearer token
+`INFERENCE_METER_CONTROL_TOKEN` names, ahead of its gate and whether or not
+it has read its routes. A call without that token MUST be refused
+`401 authentication_required` and change nothing. A meter configured for
+injected time with no control token MUST refuse to start, naming the token's
+setting. On wall time the meter MUST serve neither path.
 
-### Requirement: Each usage record is debited once
+#### Scenario: The administrator sets and reads the inference service's time
 
-A grant's grant identity and a request identity together name one usage record,
-and the authority MUST debit each such pair at most once, whatever number of
-times its evidence is presented.
+- **WHEN** the administrator sets an injected inference service at 1794822300
+  to 1794823200, then to 1794822300
+- **THEN** the first set answers source `injected` and now 1794823200 and the
+  status reports the same, and the second is refused `409 time_moves_forward`
 
-#### Scenario: Evidence for one request is presented twice
+#### Scenario: The meter's role reaches the service's time routes
 
-- **WHEN** valid usage evidence for one request on a grant is presented a second
-  time
-- **THEN** the grant's balance is debited once
+- **WHEN** a request signed in the `service` role reaches
+  `POST /api/v1/system/time` or `GET /api/v1/system/status`
+- **THEN** each is refused `403` and the service's time is unchanged
 
-### Requirement: Consumption is priced by the grant's recorded card
+#### Scenario: A wall-time inference service
 
-Consumption against a credit grant MUST be priced by the rate card the grant
-recorded at issuance. A republished listing with a different rate card MUST
-affect only grants issued after republication.
+- **WHEN** the inference service runs with `time.source` unset
+- **THEN** its status reports source `wall` and `POST /api/v1/system/time`
+  answers `404`
 
-#### Scenario: Seller reprices after a sale
+#### Scenario: The administrator sets the inference storefront's time
 
-- **WHEN** a seller republishes a model's listing with higher rates after a buyer
-  has purchased a balance under the previous card
-- **THEN** the buyer's existing grant consumes at the previous card and only new
-  purchases consume at the new one
+- **WHEN** the administrator sets an injected inference storefront at
+  1794822300 to 1794823200 through the canonical storefront client
+- **THEN** it answers source `injected` and now 1794823200, its status reports
+  the same, and a set back to 1794822300 is refused `409`
+
+#### Scenario: A wall-time inference storefront
+
+- **WHEN** the inference storefront runs on wall time
+- **THEN** its status reports source `wall` and its time-setting route answers
+  `404`
+
+#### Scenario: The meter's time is set before it has read its routes
+
+- **WHEN** an injected meter whose authority has not answered its route read,
+  and whose health reports it unready, is set one hour forward through its
+  control, with its control token
+- **THEN** the control answers source `injected` and the new instant, and the
+  status reports the same
+
+#### Scenario: A control call carries another token
+
+- **WHEN** `POST /test/time` reaches an injected meter with a bearer token
+  other than its control token
+- **THEN** it is refused `401 authentication_required` and the meter's time
+  is unchanged
+
+#### Scenario: An injected meter has no control token
+
+- **WHEN** a meter is composed on injected time with no control token
+- **THEN** it refuses to start, naming `INFERENCE_METER_CONTROL_TOKEN`
+
+#### Scenario: A wall-time meter serves no control
+
+- **WHEN** a meter on wall time receives `POST /test/time`
+- **THEN** it answers `404` as for any path it does not serve, and nothing is
+  forwarded to a model server
+
+### Requirement: The metering service admits a request against its grant before the model server
+
+The metering service MUST be a plain HTTP service that a deployment's own
+ingress forwards buyers' requests to, terminating no TLS and routing by no
+host, and MUST expose chat completions and completions in the OpenAI version-1
+style. For each request it MUST read the request's `model` and refuse one that
+no route it serves names before anything is charged; verify the bearer
+credential against the scope of that route; call the verification hook; and
+reserve the request's pre-flight bound at the authority before the model
+server receives anything. It MUST answer `401` for a missing or unknown
+credential, `403` for a revoked or out-of-scope one, and `402` with a pointer
+to where credits can be bought for a key whose free allowance does not cover
+the bound, the refusal stating the key's balance and the amount required. Only
+a reserved request is forwarded, and every reserved request MUST be settled
+with what its response consumed.
+
+#### Scenario: A request names an unlisted model
+
+- **WHEN** a request with a valid, funded key names a model no route the meter
+  serves names
+- **THEN** the meter answers `404 model_not_found`, the model server receives
+  nothing, and the key's balance is unchanged
+
+#### Scenario: A key bought for another model is presented
+
+- **WHEN** a buyer presents a funded key issued for model B's route and
+  requests model A, which the meter also serves
+- **THEN** the meter answers `403`, model A's server receives nothing, and the
+  key's balance is unchanged
+
+#### Scenario: The bound exceeds the free allowance
+
+- **WHEN** a key whose free allowance is 2 credits sends a request whose
+  pre-flight bound prices at 3
+- **THEN** the meter answers `402 insufficient_credits` with the balance, the
+  amount required and the purchase pointer, and the model server receives
+  nothing
+
+#### Scenario: A metered request is charged what it consumed
+
+- **WHEN** an admitted request's response reports 1,203 prompt and 311
+  completion tokens against a price of 500 and 1,500 credits per million and a
+  request charge of one
+- **THEN** the key's balance falls by exactly 3 credits, the ceiling of
+  1.068, which is two, plus one, and its hold is released
+
+### Requirement: One meter serves the routes its configuration names
+
+A meter's configuration MUST name each route it serves by its `route_id`, with
+that route's upstream address and an optional upstream credential reference.
+The meter MUST read the routes from its authority and serve a request whose
+`model` is the `served_model_name` of an enabled route it is configured for,
+sending that route's service and resource as the key scope on every authority
+call. A configuration naming two routes with one served model name MUST be
+refused at startup. A route withdrawn at the authority MUST stop being served
+once the meter has read its routes again.
+
+#### Scenario: One meter serves two models
+
+- **WHEN** a meter is configured for two enabled routes serving two models
+  from two model servers
+- **THEN** a request naming each model reaches that model's server alone, and
+  each is charged against its own key's scope
+
+#### Scenario: A configured route is withdrawn
+
+- **WHEN** the operator registers a route the meter serves as not enabled and
+  the meter reads its routes
+- **THEN** a request naming that route's model is answered `404` uncharged
+
+### Requirement: The pre-flight bound is computed without a tokenizer
+
+The bound a meter reserves for a request MUST be computed from the request
+body and the route's served facts alone: prompt tokens as the body's UTF-8
+byte length capped at the route's `context_length`; completion tokens as the
+request's `n` times the least of its `max_completion_tokens` or `max_tokens`
+where given, the route's `max_completion_tokens` where registered, and its
+`context_length`; no cached prompt tokens and no image units. The authority
+MUST price the bound's prompt tokens at the higher of the prompt and
+cached-prompt rates.
+
+#### Scenario: A request states its completion limit
+
+- **WHEN** a 1,840-byte request asks for at most 512 completion tokens with
+  `n` of one on a route of context length 8,192
+- **THEN** the bound is 1,840 prompt tokens and 512 completion tokens
+
+#### Scenario: A request states no completion limit
+
+- **WHEN** a 1,840-byte request states no completion limit on a route of
+  context length 8,192 that registers no completion limit
+- **THEN** the bound is 1,840 prompt tokens and 8,192 completion tokens
+
+### Requirement: The meter measures what each response consumed
+
+The meter MUST set `stream_options.include_usage` on every streamed request it
+forwards, and MUST remove the final usage-only chunk from the stream it relays
+when the client did not ask for usage. It MUST settle a request from the usage
+the model server reported: `completed` for a response read to its end;
+`cancelled` when the client disconnected, after reading the upstream to its
+end; `failed` for a non-2xx answer or a transport failure before any answer;
+and `unmeasured` for a 2xx answer that reported no usage.
+
+#### Scenario: A streamed completion is relayed as asked
+
+- **WHEN** a client requests a streamed completion without asking for usage
+- **THEN** the model server receives `include_usage`, the client's stream ends
+  without a usage-only chunk, and the request is settled from the reported
+  usage
+
+#### Scenario: A client disconnects mid-stream
+
+- **WHEN** a client disconnects after receiving part of a streamed completion
+- **THEN** the meter reads the upstream to its end and settles `cancelled`
+  with the usage the model server reported
+
+#### Scenario: The model server fails
+
+- **WHEN** the model server answers a forwarded request with a `5xx`
+- **THEN** the request is settled `failed` and the key's balance is unchanged
+
+#### Scenario: The model server reports no usage
+
+- **WHEN** the model server answers `200` with no usage block
+- **THEN** the request is settled `unmeasured`, the key's balance is unchanged,
+  and its hold is released
+
+### Requirement: The buyer's credential stops at the meter
+
+The meter MUST NOT forward the buyer's bearer credential to a model server. A
+credential a model server requires MUST be the meter's own for that route,
+supplied from a mounted secret.
+
+#### Scenario: A request is forwarded
+
+- **WHEN** an admitted request is forwarded
+- **THEN** the model server receives no `Authorization` value supplied by the
+  buyer
+
+### Requirement: Streaming responses are relayed unbuffered
+
+The meter MUST relay a streamed response to the buyer as it arrives and MUST
+NOT hold it until the model server finishes.
+
+#### Scenario: A completion is streamed
+
+- **WHEN** a buyer requests a streamed completion
+- **THEN** the first event reaches the buyer before the model server has sent
+  the last
+
+### Requirement: The meter and buyer carry verification seams for a later proof
+
+The meter MUST call a verification hook after the key is verified and before
+its bound is reserved, and the buyer plugin MUST call one before it proposes
+settlement; the meter's receives the key's accepted terms and digest as
+verification returned them, the plugin's the envelope of the listing being
+bought, and either may refuse. In this version both hooks admit everything,
+and the meter image MUST be built from digest-pinned inputs so a later proof
+format can measure it.
+
+#### Scenario: No proof format is configured
+
+- **WHEN** a request is admitted and forwarded, or a purchase proceeds to
+  settlement, with no verification configured
+- **THEN** behaviour is as without the hooks, and the hooks' presence is
+  observable only in the meter's and plugin's extension points
+
+### Requirement: A listing publishes no image rate the meter cannot count
+
+The storefront MUST refuse to publish an inference option whose price states a
+non-zero image rate, naming it, since the meter counts no image units.
+
+#### Scenario: An image rate is configured
+
+- **WHEN** a seller configures an option with a non-zero image rate
+- **THEN** publication is refused naming the image rate and nothing is
+  published
+
+## REMOVED Requirements
+
+### Requirement: Only request-priced rate cards are publishable without metered consumption
+
+**Reason**: Consumption is metered: a listing publishes with token rates, and
+the meter charges each request what it consumed.
+
+**Migration**: A seller states token rates in the option's price; the image
+rate stays zero ("A listing publishes no image rate the meter cannot count").
+
+### Requirement: The gateway admits only paid requests for listed models
+
+**Reason**: The gateway is removed; the metering service admits requests
+against the grant before the model server.
+
+**Migration**: "The metering service admits a request against its grant
+before the model server" and "One meter serves the routes its configuration
+names".
+
+### Requirement: The gateway and buyer carry verification seams for a later proof
+
+**Reason**: The gateway is removed.
+
+**Migration**: "The meter and buyer carry verification seams for a later
+proof".
+
+### Requirement: The buyer's credential stops at the gateway
+
+**Reason**: The gateway is removed.
+
+**Migration**: "The buyer's credential stops at the meter".
+
+### Requirement: Streaming responses are forwarded unbuffered
+
+**Reason**: The gateway is removed.
+
+**Migration**: "Streaming responses are relayed unbuffered".
+
+### Requirement: Each inference party's time is configured and set through its own control
+
+**Reason**: The gateway is removed; the requirement is restated for the
+metering service.
+
+**Migration**: "Each inference party, the meter included, sets its time
+through its own control", with `INFERENCE_METER_TIME_SOURCE` and
+`INFERENCE_METER_CONTROL_TOKEN` in place of the gateway's settings.

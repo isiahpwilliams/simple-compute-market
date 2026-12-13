@@ -101,7 +101,9 @@ per-credit rate other than one. The inference storefront MUST publish no accepte
 escrow: an option compiled from a settlement clause is published without the
 escrow wire, or the demand, its mechanism compiles beside it. An offer MUST state
 its usage rates on each settlement clause, so each option's rates are its own
-clause's, and the option's identity covers them.
+clause's, and the option's identity covers them. The storefront MUST refuse to
+publish a listing two of whose Alkahest options name one chain and escrow
+contract, which one escrow proposal cannot tell apart, naming both options.
 
 #### Scenario: Buyer purchases a balance
 
@@ -128,6 +130,13 @@ clause's, and the option's identity covers them.
 - **WHEN** an inference settlement option carries no amount rate, or two
 - **THEN** the listing codec rejects the listing before publication, so no
   published option is one a buyer cannot select
+
+#### Scenario: Two Alkahest options share an escrow contract
+
+- **WHEN** an offer states two Alkahest settlement clauses whose options name one
+  chain and one escrow contract, in different tokens
+- **THEN** publication is refused naming both options, and a listing whose
+  options name one token on two chains publishes
 
 #### Scenario: Listing offers an accepted escrow
 

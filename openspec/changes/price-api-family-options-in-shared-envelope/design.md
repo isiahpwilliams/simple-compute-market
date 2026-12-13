@@ -174,12 +174,133 @@ option (`alkahest_option_builder`), and the family selling library's
 reads `escrow_mechanism=None` as "this storefront publishes no accepted escrows",
 for escrows an offer supplies; with `None` it also drops the escrow wires a clause
 compiles and their demands, and the inference storefront's container passes
-`None`. Each option keeps its demand under its own `settlement.accepted_escrow`,
-and the seller's selection matches options alone, so nothing is lost. API credits
-and the VMs' storefronts, which name a mechanism, publish as today. Rejected:
-the Alkahest builder dropping escrow wires for every clause-compiled option (it
-changes the released API-credits listings, which read them); the codec admitting
-the compiled escrow (a price-less escrow stays beside the option). (03 F1)
+`None`. Each option keeps its escrow and demand under its own
+`settlement.accepted_escrow`. API credits and the VMs' storefronts, which name a
+mechanism, publish as today. Rejected: the Alkahest builder dropping escrow wires
+for every clause-compiled option (it changes the released API-credits listings,
+which read them); the codec admitting the compiled escrow (a price-less escrow
+stays beside the option). (03 F1)
+
+**Buying an options-only listing through an Alkahest escrow.** Alkahest accepts a
+purchase only on its escrow path. Its registration has no accepted-obligation
+builder, so a buyer's `settlement_selection` of an Alkahest option is refused
+`settlement_selection_requires_plan`
+(`domains/api/selling/src/arkhai_api_selling/negotiation.py`). That path reads the
+listing's `accepted_escrows` and top-level `demands`, and an options-only listing
+has neither. The API family's own Alkahest packages therefore read such a listing
+through a view, and nothing else about it changes:
+
+- **The view.** `arkhai-api-selling-alkahest` and `arkhai-api-buying-alkahest` each
+  build the view from a listing record that carries `alkahest.v1` options and whose
+  `accepted_escrows` is absent or empty, as a list or as its stored text. The view
+  is a copy of the record with two fields replaced:
+  - `accepted_escrows`: those options' `settlement.accepted_escrow` entries, in
+    option order;
+  - `demands`: those entries' `demand`s, deduplicated, in order.
+
+  A listing with accepted escrows is its own view, the same object. API credits
+  always publishes accepted escrows, because its compiled escrows equal its
+  options' (`kit/alkahest/src/market_alkahest/settlement_config.py`,
+  `alkahest_option_builder`). The VMs and bare metal never use these packages. So
+  each of them takes today's path byte for byte.
+
+  The view is never stored, hashed or published. The record is what the seller
+  stores, hashes into the Agreement's `listing_hash`, and records as the accepted
+  listing.
+
+  Each package holds its own one-function copy of the view. Both are tested over
+  one options-only listing fixture and must produce the same view.
+
+  `kit/alkahest`'s `require_accepted_escrow`, `authorized_release_condition`,
+  `escrow_proposal_from_accepted_entry` and
+  `normalize_proposal_against_accepted_escrows` are shared with the VMs and bare
+  metal and stay unchanged. They are given the view wherever they were given the
+  listing.
+- **The seller.** The family selling library's `EscrowAcceptance` protocol gains
+  `negotiation_listing(record)`, the listing its policies negotiate against.
+  `AlkahestEscrowAcceptance` answers it with the view; an escrow acceptance that
+  does not define it negotiates against the record. The library resolves an
+  opening and a continuation with that view as the negotiation runtime's `listing`
+  and the stored record as its `listing_record`. Every reader of the policy-facing
+  listing therefore reads the view:
+  - the round-zero guard's normalization (`escrow_proposal_step`);
+  - the seller's reference amount and `proposal_uses_scalar_amount`, through
+    `kit/policy`'s `selected_settlement_artifact`;
+  - `escrow_shape_guard`, which every family seller chain runs;
+  - `accept_exact_listing`, where an operator configures it.
+
+  For an options-only listing, each of these behaves as it would for a listing
+  whose accepted escrows are its options' escrows. A proposal on an option's chain
+  and escrow contract, with that entry's literal fields, passes, and the reference
+  amount scales that entry's rate. Any other proposal is refused as today:
+  `escrow_not_in_accepted_set`, `escrow_field_mismatch`, or
+  `exact_listing:escrow_not_in_accepted_set`. `kit/policy` is unchanged.
+
+  `AlkahestEscrowAcceptance.offer` and `accept` build the view of
+  `acceptance.listing_record` and pass it to the kit's authorization and plan
+  materialization, so the plan's release condition is the option's demand.
+
+  This hook is the one change outside the two Alkahest packages. The guards above
+  run in the selling library's default chain against the runtime's `listing`, so
+  without the hook no Alkahest-package change can reach them.
+- **The Agreement.** This applies on the view's path only. `accepted_escrow_artifacts`
+  records as the Agreement's settlement the listing option whose accepted escrow
+  the authorized proposal is. "Is" means the same chain, escrow contract and
+  literal fields, and a demand equal to the authorized condition, compared as the
+  kit compares them. This replaces the `{asset, rates: []}` option it synthesizes
+  from the proposal, and the selection names that option's `option_id`. The
+  delivery's `settlement_option` (D14) therefore carries the option's price and
+  usage rates.
+
+  A proposal that matches no option never reaches acceptance: `escrow_shape_guard`
+  and the kit's authorization refuse it. One that matches more than one option is
+  refused `escrow_option_ambiguous` before anything is recorded. With accepted
+  escrows, the synthesized option is recorded as today.
+- **Options one proposal cannot tell apart.** `kit/policy` matches an escrow
+  proposal to the first accepted entry on its chain and escrow contract. A second
+  option on the same pair is therefore refused `escrow_field_mismatch`, whatever
+  its token.
+
+  `arkhai-api-selling-alkahest` names such pairs of options. The inference
+  storefront's request-priced guard refuses to publish a listing that has one,
+  naming both options. One token on two chains publishes, and so do tokens on
+  different escrow contracts. A listing's accepted escrows already have this
+  limit; this rule only states it.
+- **The buyer.** `arkhai-api-buying-alkahest` applies the view wherever it reads
+  the listing:
+  - the buy session's `propose`, which picks a chain and an entry from
+    `accepted_escrows`;
+  - the stage's `proposal`, which authorizes the option's entry against the
+    listing's demands through `escrow_proposal_from_accepted_entry`;
+  - `listing_rows`;
+  - `listing_record`, which records the listing's release conditions for a resumed
+    run through `release_conditions_record`.
+
+  Today `listing_record` keeps only the listing's top-level demands, which an
+  options-only listing lacks. Through the view, a resumed run derives its escrow
+  from the option's demand and holds it to the seller's plan.
+  `prepare_selection` already builds its entries from the options.
+
+  The inference buyer's `VerifyingAlkahestStage` and its session delegate to these
+  after their attestation check. The API-credits buyer CLI composes the stage
+  unchanged. Both read a listing with accepted escrows as before.
+
+Rejected:
+- Publishing the compiled escrows beside the options, and recording the option
+  whose escrow the proposal matches. An escrow carries no price, so the listing
+  would state a price-less term beside each option, which this decision refuses.
+- An accepted-obligation builder for Alkahest, so that a buyer's selection is
+  accepted. It reaches `kit/alkahest`, the buyer's selection path, and the escrow
+  verification shared with the VMs: the largest change, for the same result.
+- The view inside `kit/alkahest`'s functions. They are shared with the VMs and
+  bare metal, whose listings would gain a path they never take.
+- Storing the view as the listing. It changes `listing_hash` and the published
+  listing.
+
+This section was added on the return from the round-1 implementation (workflow
+log seq 15). The owner, relayed by the orchestrating session under the owner's
+standing delegation (seq 16), confirmed that return and directed this remedy:
+gated, and kept in the domain's Alkahest packages.
 
 An offer states its usage rates on each settlement clause, in base units of that
 clause's asset. `kit/settlement-runtime`'s `SettlementPublicationClause` gains an
@@ -344,7 +465,14 @@ its request charge with that option's request rate. The family's projection
 receives the option: `Delivery` carries the settlement option the accepted
 Agreement selected, which the settlement stage fills from the Agreement its
 evidence names, and `IssuanceProjection` takes it beside the listing resource; API
-credits' projection ignores it. The inference gateway no longer reads a charge or
+credits' projection ignores it. For an Alkahest purchase of an options-only
+listing, that option is the listing's own option, the one whose escrow the
+accepted proposal is (D6, "Buying an options-only listing through an Alkahest
+escrow"). Its `option_id`, price and usage rates are therefore those the buyer
+selected from the published listing, and the projection pins that price. For a
+listing with accepted escrows, the Agreement's option stays the one the escrow
+path synthesizes, as today, and API credits' Agreement is byte-identical to its
+form before this change. The inference gateway no longer reads a charge or
 terms from one option: each inference key is charged the request charge its grant
 pins, which every inference issuance pins, so the offering's default charge is
 zero, as the gateway service's unlisted path already sets it, and its
@@ -389,7 +517,9 @@ Two rounds, each one session, each reviewed before the next:
 1. **The envelope** (D1, D2, D5–D7, D12–D14): core's `usage` list and option
    identity, the publication clause's `usage` and both mechanisms' builders, the
    selling library's dropping of compiled escrows, the projection's selected
-   option and the gateway's offering, the inference codec, offer
+   option and the gateway's offering, the API family's Alkahest packages'
+   view of an options-only listing and the Agreement's matched option, with
+   the selling library's `negotiation_listing` hook, the inference codec, offer
    configuration and retired escrow path, the charge derivation and flat-charge
    guard, the pinned terms, the filter specification's version 3, the buyer
    plugin's bounds, and the documents. All of it is unreleased form.
@@ -413,6 +543,21 @@ Two rounds, each one session, each reviewed before the next:
   `dimensions` before the authority's mirror dimension is renamed.
 - A compatibility test proves the released API-credits buyer, middleware and
   storefront read the authority's and storefront's new responses (D8).
+- D6's view of an options-only listing is proven in both Alkahest packages over
+  one fixture listing, and an inference listing is bought through its option's
+  escrow end to end, at application integration through the inference
+  storefront's negotiation suite and in `e2e_inference_deal`.
+- A test pins an API-credits Alkahest acceptance to fixtures recorded from the
+  landing branch's code before this change: the Agreement's bytes
+  (`agreement.model_dump_json(exclude_none=True)`, `listing_hash` included) and
+  the buyer's release-conditions record. This proves that a listing with accepted
+  escrows takes today's path.
+- The return amends the round-1 sections that met it: the selling library (the
+  `negotiation_listing` hook beside the escrow drop and the delivery's option),
+  the inference storefront (the guard's refusal of options one proposal cannot
+  tell apart, and the deal proposing the option's escrow), and the end-to-end
+  deal. The Alkahest packages' view and the Agreement's matched option are their
+  own slice, between the selling library and the inference storefront.
 - An option compiled from a clause carrying `usage` hashes it in both builders;
   a test proves the Alkahest builder's hand-built identity and core's
   `derive_settlement_option_id` agree on it.

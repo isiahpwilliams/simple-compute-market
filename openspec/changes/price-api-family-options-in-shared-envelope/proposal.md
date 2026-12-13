@@ -46,7 +46,9 @@ through a JSON number; and the buyer scales prices through a float.
   option's price; the charge derivation, pinned terms, flat-charge guard and
   discovery read them.
 - `api-family`: quantities, balances and charges are exact beyond 2^53 on the
-  wire, in digests, at rest and in the gate ports.
+  wire, in digests, at rest and in the gate ports; an Alkahest escrow buys an
+  option of a listing that publishes no accepted escrow, and the Agreement
+  records that option.
 - `negotiation-protocol`: an option's price may carry usage rates, covered by its
   identity, which are not negotiated rates.
 - `deal-lifecycle`: a settlement option's price may carry a `usage` list.
@@ -78,7 +80,10 @@ through a JSON number; and the buyer scales prices through a float.
 - Touched: core's settlement price model and option identity; the settlement
   publication clause (`kit/settlement-runtime`); the Alkahest kit's
   option-identity payload and the Arkhai-payments kit's option price; the family
-  selling library's escrow publication and issuance projection; the inference domain's listing models, codec,
+  selling library's escrow publication, issuance projection and the listing its
+  negotiation policies read; the API family's Alkahest selling and buying
+  packages, which read an options-only listing through a view of its options'
+  escrows and record the matched option; the inference domain's listing models, codec,
   charge derivation, materialization, filter specification, storefront offers,
   gateway and buyer plugin; the api family's purchase shape, contracts, issuance
   digest and evidence, authority and its migrations, gate ports and buying
@@ -129,7 +134,10 @@ through a JSON number; and the buyer scales prices through a float.
 - D6: inference prices only through settlement options, publishing no compiled
   escrow, its usage rates stated per clause —
   `openspec/specs/inference/spec.md`, `openspec/specs/settlement-configuration/spec.md`;
-  the offer's clause usage in the `inference` companion.
+  the offer's clause usage in the `inference` companion; an Alkahest escrow
+  buying an options-only listing through a view of its options' escrows —
+  `openspec/specs/api-family/spec.md`, and the view, its gate and the rejected
+  alternatives in the `api-family` companion's "Mechanism stages".
 - D7: one exact ceiling over the whole charge; the flat-charge guard reads the
   option — `openspec/specs/inference/spec.md`.
 - D8: every family writer uses D9's rule, and every reader accepts both forms

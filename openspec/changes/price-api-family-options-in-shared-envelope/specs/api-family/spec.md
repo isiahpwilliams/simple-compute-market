@@ -187,3 +187,67 @@ refusing a value they cannot carry rather than rounding it.
 - **WHEN** a buyer purchases 100,000,000,000,000,000,000 credits at one base unit
   per credit
 - **THEN** the reference payment it states is exactly that many base units
+
+### Requirement: An Alkahest escrow buys an option of a listing that publishes no accepted escrow
+
+When a listing carries `alkahest.v1` settlement options and no accepted escrow,
+the API family's Alkahest seller and buyer MUST read it as a listing whose
+accepted escrows are its options' `settlement.accepted_escrow` entries and whose
+release conditions are those entries' demands, wherever their escrow path reads a
+listing's accepted escrows or release conditions: the seller's negotiation
+policies, reference amount, escrow authorization and settlement plan, and the
+buyer's proposal, displayed escrows and the release conditions a resumed run
+records. A listing that carries accepted escrows MUST be read as it is. The
+listing the seller stores, hashes into the Agreement's `listing_hash`, and records
+as the accepted listing MUST be the published record, never this reading of it.
+On that path the accepted Agreement's settlement MUST be the listing option whose
+accepted escrow the authorized proposal is, by chain, escrow contract, literal
+fields and release condition, and its selection MUST name that option's
+`option_id`; a proposal matching more than one option MUST be refused before
+anything is recorded. For a listing with accepted escrows, the Agreement's
+settlement MUST be the option the escrow path synthesizes from the accepted
+proposal, and the Agreement and the buyer's recorded release conditions MUST
+match the recorded pins of an API-credits acceptance byte for byte.
+
+#### Scenario: An inference option is bought through its escrow
+
+- **WHEN** a buyer proposes the accepted escrow of one option of a listing that
+  publishes options only, under that option's release condition
+- **THEN** the seller's guards accept it, the reference amount scales that
+  option's rate, the settlement plan releases under that option's demand, and
+  the Agreement's settlement is that listing option, with its `option_id`,
+  price and usage rates, which the delivery carries
+
+#### Scenario: A proposal names an escrow no option offers
+
+- **WHEN** a buyer proposes an escrow on a chain or escrow contract none of an
+  options-only listing's options names
+- **THEN** the seller refuses it `escrow_not_in_accepted_set` and records nothing
+
+#### Scenario: A proposal matches two options
+
+- **WHEN** an escrow proposal matches the accepted escrows of two options of an
+  options-only listing
+- **THEN** the acceptance is refused `escrow_option_ambiguous` before anything is
+  recorded
+
+#### Scenario: A buyer resumes an options-only purchase
+
+- **WHEN** a buyer's run accepted from an options-only listing is resumed to fund
+  its escrow
+- **THEN** it derives the escrow from the release condition the option
+  advertised, which the run recorded, and the escrow equals the seller's plan
+
+#### Scenario: The stored listing is the published record
+
+- **WHEN** an options-only listing's purchase is accepted
+- **THEN** the Agreement's `listing_hash` is the digest of the stored, published
+  listing record, which carries no accepted escrow
+
+#### Scenario: An API-credits purchase is accepted through its escrow
+
+- **WHEN** an API-credits listing, which publishes accepted escrows, is bought
+  through Alkahest
+- **THEN** the Agreement's bytes and the buyer's recorded release conditions match
+  the recorded pins byte for byte, its settlement being the option the escrow
+  path synthesizes from the proposal

@@ -47,10 +47,13 @@ class IssuanceSubject:
 
 @dataclass(frozen=True)
 class DeliveryContext:
-    """The settlement a delivery issues from: the agreed mechanism and its stage's reference."""
+    """The settlement a delivery issues from: the agreed mechanism, its stage's
+    reference, and the settlement option the accepted Agreement selected, absent
+    where the stored evidence records none."""
 
     mechanism: str
     settlement_ref: str | None
+    settlement_option: SettlementOption | None = None
 
 
 class IssuanceProjection(Protocol):

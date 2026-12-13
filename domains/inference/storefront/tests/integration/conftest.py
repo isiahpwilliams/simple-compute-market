@@ -42,7 +42,7 @@ from inference_storefront import container, server
 from inference_storefront.domain_runtime import get_market_domain_contract
 from inference_storefront.migrate import CHAIN
 from inference_storefront.utils import config as storefront_config
-from tests.cards import rate_card, route_view
+from tests.cards import ASSET, CHAIN_ID, DECIMALS, clause, route_view
 
 SEED = b"\x22" * 32
 SELLER_SIGNER = Ed25519Signer(SEED)
@@ -56,7 +56,7 @@ SITE = "tokens"
 ESCROW = {
     "chain_name": "anvil",
     "escrow_address": "0x" + "11" * 20,
-    "literal_fields": {"token": "0x" + "01" * 20},
+    "literal_fields": {"token": ASSET},
     "rates": [{"field": "amount", "per": "credit", "value": "1"}],
 }
 ANVIL = ChainConfig(name="anvil", rpc_url="http://anvil.test", chain_id=31337)
@@ -183,15 +183,28 @@ class QuotaSite:
         ]
 
 
-def offer(served_model_name: str = "stub-instruct", *, request_credits: int = 3, **terms: Any) -> dict[str, Any]:
-    """One ``[[offers]]`` table: what the storefront sells ``served_model_name`` for."""
+def offer(served_model_name: str = "stub-instruct", *, request: str = "3", **terms: Any) -> dict[str, Any]:
+    """One ``[[offers]]`` table: what the storefront sells ``served_model_name`` for, in one clause."""
     return {
         "served_model_name": served_model_name,
         "display_name": f"{served_model_name} (development)",
-        "rate_card": rate_card(request_credits),
-        "accepted_escrows": [dict(ESCROW)],
+        "settlement_clauses": [clause(request)],
         **terms,
     }
+
+
+def token_cache(path: Path) -> str:
+    """A cache home whose token cache states ``ASSET``'s decimals on the development chain.
+
+    An Alkahest clause compiles its rate through the token's decimals, which
+    the mechanism reads from this cache before it would ask the chain.
+    """
+    tokens = path / "arkhai" / "tokens"
+    tokens.mkdir(parents=True, exist_ok=True)
+    (tokens / f"{CHAIN_ID}.json").write_text(json.dumps({
+        ASSET: {"symbol": "TKN", "contract_address": ASSET, "decimals": DECIMALS, "chain_id": CHAIN_ID},
+    }))
+    return str(path)
 
 
 def set_offers(*offers: dict[str, Any]) -> None:
@@ -270,6 +283,7 @@ def storefront(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path
     monkeypatch.setenv(
         "ARKHAI_IDENTITY_CREDENTIAL", base64.urlsafe_b64encode(SEED).rstrip(b"=").decode()
     )
+    monkeypatch.setenv("XDG_CACHE_HOME", token_cache(tmp_path / "cache"))
     # The process's database client is created by the first startup; each test
     # starts from none and leaves none behind.
     monkeypatch.setattr(container, "_sqlite_client", None)

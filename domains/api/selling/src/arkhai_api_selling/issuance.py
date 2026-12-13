@@ -441,7 +441,9 @@ async def fulfill(
                 contributions.public_result_extension(
                     listing_resource,
                     issuance.model_copy(update={"secret": None}),
-                    DeliveryContext(evidence.mechanism, evidence.settlement_ref),
+                    DeliveryContext(
+                        evidence.mechanism, evidence.settlement_ref, accepted.settlement_option
+                    ),
                 ),
                 public={"key_id", "base_url", "balance", "connection_details"},
                 secret=issuance.secret,

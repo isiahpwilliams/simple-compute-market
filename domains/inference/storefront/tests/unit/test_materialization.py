@@ -7,13 +7,16 @@ from arkhai_api.issuance import IssuanceResult
 from arkhai_api_selling.contributions import DeliveryContext
 from arkhai_inference.listings import InferenceModelCard
 from arkhai_inference.schema import InferenceMaterialization
+from market_core.schemas import SettlementOption
 from market_identity import Ed25519Signer
 from pydantic import ValidationError
 
 from inference_storefront.materialization import public_result_extension
-from tests.cards import bound_card
+from tests.cards import bound_card, option
 
 ESCROW_UID = "0x" + "ab" * 32
+SELECTED = SettlementOption.model_validate(option("3"))
+DELIVERY = DeliveryContext("alkahest.v1", ESCROW_UID, SELECTED)
 
 
 def _result(**fields) -> IssuanceResult:
@@ -39,14 +42,12 @@ def _result(**fields) -> IssuanceResult:
 def test_the_extension_carries_the_contracts_materialization_of_the_accepted_card() -> None:
     card = bound_card()
 
-    extension = public_result_extension(
-        card, _result(), DeliveryContext("alkahest.v1", ESCROW_UID)
-    )
+    extension = public_result_extension(card, _result(), DELIVERY)
 
     assert set(extension) == {"materialization"}
     materialization = InferenceMaterialization.model_validate(extension["materialization"])
     assert materialization.listing_resource == InferenceModelCard.model_validate(card)
-    assert materialization.rate_card == materialization.listing_resource.rate_card
+    assert materialization.settlement_option == SELECTED
     assert (materialization.quantity, materialization.key_mode, materialization.key_id) == (
         40,
         "new",
@@ -56,22 +57,27 @@ def test_the_extension_carries_the_contracts_materialization_of_the_accepted_car
     assert (materialization.mechanism, materialization.escrow_uid) == ("alkahest.v1", ESCROW_UID)
 
 
-def test_a_rate_card_other_than_the_listings_is_refused() -> None:
-    extension = public_result_extension(
-        bound_card(), _result(), DeliveryContext("alkahest.v1", ESCROW_UID)
-    )
+def test_a_price_other_than_the_selected_options_is_refused() -> None:
+    extension = public_result_extension(bound_card(), _result(), DELIVERY)
     tampered = dict(extension["materialization"])
-    tampered["rate_card"] = {**tampered["rate_card"], "request_credits": "1"}
+    selected = dict(tampered["settlement_option"])
+    selected["price"] = {**selected["price"], "usage": option("1")["price"]["usage"]}
+    tampered["settlement_option"] = selected
 
-    with pytest.raises(ValidationError, match="rate_card must equal"):
+    with pytest.raises(ValidationError, match="settlement option ID"):
         InferenceMaterialization.model_validate(tampered)
+
+
+def test_a_delivery_recording_no_selected_option_is_refused() -> None:
+    with pytest.raises(ValidationError, match="settlement_option"):
+        public_result_extension(bound_card(), _result(), DeliveryContext("alkahest.v1", ESCROW_UID))
 
 
 def test_an_existing_key_top_up_names_the_key() -> None:
     extension = public_result_extension(
         bound_card(),
         _result(key_mode="existing", key_id="ik_existing"),
-        DeliveryContext("alkahest.v1", ESCROW_UID),
+        DELIVERY,
     )
 
     assert extension["materialization"]["key_mode"] == "existing"

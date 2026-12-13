@@ -70,6 +70,18 @@ def non_request_priced_rate(price: SettlementPrice) -> str | None:
     return None
 
 
+def request_charge(price: SettlementPrice) -> int:
+    """The whole base units ``price`` charges per request, refused unless request-priced.
+
+    This is the amount a grant pins and the gate consumes per admitted request,
+    so a price :func:`non_request_priced_rate` names a rate of is refused here.
+    """
+    per = non_request_priced_rate(price)
+    if per is not None:
+        raise ValueError(f"the price is not request-priced: its {per} usage rate")
+    return int(usage_rates(price)[REQUEST_RATE])
+
+
 def checked_credit_total(unit_rate: Any, quantity: Any) -> int:
     """Multiply exact integer base units and reject fractions or overflow."""
     if isinstance(unit_rate, bool) or isinstance(quantity, bool):

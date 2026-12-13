@@ -503,6 +503,80 @@ configurations `storefront.inference.toml` and `storefront.inference.lane.toml`.
       application integration) and `domains/api/tests/unit/test_issuance_pins.py`.
       End-to-end: `e2e_inference_deal` (section 7 updates its assertions).
 
+Notes (section 6): work in progress, no task checked; the section stops on a design
+defect and proposes a return to design.
+
+The defect: D6 holds that with `escrow_mechanism=None` "each option keeps its
+demand under its own `settlement.accepted_escrow`, and the seller's selection
+matches options alone, so nothing is lost". For Alkahest it does not. The seller
+accepts an Alkahest purchase only through its escrow path: Alkahest's
+registration has no `accepted_obligation_builder`, so
+`SellingComposition.accepted_obligation_dispatch` maps `alkahest.v1` to `None`, and
+a buyer's `settlement_selection` is refused `settlement_selection_requires_plan`
+(`domains/api/selling/src/arkhai_api_selling/negotiation.py`,
+`_accepted_selection_artifacts`), as the API-credits storefront's
+`test_an_exact_alkahest_selection_is_refused_with_nothing_recorded` already shows.
+The escrow path matches the buyer's proposal against the listing's
+`accepted_escrows` and its `demands` alone, which the switch drops, so every
+proposal is refused `escrow_not_in_accepted_set`. The buyer's Alkahest stage
+proposes the selected option's `settlement.accepted_escrow` as an escrow proposal
+(`domains/api/buying-alkahest/src/arkhai_api_buying_alkahest/stage.py`,
+`prepare_selection` and `proposal`), and `escrow_proposal_from_accepted_entry`
+also authorizes its condition against the listing's `demands`
+(`kit/alkahest/src/market_alkahest/proposals.py`). Evidence: with the storefront
+publishing as 6.1 builds it, an opening proposing the published option's own
+`accepted_escrow` is refused `escrow_not_in_accepted_set`; one sending its
+selection is refused `settlement_selection_requires_plan`; and the storefront
+suite fails 19, every negotiation in it refused `escrow_not_in_accepted_set`.
+
+D14 meets a second gap on the same path: an accepted Alkahest escrow records as
+the Agreement's settlement an option the seller synthesizes from the proposal,
+with price `{asset, rates: []}`
+(`domains/api/selling-alkahest/src/arkhai_api_selling_alkahest/negotiation.py`,
+`accepted_escrow_artifacts`), not the listing's advertised option, so
+`Delivery.settlement_option` (section 3) never carries the selected option's
+usage rates, and the projection 6.3 builds would refuse it as not
+request-priced.
+
+The design decides how an Alkahest purchase of an inference listing selects an
+option and how the seller learns which. Options, for the design session: (a) the
+Alkahest escrow acceptance also admits a proposal matching the `accepted_escrow`
+of one of the listing's options, authorizes its condition from that option's
+`demand`, and records that advertised option as the Agreement's settlement, with
+the buyer's release-condition check reading the option's demand likewise; (b)
+inference keeps publishing the compiled escrows beside its options (the
+alternative D6 rejects, since an escrow carries no price) and the acceptance
+records the option whose `accepted_escrow` the accepted proposal matches; (c)
+Alkahest gains an accepted-obligation builder so a buyer's selection is accepted
+on the selection path, as the contact exchange's is, and the buyer's Alkahest
+stage sends a selection. (a) keeps D6 and adds the matched option to the escrow
+path API credits uses as well; (b) re-opens D6; (c) is the largest, reaching the
+buying and selling Alkahest packages and the kit. Each reaches sections 3 and 7.
+
+What is done, uncommitted until this commit and unverified as a whole: 6.1's
+container (`escrow_mechanism` left unset, `listing_resource=route_model_card` with
+no escrow settings, the family `publication_guards` removed), both configurations
+stating one `alkahest.v1` clause with `usage`, `model_card.py`; 6.2's guard
+(`rate_card_guard.py` moved to `option_guard.py`, `RequestPricedTerms` wrapping
+`OfferSettlementTerms`, since a family publication guard sees only the card, so
+a refusal is recorded `payload_unbuildable` naming the rate); 6.3's projection
+(the selected option's price and the card's attestation, the request charge from
+`arkhai_inference.listings.request_charge`, added to the domain, and nothing
+pinned without an option) and `materialization.py`; and, outside the plan,
+`DeliveryContext.settlement_option` in `arkhai-api-selling`, which the family's
+fulfillment fills from the accepted delivery so the public result's extension
+can carry the option. The storefront takes 0.3.0 and is relocked. Unit: the
+storefront's unit suite passes 51 (`test_contributions.py`, `test_model_card.py`,
+`test_option_guard.py`, `test_issuance_projection.py`, `test_materialization.py`);
+`test_publish_reconcile.py` passes 10, the clause-compiled listing publishing its
+option with usage and no accepted escrow. Not done: `test_option_guard_refusal.py`
+is rewritten but not run; `test_materialization_delivery.py` still reads the
+retired rate card and fails to collect; `deal_parties.py` proposes the option's
+`accepted_escrow`, which the defect refuses; the inference issuance pin is not
+regenerated; the api-selling suite is not run against `DeliveryContext`'s new
+field. The offers' `rate = "0.000000000000000001"` assumes the lane token's 18
+decimals, unconfirmed by a lane run.
+
 ## 7. The inference gateway and the end-to-end deal
 
 Delivers the gateway's per-key charge and the lane's deal under the new price (D14,

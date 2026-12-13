@@ -11,6 +11,7 @@ from arkhai_inference.listings.pricing import (
     REQUEST_RATE,
     USAGE_RATES,
     non_request_priced_rate,
+    request_charge,
     usage_rates,
 )
 from arkhai_inference.listings.models import (
@@ -43,5 +44,6 @@ __all__ = [
     "derive_model_id",
     "model_id_from_artifact_ref",
     "non_request_priced_rate",
+    "request_charge",
     "usage_rates",
 ]

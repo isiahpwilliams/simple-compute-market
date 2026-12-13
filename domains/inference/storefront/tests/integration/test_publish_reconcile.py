@@ -20,7 +20,7 @@ from storefront_client import StorefrontClientError
 from inference_storefront import container
 from inference_storefront.domain_runtime import get_market_domain_contract
 from inference_storefront.migrate import CHAIN
-from tests.cards import bound_card, route_view
+from tests.cards import bound_card, clause, route_view
 from tests.integration.conftest import (
     SELLER_SIGNER,
     SITE,
@@ -68,7 +68,7 @@ async def test_two_routes_and_two_offers_publish_two_listings_each_serving_its_r
     )
     quota_site.route("svc-quota", instruct)
     quota_site.route("svc-coder", coder, units=7)
-    set_offers(offer("stub-instruct", request_credits=3), offer("stub-coder", request_credits=5))
+    set_offers(offer("stub-instruct", request="3"), offer("stub-coder", request="5"))
     async with running(monkeypatch) as clients:
         await derive(clients.admin)
         listings = {
@@ -80,13 +80,42 @@ async def test_two_routes_and_two_offers_publish_two_listings_each_serving_its_r
     assert _served(second) == _routed(coder)
     assert (first["resource_id"], second["resource_id"]) == ("svc-quota", "svc-coder")
     assert {first["capacity_site_id"], second["capacity_site_id"]} == {SITE}
-    assert (first["rate_card"]["request_credits"], second["rate_card"]["request_credits"]) == ("3", "5")
+    assert "rate_card" not in first and "rate_card" not in second
+    request_rates = [
+        {rate["per"]: rate["value"] for rate in _options(listings[name])[0]["price"]["usage"]}["request"]
+        for name in ("stub-instruct", "stub-coder")
+    ]
+    assert request_rates == ["3", "5"]
     assert first["display_name"] == "stub-instruct (development)"
     for card in (first, second):
         assert "endpoint" not in card and "base_url" not in card
     assert sorted(published.listing_id for published in registries.published) == sorted(
         listing.listing_id for listing in listings.values()
     )
+
+
+def _options(listing) -> list[dict]:
+    """The settlement options of a listing as the storefront's listing read returns them."""
+    return list(listing.extra["settlement_options"])
+
+
+async def test_a_clause_compiled_listing_publishes_its_option_and_no_escrow(
+    storefront, quota_site, registries, monkeypatch
+):
+    async with running(monkeypatch) as clients:
+        await derive(clients.admin)
+        listing = await open_listing(clients.public)
+
+    (option,) = _options(listing)
+    assert option["price"]["rates"] == [{"field": "amount", "per": "credit", "value": "1"}]
+    assert option["price"]["usage"] == clause("3")["usage"]
+    # The option keeps its escrow and demand under its own settlement parameters.
+    assert option["settlement"]["schema"] == "alkahest.v1"
+    assert not listing.extra.get("accepted_escrows")
+    assert not listing.extra.get("demands")
+    (published,) = registries.published
+    assert not published.accepted_escrows
+    assert [dict(item) for item in published.settlement_options] == [option]
 
 
 async def test_the_registry_publication_carries_the_derived_card(

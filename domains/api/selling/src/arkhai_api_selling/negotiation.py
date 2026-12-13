@@ -562,7 +562,19 @@ class RoundSettings:
 
 
 class EscrowAcceptance(Protocol):
-    """The escrow path of an acceptance; each method raises ``OfferUnfulfillableError`` before anything is recorded."""
+    """The escrow path of an acceptance; ``offer`` and ``accept`` raise ``OfferUnfulfillableError`` before anything is recorded.
+
+    ``negotiation_listing`` is optional: an escrow acceptance that does not
+    define it negotiates against the stored record itself.
+    """
+
+    def negotiation_listing(self, record: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The listing the seller's policies negotiate against for the stored ``record``.
+
+        Every policy, guard and the reference amount read it; the record stays
+        what is stored, hashed into the Agreement's ``listing_hash``, and
+        recorded as the accepted listing.
+        """
 
     def offer(self, acceptance: Acceptance) -> dict[str, Any]:
         """The escrow proposal a round that does not accept offers back at its amount."""
@@ -1150,6 +1162,10 @@ def build_negotiation_runtime(
         return stages[mechanism].agreement_artifacts(agreement, None)
 
     artifacts_builder = settlement_artifacts_builder or agreement_artifacts
+    escrow_listing = getattr(escrow, "negotiation_listing", None)
+
+    def negotiation_listing(record: Mapping[str, Any]) -> Mapping[str, Any]:
+        return record if escrow_listing is None else escrow_listing(record)
 
     def default_round_hook(repository: Any, listing_id: str) -> SellerRoundHook:
         policy = domain.storefront
@@ -1175,7 +1191,7 @@ def build_negotiation_runtime(
             )
         return ResolvedNegotiation(
             listing_id=listing_id,
-            listing=record,
+            listing=negotiation_listing(record),
             listing_record=record,
             hooks=hooks,
         )
@@ -1202,7 +1218,7 @@ def build_negotiation_runtime(
         )
         return ResolvedNegotiation(
             listing_id=listing_id,
-            listing=record,
+            listing=negotiation_listing(record),
             listing_record=record,
             hooks=hooks,
             binding=binding,

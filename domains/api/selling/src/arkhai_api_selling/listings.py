@@ -128,8 +128,12 @@ class OfferSettlementTerms:
     A storefront naming no ``escrow_mechanism`` publishes no accepted escrow:
     it refuses escrows an offer supplies, and drops the escrow wires a clause
     compiles beside its option, with their demands. Each option keeps its own
-    escrow and demand under ``settlement.accepted_escrow``, and the seller's
-    selection matches options alone, so a buyer loses no choice.
+    escrow and demand under ``settlement.accepted_escrow``. A mechanism that
+    accepts a purchase only on the escrow path reads the options' escrows
+    through its escrow acceptance's ``negotiation_listing``, the listing the
+    seller's policies negotiate against, while the stored record is unchanged;
+    an escrow acceptance that does not answer it leaves every escrow proposal
+    against such a listing refused as naming no accepted escrow.
     """
 
     def __init__(

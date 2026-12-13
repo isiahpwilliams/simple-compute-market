@@ -258,7 +258,7 @@ storefront's projection in
       projection must accept the second argument. End-to-end as planned; none ran
       here.
 
-- [ ] 3.4 (Added on the return from round 1, against the reviewed design, 09.)
+- [x] 3.4 (Added on the return from round 1, against the reviewed design, 09.)
       The selling library's `EscrowAcceptance` protocol gains
       `negotiation_listing(record)`, the listing its policies negotiate against.
       `resolve_opening` and `resolve_continuation` give the negotiation runtime
@@ -272,18 +272,49 @@ storefront's projection in
         while the Agreement's `listing_hash` is the record's digest;
       - an acceptance without the method negotiates against the record itself,
         the same object.
-- [ ] 3.5 Rewrite `OfferSettlementTerms`' docstring
+
+      Done: `EscrowAcceptance.negotiation_listing(record)`, documented as
+      optional; `build_negotiation_runtime` reads it once with `getattr` and
+      resolves an opening and a continuation with its answer as `listing` and
+      the stored record as `listing_record`. Unit (`test_negotiation_opening.py`),
+      through the runtime with an `AsyncMock` store and the library's default
+      seller chain, the escrow acceptance answering a view that lists an escrow
+      the record carries only under its option, with a listing resource of its
+      own: at an opening (`start`), the round hook receives the view, the
+      round-zero normalizer receives the view's escrows, the shape guard passes
+      the proposal for that escrow, the opening's reference amount is 6 (the
+      view's rate of 2 × 3 credits), the escrow's `accept` is handed the record,
+      the Agreement's `listing_hash` is the record's digest, and the accepted
+      listing saved is the record's resource, not the view's; at a buyer's
+      acceptance of a resumed thread (`continue_negotiation`), the library's
+      `reference_amount` hook reads the view (the acceptance message's
+      `our_price` is 6), `accept` is handed the view as `listing` and the record
+      as `listing_record`, and `listing_hash` is the record's digest. An
+      acceptance without the method has the round hook receive the record object
+      itself. Against the round's base the two view cases fail, the opening
+      refused `escrow_not_in_accepted_set`.
+- [x] 3.5 Rewrite `OfferSettlementTerms`' docstring
       (`domains/api/selling/src/arkhai_api_selling/listings.py`). It still ends
       "the seller's selection matches options alone, so a buyer loses no choice",
       which round 1 proved false. The rewrite describes the drop under
       `escrow_mechanism=None` and that the escrow path reads the options' escrows
       through the escrow acceptance's `negotiation_listing` (D6, 09 F4).
-- [ ] 3.6 Verification point: `domains/api/selling` (unit and library
+      Done: the docstring describes the drop, and that a mechanism accepting a
+      purchase only on the escrow path reads the options' escrows through its
+      escrow acceptance's `negotiation_listing`, the listing the seller's
+      policies negotiate against, the stored record unchanged; without it every
+      escrow proposal against such a listing is refused.
+- [x] 3.6 Verification point: `domains/api/selling` (unit and library
       integration) and the `test-api*` targets of `domains/Makefile`.
       `arkhai-api-selling` already took this change's bump (0.9.0). End-to-end:
       `e2e_credits_deal` and `e2e_credits_payment_deal`, whose escrow acceptance
       negotiates against the record as before; `e2e_inference_deal` once
       sections 3a, 6 and 7 compose the view.
+      Done: `domains/api/selling` 384 passed (unit and library integration);
+      `make -C domains test-api`, every `test-api*` package's suite and the
+      gate ports' tests, passed after `make -C domains/api/selling build`
+      rebuilt the library's wheel its dependents install. End-to-end scenarios
+      as planned; none ran here.
 
 Notes (section 3): reading evidence without `settlement_option` is for evidence a
 store recorded before the field existed; from this section every delivery is
@@ -294,6 +325,15 @@ field is optional); left for the round's review and triage. The selling library'
 dropping of compiled escrows under `escrow_mechanism=None` is family-library
 behaviour that closeout's promotion (15.9) names no destination for in
 `openspec/specs/api-family/architecture.md` ("Escrow handling"); left for closeout.
+
+From the return: the family's packages install `arkhai-api-selling` from the shared
+wheel directory, so a selling edit needs `make -C domains/api/selling build` before
+their suites see it. `EscrowAcceptance` declares `negotiation_listing` for its
+contract but the library reads it with `getattr`, so an escrow acceptance without it
+(API credits' until section 3a) still composes; nothing type-checks `domains/`. The
+pre-commit's functional hook stops at `test-bare-metal-iac` on this macOS host and
+its skills check fails on the `engineering-guidance-intake` link, both as section 1
+records; every other check passed.
 
 ## 3a. The API family's Alkahest packages buy an options-only listing through a view
 

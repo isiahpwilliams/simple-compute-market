@@ -4,11 +4,16 @@ A seller stage verifies the settlement and records it as evidence bound to the
 accepted Agreement; issuance reads that evidence and never compares mechanism
 IDs. What a deal issues is the listing recorded at acceptance, projected through
 the domain's issuance projection.
+
+The storefront stores no bearer secret. Issuance drops the one the authority
+returns where it receives it, and an owner's read of a delivered key obtains it
+again from the authority, by repeating the delivery's issuance
+(:func:`redeliver`): while the key is unused, the authority rotates its secret
+and returns the new one, and once it has been used it returns none.
 """
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -17,6 +22,7 @@ from dataclasses import dataclass, field
 from dataclasses import fields as dataclass_fields
 from typing import Any
 
+import httpx
 from arkhai_api.issuance import (
     ADDRESSED_RESULT_VERSION,
     IssuanceRequest,
@@ -25,15 +31,15 @@ from arkhai_api.issuance import (
     issuance_request,
 )
 from arkhai_api.purchase import provision_terms_model
-from arkhai_api_client import AuthorityClient, AuthorityError
+from arkhai_api_client import AuthorityAuthenticationError, AuthorityClient, AuthorityError
 from arkhai_api_contracts.refusals import ROUTE_NOT_REGISTERED
+from arkhai_api_contracts.storefront_routes import KEY_AUTHORITY_REFUSED, KEY_AUTHORITY_UNAVAILABLE
 from market_core import SettlementEvidence
 from market_core.schemas import Agreement
 from market_identity import Identity
 from pydantic import BaseModel, ConfigDict, Field
 
 from arkhai_api_selling.contributions import DeliveryContext, IssuanceSubject, SellingContributions
-from arkhai_api_selling.evidence_store import PrivateResultRepository
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +59,12 @@ class MissingQuotaResource(UnfitIssuanceSubject):
 # the authority resolved from the route.
 ACCEPTED_RESULT_VERSIONS = (ADDRESSED_RESULT_VERSION,)
 _SUBJECT_FIELDS = frozenset(item.name for item in dataclass_fields(IssuanceSubject))
+
+
+def _unanswered(status_code: int) -> bool:
+    """Whether an authority's answer of ``status_code`` decided nothing: no
+    answer at all, or one a later attempt may answer."""
+    return status_code == 0 or status_code in {408, 425, 429} or status_code >= 500
 
 
 class SettlementRefusal(RuntimeError):
@@ -373,17 +385,13 @@ async def fulfill(
             # The resource awaits its route: the purchase's hold stands and the
             # issuance is asked again each time the purchase is re-driven.
             return _retryable(f"Issuance awaits its route: {error}")
-        retryable = (
-            error.status_code == 0
-            or error.status_code in {408, 425, 429}
-            or error.status_code >= 500
-        )
-        if retry_uncertain and retryable:
+        if retry_uncertain and _unanswered(error.status_code):
             return _retryable(f"Issuance remains retryable: {error}")
         return await _fail(error.reason, f"Issuance refused: {error}")
-    except ValueError as error:
-        # A protocol violation: retrying would only repeat it.
-        return _grant_unknown(f"Issuance produced an invalid result: {error}")
+    except ValueError:
+        # A protocol violation: retrying would only repeat it. The parser's
+        # message may quote the answer, its secret included, so it is not kept.
+        return _grant_unknown("Issuance produced an invalid result that does not parse")
     except Exception as error:
         if retry_uncertain:
             return _retryable(f"Issuance remains retryable: {error}")
@@ -436,6 +444,9 @@ async def fulfill(
         contributions, subject=subject, base_url=base_url, key_id=issued_key_id, quantity=quantity
     )
     fulfillment_uid = issuance.fulfillment_id
+    # The secret is dropped here, where it is received: a buyer's read obtains
+    # it from the authority, so no record or outcome downstream carries it.
+    issuance = issuance.model_copy(update={"secret": None})
     stage_event(
         "provision",
         "fulfilled",
@@ -453,8 +464,6 @@ async def fulfill(
         "base_url": base_url,
         "balance": issuance.balance,
     }
-    if issuance.secret:
-        credentials["secret"] = issuance.secret
     result: dict[str, Any] = {
         "status": "fulfilled",
         "message": "API-token obligation fulfilled",
@@ -549,40 +558,21 @@ async def persist_delivery(
     *,
     public_ref: str,
 ) -> dict[str, Any]:
-    """Record a delivery's progress: the secret privately, everything else publicly.
+    """Record a delivery's progress: its public result, which never holds the secret.
 
-    The public result is checked before anything is written, so a refused
-    extension leaves no private credential behind.
+    The public result is checked before anything is written.
     """
-    credentials = result.get("tenant_credentials") or {}
-    secret = credentials.get("secret")
-    public = {key: value for key, value in credentials.items() if key != "secret"}
+    public = dict(result.get("tenant_credentials") or {})
     if result.get("connection_details"):
         public["connection_details"] = result["connection_details"]
     public.update(
-        public_extension(
-            result.get("public_extension") or {},
-            public=public,
-            secret=str(secret) if secret else None,
-        )
+        public_extension(result.get("public_extension") or {}, public=public, secret=None)
     )
-    credentials_ref = None
-    issuance = result.get("issuance")
-    if secret:
-        if issuance is None:
-            raise ValueError("private delivery requires canonical issuance identity")
-        stored = await asyncio.to_thread(
-            PrivateResultRepository(db.db_path, contributions).store,
-            fulfillment_id=issuance.fulfillment_id,
-            owner=delivery(contributions, evidence).owner,
-            key_id=credentials["key_id"], secret=secret,
-        )
-        credentials_ref = stored.credentials_ref
     return await db.save_issuance_progress(
         negotiation_id=evidence.negotiation_id, public_ref=public_ref,
         status="ready" if result.get("status") == "fulfilled" else ("provisioning" if result.get("status") == "pending" else "failed"),
         fulfillment_uid=result.get("fulfillment_uid"), public_result=public,
-        credentials_ref=credentials_ref, reason=result.get("message"),
+        reason=result.get("message"),
     )
 
 
@@ -593,7 +583,11 @@ async def project_progress(
     *,
     owner: Identity,
 ) -> dict[str, Any]:
-    """Issuance progress as its owner reads it, with the secret from the private result."""
+    """Issuance progress as its owner reads it: recorded progress alone, never a secret.
+
+    It reads no authority, so a caller that answers no buyer — a reconciliation
+    — projects progress without rotating a secret no one receives.
+    """
     evidence = await db.load_settlement_evidence(negotiation_id=row["negotiation_id"])
     if evidence is None:
         raise ValueError("settlement source evidence is missing")
@@ -611,14 +605,79 @@ async def project_progress(
         result["connection_details"] = connection
     if public:
         result["tenant_credentials"] = public
-    if row.get("credentials_ref"):
-        private = await asyncio.to_thread(
-            PrivateResultRepository(db.db_path, contributions).get,
-            credentials_ref=row["credentials_ref"], owner=owner,
-        )
-        if private is not None:
-            result.setdefault("tenant_credentials", {})["secret"] = private.secret
     return result
+
+
+async def redeliver(
+    contributions: SellingContributions,
+    db: Any,
+    projected: Mapping[str, Any],
+    *,
+    credits_client: AuthorityClient,
+) -> dict[str, Any]:
+    """An owner's read of a delivery, carrying the secret its authority re-delivers.
+
+    Only an answer to the delivery's own buyer takes this step, since the
+    repeat rotates an unused key's secret and only the read that caused a
+    rotation carries the secret that works. It repeats the issuance only for a
+    ``ready`` delivery of a new key whose public result names the key issued: a
+    pending or parked delivery, a failed one, and a top-up repeat nothing. The
+    repeat is the delivery's own request — the same fulfillment identity and
+    request digest, the addressed result version, and no capacity reservation,
+    which the digest does not cover — and the authority answers it from the
+    grant: an unused key's secret rotated, or no secret once the key has been
+    used. The answer's secret is passed through and nothing is written.
+
+    A repeat with no readable answer is refused ``503
+    key_authority_unavailable``, and one the authority refuses definitely —
+    ``route_not_registered`` among them, which only the seller resolves — ``502
+    key_authority_refused`` naming its reason, so a read is never answered
+    ``ready`` without a secret it could not obtain.
+    """
+    answer = dict(projected)
+    credentials = answer.get("tenant_credentials")
+    if answer.get("status") != "ready" or not isinstance(credentials, Mapping) or not credentials.get("key_id"):
+        return answer
+    evidence = await db.load_settlement_evidence(negotiation_id=answer["negotiation_id"])
+    if evidence is None:
+        raise ValueError("settlement source evidence is missing")
+    if delivery(contributions, evidence, require_verified=False).key_mode != "new":
+        return answer
+    request = prepare_issuance_request(contributions, evidence=evidence)
+
+    def unavailable(condition: str) -> SettlementRefusal:
+        return SettlementRefusal(
+            503,
+            f"{KEY_AUTHORITY_UNAVAILABLE}: the key's authority gave no readable answer "
+            f"({condition}); read the delivery again",
+        )
+
+    try:
+        result = await credits_client.submit_issuance(request)
+    except AuthorityAuthenticationError as error:
+        # Something answered, but not verifiably the authority: it said nothing.
+        raise unavailable(f"its answer is unverified, {error.reason}") from error
+    except AuthorityError as error:
+        if error.reason != ROUTE_NOT_REGISTERED and _unanswered(error.status_code):
+            raise unavailable(f"it answered {error.reason}") from error
+        raise SettlementRefusal(
+            502,
+            f"{KEY_AUTHORITY_REFUSED}: {error.reason}: the key's authority refused to "
+            "re-deliver its secret",
+        ) from error
+    except ValueError as error:
+        # The parser's message may quote the answer, secret included.
+        raise unavailable("its answer did not parse") from error
+    except httpx.HTTPError as error:
+        raise unavailable(type(error).__name__) from error
+    mismatch = result_mismatch(request, result)
+    if mismatch is None and result.key_id != credentials["key_id"]:
+        mismatch = "key_id"
+    if mismatch is not None:
+        raise unavailable(f"its answer's {mismatch} differs from the delivery's")
+    if result.secret:
+        answer["tenant_credentials"] = {**credentials, "secret": result.secret}
+    return answer
 
 
 async def progress_result(
@@ -628,9 +687,18 @@ async def progress_result(
     *,
     buyer: Identity,
     seller: Identity,
+    answers_owner: bool,
+    credits_client: AuthorityClient,
 ) -> SettleResult:
-    """Project issuance progress for its buyer; terminal progress answers 200, open progress 202."""
+    """Project issuance progress for its buyer; terminal progress answers 200, open progress 202.
+
+    ``answers_owner`` says the answer reaches the buyer, as a settle or status
+    call of the buyer's own does; only then is a delivered key's secret
+    re-delivered from ``credits_client``.
+    """
     result = await project_progress(contributions, db, row, owner=buyer)
+    if answers_owner:
+        result = await redeliver(contributions, db, result, credits_client=credits_client)
     result["buyer_principal"] = buyer.model_dump(mode="json")
     result["seller_principal"] = seller.model_dump(mode="json")
     return SettleResult(200 if row["status"] in {"ready", "failed"} else 202, result)

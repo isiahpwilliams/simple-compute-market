@@ -7,9 +7,11 @@ import json
 import sqlite3
 from typing import Any
 
+import httpx
 import pytest
 from arkhai_api.evidence import IssuanceEvidenceBodyV1
 from arkhai_api.issuance import issuance_result_model
+from arkhai_api_client import AuthorityError
 from market_core import SettlementEvidence
 from market_identity import TrustedIdentitySet
 
@@ -20,7 +22,7 @@ from arkhai_api_selling.evidence_store import (
     PrivateResultAccessError,
     PrivateResultRepository,
 )
-from arkhai_api_selling.issuance import persist_delivery, prepare_issuance_request, progress_result
+from arkhai_api_selling.issuance import SettlementRefusal, fulfill, persist_delivery, progress_result
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from arkhai_api_selling.settlement_store import SettlementRepository
 from tests.bundles import BUYER, CLAIMANT, EXAMPLE, ISSUER, STRANGER, create_tables, with_extension
@@ -131,9 +133,9 @@ def test_verified_evidence_is_immutable_and_refund_intent_stops_delivery(db_path
     assert repository.claim_delivery_start("neg-1") is True
 
 
-def test_public_progress_refuses_credentials(db_path):
+def test_public_progress_refuses_a_secret(db_path):
     repository = SettlementRepository(str(db_path), EXAMPLE)
-    with pytest.raises(ValueError, match="private results"):
+    with pytest.raises(ValueError, match="no bearer secret"):
         repository.checkpoint("neg-1", public_ref="neg-1", status="ready", public_result={"secret": "s"})
 
 
@@ -236,43 +238,115 @@ class _Storefront:
         return await asyncio.to_thread(self._settlement.checkpoint, negotiation_id, **fields)
 
 
-def _issued(evidence: SettlementEvidence, *, extension=None) -> dict[str, Any]:
-    request = prepare_issuance_request(EXAMPLE, evidence=evidence)
-    issuance = issuance_result_model(EXAMPLE.label)(
-        fulfillment_id=request.fulfillment_id, grant_id=request.fulfillment_id,
-        negotiation_id=request.negotiation_id, owner=request.owner, service=request.service,
-        resource_id=request.resource_id, quantity=request.quantity, key_mode="new",
-        key_id="ak_new", balance=3, request_digest=request.request_digest,
-        committed_at_unix=1_790_000_000, already_issued=False, secret="ak_new.s3cret",
-    )
-    result = {
-        "status": "fulfilled", "message": "issued", "fulfillment_uid": issuance.fulfillment_id,
-        "connection_details": "{}", "issuance": issuance,
-        "tenant_credentials": {"key_id": "ak_new", "balance": 3, "secret": "ak_new.s3cret"},
-    }
-    if extension is not None:
-        result["public_extension"] = extension
-    return result
+class _Authority:
+    """The authority's issuance and its repeats: each answer to an unused key's
+    grant carries a newly rotated secret, and one to a used key's none; a
+    scripted failure is raised in place of an answer."""
+
+    def __init__(self) -> None:
+        self.secrets: list[str] = []
+        self.used = False
+        self.failure: Exception | None = None
+
+    async def submit_issuance(self, request):
+        if self.failure is not None:
+            raise self.failure
+        self.secrets.append(f"ak_new.s3cret-{len(self.secrets) + 1}")
+        return issuance_result_model(EXAMPLE.label)(
+            schema=EXAMPLE.label.addressed_issuance_result_schema, base_url="https://route.example/v1",
+            fulfillment_id=request.fulfillment_id, grant_id=request.fulfillment_id,
+            negotiation_id=request.negotiation_id, owner=request.owner, service=request.service,
+            resource_id=request.resource_id, quantity=request.quantity, key_mode="new",
+            key_id="ak_new", balance=3, request_digest=request.request_digest,
+            committed_at_unix=1_790_000_000, already_issued=bool(self.secrets[1:]),
+            secret=None if self.used else self.secrets[-1],
+        )
 
 
-async def test_a_delivery_keeps_its_secret_private_beside_an_extension_and_returns_it_to_its_owner(db_path):
+def _rows(db_path) -> list[tuple]:
+    """Every row of every table, to show a read writes nothing."""
+    with sqlite3.connect(db_path) as conn:
+        tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        return [(table, *row) for table in tables for row in conn.execute(f"SELECT * FROM {table}")]
+
+
+async def test_a_delivery_records_no_secret_and_its_owners_read_re_delivers_one(db_path):
     store = _Storefront(db_path)
     evidence = _evidence()
     store._settlement.store(evidence)
-    bundle = with_extension(lambda _listing, _result: {})
+    authority = _Authority()
+    bundle = with_extension(lambda _listing, _result, _context: {"materialization": {"product": "alpha"}})
+    issued = await fulfill(bundle, evidence=evidence, credits_client=authority, stage_event=lambda *_a, **_k: None)
 
-    row = await persist_delivery(
-        bundle, store, evidence, _issued(evidence, extension={"materialization": {"product": "alpha"}}),
-        public_ref="neg-1",
-    )
+    row = await persist_delivery(bundle, store, evidence, issued, public_ref="neg-1")
 
     assert row["status"] == "ready"
     assert row["public_result"]["materialization"] == {"product": "alpha"}
-    assert "s3cret" not in json.dumps(row["public_result"])
-    assert row["credentials_ref"].startswith("example-credential.v1:")
+    assert b"s3cret" not in db_path.read_bytes()
+    before = _rows(db_path)
 
-    answer = await progress_result(EXAMPLE, store, row, buyer=BUYER, seller=CLAIMANT)
+    answer = await progress_result(
+        EXAMPLE, store, row, buyer=BUYER, seller=CLAIMANT, answers_owner=True, credits_client=authority,
+    )
+
     assert answer.status_code == 200
-    assert answer.payload["tenant_credentials"]["secret"] == "ak_new.s3cret"
+    assert answer.payload["tenant_credentials"]["secret"] == authority.secrets[-1] == "ak_new.s3cret-2"
+    assert _rows(db_path) == before
+    assert b"s3cret" not in db_path.read_bytes()
     with pytest.raises(PermissionError):
-        await progress_result(EXAMPLE, store, row, buyer=STRANGER, seller=CLAIMANT)
+        await progress_result(
+            EXAMPLE, store, row, buyer=STRANGER, seller=CLAIMANT, answers_owner=True, credits_client=authority,
+        )
+    assert len(authority.secrets) == 2
+
+
+async def _delivered(db_path) -> tuple[_Storefront, dict[str, Any], _Authority]:
+    """A ready delivery of a new key, recorded through the real stores."""
+    store = _Storefront(db_path)
+    evidence = _evidence()
+    store._settlement.store(evidence)
+    authority = _Authority()
+    issued = await fulfill(EXAMPLE, evidence=evidence, credits_client=authority, stage_event=lambda *_a, **_k: None)
+    return store, await persist_delivery(EXAMPLE, store, evidence, issued, public_ref="neg-1"), authority
+
+
+async def test_a_read_answering_no_owner_carries_no_secret_and_repeats_nothing(db_path):
+    store, row, authority = await _delivered(db_path)
+
+    answer = await progress_result(
+        EXAMPLE, store, row, buyer=BUYER, seller=CLAIMANT, answers_owner=False, credits_client=authority,
+    )
+
+    assert answer.payload["tenant_credentials"] == {
+        "key_id": "ak_new", "base_url": "https://route.example/v1", "balance": 3,
+    }
+    assert len(authority.secrets) == 1
+
+
+@pytest.mark.parametrize(
+    ("used", "failure", "status_code"),
+    [
+        (True, None, None),
+        (False, httpx.ConnectError("connection refused"), 503),
+        (False, AuthorityError("route_not_registered", "no endpoint record", status_code=503), 502),
+    ],
+    ids=["used key", "unreachable", "route not registered"],
+)
+async def test_an_owners_read_writes_nothing_whatever_the_authority_answers(db_path, used, failure, status_code):
+    store, row, authority = await _delivered(db_path)
+    authority.used, authority.failure = used, failure
+    before = _rows(db_path)
+
+    if status_code is None:
+        answer = await progress_result(
+            EXAMPLE, store, row, buyer=BUYER, seller=CLAIMANT, answers_owner=True, credits_client=authority,
+        )
+        assert "secret" not in answer.payload["tenant_credentials"]
+    else:
+        with pytest.raises(SettlementRefusal) as refused:
+            await progress_result(
+                EXAMPLE, store, row, buyer=BUYER, seller=CLAIMANT, answers_owner=True, credits_client=authority,
+            )
+        assert refused.value.status_code == status_code
+
+    assert _rows(db_path) == before

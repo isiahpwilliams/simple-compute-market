@@ -6,9 +6,12 @@ import sqlite3
 from datetime import UTC, datetime
 
 import pytest
+from arkhai_api.issuance import issuance_result_model
+from market_core import SettlementEvidence
 from market_resource_pools_contracts import ResolvedPool
 from market_resource_pools_contracts.backing import BACKED
 
+from arkhai_api_selling.issuance import fulfill, persist_delivery
 from arkhai_api_selling.migrations import baseline_tables
 from arkhai_api_selling.persistence import (
     TERMS_TABLE,
@@ -200,3 +203,33 @@ async def test_a_failing_terms_write_leaves_no_thread_message_binding_or_terms(t
     assert await client.load_negotiation_thread_row(negotiation_id="neg-1") is None
     with pytest.raises(KeyError):
         await client.load_thread_binding(negotiation_id="neg-1")
+
+
+class _Issuing:
+    async def submit_issuance(self, request):
+        return issuance_result_model(EXAMPLE.label)(
+            schema=EXAMPLE.label.addressed_issuance_result_schema, base_url="https://route.example/v1",
+            fulfillment_id=request.fulfillment_id, grant_id=request.fulfillment_id,
+            negotiation_id=request.negotiation_id, owner=request.owner, service=request.service,
+            resource_id=request.resource_id, quantity=request.quantity, key_mode="new",
+            key_id="ak_new", balance=3, request_digest=request.request_digest,
+            committed_at_unix=1_790_000_000, already_issued=False, secret="ak_new.never-stored",
+        )
+
+
+async def test_a_fulfilled_delivery_records_no_secret_anywhere_in_the_database(tmp_path):
+    client = _client(tmp_path)
+    evidence = SettlementEvidence(
+        "neg-1", "opaque.future.v1", "ref-1", "verified",
+        {"kind": EXAMPLE.settlement_evidence_kind, "schema_version": 1,
+         "agreement_digest": "a" * 64, "source": {"verified_source": "fixture"},
+         "delivery": {"owner": BUYER.model_dump(mode="json"), "listing_resource": RESOURCE,
+                      "quantity": 3, "key_mode": "new", "key_id": None, "listing_id": "L-1"}},
+    )
+    await client.save_settlement_evidence(evidence)
+    issued = await fulfill(EXAMPLE, evidence=evidence, credits_client=_Issuing(), stage_event=lambda *_a, **_k: None)
+
+    row = await persist_delivery(EXAMPLE, client, evidence, issued, public_ref="neg-1")
+
+    assert (row["status"], row["public_result"]["key_id"]) == ("ready", "ak_new")
+    assert b"never-stored" not in (tmp_path / "storefront.db").read_bytes()

@@ -15,7 +15,7 @@ Touches `domains/api/selling/src/arkhai_api_selling/issuance.py` and
 `domains/api/contracts`. `PrivateResultRepository` and its composition field stay
 in place, unused, until section 3 removes them with their storefront wiring.
 
-- [ ] 1.1 Declare the read's refusal codes (D3, D8). If
+- [x] 1.1 Declare the read's refusal codes (D3, D8). If
       `domains/api/contracts/src/arkhai_api_contracts/storefront_routes.py` exists
       when this section starts (`report-api-family-balances-to-buyers` landed
       first), import `KEY_AUTHORITY_UNAVAILABLE` and `KEY_AUTHORITY_REFUSED` from it.
@@ -24,7 +24,11 @@ in place, unused, until section 3 removes them with their storefront wiring.
       `key_authority_refused`), and take `arkhai-api-contracts`' minor bump
       (`docs/guidance/repository/package-versions.md`). Verify:
       `domains/api/contracts`' suite passes.
-- [ ] 1.2 Make `fulfill` drop the secret where it receives it (D2, D6): its
+      Done: the module did not exist, so it was created with the two
+      constants alone; `arkhai-api-contracts` 0.6.0 → 0.7.0, and `selling`'s
+      floor on it raised to `>=0.7.0`. `domains/api/contracts` 116 passed
+      (unit).
+- [x] 1.2 Make `fulfill` drop the secret where it receives it (D2, D6): its
       `tenant_credentials` carries no `secret`, and its `issuance` entry carries
       none. `persist_delivery` records the public result alone, with no
       `PrivateResultRepository` call and no `credentials_ref`.
@@ -34,7 +38,27 @@ in place, unused, until section 3 removes them with their storefront wiring.
       and `tests/integration/test_persistence.py` and `test_stores.py`, amended so
       that a fulfilled delivery records no secret anywhere in the database and
       `project_progress` answers no `secret` (unit and library integration).
-- [ ] 1.3 Add the re-delivery step, `redeliver`, to `arkhai_api_selling.issuance`
+      Done: `fulfill` replaces its `issuance` with a secretless copy once the
+      public extension has been checked against the received secret.
+      `persist_delivery` records `tenant_credentials` as the public result
+      and passes no secret to the extension check, which `fulfill` already
+      made; `checkpoint` refuses a public result naming `secret` with "issuance
+      progress records no bearer secret". The column `credentials_ref` stays,
+      unwritten, until 3.1's migration drops it. Unit (`test_issuance.py`):
+      `fulfill` answers no secret, `persist_delivery` saves the five public
+      fields alone, and an extension carrying the secret anywhere is refused
+      by `fulfill` (it was refused by `persist_delivery`, which no longer sees
+      the secret). Library integration: `test_persistence.py`'s fulfilled
+      delivery through the real `StorefrontSQLiteClient` leaves no byte of the
+      secret in the database file; `test_stores.py`'s read with
+      `answers_owner=False` against the real database carries no secret and
+      repeats nothing.
+      Outside the plan, fixed here (D6): `fulfill` put a parse failure's
+      `ValueError` text in its result message, which `persist_delivery` and
+      `persist_settlement_outcome` record as `reason`; pydantic quotes the
+      input there, secret included. The message no longer carries the text
+      (`test_a_malformed_answer_is_a_protocol_violation_even_when_retrying`).
+- [x] 1.3 Add the re-delivery step, `redeliver`, to `arkhai_api_selling.issuance`
       (D1, D2, D3). Over a projected owner read it acts only when the delivery is
       `ready`, its evidence's key mode is `new`, and its public result names a
       `key_id`. It then repeats the issuance through the composition's authority
@@ -63,10 +87,36 @@ in place, unused, until section 3 removes them with their storefront wiring.
       - two reads answered in turn carry two different secrets, the stub
         accepting only the later;
       - nothing is written in any case.
-- [ ] 1.4 Bump `arkhai-api-selling`'s minor version (D8) and run `make lock`
+
+      Done: `redeliver(contributions, db, projected, *, credits_client)`
+      loads the evidence by the read's `negotiation_id`, and
+      `progress_result` takes `answers_owner` and `credits_client`, both
+      required. Classification: an `AuthorityAuthenticationError` (an answer
+      not verifiably the authority's), an `AuthorityError` whose status
+      decided nothing (0, 408, 425, 429, `5xx` — the same `_unanswered` that
+      `fulfill`'s retry now uses) other than `route_not_registered`, a
+      `ValueError` from parsing (its text not kept), an `httpx.HTTPError`, and
+      an answer `result_mismatch` refuses or naming another `key_id` → `503`;
+      any other `AuthorityError` → `502 key_authority_refused: <reason>: …`.
+      Unit (`test_issuance.py`, a stubbed authority and a store answering the
+      evidence alone): the rotated secret and the exact request; a used key;
+      a top-up, `provisioning`, `failed` and a read naming no key repeating
+      nothing; unreachable, `500`, unverified and unparsable answers `503`;
+      a mismatching digest or key id `503`; `route_not_registered` and
+      `fulfillment_conflict` `502` naming the reason; two reads in turn
+      carrying different secrets, the stub accepting only the later; and
+      `progress_result` re-delivering only with `answers_owner`. Library
+      integration (`test_stores.py`, real SQLite): a fulfilled delivery's
+      owner read carries a re-delivered secret and leaves every row of every
+      table as it was; a used key's read, an unreachable authority's `503`
+      and `route_not_registered`'s `502` each leave every row as it was.
+- [x] 1.4 Bump `arkhai-api-selling`'s minor version (D8) and run `make lock`
       (`hooks.after-functional-change`). Verify: the version-bumps check in
       `change-workflow run pre-commit deliver-api-family-keys-without-storing`.
-- [ ] 1.5 Verification point: `domains/api/selling`'s whole suite (unit and
+      Done: 0.8.0 → 0.9.0; `make lock` moved `arkhai-api-contracts` and
+      `arkhai-api-selling` in every lock naming them. `make check-repository`
+      (in the pre-commit) passed its version-bumps check.
+- [x] 1.5 Verification point: `domains/api/selling`'s whole suite (unit and
       library integration) and `domains/api/contracts`' pass, and
       `change-workflow run pre-commit deliver-api-family-keys-without-storing`
       reports no failure of this change's.
@@ -74,6 +124,33 @@ in place, unused, until section 3 removes them with their storefront wiring.
       `e2e_inference_deal` buy a new key and call the route with the secret the
       buyer's `ready` read carried, which is now re-delivered. No scenario reads a
       refusal; none is owed, since the integration cases prove them.
+      Done: `domains/api/selling` 395 passed (unit and library integration);
+      `domains/api/contracts` 116 passed. Test-before at `981a3b644`:
+      `test_stores.py` 2 failed, `test_persistence.py` 1 failed, and
+      `test_issuance.py` failed at collection, importing `redeliver`, which
+      only this section adds. The pre-commit ran `make lock` (no further lock
+      moved) and `make validate-local`, which stops at the Linux-only
+      `domains/bare_metal/provisioning/iac` suite on this macOS host before it
+      reaches the api family's suites, and `make check-repository`, which
+      passed every check; its skills check fails on the missing
+      `.codex/skills/engineering-guidance-intake` link, as it did at planning,
+      the landing branch lacking it too. End-to-end: confirmed — the three
+      scenarios read the secret from the buyer's `ready` read, which carries a
+      re-delivered one once section 2 has the stages pass `answers_owner`; no
+      `Owed by validation:` line.
+      Handoff: until section 2, `selling-alkahest`'s `stage.py` calls
+      `progress_result` without `answers_owner` and `credits_client`, and
+      seven of its `test_delivery.py` cases assert a stored secret, so its
+      suite fails (7 failed, 34 passed); `selling-arkhai-payments`' passes.
+      The fresh-context check found no guidance break; of its findings, the
+      no-write cases moved to library integration, the parse message, the
+      shared `_unanswered`, the key-id comparison and the `httpx.HTTPError`
+      catch were taken. Declined: the request binding's own `ValueError`
+      reading as "did not parse" (the request is the one
+      `prepare_issuance_request` validated, so the client cannot refuse it),
+      and the two no-secret-in-the-file assertions in `test_persistence.py`
+      and `test_stores.py`, which prove the production client's write and the
+      read's respectively.
 
 ## 2. The mechanism stages' owner reads and the park
 

@@ -10,8 +10,9 @@ this way, its aliases off by default.
 
 The storefront chart MUST render the agent's `config` into `storefront.json` as "A
 storefront chart passes service configuration through" requires of a single agent,
-adding only the port, its Service URL as `base_url`, and `db_path` under its persistence
-mount; it MUST mount the secret overlay from a deployment-supplied Secret, and the pod's
+adding only the port, its Service URL as `base_url`, `db_path` under its persistence
+mount, and `ca_bundle_path` as "A storefront chart trusts a deployment-supplied CA bundle"
+derives it; it MUST mount the secret overlay from a deployment-supplied Secret, and the pod's
 environment MUST carry only `XDG_CONFIG_HOME` and the signing credential from a Secret.
 Its values schema MUST refuse in `config`, in any spelling and as `null`,
 `Settlement.arkhai_payments.api_key`, `Settlement.arkhai_payments.api_key_env`, every
@@ -23,7 +24,7 @@ The authority chart MUST render its `config` into a profile file mounted at
 carry only `CONFIG_DIRECTORY` and `ACTIVE_PROFILES`. It MUST mount the signing credential
 from a deployment-supplied Secret and set `site_signing_key_file` to the mounted file,
 and MUST refuse a release that names no such Secret. Its values schema MUST refuse under
-`config` the keys the chart derives, `site_signing_key_file` and
+`config`, in any spelling, the keys the chart derives, `site_signing_key_file` and
 `route_definitions_path`, and `database_url`, `storefront_admin_key` and
 `storefront_admin_key_file`. Its application container MUST state its own command, so it
 does not migrate again.
@@ -55,7 +56,7 @@ deploy.
 #### Scenario: Authority configuration states a derived key
 
 - **WHEN** a release's authority `config` states `site_signing_key_file`,
-  `route_definitions_path` or `database_url`
+  `route_definitions_path` or `database_url`, in any spelling
 - **THEN** rendering is refused naming the key
 
 #### Scenario: The authority names no credential
@@ -80,7 +81,8 @@ deploy.
 ### Requirement: An api-family authority chart registers routes from its values
 
 The authority chart MUST take its routes as a map from each route's identity to the rest
-of the route, MUST render them, each carrying its key as `route_id`, as the
+of the route, with each route's `capacity.units` a decimal digit string, and MUST render
+them, `units` written as a bare integer literal, each carrying its key as `route_id`, as the
 route-definitions document's `routes` list into its ConfigMap, mount it read-only, and set
 `route_definitions_path` to the mounted file; an empty map MUST render no document, mount
 or path. A change to the routes MUST change the checksum the Deployment carries, so the
@@ -107,8 +109,26 @@ its authority is unreachable and derives its listings once it answers.
 #### Scenario: A route's capacity exceeds 2^53
 
 - **WHEN** a release states a route's units as a decimal string above 2^53
-- **THEN** the document carries the value exactly and the authority reads it as that
-  integer
+- **THEN** the document carries it as an unquoted integer with the same digits, and the
+  authority's strict route loader reads it as that exact integer
+
+#### Scenario: A route's units is not a decimal string
+
+- **WHEN** a release states a route's units as a number, or as a string holding anything
+  but digits
+- **THEN** the values schema refuses it before anything renders
+
+#### Scenario: A release edits one route
+
+- **WHEN** a release changes one route under the authority's routes
+- **THEN** the checksum the Deployment carries changes, the pod is replaced, and the
+  authority applies the document at its start
+
+#### Scenario: An overlay sets a route to null
+
+- **WHEN** an overlay sets one route under the authority's routes to `null`
+- **THEN** the document renders without that route, and the authority keeps serving it as
+  it was, enabled; only `enabled: false` withdraws it
 
 #### Scenario: The storefront starts before its authority
 
@@ -166,3 +186,71 @@ give it a startup probe, so that a slow start is not judged by its liveness prob
 - **WHEN** the registry chart is rendered
 - **THEN** its Deployment carries exactly one init container, the registry's migration
   command from the application's image over the registry's data volume
+
+### Requirement: A storefront chart trusts a deployment-supplied CA bundle
+
+The storefront, bare-metal storefront and api-family storefront charts MUST offer an option that mounts a CA bundle from a deployment-supplied ConfigMap key, or alternatively a Secret key, into the storefront container and derives the agent configuration's `[Settlement.arkhai_payments].ca_bundle_path` from the option's presence, naming the mounted file. The chart MUST refuse a configuration that states a different `ca_bundle_path` while the option is set, MUST refuse the option, naming the section, when the configuration has no `[Settlement.arkhai_payments]` section or an empty one, MUST name no CA itself and supply no default, MUST NOT set `SSL_CERT_FILE`, and MUST render neither the mount nor the setting when the option is unset.
+
+#### Scenario: The option names a ConfigMap key
+
+- **WHEN** a release sets the CA bundle option naming a ConfigMap and key
+- **THEN** the storefront container mounts that key, the rendered configuration's `ca_bundle_path` names the mounted file, and no `SSL_CERT_FILE` is set
+
+#### Scenario: The option names a Secret key
+
+- **WHEN** a release sets the CA bundle option naming a Secret and key instead
+- **THEN** the storefront container mounts that key and the rendered configuration's `ca_bundle_path` names the mounted file
+
+#### Scenario: The configuration states another bundle path
+
+- **WHEN** a release sets the CA bundle option and its agent configuration states a different `ca_bundle_path`
+- **THEN** rendering fails naming both paths
+
+#### Scenario: The option is set without a payments section
+
+- **WHEN** a release sets the CA bundle option and its agent configuration has no `[Settlement.arkhai_payments]` section, or an empty one
+- **THEN** rendering fails naming the section, and the chart creates no payments configuration
+
+#### Scenario: The option is unset
+
+- **WHEN** a release leaves the option unset
+- **THEN** no bundle is mounted and the chart adds no `ca_bundle_path`
+
+#### Scenario: The api-family storefront chart sets the option
+
+- **WHEN** a release sets the API-credits storefront's CA bundle option and its `config` has a `[Settlement.arkhai_payments]` section
+- **THEN** the storefront container mounts the bundle and the rendered `storefront.json`'s `ca_bundle_path` names the mounted file
+
+### Requirement: Api-family stacks register routes by document
+
+Each development stack and end-to-end lane that runs an api-family authority MUST
+register its routes through a route-definitions document mounted at the path the
+authority's configuration names, and its storefront MUST state its offers in
+configuration; a stack MUST NOT register a route or publish a listing through a seller's
+request. Each Compose development stack and end-to-end lane MUST order its storefront's
+start after its authority reports healthy, which the authority does only after applying
+its route-definitions document; a storefront started while its authority is unreachable
+still starts, as it does today. A Helm release MUST NOT order the storefront's start
+after the authority's, as "An api-family authority chart registers routes from its
+values" requires.
+
+#### Scenario: The inference stack is brought up
+
+- **WHEN** a contributor brings up the inference stack with its mounted route-definitions
+  document and its storefront's configured offers
+- **THEN** the storefront publishes one listing per route a configured offer names, with no
+  request made on the seller's behalf
+
+#### Scenario: A route-definitions document cannot be applied
+
+- **WHEN** an api-family authority starts with a route-definitions document it cannot
+  apply
+- **THEN** the authority stops without reporting healthy, and the stack does not start
+  its storefront
+
+#### Scenario: A Helm release runs an api-family authority
+
+- **WHEN** the local Helm release runs the API-credits authority with its mounted route
+  document and its storefront
+- **THEN** the storefront's start is not ordered after the authority's, and it publishes
+  the routes' listings once the authority answers

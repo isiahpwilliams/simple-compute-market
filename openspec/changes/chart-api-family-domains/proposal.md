@@ -32,7 +32,10 @@ the inference chart that follows has no family charts to stand on.
 ### Modified Capabilities
 
 - `deployment-state`: the api-family charts, their route document, and their
-  validation.
+  validation; the CA-bundle option names the api-family storefront chart, and the
+  api-family stacks' start ordering is scoped to Compose stacks and lanes.
+- `api-credits`: the credits service refuses to start with a signing credential
+  and no trusted principals, rather than run an open admin-key gate.
 
 ## Non-Goals
 
@@ -60,15 +63,23 @@ the inference chart that follows has no family charts to stand on.
 ## Impact
 
 - Touched: `helm/` (two family charts, a sample-app subchart, the umbrella's
-  dependencies, values and local values, render tests, the topology secrets),
-  `manifests/release-components.json`, `compose.apicredits.yml`'s image tags,
-  `scripts/validate_slice.py`'s Helm scenarios.
+  dependencies, values and local values, release 2's
+  `helm/bare-metal-release-values.yaml`, render tests and `test-render.sh`'s
+  loader interpreters, the topology secrets), `manifests/release-components.json`,
+  `domains/apicredits/compose.yml`'s image tags and header comment, the root
+  `Makefile`'s `build-candidate` and loader-environment `init-*` targets,
+  `scripts/validate_slice.py`'s Helm scenarios and `LOADER_ENVIRONMENTS`, and the
+  API-credit service's startup refusal of a credential without trusted
+  principals.
 - Wire: none. Database: none. Deployment: the API-credits domain installs from
-  the umbrella chart; two release images are added.
+  the umbrella chart; two release images are added; a credits service holding a
+  credential but no trusted principals no longer starts.
 
 ## Permanent documentation impact
 
-- [x] Existing subsystem specification — `deployment-state`.
+- [x] Existing subsystem specifications — `deployment-state`, `api-credits`.
+- [x] `docs/development/TESTING.md` — the Helm deal and the charts' loader
+      checks.
 - [x] `docs/development/ARCHITECTURE.md` — "Deployment topology": the
       api-family case beside the compute rule.
 - [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — the charts, release 1,
@@ -76,8 +87,9 @@ the inference chart that follows has no family charts to stand on.
 - [x] `docs/development/VALIDATION_RUNBOOK.md` — rendering and validating
       them.
 - [x] `docs/guidance/repository/helm-charts.md`, `chart-render-tests.md`,
-      `migrations-at-startup.md`, `published-packages.md` — the family charts'
-      rules, tests, init containers and release images.
+      `migrations-at-startup.md`, `published-packages.md`,
+      `service-configuration.md` — the family charts' rules, tests, init
+      containers, release images (seven), and the third storefront chart.
 
 ### Knowledge to promote
 
@@ -90,14 +102,18 @@ the inference chart that follows has no family charts to stand on.
 - D3: the storefront chart's pass-through and its refusals —
   `openspec/specs/deployment-state/spec.md`;
   `docs/guidance/repository/helm-charts.md`;
+  `docs/guidance/repository/service-configuration.md`;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`; the api-family storefront
   loader's missing refusals as an unowned row in `openspec/changes/README.md`.
-- D4: the authority chart's profile, credential mount and refusals —
+- D4: the authority chart's profile, credential mount and refusals, and the
+  credits service's refusal of a credential without trusted principals —
   `openspec/specs/deployment-state/spec.md`;
+  `openspec/specs/api-credits/spec.md`;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`;
   `docs/guidance/repository/migrations-at-startup.md`'s table.
-- D5: routes keyed by identity, the document mounted and its path derived —
-  `openspec/specs/deployment-state/spec.md`;
+- D5: routes keyed by identity, the document mounted and its path derived,
+  `units` rendered from a decimal string as a bare integer, and a route removed
+  by `null` or a rollback kept — `openspec/specs/deployment-state/spec.md`;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`.
 - D6: ClusterIP Services, no Ingress, the authority internal —
   `openspec/specs/deployment-state/spec.md`;
@@ -123,6 +139,6 @@ the inference chart that follows has no family charts to stand on.
 
 ## Status
 
-Design settled; ready for design review. Starter proposal taken from the SCM
+Design settled, amended by design review 03's triage; ready for planning. Starter proposal taken from the SCM
 maintainers' design review of the inference fork (2026-11-11); the inference
 chart split to `chart-inference-domain` at design.

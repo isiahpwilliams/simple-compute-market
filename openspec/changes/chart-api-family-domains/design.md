@@ -23,17 +23,22 @@ The roles are ready to be charted:
   signing credential from the file `site_signing_key_file` names, and apply the
   route-definitions document `route_definitions_path` names in `lifespan`, before they
   serve.
-- The API-credit service uses its shared admin key only when no signing credential is
-  configured (`apicredits_service/main.py`), so a deployment that signs needs none.
+- The API-credit service authenticates signed requests only when it holds both a
+  signing credential and non-empty `trusted_principals` (`market_site/identity.py`,
+  `SiteIdentity.enabled`); otherwise it falls back to its shared admin-key gate
+  (`apicredits_service/main.py`), which passes every request when no admin key is
+  configured (`middleware/auth.py`). A deployment that signs needs no admin key, but a
+  credential without trusted principals runs an open gate (D4, 03 F2).
 - The service images, and the inference storefront's, migrate in their own command
   (`sh -c "<svc>-migrate && exec …"`); under Helm the migration is an init container,
   so the application container states its own command, as the registry chart's does.
 
-`deployment-state` already binds any storefront chart: the CA-bundle option, the
-values schema's refusal of the payments key, its variable and every
-`[[DisputeCredential]]` in public `config`, the `check-payments` Helm test, and the
-local release's rehearsal of each storefront's payments interface. The API-credit
-storefront composes Arkhai payments and its CLI offers `check-payments`.
+`deployment-state` already binds any storefront chart to the values schema's refusal of
+the payments key, its variable and every `[[DisputeCredential]]` in public `config`,
+the `check-payments` Helm test, and the local release's rehearsal of each storefront's
+payments interface. Its CA-bundle requirement names the VM and bare-metal storefront
+charts alone, so the delta modifies it to name the api-family storefront chart (03 F5).
+The API-credit storefront composes Arkhai payments and its CLI offers `check-payments`.
 
 The compute charts' Helm validation runs no deal: `HELM_SCENARIOS`
 (`scripts/validate_slice.py`) is `contracts` and two Alkahest codec scenarios. This
@@ -54,7 +59,11 @@ keeps the authority off the buyer-facing surface (its D1).
 
 The design was settled by the owner's answer through the orchestrating session, under
 the owner's standing delegation, accepting every recommendation below; D7 carries the
-owner's added direction on the architecture document's wording.
+owner's added direction on the architecture document's wording. Design review 03's
+triage amended D4, D5, D7, D9, D10, D11 and D12, each amendment naming its finding; the
+owner, through the orchestrating session under the same delegation, chose 03 F1's
+chart-side rendering of a route's `units` from a decimal string and took the triage's
+recommendation for 03 F2's service refusal.
 
 ## Decisions
 
@@ -162,12 +171,30 @@ mounts; the application container states its own command,
 container a `startupProbe` on `/health`, and is reached through a ClusterIP Service. Its
 Helm test is a health test.
 
-The values schema refuses under `config` the keys the chart derives,
+The values schema refuses under `config`, in any spelling, as the service's loader
+matches keys without regard to case (03 F8), the keys the chart derives,
 `site_signing_key_file` and `route_definitions_path`; `database_url`, which the image's
 `APICREDITS_DATABASE_URL` environment variable outranks, so a stated value would be
 silently ignored; and `storefront_admin_key` and `storefront_admin_key_file`, the
 shared-secret fallback a release that signs never uses. A release without the
 credential Secret's name is refused naming it.
+
+Naming the credential does not by itself make the authority sign: signed
+authentication needs non-empty `trusted_principals` too, and without them the service
+falls back to the admin-key gate, which, with the admin key refused, passes every
+request (03 F2). The fix is the service's, as `helm.md`, "A chart's values schema types
+the chart's own values", places a refusal the service lacks: the API-credit service
+refuses to start, before it serves and naming `trusted_principals`, when a
+signing credential is configured without any trusted principal. The chart's release
+always configures the credential, so it can never run that open gate. The service's
+fallback with neither credential nor principals, the unconfigured local development
+case, is unchanged; the inference authority already refuses both halves
+(`inference`, "The authority has no site identity"). The rule is the `api-credits`
+delta's, and the service's guard is outside the charts' plan but inside this change.
+
+Rejected (03 F2): a chart schema requiring non-empty `config.trusted_principals` (a
+service rule in the chart, against `helm.md`, and it leaves a Compose deployment
+open); both together (the chart refusal would retire as soon as it lands).
 
 ```yaml
 api-credits-authority:
@@ -206,7 +233,7 @@ api-credits-authority:
   routes:
     weather-quota:
       pool_id: default
-      capacity: {units: 100}          # above 2^53, a string: "100000000000000000000"
+      capacity: {units: "100"}        # a decimal string, rendered as a bare integer
       enabled: true
       endpoint: {base_url: "http://sample-app:8085"}
       resource: {kind: api_credits.route.v1, service: weather-api, openapi_url: "http://sample-app:8085/openapi.json"}
@@ -228,8 +255,28 @@ An overlay withdrawing the route states `routes: {weather-quota: {enabled: false
 alone (`helm.md`, "Key a value that overlays change per entry; do not list it"). A route
 the document stops naming is kept by the authority, so withdrawing one is
 `enabled: false`, never removal from the map; the values file's comment says so. An
-integer above 2^53 is written as a string (`helm.md`, "An integer above 2^53 is a
-string"), which the route loader's `int(...)` reads.
+overlay setting a route to `null` removes it from the merged map, so the document stops
+naming it and the authority keeps serving it, enabled; a `helm rollback` to values
+without a route behaves the same way, and an unchanged document is not applied again at
+a restart, its digest unchanged. The requirement states the `null` case as a scenario,
+and closeout states the rollback case where D5 is promoted to `DEPLOYMENT_AND_CONFIG.md`
+(03 F9).
+
+A route's `capacity.units` is taken as a decimal digit string, as `helm.md`, "An
+integer above 2^53 is a string", writes every quantity that may exceed 2^53, and the
+schema admits only a string of digits. The template writes it into the document as a
+bare integer literal, never quoted, so the authority's route loader, which validates
+each entry strictly with `units` a `StrictInt` and refuses a quoted number
+(`arkhai_api_authority/routes.py`), reads that exact integer, and no value passes
+through Helm's float. The chart reads this one route field as its own to render it;
+every other route field passes through. The authority's route contract is unchanged
+(03 F1).
+
+Rejected (03 F1): the authority's route model accepting a decimal string for `units`
+(it changes the route contract, which `price-api-family-options-in-shared-envelope`
+moves to exact uint256 quantities, so this change would overlap it or depend on it);
+refusing `units` above 2^53 in the chart's schema (the chart would accept less than the
+contract types).
 
 Rejected: the whole document as one value, as the provisioning chart's
 `definitions.hosts` takes it (an overlay changing one route restates the list); a
@@ -256,7 +303,12 @@ reading the seller's account, as "The local release rehearses a deployment's pay
 interface" asks of each storefront. `make helm-topology-secrets` writes the domain's
 Secrets from the committed development identities, and `LOCAL_SECRETS` names them, so
 `check-local-secrets` reports one missing. `helm/values.yaml` keeps every API-credits
-component off.
+component off. Release 2 layers `helm/local-values.yaml` too, so
+`helm/bare-metal-release-values.yaml` sets `enabled: false` for `api-credits-registry`,
+`api-credits-authority`, `api-credits-storefront` and `api-credits-sample-app`, as it
+does for the lane doubles, whose Services are not release-scoped either, and
+`helm/tests/test_release_topology.py` asserts that release 2 renders nothing of API
+credits (03 F3).
 
 The architecture document's supported topology — each storefront in its own release
 with its own provisioning service — rests on a provisioning service trusting one
@@ -300,17 +352,29 @@ and its ports, beyond this change).
   and `helm/charts/api-family-authority/tests/test_render.py`, called from
   `helm/scripts/test-render.sh`: exactly one init container, the migrate command, no
   `wait-for-` container, and a startup probe; each refused key; each derived path with
-  its mount, both present or both absent; the route map rendering the document; the CA
-  bundle and the payments-check pod; and the aliases in the umbrella, rendering nothing
-  when disabled. The sample app's subchart has its own.
+  its mount, both present or both absent; each authority refusal in another spelling;
+  the route map rendering the document, a route's `units` rendered as a bare integer
+  and a value that is not a digit string refused; the CA bundle and the payments-check
+  pod; and the aliases in the umbrella, rendering nothing when disabled. The sample
+  app's subchart has its own.
 - The storefront's render test loads one rendered `storefront.json` with the API-credit
   storefront's own loader and startup refusal, through the interpreter
   `APICREDITS_STOREFRONT_PYTHON` names when the storefront's environment exists, as the
   VM chart's does through `STOREFRONT_PYTHON`; the authority's loads the rendered
-  profile and route document with the service's own loaders the same way; without the
-  environment each reports a skip.
-- `helm/tests/test_release_topology.py` holds release 1's new test pods;
-  `helm/tests/test_image_overlay.py` already covers the `apicredits-*` images.
+  profile and route document with the service's own loaders the same way, through
+  `APICREDITS_SERVICE_PYTHON`, and asserts that a 21-digit `units` loads as that exact
+  integer; without the environment each reports a skip. `helm/scripts/test-render.sh`
+  exports both interpreters from `domains/apicredits/storefront/.venv` and
+  `domains/apicredits/service/.venv` as it does the others, and both projects join
+  `scripts/validate_slice.py`'s `LOADER_ENVIRONMENTS`, each with the root `make` target
+  that creates its environment (an `init-apicredits-storefront` and an
+  `init-apicredits-service` beside `init-storefront`), so Helm validation reinstalls
+  them and its render step, which fails on any skip, runs both checks (03 F6).
+- The service's refusal of a credential without trusted principals (D4) has a unit test
+  in the service's own suite.
+- `helm/tests/test_release_topology.py` holds release 1's new test pods and release 2's
+  absence of API credits (D7); `helm/tests/test_image_overlay.py` already covers the
+  `apicredits-*` images.
 - `e2e_credits_deal` joins `HELM_SCENARIOS`. Its settings are `e2e-tests.config`'s
   `api_credits` section in `helm/local-values.yaml`, and the storefront administrator's
   credential is in `arkhai-e2e-credentials`' `e2e-secret` profile; the scenario runs
@@ -320,10 +384,21 @@ and its ports, beyond this change).
 
 `manifests/release-components.json` declares `apicredits-service` and
 `apicredits-storefront` as release images, by published and local name, so a release
-publishes what the chart's API-credits aliases deploy. `compose.apicredits.yml`'s two
-image lines take `${IMAGE_SUFFIX:-}`, so the lanes' release-image mode runs a
-candidate's pulled images. The sample app's image stays undeclared, as it is for the
-lanes; a change's validation builds it under its suffix.
+publishes what the chart's API-credits aliases deploy. As `published-packages.md`,
+"What a release comprises", has a component join the release with its declaration
+entry beside its own build (03 F7):
+
+- `domains/apicredits/compose.yml`'s two image lines, `arkhai:apicredits-service` and
+  `arkhai:apicredits-storefront`, take `${IMAGE_SUFFIX:-}`, so the lanes'
+  release-image mode runs a candidate's pulled images, and its header comment that the
+  API-credit images are not release images names the sample app's alone;
+- `build-candidate` in the root `Makefile` builds the two images beside the five, so
+  the candidate's load stores and pushes them, and each image's build writes its
+  revision tag, as "Every declared image's build writes its revision tag" requires;
+- `published-packages.md`'s count of release images becomes seven at closeout (D12).
+
+The sample app's image stays undeclared, as it is for the lanes; a change's validation
+builds it under its suffix.
 
 Rejected: leaving them undeclared (a released chart would name images no release
 publishes, and the roadmap's gap would stay open for an operator).
@@ -331,10 +406,14 @@ publishes, and the roadmap's gap would stay open for an operator).
 ### D11 — How this change meets the parallel changes
 
 `price-api-family-options-in-shared-envelope`: the storefront's `config` passes through
-untyped, so its offer shapes need no chart change, and its uint256 quantities need only
-`helm.md`'s rule that an integer above 2^53 is written as a string, for a route's
-`units` or an offer's amount. API credits keeps its offer shape. Neither change depends
-on the other; whichever lands second reconciles `helm/local-values.yaml` at its merge.
+untyped, so its offer shapes need no chart change, and an offer's amount above 2^53 is
+written as a string, as `helm.md` says. A route's `units` is the chart's own field
+(D5): values state it as a decimal string and the chart renders it as a bare integer,
+which today's strict route loader reads exactly; that agrees with exact uint256
+quantities and does not depend on that change, which, should it come to read `units` as
+a decimal string, leaves only the chart's rendering to revisit. API credits keeps its
+offer shape. Neither change depends on the other; whichever lands second reconciles
+`helm/local-values.yaml` at its merge.
 
 `report-api-family-balances-to-buyers`: its storefront route reads the authority with
 the trust `[credits].expected_authorities` already states, so it adds no configuration;
@@ -346,12 +425,20 @@ its D1 is D6 here. No dependency.
 
 `deployment-state` gains "An api-family domain deploys from the umbrella chart" (D2–D4,
 D6, D8, D10) and "An api-family authority chart registers routes from its values" (D5),
-and its "A deployment does not wait on a service's dependencies" names the family
-charts. Closeout promotes the charts to `DEPLOYMENT_AND_CONFIG.md` ("Kubernetes:
-ConfigMap and Secret mounting", "Release topology", "Current limits"),
-`VALIDATION_RUNBOOK.md`, `docs/guidance/repository/helm-charts.md`,
-`chart-render-tests.md` and `migrations-at-startup.md`'s table, and D7's sentence to
-`ARCHITECTURE.md`. Two unowned rows join Goal 10's campaign at closeout: the family
+and modifies three requirements: "A deployment does not wait on a service's
+dependencies" names the family charts; "A storefront chart trusts a deployment-supplied
+CA bundle" names the api-family storefront chart (03 F5); and "Api-family stacks
+register routes by document" scopes its storefront-after-authority ordering to Compose
+stacks and lanes, naming the Helm release's contrary rule (03 F4). `api-credits` gains
+"The credits service refuses a credential without trusted principals" (D4, 03 F2).
+Closeout promotes the charts to `DEPLOYMENT_AND_CONFIG.md` ("Kubernetes: ConfigMap and
+Secret mounting", "Storefront agents: pass-through configuration", which names the
+third storefront chart, "Release topology", with D5's `null` and rollback behaviour,
+and "Current limits"), `VALIDATION_RUNBOOK.md`, `TESTING.md` (D9's Helm deal),
+`docs/guidance/repository/helm-charts.md`, `chart-render-tests.md`,
+`service-configuration.md` (its "Both storefront charts" counts three),
+`published-packages.md` (seven release images, D10) and `migrations-at-startup.md`'s
+table, and D7's sentence to `ARCHITECTURE.md` (03 F10). Two unowned rows join Goal 10's campaign at closeout: the family
 gate's environment-only configuration (D8), and the api-family storefronts' loader
 refusing no unknown or secret key in a public layer, the fix `helm.md` places in the
 loader (D3).
@@ -361,11 +448,13 @@ loader (D3).
 One round, two sessions, reviewed together:
 
 1. The family charts: `api-family-storefront` and `api-family-authority` with their
-   values, schemas, render tests and loader checks, the umbrella's aliases and default
-   values, and the release-image declaration (D2–D6, D10).
-2. The local release: `helm/local-values.yaml`, the sample app's subchart, the topology
-   secrets and `LOCAL_SECRETS`, the Helm scenario's settings and `HELM_SCENARIOS`, and
-   the documents (D7–D9).
+   values, schemas, render tests and loader checks and the loader environments they
+   need, the umbrella's aliases and default values, the API-credit service's refusal of
+   a credential without trusted principals, and the release images' declaration and
+   builds (D2–D6, D9's render and loader checks, D10).
+2. The local release: `helm/local-values.yaml` and release 2's overlay, the sample
+   app's subchart, the topology secrets and `LOCAL_SECRETS`, the Helm scenario's
+   settings and `HELM_SCENARIOS`, and the documents (D7–D9).
 
 ## Notes for planning
 

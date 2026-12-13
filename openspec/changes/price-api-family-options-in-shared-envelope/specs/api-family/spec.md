@@ -196,8 +196,11 @@ accepted escrows are its options' `settlement.accepted_escrow` entries and whose
 release conditions are those entries' demands, wherever their escrow path reads a
 listing's accepted escrows or release conditions: the seller's negotiation
 policies, reference amount, escrow authorization and settlement plan, and the
-buyer's proposal, displayed escrows and the release conditions a resumed run
-records. A listing that carries accepted escrows MUST be read as it is. The
+buyer's settlement selection, proposal, displayed escrows and the release
+conditions a resumed run records. The family buying library's selection MUST
+resolve a buyer's escrow proposal against that reading and keep it as the listing
+negotiation proceeds with, so an options-only listing is neither skipped nor kept
+without its options' release conditions. A listing that carries accepted escrows MUST be read as it is. The
 listing the seller stores, hashes into the Agreement's `listing_hash`, and records
 as the accepted listing MUST be the published record, never this reading of it.
 On that path the accepted Agreement's settlement MUST be the listing option whose
@@ -230,6 +233,14 @@ match the recorded pins of an API-credits acceptance byte for byte.
   options-only listing
 - **THEN** the acceptance is refused `escrow_option_ambiguous` before anything is
   recorded
+
+#### Scenario: The buy command selects an options-only inference listing
+
+- **WHEN** the buyer's `buy` command discovers an inference listing that publishes
+  options only, and its Alkahest session proposes one option's accepted escrow
+- **THEN** selection keeps the listing, resolving the proposal to that option's
+  escrow, negotiation proceeds against it, and the release conditions the run
+  records for a resume name that option's demand
 
 #### Scenario: A buyer resumes an options-only purchase
 

@@ -81,7 +81,8 @@ through a JSON number; and the buyer scales prices through a float.
   publication clause (`kit/settlement-runtime`); the Alkahest kit's
   option-identity payload and the Arkhai-payments kit's option price; the family
   selling library's escrow publication, issuance projection and the listing its
-  negotiation policies read; the API family's Alkahest selling and buying
+  negotiation policies read; the family buying library's settlement selection,
+  which reads the listing its escrow stage names; the API family's Alkahest selling and buying
   packages, which read an options-only listing through a view of its options'
   escrows and record the matched option; the inference domain's listing models, codec,
   charge derivation, materialization, filter specification, storefront offers,

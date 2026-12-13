@@ -102,8 +102,10 @@ escrow: an option compiled from a settlement clause is published without the
 escrow wire, or the demand, its mechanism compiles beside it. An offer MUST state
 its usage rates on each settlement clause, so each option's rates are its own
 clause's, and the option's identity covers them. The storefront MUST refuse to
-publish a listing two of whose Alkahest options name one chain and escrow
-contract, which one escrow proposal cannot tell apart, naming both options.
+publish a listing two of whose Alkahest options cannot both be bought, naming
+both options: two that name one chain and escrow contract with different literal
+fields, or two equal in chain, escrow contract, literal fields and release
+condition. Options that differ only in release condition MUST publish.
 
 #### Scenario: Buyer purchases a balance
 
@@ -137,6 +139,20 @@ contract, which one escrow proposal cannot tell apart, naming both options.
   chain and one escrow contract, in different tokens
 - **THEN** publication is refused naming both options, and a listing whose
   options name one token on two chains publishes
+
+#### Scenario: Two Alkahest options cannot be told apart
+
+- **WHEN** an offer states two Alkahest settlement clauses whose options are equal
+  in chain, escrow contract, literal fields and release condition
+- **THEN** publication is refused naming both options
+
+#### Scenario: One clause offers two release models
+
+- **WHEN** the storefront offers two Alkahest release models and an offer states
+  one Alkahest settlement clause, so its options share one escrow and differ only
+  in release condition
+- **THEN** the listing publishes, and a buyer proposing that escrow under either
+  release condition buys that release condition's option
 
 #### Scenario: Listing offers an accepted escrow
 

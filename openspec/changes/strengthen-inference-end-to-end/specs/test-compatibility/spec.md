@@ -20,12 +20,18 @@ NOT be read from the response's usage. The scenario MUST NOT wait for a
 duration: it waits only, bounded, for an effect of its own request, and
 synchronizes on the model server's journal and controls. Each refusal MUST be
 asserted by its status, its error code and its body, with the key's balance
-unchanged and no request reaching the model server. The scenario MUST also
-prove that a streamed completion is relayed as the model server produces it
-and charged, that an upstream failure is charged nothing, that a settle
-re-driven with its recorded usage is debited once and one with other usage is
-refused, and that the storefront's ledger, once its loop is stepped, charges
-what the authority debited.
+unchanged and no request reaching the model server. The lane MUST run the
+meter's deployed gate settings, overriding none, and a top-up MUST be seen by
+the key's next request. The scenario MUST also prove that a streamed completion
+is relayed as the model server produces it and charged, that the model server
+receives no `Authorization` header, that an upstream failure is charged
+nothing, also in the storefront's ledger once its loop is stepped, that a
+charged request's settle re-driven with its recorded usage is debited once and
+one with other usage is refused, and that the storefront's ledger, once its
+loop is stepped, charges what the authority debited. Every rule the scenario
+installs on the model server MUST be removed in a finaliser whatever the
+stage's outcome, and a hold MUST be shown to hold no stream once its stream
+ends.
 
 #### Scenario: The lane runs
 
@@ -72,9 +78,10 @@ what the authority debited.
 
 #### Scenario: A top-up is seen by the next request
 
-- **WHEN** the buyer tops up an exhausted key
+- **WHEN** the buyer tops up an exhausted key, with the lane's meter on its
+  deployed gate settings
 - **THEN** the key route reads the added quantity and the very next request is
-  admitted, with no poll and no wait for a cache to expire
+  admitted, with no poll and no wait for a cache or a recheck window to expire
 
 #### Scenario: A streamed completion is relayed and charged
 
@@ -83,21 +90,32 @@ what the authority debited.
 - **THEN** the first event reaches the buyer while the rest is held, and once
   the scenario releases it the stream ends with no usage-only chunk the buyer
   did not ask for
-- **AND** the journal shows usage was requested of the model server, and the
-  balance falls by the stream's literal charge
+- **AND** the journal shows usage was requested of the model server with no
+  `Authorization` header, the balance falls by the stream's literal charge,
+  and the hold rule reports no stream waiting
+
+#### Scenario: A stage installing a rule fails
+
+- **WHEN** a stage that installed a hold or refusal rule on the model server
+  fails before it resumes or uses the rule
+- **THEN** the rule is removed in the stage's finaliser, no stream stays held at
+  the model server, and the next module's chat requests are answered normally
 
 #### Scenario: An upstream failure costs nothing
 
 - **WHEN** the model server is programmed to answer the chat route `500` and the
   buyer sends a request
-- **THEN** the buyer receives the model server's status and code, the journal
-  shows the call, and the key's balance and the ledger's charged amount are
-  unchanged
+- **THEN** the buyer receives the model server's status and error body, the
+  journal shows the call, and the key's balance is unchanged
+- **AND** once the storefront's usage-ledger loop is stepped, the ledger's
+  charged amount is unchanged
 
 #### Scenario: A settle is re-driven
 
-- **WHEN** the harness re-sends the settle of the latest usage report as the
-  meter, first with its recorded usage and then with other usage
+- **WHEN** the harness takes the usage report of the streamed request, by the
+  request identity the scenario recorded, finds its debit is the stream's
+  literal charge, and re-sends its settle as the meter, first with its recorded
+  usage and then with other usage
 - **THEN** the first answers the recorded outcome and the second is refused
   `request_mismatch`, and the key's balance is unchanged after each
 
@@ -240,6 +258,87 @@ it.
 - **THEN** it steps the storefront's `listing-derivation` loop while the loops
   are held and reads the listings once
 
+### Requirement: Lane double controls are typed deterministic steps
+
+Every lane double — the payments, mediation and account doubles, and the inference lane's model stub — MUST offer controls through one typed contract and client, shared with the end-to-end harness: when→then rules with refusals and transport faults, the mediation double's filing overrides, rulings, effects gate, operator decisions, closes and case listing, the payments double's funding, receipt-signer rotation and rate-part reservation, the account double's account programming, device-code approval and refresh-token expiry and revocation, the model stub's request journal and stream hold, and rule listings. Controls MUST be lane-private, authenticated by a token read from the double's fixture document or a mounted file its configuration names, and each MUST act only when the scenario advances it. The payments double MUST reserve a started rate part's further periods only when its reservation control is called, never on its own: the control reserves each of the transaction's running rate parts — started and not stopped — through the instant the scenario names, as far as the part's end and the payer's balance allow, and answers, for each such part, the instant it is then reserved through. The control MUST refuse a transaction with no running rate part with a typed code and change nothing. Transport faults MUST apply only to the contract's API routes, never to the control routes. Every rule MUST state its `match`, and an unavailable rule MUST state `match: {}` and covers every contract API route. A control MUST refuse an unknown or malformed target with a typed code and install nothing. Each control the VM controls scenarios do not exercise — funding, signer rotation, refusal with a published code, the filing-answer override, close without ruling and the rule listing — MUST be proven by its double's suite through the typed client over HTTP, and so MUST the reservation control.
+
+#### Scenario: A response is lost after commit
+
+- **WHEN** a drop-after-commit rule matches a request
+- **THEN** the double commits the request and abandons its response, the caller sees a transport error, and a retry under the same key returns the original result without a second effect
+
+#### Scenario: A double is unavailable
+
+- **WHEN** an unavailable rule with `match: {}` is installed on a double
+- **THEN** every API request's response is abandoned and its callers see a transport error, never an HTTP error status
+- **AND** the control routes still answer, and removing the rule restores the API
+
+#### Scenario: An unavailable rule is scoped
+
+- **WHEN** a scenario installs an unavailable rule whose `match` is not empty
+- **THEN** the double refuses it as an invalid request and installs nothing
+
+#### Scenario: A rule states no scope
+
+- **WHEN** a scenario installs a rule without `match`
+- **THEN** the double refuses it as an invalid request and installs nothing
+
+#### Scenario: A finaliser removes rules
+
+- **WHEN** a scenario deletes a rule that has matched or completed, and then deletes a rule that does not exist
+- **THEN** the first is removed from the listing, and the second is reported not found
+
+#### Scenario: A call is refused with a published code
+
+- **WHEN** the payments double's suite installs a refusal rule and calls the matching route through the payments kit's client
+- **THEN** the client receives the rule's published status and code, and the rule listing counts the match
+
+#### Scenario: An account is funded
+
+- **WHEN** the payments double's suite funds an account through the typed client
+- **THEN** the account's balance read through the payments kit's client shows the funding
+
+#### Scenario: A rate part's further periods are reserved
+
+- **GIVEN** a started rate part whose payer's balance funds one period beyond its first reservation
+- **WHEN** the payments double's suite calls the reservation control through the typed client, naming the Agreement's end
+- **THEN** the control answers the part reserved through one period past its first reservation, and the transaction's signed snapshot through the payments kit's client shows that instant as its funded boundary
+- **AND** with injected time set to that boundary, the next read shows the part's `terms` stop there
+
+#### Scenario: A reservation is refused when no rate part runs
+
+- **WHEN** the payments double's suite calls the reservation control through the typed client for a transaction whose rate part has not started, then for one whose only part is once-only, then for one whose rate part has stopped
+- **THEN** each call is refused with the code `no_running_rate_part`, and the transaction's signed snapshot through the payments kit's client is unchanged
+
+#### Scenario: A rate part is not reserved unasked
+
+- **WHEN** the payments double's injected time is set past a started rate part's first reservation and no reservation control was called
+- **THEN** the next read shows the part's `terms` stop at its first reservation's end, whatever the payer's balance
+
+#### Scenario: A scenario leaves a rule behind
+
+- **WHEN** a module ends with a rule still installed
+- **THEN** the rule listing shows it with its matched and waiting counts
+
+### Requirement: Each lane double reads injected time the scenario sets
+
+Each double but the inference lane's model stub, which signs nothing and reads no time a party checks, MUST read time from the shared time component's injected source, set through `POST /test/time` with `{"now": <Unix seconds>}` behind its control bearer token, answering `{"source": "injected", "now": …}` and refusing an earlier instant with `time_moves_forward`; each double's status MUST report its source and now. Due authority state MUST become visible at the next read, with no background work. A lane's time MUST live only in that lane's parties.
+
+#### Scenario: A once part's hold is passed
+
+- **WHEN** a scenario sets lane time past a once part's release instant
+- **THEN** the next read shows the part paid out, and a case the buyer files afterwards reports that part `not_held` with `paid_out` and is dismissed with nothing held
+
+#### Scenario: Lanes run side by side
+
+- **WHEN** two lanes run at once, in separate Compose projects or separate Helm validation namespaces, and one sets its lane time
+- **THEN** the other lane's parties still report their own instant
+
+#### Scenario: The model stub keeps no time
+
+- **WHEN** the lane-time fixture sets the inference lane's time
+- **THEN** it sets no time on the model stub, and the stub serves no `POST /test/time`
+
 ## ADDED Requirements
 
 ### Requirement: The model stub answers from programmed controls
@@ -247,17 +346,24 @@ it.
 The inference lane's model stub MUST report each response's usage from a token
 table in its source, keyed by prompt, with a default row for any other prompt,
 and MUST report the same counts for a streamed response as for an unstreamed
-one. Where its configuration sets a control token, it MUST serve controls under
-`/test/` on the lane doubles' typed control contract, authenticated by that
-token as a bearer token: a journal of the requests it received, each with its
-sequence number, path, body as received and whether it carried an
-`Authorization` header, read after a sequence number and never reset; when→then
-rules answering a matching request with a refusal's status and code, or holding
-a matching stream after a number of chunks until the rule is resumed; and the
-rule listing with each rule's matched and waiting counts. Without a control
-token it MUST serve no control route. Each control MUST act only when the
-scenario advances it, and the stub's suite MUST prove each through the typed
-client over HTTP.
+one. Where its configuration names a control token file, it MUST serve controls
+under `/test/` as the `model-stub` party of the lane doubles' typed control
+contract, authenticated by the token that file holds as a bearer token, and the
+contract's rule obligations bind it as they bind every double: a journal of the
+requests it received, each with its sequence number, path, JSON body as
+received, or `null` for a body that is not JSON, and whether it carried an
+`Authorization` header, read after a sequence number, from the start when none
+is given, and never reset; when→then rules matching on `route`, `model` and
+`stream`, answering a matching request with a refusal's status in OpenAI's error
+envelope carrying the rule's code as `error.code`, or holding a matching stream
+after a number of chunks until the rule is resumed through the contract's
+resume route; and the rule listing with each rule's matched and waiting counts.
+It MUST refuse with the contract's typed code, installing nothing, a hold whose
+`match` does not state `stream: "true"`, a transport-fault rule, a rule with an
+unknown match key, and a journal read whose `after` is not a non-negative
+integer. Without a control token file it MUST serve no control route. Each
+control MUST act only when the scenario advances it, and the stub's suite MUST
+prove each through the typed client over HTTP.
 
 #### Scenario: A request is journalled
 
@@ -286,5 +392,22 @@ client over HTTP.
 
 #### Scenario: The full local stack's stub serves no control
 
-- **WHEN** the stub runs with no control token configured
+- **WHEN** the stub runs with no control token file configured
 - **THEN** every `/test/` path answers as a path it does not serve
+
+#### Scenario: A journal is read past its end
+
+- **WHEN** the scenario reads the journal after its last sequence number
+- **THEN** it answers no entries and the same last sequence number
+
+#### Scenario: A hold matches no stream
+
+- **WHEN** the scenario installs a hold rule whose `match` does not state
+  `stream: "true"`
+- **THEN** the stub refuses it with the contract's typed code and installs
+  nothing
+
+#### Scenario: A programmed refusal answers as the producer would
+
+- **WHEN** a refusal rule answering `500` with a code matches a chat request
+- **THEN** the body is OpenAI's error envelope with that code as `error.code`

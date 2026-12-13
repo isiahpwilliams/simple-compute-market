@@ -54,7 +54,19 @@ only.
   storefront keep a commercial ledger it reads into the key read as `ledger` (its D8,
   D9). Its section 9 rewrites this scenario so its requests are charged the stub's
   fixed usage at the option's token rates, and its task 10.4 leaves asserting the ledger
-  in the lane to this change. This change builds on that rewrite.
+  in the lane to this change. This change builds on that rewrite. It also asks two
+  things of the meter that the meter's design leaves unsaid, each an obligation of
+  this change's dependency, to be stated in the meter's own documents before this
+  change is implemented (design review 03, F1 and F3):
+  - **A reserve always asks the authority.** The meter's reserve path keeps no
+    exhausted short-circuit: once the authority refuses a reserve for credit, the
+    key's next request is reserved at the authority again, not answered `402` from
+    the gate's recheck window (`gate.py`, `_charge`'s exhausted check). A top-up is
+    then visible to the next request at the deployed defaults (D7).
+  - **A failed upstream answer is relayed.** A non-2xx answer of the model server
+    reaches the client with its status and body, as the gateway the meter replaces
+    relays them (`domains/api/gateway/src/arkhai_api_gateway/proxy.py`, `forward`),
+    while the request settles `failed` (D9).
 - **`price-api-family-options-in-shared-envelope`** (in implementation) states usage
   rates in each settlement option's `price.usage` and on the offer's settlement clause
   (its D1, D6), derives a charge as one exact ceiling over decimal rates (its D7), and
@@ -62,7 +74,12 @@ only.
 - **`deliver-api-family-keys-without-storing`** (in implementation) leaves the lanes
   unchanged; the scenario still reads a delivered secret from the buyer's private store.
 - **`chart-api-family-domains`** (in implementation) moves the inference chart to
-  `chart-inference-domain`, which runs `e2e_inference_deal` under Helm on wall time.
+  `chart-inference-domain`, which runs `e2e_inference_deal` under Helm on wall time,
+  with a model stub in place of a model server. Whichever of this change and
+  `chart-inference-domain` lands second supplies the Helm run's settings this change
+  needs: the stub's control token file, the storefront's and the registries'
+  administrator settings the holds use, and D10's meter credential setting (design
+  review 03, F7).
 
 `hold-the-api-credit-lane-timers` (ready for design) modifies "Scenarios hold shared
 services for the whole module" for the API-credits lane, as D11 here does for the
@@ -75,7 +92,9 @@ The release this change is measured against is `marketplace-v0.4.0`, which carri
 
 Every decision below was settled by the owner, answered by the orchestrating session
 under the owner's standing delegation, each as recommended and each conforming to
-`docs/development/ARCHITECTURE.md` and the maintainers' review.
+`docs/development/ARCHITECTURE.md` and the maintainers' review. Design review 03's
+triage amended them the same way: D7 is replaced (its F1), and D4, D5, D8–D13, D15
+and D16 are amended, each amendment naming its finding.
 
 ### D1 — Balances are read through the storefront's key route
 
@@ -150,9 +169,11 @@ Conforms: expected charges are literal constants, not read back from the respons
 ### D4 — The stub serves controls on the lane-double control contract
 
 The model stub serves controls under `/test/`, on the shared contract of
-`tools/lane-double-controls`, behind a control token as a bearer token. It serves them
-only when `MODEL_STUB_CONTROL_TOKEN` is set, which the lane's overlay alone does; the
-full local stack's stub serves none.
+`tools/lane-double-controls`, behind a control token as a bearer token. It reads the
+token from a mounted file its configuration names, as the lane doubles read theirs
+from their fixture documents and as `meter-inference-usage` D14 keeps the meter's
+(design review 03, F10), and serves controls only when that file is configured, which
+the lane's overlay alone does; the full local stack's stub serves none.
 
 | Route | Control |
 |---|---|
@@ -162,12 +183,30 @@ full local stack's stub serves none.
 | `DELETE /test/rules/{rule_id}` | remove a rule |
 | `POST /test/rules/{rule_id}/resume` | release the streams a hold rule holds |
 
-The journal is never reset: it only grows, as lane time only moves forward. A
-stream-hold rule is a new field of the contract's `Rule`, its `resume` the route the
-mediation double's held ruling already uses. The typed client in `lane_double_controls`
-gains the journal read and the hold, and the stub's own suite proves each control
-through that client over HTTP, as "Lane double controls are typed deterministic steps"
-asks of every double's controls.
+The journal is never reset: it only grows, as lane time only moves forward.
+
+The stub's place in the contract (design review 03, F6):
+
+- **Party.** `model-stub` joins the contract's `Double` and `ControlParty`. It serves
+  no time control, since it reads no time a party checks, and the lane-time fixture
+  leaves it out of the doubles it sets.
+- **Match keys.** `route` (`chat` or `completions`), `model` and `stream` (`"true"`
+  or `"false"`), as strings like every rule's `match`. Every rule states its `match`,
+  and an unknown key is refused with the contract's typed code, installing nothing.
+- **Actions.** `refusal` and a new `hold_stream_after_chunks`, the number of chunks
+  sent before the hold. A hold whose `match` does not state `stream: "true"` is
+  refused at install. The contract's transport faults are not admitted for the stub.
+- **Resume.** The stub serves the contract's `POST /test/rules/{rule_id}/resume`,
+  which until now only the mediation double serves; it releases every stream the rule
+  holds, and a rule holding none answers with nothing released.
+- **Refusal body.** A refusal answers its status with OpenAI's error envelope, as the
+  stub's own `404` and its producer do: `{"error": {"message": …, "type": …, "code":
+  <the rule's code>}}`.
+
+The typed client in `lane_double_controls` gains the journal read, the hold and the
+stub's resume, and the stub's own suite proves each control through that client over
+HTTP, as "Lane double controls are typed deterministic steps" asks of every double's
+controls.
 
 Convention: the lane doubles' one typed control contract. Rejected: reading the stub's
 container log, which reaches a service other than through its interface; a control of
@@ -190,7 +229,15 @@ received, and whether the request carried an `Authorization` header:
 ```
 
 A stage that asserts no request reached the model server reads `last` before its
-request and finds no entry after it.
+request and finds no entry after it. `GET /test/journal` with no `after` reads from
+the start; an `after` at or beyond `last` answers no entries and the same `last`; an
+`after` that is not a non-negative integer is refused with the contract's typed code.
+A body that is not JSON is journalled as `null` (design review 03, F6).
+
+The lane's routes configure no upstream credential, so the model server receives no
+`Authorization` header at all, and the scenario asserts `authorization: false` on the
+deal's journalled requests: `meter-inference-usage`'s "The buyer's credential stops
+at the meter", proven end to end (design review 03, F8).
 
 Rejected: recording every header, or the `Authorization` value, which no stage asserts
 and which would keep a credential in a record the harness reads.
@@ -213,21 +260,26 @@ Consequence of `meter-inference-usage` D2 and D3 and
 `report-api-family-balances-to-buyers` D6. Conforms: distinct error codes for
 refusals.
 
-### D7 — The lane's meter keeps no verify cache and no recheck window
+### D7 — The lane's meter runs its deployed gate settings; a top-up is seen at once
 
-Configuration only the lane loads sets the meter's gates' verify cache and
-exhausted-recheck window to zero, so every request re-verifies its key and asks the
-authority, and a top-up is visible to the key's next request. Where the meter's
-configuration does not already name them, this change adds them as a `[gate]` table,
-`verify_ttl_seconds` and `exhausted_recheck_seconds`, defaulting to the gate's own
-defaults. Stage h's poll is removed.
+The lane overrides none of the meter's gate settings: its verify cache and
+exhausted-recheck window are the ones a deployment runs. A top-up is visible to the
+key's very next request because every admission reserves at the authority
+(`meter-inference-usage` D3), the verify cache never refuses a valid key for its
+balance (`gate.py`, `_verify_denial`), and a reserve keeps no exhausted short-circuit
+— the obligation this change places on the meter ("The changes this design stands
+on"). A meter that kept the recheck window on its reserve path would fail the top-up
+stage, a refusal a paying buyer would meet in production. Stage h's poll is removed,
+and the meter gains no settings.
 
-Convention: the API-credits lane's `APICREDITS_MIDDLEWARE_VERIFY_TTL_SECONDS=0`, whose
-cache behaviour the gate's conformance trace proves. Rejected: running the gate's cache
-on injected time, which makes every top-up stage move lane time past the cache's
+Settled at design review 03 (F1), replacing the earlier decision that zeroed both
+windows in lane-only configuration. Rejected: zeroing both, which tests a configuration
+no deployment runs and would hide a post-top-up refusal; zeroing the recheck window
+alone, which still overrides a production setting; running the gate's cache on
+injected time, which makes every top-up stage move lane time past the cache's
 lifetime.
 
-Conforms: no wall-clock waits.
+Conforms: no wall-clock waits, at the settings a deployment runs.
 
 ### D8 — A streamed charge and an unbuffered relay are proven by stepping
 
@@ -240,8 +292,15 @@ It asserts:
   receives;
 - the reply's pieces join to the stub's reply, and the client's stream carries no
   usage-only chunk, as the client asked for none;
-- the journal shows the meter forwarded `stream_options.include_usage: true`;
-- the balance falls by the stream's literal charge.
+- the journal shows the meter forwarded `stream_options.include_usage: true`, with
+  `authorization: false` (D5);
+- the balance falls by the stream's literal charge;
+- once the stream has ended, the hold rule reports no stream waiting.
+
+The hold rule is deleted in a finaliser whatever the stage's outcome, so a stage that
+fails between the install and the resume leaves no stream parked at the stub and no
+rule for the next module or a rerun (`test-determinism.md`, "Leave nothing held";
+design review 03, F4).
 
 The lane drops the stub's chunk pause (`MODEL_STUB_CHUNK_DELAY_SECONDS` in
 `compose.inference-lane.yml`, `stub_chunk_delay_seconds` in
@@ -252,19 +311,30 @@ Rejected: the arrival-spread assertion, a duration. Conforms: no wall-clock wait
 ### D9 — An upstream failure costs nothing
 
 The scenario installs a stub refusal rule answering `500` on the chat route, sends a
-request, and asserts that the client receives the stub's status and code as the meter
-relays them, that the journal shows the call reached the stub, and that the balance and
-the ledger's `charged` are unchanged. A transport failure before any answer is left to
-the meter's integration tests.
+request, and asserts that the client receives the stub's status and error body as the
+meter relays them (the relay this change asks of the meter, "The changes this design
+stands on"; design review 03, F3), that the journal shows the call reached the stub,
+and that the balance is unchanged. It then steps the storefront's usage-ledger loop
+once and reads the ledger: its `charged` is unchanged, so a `failed` report charges
+nothing in the ledger (design review 03, F9). The refusal rule is deleted in a
+finaliser whatever the stage's outcome, since a `500` rule left installed would fail
+every later chat request (design review 03, F4). Should `meter-inference-usage` merge
+without the relay in its requirements, the rebase narrows this assertion to a non-2xx
+answer, keeping the journal, balance and ledger assertions. A transport failure before
+any answer is left to the meter's integration tests.
 
 Conforms: the review's failed upstream requests cost nothing.
 
 ### D10 — A settle re-driven is debited once
 
-The harness reads the authority's latest usage report as `seller`, with the
-storefront's lane credential, taking the request identity and usage it records, and
-re-sends that settle to the authority as the meter's `service` principal, with the
-meter's public lane development identity given as a new lane setting:
+The harness reads the authority's usage reports as `seller`, with the storefront's
+lane credential, and takes the report of the streamed request (D8), found by the
+request identity the scenario recorded for it — not the latest report, which after
+D9 is the upstream failure's, debited nothing, so re-sending it could not show a
+second debit (design review 03, F2). It asserts that report's recorded `debited` is
+the stream's literal charge, then re-sends its settle to the authority as the meter's
+`service` principal, signed with the meter's public lane development signing
+credential, which a new lane setting names:
 
 - the same usage answers the recorded outcome, and the balance is unchanged;
 - other usage is refused `request_mismatch`, and the balance is unchanged.
@@ -291,6 +361,16 @@ extends to the inference lane.
 The meter's route refresh (`meter-inference-usage` D2) is the one timer left running:
 the lane changes no route during a module, so its effect is constant across the module.
 
+With the loops held, the deal makes these steps (design review 03, F14):
+
+- `alkahest-chain-probe`, then `listing-derivation`, before discovery, as the scenario
+  does today;
+- the usage-ledger loop before each ledger read: D2's, D9's, and D10's re-step;
+- any other held loop — `capacity-events`, `settlement-servicing`,
+  `negotiation-watchdog` — stepped by the stage whose assertion needs its transition,
+  and only there; which of them the purchase and the top-up need is read from the
+  storefront's purchase path at planning ("Notes for planning").
+
 `hold-the-api-credit-lane-timers` modifies the same requirement for the API-credits
 lane; whichever of the two archives second folds the other's lane into its text. The
 API-credits lane's own gap stays that change's.
@@ -306,6 +386,13 @@ refusals, the streamed charge, the top-up and the lane-time advance — and adds
 the upstream failure, the settle re-drive and the ledger's re-read. A metering stage
 whose prerequisite the deal did not produce skips naming the missing state field.
 
+The scenario runs only against the model stub, under Compose and under Helm alike, so
+"Shared stages never depend on a double" (`docs/guidance/engineering/test-doubles.md`)
+finds no stage shared with a real model server, and the stages touching the stub's
+controls (D6, D8, D9) are not split from those advancing the deal. Splitting them is
+`qualify-inference-market`'s when it adds a lane against a real model server (design
+review 03, F13).
+
 Convention: "Dependency-aware e2e stages" and the shared `DomainDealState`.
 
 ### D13 — The requirements are `test-compatibility`'s
@@ -314,8 +401,13 @@ The inference lane's requirements are `test-compatibility`'s: "Inference end-to-
 deal path" gains the balance, refusal, stream, failure, re-drive and ledger scenarios;
 "Scenarios hold shared services for the whole module" and "Pipeline scenarios advance
 only by their own steps" name the inference lane; and a new requirement states the
-model stub's controls. The `inference` specification is unchanged: nothing here changes
-what the domain does.
+model stub's controls. Two requirements the stub's joining the contract would
+otherwise leave contradicted are modified too (design review 03, F5): "Lane double
+controls are typed deterministic steps" names the model stub, its journal and its
+stream hold, and "Each lane double reads injected time the scenario sets" excepts the
+stub, which has no time source. The `inference` specification is unchanged: nothing
+here changes what the domain does; the reserve and relay this change asks of the
+meter are `meter-inference-usage`'s to state.
 
 ### D14 — The remaining bounded waits stay
 
@@ -327,18 +419,18 @@ an effect of the scenario's own request, which
 ### D15 — Compatibility
 
 None is owed. The scenario, the model stub and the control contract are test code no
-release carries; the meter's configuration settings of D7 belong to an executable
-`marketplace-v0.4.0` does not carry.
+release carries, and the meter, which `marketplace-v0.4.0` does not carry, gains no
+setting from this change (D7).
 
 ### D16 — Implementation cadence
 
 One round, implemented in two sessions, then closeout:
 
 1. **The stub and the lane's configuration**: the token table, the journal, the
-   controls and their typed client and suite, and the lane's meter configuration (D3,
-   D4, D5, D7).
+   controls and their typed client and suite, and the lane's stub configuration (D3,
+   D4, D5).
 2. **The scenario and the lane's rules**: the scenario's rewrite, the holds and their
-   source checks, and the documentation (D1, D2, D6, D8–D12).
+   source checks, and the documentation (D1, D2, D6–D12).
 
 ## Notes for planning
 
@@ -348,7 +440,16 @@ One round, implemented in two sessions, then closeout:
   session brings those branches into this one, or the landing branch once they have
   merged there, and the deltas under `specs/` are rebased onto the specifications as
   they leave them — the meter's rewrite of the lane names the meter where this branch's
-  text names the gateway.
+  text names the gateway, and `price-api-family-options-in-shared-envelope`'s rewrite
+  of the same requirement, which both dependency branches carry, says "a
+  materialization carrying the selected option's price" where this delta still says
+  "the listing's rate card" (design review 03, F11). Before then, the two obligations
+  this change places on the meter (a reserve always asks the authority; a failed
+  upstream answer is relayed) are stated in `meter-inference-usage`'s documents, or
+  D7 and D9 are revisited.
+- **The held loops the deal steps.** Planning reads the inference storefront's purchase
+  and top-up path to name which of `settlement-servicing` and `capacity-events` a stage
+  steps under D11's holds, and where.
 - **Test levels**, provisional. The stub's table, journal and controls at application
   integration level, through the typed client over HTTP in the stub's suite; the hold
   check by `e2e-tests/tests/unit/test_scenario_lane_holds.py` and
@@ -363,8 +464,9 @@ One round, implemented in two sessions, then closeout:
   lanes the hold rule covers; `tools/lane-double-controls/README.md`, the stub's routes;
   `docs/development/ROADMAP.md`, the goal's gap row at closeout.
 - **`chart-inference-domain`.** Under Helm, stages needing lane time are blocked skips
-  already; the stub's control token and the holds need that release's settings, which
-  its design carries.
+  already. The stub's control token, the holds and D10's credential need that
+  release's settings; whichever of this change and `chart-inference-domain` lands
+  second supplies them (design review 03, F7).
 
 ## Open Questions
 

@@ -279,7 +279,7 @@ Touches `domains/inference/src/arkhai_inference/` (`listings/models.py`,
 `listings/pricing.py`, `usage/models.py`, `usage/evidence.py`, `schema.py`,
 `domain_runtime.py`).
 
-- [ ] 4.1 Remove `InferenceRateCard` and the card's `rate_card`; the listing codec
+- [x] 4.1 Remove `InferenceRateCard` and the card's `rate_card`; the listing codec
       refuses a card carrying one, a listing carrying an accepted escrow, and an
       option without exactly one amount rate of one per credit or without its prompt
       and completion usage rates; options may name different assets, each read in
@@ -292,7 +292,30 @@ Touches `domains/inference/src/arkhai_inference/` (`listings/models.py`,
       second asset", "Two options in one asset carry different usage rates", "Option or
       escrow advertises no amount rate, or two") and the one-listing requirement's
       "Listing carries a rate card" and "Listing omits a required field".
-- [ ] 4.2 Derive a record's charge from the pinned price's usage rates as one exact
+      Done: the card has no `rate_card`, so `extra="forbid"` refuses one by name;
+      `validate_listing_rates(options, escrows)` refuses any accepted escrow and
+      holds each option's price alone (`validate_price`): its only rate the amount
+      rate, one per credit, the prompt and completion usage rates stated, no unit
+      outside the vocabulary. An option with a second obligation rate beside its
+      amount rate is now refused too, outside the plan's list: it would fill a field
+      the unit-rate rule does not bound, and it let a pinned price carry free text
+      (below).
+      `usage_rates(price)` reads every inference unit as an exact `Fraction`, an
+      omitted one zero; `non_request_priced_rate` now takes a price and admits a
+      whole request rate up to uint256 (the guard section 6 composes). Unit
+      (`test_listing_models.py`, `test_pricing.py`, `test_request_priced.py`): the
+      codec's half of each named scenario — "Two options in one asset carry
+      different usage rates" from options built by hand (the clause-to-option half
+      is section 2's builder tests and section 6's storefront), "Listing takes
+      payment in a second asset" as each option's rates read in its own asset (the
+      rate bound's half is the registry's, section 5) — plus "A USD price below a
+      cent per million tokens", "A usage rate is malformed" (negative, exponent,
+      JSON number, refused by core's model through the codec) and an 18-decimal
+      usage rate that validates and canonicalizes; publishing it under the
+      publisher's signature is the storefront's (sections 6 and 7).
+      The escrow half of "Option or escrow advertises no amount rate, or two" is now
+      "Listing offers an accepted escrow": no escrow is admitted at all.
+- [x] 4.2 Derive a record's charge from the pinned price's usage rates as one exact
       ceiling over the whole sum on exact decimals, never through float or a
       fixed-precision context (D7, D4); usage evidence carries the pinned price in
       place of the card. Verify with unit cases in `domains/inference/tests/test_usage.py`
@@ -300,7 +323,19 @@ Touches `domains/inference/src/arkhai_inference/` (`listings/models.py`,
       cancelled midway", "Fractional rates are rounded once", "Upstream fails to
       answer") and `domains/inference/tests/test_usage_evidence.py` (the evidence
       scenarios, with an eighteen-decimal price above 2^53 signing and verifying).
-- [ ] 4.3 `accepted_terms` takes the selected option's `price` and the listing's
+      Done: `derive_charge(record, price)` sums `Fraction`s and takes one
+      `math.ceil`. Unit (`test_usage.py`): the four scenarios, and a rate 10^-41
+      above a whole number that a 28-digit `Decimal` context would lose.
+      `InferenceUsageEvidenceBodyV1` and `ExpectedInferenceUsageEvidenceV1` carry
+      `price: SettlementPrice`, held to an inference option's price by
+      `validate_price`, so its rate slots are fixed names and carry no free text;
+      verification compares it as it compared the card (`test_usage_evidence.py`: a
+      canary in a rate's `field` or `per`, or a second rate, refused; a price with
+      another usage rate or asset refused at verification; an 18-decimal price at
+      10^21 per million signs, decodes and verifies). The price's `asset` is free
+      text as the card's was; bounding it is not in this section. Against section 3's
+      commit `test_usage.py` fails 15 cases and `test_usage_evidence.py` 19.
+- [x] 4.3 `accepted_terms` takes the selected option's `price` and the listing's
       attestation, and the materialization codec carries the accepted listing and the
       selected option, refusing a price other than that option's or a missing listing
       (D14). Verify with unit cases in `domains/inference/tests/test_label_and_terms.py`
@@ -308,10 +343,41 @@ Touches `domains/inference/src/arkhai_inference/` (`listings/models.py`,
       `domains/inference/tests/test_domain_conformance.py` ("Handoff carries a price
       other than the selected option's", "Handoff omits the accepted listing"), and the
       shared domain conformance harness passing.
-- [ ] 4.4 Verification point: `domains/inference/tests/` (unit) and `make -C
+      Done: `accepted_terms(card, option)` is `{"price", "attestation"}`.
+      `InferenceMaterialization` requires `listing_resource` and `settlement_option`
+      and holds the option to `validate_option`. A price other than the selected
+      option's is refused by the option's identity, which covers its price. Not
+      delivered: the delta's "that option MUST be one of the listing's" — the
+      accepted listing the materialization carries is the model card, which holds no
+      options, so an option with another price and a recomputed identity validates;
+      the storefront builds the materialization from the option the Agreement
+      selected (section 6). Whether the materialization carries the listing's
+      options or the delta is amended is left for the round's review and triage. Unit
+      (`test_label_and_terms.py`: two options give two sets of terms;
+      `test_domain_conformance.py`: the harness with a priced listing, a repriced
+      option refused, an option without its completion rate refused, no listing
+      refused). Against section 3's commit `test_domain_conformance.py` fails 5.
+- [x] 4.4 Verification point: `domains/inference/tests/` (unit) and `make -C
       domains/inference test` for the domain package. End-to-end: none until section
       7 composes the vocabulary into the storefront; `e2e_inference_deal` then covers
       it.
+      Done: `make -C domains/inference test-domain`, the domain package's target,
+      215 passed; the directory's `test` also runs the service, storefront, buyer and
+      gateway suites, which sections 5–7 move to the new vocabulary. End-to-end as
+      planned. `arkhai-inference-domain` takes 0.4.0 and raises its bound to
+      `arkhai-core>=0.9.0`, the first core carrying `usage`.
+
+Notes (section 4): the domain's dependents declare lower bounds
+(`arkhai-inference-domain>=0.3.0`), and `make lock` upgrades every internal
+package, so from this commit the storefront, gateway-service and buyer lock 0.4.0
+and their suites fail until sections 5–7 adapt them; each of those sections raises
+its project's bound to `>=0.4.0`. The inference service's
+`tests/integration/test_canonical_client.py` writes a `rate_card` into opaque
+grant terms the authority stores without reading; it passes unchanged and is left
+for section 7's look at the terms the gateway reads. The request-rate guard admits
+the uint256 domain as D7 says, but until section 8 the issuance digest still
+refuses a charge beyond 2^53 − 1, so such a listing publishes and its issuance
+fails at the digest within round 1.
 
 ## 5. The inference filter specification's version 3, and the buyer's bounds
 

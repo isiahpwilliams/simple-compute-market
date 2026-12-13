@@ -7,7 +7,7 @@ import json
 import re
 from typing import Literal, Self
 
-from market_core.schemas import Uint256Amount
+from market_core.schemas import SettlementPrice, Uint256Amount
 from market_identity import (
     Identity,
     SignatureProof,
@@ -18,7 +18,7 @@ from market_identity import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from arkhai_inference.listings.models import InferenceRateCard
+from arkhai_inference.listings.pricing import validate_price
 from arkhai_inference.usage.models import InferenceUsageRecord, derive_charge
 
 EVIDENCE_PROTOCOL = "arkhai.inference.usage-evidence.v1"
@@ -56,7 +56,7 @@ class InferenceUsageEvidenceBodyV1(_EvidenceContract):
     capability: Literal["inference.usage.v1"] = EVIDENCE_CAPABILITY
     domain: Literal["inference"] = "inference"
     record: InferenceUsageRecord
-    rate_card: InferenceRateCard
+    price: SettlementPrice
     charge: Uint256Amount
     grant_id: str = Field(min_length=1, max_length=512)
     fulfillment_id: str = Field(min_length=1, max_length=512)
@@ -69,8 +69,11 @@ class InferenceUsageEvidenceBodyV1(_EvidenceContract):
         for field_name in ("grant_id", "fulfillment_id"):
             if not _SAFE_REF.fullmatch(getattr(self, field_name)):
                 raise ValueError(f"{field_name} must be a safe opaque reference")
-        if self.charge != derive_charge(self.record, self.rate_card):
-            raise ValueError("charge does not match the record under the pinned rate card")
+        # The price is held to an inference option's shape, so no rate slot
+        # carries free text into the signed record.
+        validate_price(self.price)
+        if self.charge != derive_charge(self.record, self.price):
+            raise ValueError("charge does not match the record under the pinned price")
         return self
 
 
@@ -101,7 +104,7 @@ class ExpectedInferenceUsageEvidenceV1(_EvidenceContract):
     request_id: str
     key_id: str
     model_id: str
-    rate_card: InferenceRateCard
+    price: SettlementPrice
     issuer: Identity
 
 
@@ -187,7 +190,7 @@ def verify_inference_usage_evidence(
         ("request_id", body.record.request_id, expected.request_id),
         ("key_id", body.record.key_id, expected.key_id),
         ("model_id", body.record.model_id, expected.model_id),
-        ("rate_card", body.rate_card, expected.rate_card),
+        ("price", body.price, expected.price),
     )
     for name, actual, wanted in facts:
         if actual != wanted:

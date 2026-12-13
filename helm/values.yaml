@@ -258,6 +258,24 @@ api-credits-storefront:
       key: credential
 
 # ---------------------------------------------------------------------------
+# api-credits-sample-app subchart
+# The API-credit sample gated app, the gated application the API-credits
+# authority's local route registers, for a local release only:
+# helm/local-values.yaml enables it, and no release values do. Its Service is
+# `sample-app` on port 8085 in every release, so a namespace runs one.
+# ---------------------------------------------------------------------------
+api-credits-sample-app:
+  enabled: false
+  # Restated from the subchart's defaults so that every image tag the release can
+  # deploy is set here, where a change's validation suffixes each one.
+  image:
+    repository: ""
+    name: arkhai
+    tag: apicredits-sample-app
+    digest: ""
+    pullPolicy: IfNotPresent
+
+# ---------------------------------------------------------------------------
 # storefront subchart
 # ---------------------------------------------------------------------------
 storefront:

@@ -1,0 +1,58 @@
+# The API-credit sample app (domains/apicredits/sample-app): one metered endpoint,
+# `GET /api/forecast`, behind the api family's bearer gate, which charges each
+# call against the API-credits authority. It stands in for a seller's own gated
+# application, for a local release only.
+#
+# The umbrella enables it in helm/local-values.yaml, never in release values. Its
+# Service is named `sample-app` on port 8085 in every release, the address the
+# local release's route registers at the authority and the API-credit deal
+# scenario asserts, so one namespace runs one sample app.
+#
+# The gate reads its settings only from its environment
+# (arkhai_api_gate.GateConfig.from_env), reading a file only where a `_FILE`
+# setting names a secret, so this chart renders its settings into a ConfigMap the
+# container reads through `envFrom`, and mounts its secrets as files whose paths
+# that ConfigMap names. That falls short of configuration travelling through
+# mounted files; teaching the gate a configuration file is deferred work.
+
+global:
+  imageRepository: ""
+
+image:
+  repository: ""
+  name: arkhai
+  tag: apicredits-sample-app
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# The gate's and the app's non-secret settings, keyed by variable name: each
+# begins APICREDITS_MIDDLEWARE_ (the gate's) or APICREDITS_SAMPLE_APP_ (the
+# app's) and its value is a string, rendered into the ConfigMap as given; a
+# `null` removes one. A name outside the two prefixes is refused, since `envFrom`
+# would otherwise set any variable of the container's, such as PATH. The schema
+# also refuses the settings this chart derives or that hold a secret -- the two
+# credentials and their `_FILE` forms, the time control's token -- the port, which
+# the Service fixes, and the time source: the chart mounts no control token, which
+# an injected time source requires, so the app runs on wall time, the release's.
+settings: {}
+
+# An existing Secret holding the gated application's signing credential, mounted
+# as a file; the chart sets APICREDITS_MIDDLEWARE_IDENTITY_CREDENTIAL_FILE to it.
+# A release naming none is refused.
+identity:
+  credentialSecret:
+    name: ""
+    key: credential
+
+# An existing Secret holding the authority's shared administrator key, mounted as
+# a file; the chart sets APICREDITS_MIDDLEWARE_ADMIN_KEY_FILE to it. Empty mounts
+# none: a gate that signs needs none, since an authority verifying signed
+# requests reads no administrator key.
+adminKeySecret:
+  name: ""
+  key: admin-key
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

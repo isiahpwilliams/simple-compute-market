@@ -28,6 +28,10 @@ dependencies:
     version: "0.1.0"
     repository: "file://charts/api-family-storefront"
     condition: api-credits-storefront.enabled
+  - name: api-credits-sample-app
+    version: "0.1.0"
+    repository: "file://charts/api-credits-sample-app"
+    condition: api-credits-sample-app.enabled
   - name: storefront
     version: "0.5.1"
     repository: "file://charts/storefront"

@@ -512,7 +512,7 @@ Touches `helm/charts/api-credits-sample-app/` (`Chart.yaml`, `values.yaml`,
 `values.schema.json`, `templates/`, `tests/test_render.py`), `helm/Chart.yaml`,
 `helm/values.yaml`, `helm/scripts/test-render.sh`.
 
-- [ ] 5.1 Write the chart, version `0.1.0`: one Deployment of
+- [x] 5.1 Write the chart, version `0.1.0`: one Deployment of
       `arkhai:apicredits-sample-app` behind a Service named `sample-app` on port
       8085 in every release; its non-secret `APICREDITS_MIDDLEWARE_` and
       `APICREDITS_SAMPLE_APP_` settings rendered into a ConfigMap read through
@@ -523,13 +523,64 @@ Touches `helm/charts/api-credits-sample-app/` (`Chart.yaml`, `values.yaml`,
       environment, which `kubernetes.md`'s mounted-files rule makes deferred work
       (D8). Add it to `helm/Chart.yaml` as `api-credits-sample-app`, off in
       `helm/values.yaml`.
-- [ ] 5.2 Write its render test, called from `test-render.sh`: off by default; the
+      Done: `helm/charts/api-credits-sample-app/`, listed in `helm/Chart.yaml`
+      and off in `helm/values.yaml` with its image restated, as the lane
+      doubles' are (the umbrella's 0.9.0 raise already covers it). `settings`
+      is a map from variable name to string, its `null` entries removed; the
+      schema admits only names under the two prefixes and refuses the two
+      credentials and their `_FILE` forms, the time control's token,
+      `APICREDITS_SAMPLE_APP_PORT` (the Service fixes 8085), and
+      `APICREDITS_SAMPLE_APP_TIME_SOURCE`: the chart mounts no control token,
+      which the app requires under injected time, so it runs on wall time, the
+      release's (the fresh-context check found an injected source admitted
+      and the pod then failing at start). The two `_FILE`
+      settings are rendered into the ConfigMap beside the others, derived from
+      the mounts, so the container has no `env` entry at all. Each secret is
+      mounted by `subPath`, which the plan did not say: the gate `lstat`s a
+      `_FILE` path and refuses anything but a regular file, and a Secret
+      volume presents each key as a symbolic link. Beyond the plan, the admin
+      key is optional (`adminKeySecret.name` empty mounts nothing and sets no
+      setting): the authority the chart's release runs verifies signed
+      requests and reads no administrator key, so a signing gate needs none;
+      a release naming no credential Secret is refused naming the value. No
+      init container (the app has no state) and no Helm test pod, as 6.4
+      expects none.
+- [x] 5.2 Write its render test, called from `test-render.sh`: off by default; the
       Service's fixed name and port; each `*_FILE` setting naming its mounted file,
       asserted with its mount; no secret value in the ConfigMap.
-- [ ] 5.3 Verify: `make -C helm test-render`; then `change-workflow run pre-commit
+      Done, 11 static render tests in
+      `helm/charts/api-credits-sample-app/tests/test_render.py`, run by
+      `test-render.sh`'s `charts/*/tests/test_render.py` loop: off by default;
+      enabled, one Deployment and the ClusterIP Service `sample-app` on 8085
+      whose selector is the pod template's labels,
+      `enableServiceLinks: false`, a startup probe on `/health`, no command,
+      init container or Ingress; the ConfigMap read through `envFrom`, its data
+      exactly the stated settings and the credential's `_FILE`; each `_FILE`
+      setting, its `subPath` mount and its Secret volume asserted together, the
+      admin key's all present when named and all absent when not; each secret
+      setting and the port refused naming it, so none reaches the ConfigMap;
+      the time source refused; a name outside the prefixes refused; a `null` setting removed; a release
+      naming no credential Secret refused naming it; and the chart alone naming
+      its Service `sample-app`. The credential's mount path was broken once
+      while writing; both mount tests failed, and it was restored.
+- [x] 5.3 Verify: `make -C helm test-render`; then `change-workflow run pre-commit
       chart-api-family-domains`.
       End-to-end: `e2e_credits_deal` against the Helm release consumes through it
       (section 7).
+      Confirmed: no pipeline scenario; the helm kind's `e2e_credits_deal`
+      once sections 6 and 7 enable it. Done: `make -C helm test-render`
+      passed (the one skip line still the provisioning chart's), the sample
+      app's 11 tests among the rest; `helm/tests/test_subchart_pins.py`,
+      `test_default_images.py` and `test_image_overlay.py` pass with the new
+      dependency. `change-workflow run pre-commit` failed only as sections
+      1–4's did (the bare-metal IaC suite's `/proc` tests on macOS, which stop
+      `make test`, and the skills check's missing Codex link); every other
+      check passed, `make check-packaging` and `make check-repository`
+      included. That the `subPath` mounts satisfy the gate's regular-file
+      check is shown only by a deployed pod: 6.5's deployment and section 7's
+      deal. The chart's comments name `helm/local-values.yaml` as enabling it
+      and its route as registering `http://sample-app:8085`, which section 6
+      makes true in this round's next commit.
 
 ## 6. The local release runs API credits
 

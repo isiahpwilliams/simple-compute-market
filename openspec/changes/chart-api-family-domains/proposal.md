@@ -137,8 +137,16 @@ the inference chart that follows has no family charts to stand on.
 - D13: no permanent destination — the implementation cadence is change
   history.
 
+## New paths
+
+The paths this change creates:
+
+- `helm/charts/api-family-storefront/`
+- `helm/charts/api-family-authority/`
+- `helm/charts/api-credits-sample-app/`
+
 ## Status
 
-Design settled, amended by design review 03's triage; ready for planning. Starter proposal taken from the SCM
+Design settled, amended by design review 03's triage; planned, ready for implementation. Starter proposal taken from the SCM
 maintainers' design review of the inference fork (2026-11-11); the inference
 chart split to `chart-inference-domain` at design.

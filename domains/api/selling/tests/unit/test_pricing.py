@@ -187,6 +187,16 @@ def test_a_selected_settlement_option_is_the_reference():
     assert seller_reference_amount(listing, 3, noun="credit", floor_key=FLOOR, proposal=_selecting(option)) == 120
 
 
+def test_a_selected_option_with_a_fractional_usage_rate_is_priced_by_its_amount_rate():
+    option = _rated_option(rate=40)
+    priced = {key: value for key, value in option.items() if key != "option_id"}
+    priced["price"] = {**priced["price"], "usage": [{"per": "request", "value": "7.5"}]}
+    priced["option_id"] = derive_settlement_option_id(**priced)
+    listing = {**_listing(rate="100"), "settlement_options": [priced]}
+
+    assert seller_reference_amount(listing, 3, noun="credit", floor_key=FLOOR, proposal=_selecting(priced)) == 120
+
+
 def test_a_selected_rateless_option_uses_the_floor():
     option = _rated_option()
     listing = {**_listing(rate="100"), "settlement_options": [option]}

@@ -16,7 +16,7 @@ usage rates", "Deterministic option identity" and "Uint256-safe negotiation valu
 and deal-lifecycle "A settlement option states price, settlement and lifecycle".
 Touches `core/src/market_core/schemas.py` (package `market-core`).
 
-- [ ] 1.1 Add the usage entry model beside `RateValue` and an optional `usage` list to
+- [x] 1.1 Add the usage entry model beside `RateValue` and an optional `usage` list to
       `SettlementPrice` (D1, D13): `per` a canonical lowercase unit, at most once per
       list; `value` non-negative decimal text without an exponent, fractions admitted,
       refusing a JSON number, a sign, an exponent or a binary float (D2); an empty or
@@ -27,7 +27,19 @@ Touches `core/src/market_core/schemas.py` (package `market-core`).
       "Usage rates change", "An option states no usage rates" (a released option's
       fixture serializes and hashes byte-identically) and "A usage entry is
       malformed"; deal-lifecycle "A priced option states usage rates".
-- [ ] 1.2 Prove the raw readers of `price.rates` are unchanged by a `usage` list
+      Done: `UsageRate` and the `UsageRates` list type (each `per` once) in
+      `market_core.schemas`; `SettlementPrice.usage` omitted from the dump when
+      empty; a stated `null` list is refused, as no form writes one. `value` stays
+      the stated text, not a parsed number, since the option ID hashes the text
+      (negotiation-protocol, "Deterministic option identity"); a reader parses it
+      with `Decimal(text)`, exact without a context. Unit
+      (`test_settlement_options.py`): the released-option case pins `c4bffde9…` and
+      the serialized price `_option()` produced under `marketplace-v0.4.0`'s
+      identical `derive_settlement_option_id`; the deal-lifecycle case compares an
+      option with settlement parameters and a lifecycle, with and without usage.
+      Against the round's base the file fails at collection (it imports
+      `UsageRate`).
+- [x] 1.2 Prove the raw readers of `price.rates` are unchanged by a `usage` list
       (design.md, "Notes for planning"; negotiation-protocol "A mechanism reads an
       option with usage rates", "A selected option carries a fractional usage rate"):
       unit cases where an option carrying `usage` is read by `amount_rate_quote`
@@ -39,11 +51,62 @@ Touches `core/src/market_core/schemas.py` (package `market-core`).
       `rates` it reads without the list and filling no obligation field from a usage
       entry. These readers change no code; a case that fails is a defect this section
       fixes in the reader.
-- [ ] 1.3 Verification point: `core/tests/unit/test_settlement_options.py` and the four
+      Done, no reader changed. Unit: `amount_rate_quote` and `compute_disclosure`
+      (the buyer's has-rates check lives there) give identical results with and
+      without a fractional usage list, and an option with usage and no rate slot
+      shows "No scalar amount price" (`test_buyer_presentation.py`); the buyer's
+      default refusals and ranking are unchanged (`test_buyer_terms.py`);
+      Alkahest's rate reader, which `primary_rate_value` and proposal
+      normalization share, reads the amount rate from an option with usage, model
+      or wire form, and none from a usage-only price
+      (`test_proposal_normalization.py`; normalization itself reads accepted-escrow
+      entries, which never carry the price, so no case there can meet a usage
+      list); contact exchange's rate reader returns no rates for a usage-priced
+      option, which its compatibility and billing then refuse by its asset, as
+      they refuse an asset-only one (`test_settlement_config.py`). The
+      negotiation-protocol scenario "A selected option carries a fractional usage
+      rate" is shown at the api family's seller reference amount
+      (`domains/api/selling/tests/unit/test_pricing.py`: the selected option with a
+      `"7.5"` usage rate is priced by its amount rate alone); no negotiation round
+      runs with one in this section.
+- [x] 1.3 Verification point: `core/tests/unit/test_settlement_options.py` and the four
       kit suites of 1.2 (unit); `make -C core test` and the kit packages' suites
       touched. End-to-end: `e2e_credits_deal` and `e2e_credits_payment_deal` exercise
       options without usage, which must serialize as before; no scenario yet
       publishes an option with usage (section 7 adds it to `e2e_inference_deal`).
+      Done: `make -C core test` (201, 355, 265, 120 passed; `test-core` 203 after the
+      review fixes); unit and library-integration suites of every kit whose pin or
+      code moved: `kit/settlement-runtime` 324, `kit/alkahest` 467,
+      `kit/contact-exchange` 148, `kit/policy` 97, `kit/arkhai-payments` 363,
+      `kit/config` 273, `kit/negotiation-runtime` 63; `domains/api/selling` 373.
+      End-to-end: the scenarios are as planned; none ran in this session, and
+      validation's pipeline evidence stands for them.
+
+Notes (section 1): bumping `arkhai-core` to 0.9.0 moves the exact pins
+(`arkhai-core==…`) in `core/registry`, `core/registry-client`, `kit/policy`,
+`kit/contact-exchange`, `kit/settlement-runtime`, `kit/alkahest` and
+`kit/arkhai-payments`, and each pin move cascades a patch bump through the exact pins
+on those packages (the precedent is the `arkhai-core` 0.8.0 bump). Section 1 sets
+`kit/settlement-runtime` 0.10.0, `kit/alkahest` 0.15.0 and `kit/arkhai-payments`
+0.11.0 at once, the minor bumps section 2's features take, so their dependents' pins
+move only once; `arkhai-inference-storefront` took 0.2.1 from the cascade, and
+section 6's incompatible configuration takes it to 0.3.0, one step from the base.
+`kit/settlement-runtime`'s environment installs core from the wheelhouse, so a core
+edit needs `make dist-core` before the kit's suite sees it.
+
+On this macOS host `make validate-local` (the pre-commit's functional hook) stops at
+`test-bare-metal-iac`, whose ledger tests read Linux's `/proc/self/fdinfo`; that
+package has no dependencies and no file this change touches. `make -k test` past it
+fails only where the host is not Linux or the failure predates the change:
+`test-provisioning-iac` (`test_gpu_eligibility.py`, 9 failed), `test-e2e-unit`
+(`test_vm_guest_isolation.py` collects `socket.AF_PACKET`), and
+`test-release-tooling`'s `test_publish_matrix.py` (4 failed: `published-packages.md`
+lists `arkhai-kit-site-client` where `arkhai-api-selling`, the API-credits and the
+inference storefronts declare `arkhai-api-contracts`; the change moves only versions,
+not dependency names). The pre-commit's skills check fails on
+`.codex/skills/engineering-guidance-intake`, as at planning. The relock also moves
+`tomlkit` 0.15.2 to 0.15.3 in `provisioning/compute/uv.lock`; it is the repository's
+`make lock` output, kept as the hook wrote it.
 
 ## 2. Kit: a publication clause carries usage rates to the option builders
 

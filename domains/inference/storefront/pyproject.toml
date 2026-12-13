@@ -1,6 +1,6 @@
 [project]
 name = "arkhai-inference-storefront"
-version = "0.2.0"
+version = "0.2.1"
 license = "MIT"
 description = "Seller-side storefront for the inference domain: quota-backed model-card listings, sync negotiation, Alkahest-settled issuance pinned to the accepted terms."
 requires-python = ">=3.12,<3.14"
@@ -22,7 +22,7 @@ dependencies = [
     "arkhai-kit-schema-migrations>=0.2.0",
     "arkhai-kit-settlement-runtime>=0.8.0",
     "arkhai-kit-storefront==0.13.1",
-    "arkhai-kit-negotiation-runtime==0.7.0",
+    "arkhai-kit-negotiation-runtime==0.7.1",
     "fastapi~=0.115.8",
     # [all] carries typing-inspect, which fastapi_utils.cbv imports
     # unconditionally under pydantic v2.

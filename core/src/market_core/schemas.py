@@ -33,6 +33,7 @@ from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal, cast
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     Field,
@@ -536,14 +537,88 @@ class RateValue(BaseModel):
 
 _SETTLEMENT_OPTION_ID = re.compile(r"^[0-9a-f]{64}$")
 
+_USAGE_PER = re.compile(r"[a-z][a-z0-9_]*")
+_USAGE_VALUE = re.compile(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
+
+
+class UsageRate(BaseModel):
+    """One price of consumption in an option's ``price.usage`` list.
+
+    ``per`` names what is priced. Core names no unit vocabulary, so it admits
+    any canonical lowercase name; the codec of the domain whose listing carries
+    the option says which units it requires. ``value`` is in base units of the
+    price's asset and may carry a fraction, so it stays the exact decimal text
+    the seller stated: the option ID hashes that text, and a reader parses it
+    exactly. Only canonical non-negative decimal text is admitted: a JSON
+    number may have been read through a binary float before it arrives, and an
+    exponent or a sign gives one value a second spelling and so a second
+    option ID. No mechanism fills an obligation field from a usage rate.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    per: str = Field(description="Canonical lowercase unit the rate prices.")
+    value: str = Field(
+        description="Non-negative decimal text in base units of the price's asset.",
+    )
+
+    @field_validator("per", mode="before")
+    @classmethod
+    def _parse_per(cls, v: Any) -> str:
+        if not isinstance(v, str) or not _USAGE_PER.fullmatch(v):
+            raise ValueError(
+                f"usage per must be a canonical lowercase unit, got {v!r}"
+            )
+        return v
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _parse_value(cls, v: Any) -> str:
+        if not isinstance(v, str) or not _USAGE_VALUE.fullmatch(v):
+            raise ValueError(
+                "usage value must be non-negative decimal text without an "
+                f"exponent, got {v!r}"
+            )
+        return v
+
+
+def _unique_usage(entries: list[UsageRate]) -> list[UsageRate]:
+    seen: set[str] = set()
+    for entry in entries:
+        if entry.per in seen:
+            raise ValueError(f"usage per {entry.per!r} appears more than once")
+        seen.add(entry.per)
+    return entries
+
+
+#: A ``usage`` list, each unit priced at most once, so one price has one reading.
+UsageRates = Annotated[list[UsageRate], AfterValidator(_unique_usage)]
+
 
 class SettlementPrice(BaseModel):
-    """The asset and rate slots of a priced settlement option."""
+    """The asset, rate slots and usage rates of a priced settlement option.
+
+    ``rates`` are the obligation fields a mechanism fills; ``usage`` prices
+    consumption of what the option buys and fills none. An empty ``usage``
+    list is omitted when serialized, so an option stating no usage rates
+    serializes without the key and hashes to the same option ID as the same
+    terms in a released listing, which never carry it.
+    """
 
     model_config = {"extra": "forbid"}
 
     asset: str = Field(min_length=1)
     rates: list[RateValue] = Field(default_factory=list)
+    usage: UsageRates = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _serialize_price(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        value: dict[str, Any] = handler(self)
+        if not value.get("usage"):
+            value.pop("usage", None)
+        return value
 
 
 def derive_settlement_option_id(

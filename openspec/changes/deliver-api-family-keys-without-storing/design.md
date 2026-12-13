@@ -58,10 +58,13 @@ The owner settled every decision through the orchestrating session under a
 standing delegation, conforming each to `docs/development/ARCHITECTURE.md` and
 the maintainers' review and preferring the smallest conforming option. The
 owner added to D2 and D7 how a buyer's repeated and overlapping reads behave.
+Design review 03's triage amended D1–D5, D7–D9 on the owner's dispositions,
+each amendment naming its finding (`03 F<n>`): under the owner's word on 03
+F1, only an owner's read re-delivers and the payment reconciler never does.
 
 ### D1 — A secret is re-delivered by the authority's existing repeat issuance
 
-On a buyer's read of a delivery, the storefront repeats the delivery's issuance
+On an owner's read of a delivery (D2), the storefront repeats the delivery's issuance
 request at the authority through its `seller` client — the request
 `prepare_issuance_request` builds from the recorded settlement evidence, the
 same fulfillment identity and request digest, with no capacity reservation and
@@ -84,6 +87,16 @@ Limits, stated in the `api-family` companion:
 - Until the buyer first uses the key, the seller's storefront can obtain a
   secret by repeating the issuance, as it can read the stored copy today.
   Once the key is used, no party can.
+- The storefront cannot tell a used key from an unused one without asking, so
+  every owner read of a `ready` new-key delivery, used or not, repeats the
+  issuance, and depends on today's code re-deriving the request digest the
+  grant was issued under: `prepare_issuance_request` builds the subject through
+  the current projection, and the authority refuses a differing digest
+  (`fulfillment_conflict`), which D3 answers `502` on every read. A
+  requirement holds it: a delivery recorded under the floor's evidence
+  reproduces its grant's request digest, proven from the floor fixture, so a
+  later change to the projection or the digest's inputs is caught rather than
+  turning older deliveries unreadable (03 F7).
 
 Rejected:
 
@@ -99,39 +112,63 @@ Rejected:
 
 ### D2 — Which reads re-deliver
 
-`project_progress` is the one projection every owner read of a delivery passes
-through: the escrow stage's settle and status, and the payment stage's settle
-and status. It re-delivers when the delivery's key mode, read from its
-settlement evidence, is `new` and its recorded progress names an issued key — a
-`key_id` in its public result — which holds for a `ready` delivery and for an
-escrow delivery parked with its grant standing (D4). It re-delivers nothing for
-a delivery still `provisioning` before issuance answered, for one `failed`, or
-for a top-up.
+Only an owner's read re-delivers: the authenticated buyer's own settle or
+status call, under either mechanism — the escrow stage's settle and status, and
+the payment stage's settle and status routes. `project_progress` stays a read
+of recorded progress alone and never calls the authority. Re-delivery is a
+separate step of the selling library that those four owner-read paths take
+after projecting, and no other caller takes: the payment stage's `settle` takes
+from its caller whether it answers the owner, and its reconciler
+(`reconcile_once`), which advances deals without the buyer, says it does not,
+so a reconciliation that completes an issuance repeats none (03 F1).
 
-So a buyer that polls status while a delivery is pending rotates nothing until
-issuance has answered: its polls read progress alone. From the read that first
-finds the key issued, every read rotates the unused key's secret and carries
-the new one.
+An owner's read re-delivers when the delivery is `ready`, its key mode, read
+from its settlement evidence, is `new`, and its recorded progress names the
+issued key — a `key_id` in its public result. It re-delivers nothing for a
+delivery `provisioning`, whether issuance has not yet answered or an escrow
+obligation is parked with its grant standing (D4), for one `failed`, or for a
+top-up (03 F3).
+
+So a buyer that polls status while a delivery is pending, or parked, rotates
+nothing: its polls read progress alone. From the read that first finds the
+delivery `ready`, every owner read rotates the unused key's secret and carries
+the new one, and no rotation happens that the buyer's read does not receive.
 
 The issuing call's own secret is discarded where it is received — `fulfill`
-drops it from its result — and the read that answers re-delivers, so a payment
-settle that issues inline makes two authority calls. One path serves every
-read.
+drops it from its result — and the owner's read that answers re-delivers, so a
+payment settle that issues inline for the buyer makes two authority calls. One
+path serves every owner read.
 
-Rejected: passing through, in the response that issued, the secret that
-issuance returned, a second path for one authority call; and a request field by
-which the buyer asks for re-delivery, so that a plain status read rotates
-nothing, a wire change in every stage's status body.
+Rejected: re-delivering inside `project_progress`, which the payment
+reconciler also reaches, so a reconciliation would rotate a secret nobody
+receives and could leave the buyer holding a dead one (03 F1); keeping it there
+and giving the reconciler a settle that does not project, which leaves the
+hazard to the projection's next caller; passing through, in the response that
+issued, the secret that issuance returned, a second path for one authority
+call; and a request field by which the buyer asks for re-delivery, so that a
+plain status read rotates nothing, a wire change in every stage's status body.
 
 ### D3 — A read the authority does not answer is refused whole
 
-When the repeat gives no readable answer — a transport failure, a `5xx`,
-`route_not_registered`, or an answer that does not parse or does not answer the
-request (`result_mismatch`) — the read is refused `503
-key_authority_unavailable`, naming the condition. When the authority refuses
-the repeat definitely, the read is refused `502 key_authority_refused`, naming
-the authority's reason. A read is never answered `ready` without the secret it
-could not obtain, which the buyer would take as a delivery that returns none.
+When the repeat gives no readable answer — a transport failure, a `5xx`, or an
+answer that does not parse or does not answer the request (`result_mismatch`)
+— the read is refused `503 key_authority_unavailable`, naming the condition.
+When the authority refuses the repeat definitely, the read is refused `502
+key_authority_refused`, naming the authority's reason. A read is never answered
+`ready` without the secret it could not obtain, which the buyer would take as a
+delivery that returns none.
+
+`route_not_registered` is a definite refusal only the seller resolves, so it is
+`502`. The repeat asks for the addressed result version, as issuance does, and
+`KeysService._reissue` resolves an address before it rotates: a grant that
+recorded none — one a `marketplace-v0.4.0` storefront made — whose resource now
+has no route is refused until the seller registers one, and reading again does
+not change that (03 F2).
+
+Rejected for that case: repeating with the unaddressed result version 1, which
+needs no route, because `docs/release-handbook.md` retires version 1 in the
+release after the one first carrying version 2, after which every re-delivery
+would be refused `result_version_unsupported`.
 
 ```json
 {"detail": "key_authority_unavailable: the key's authority gave no readable answer; read the delivery again"}
@@ -153,21 +190,48 @@ marker, which every buyer would have to tell apart from a used key's answer.
 Where the escrow stage parks an obligation whose attestation outcome is
 unknown, it first records the delivery's public record — key id, address
 issued, and balance — as `provisioning` progress, in place of the credential,
-so the grant is known to stand. A buyer's read of the parked delivery
-re-delivers by D2. No re-drive issues while the obligation is parked
-(unchanged). Once an operator resolves the park, the re-drive repeats the
-issuance, which rotates an unused key's secret, and the buyer's next read
-carries the current one, as the stored copy was overwritten before.
+so the grant is known to stand. Neither a re-drive nor a read repeats the
+issuance while the obligation is parked: a buyer's read of the parked delivery
+answers `provisioning` and carries no secret (D2). Once an operator resolves
+the park, the re-drive repeats the issuance and the delivery becomes `ready`;
+the buyer's first read after that carries the current secret.
+
+The shipped buyer keeps a delivery only from a terminal answer
+(`wait_for_settlement` returns only a `ready` or `failed` body), so the stored
+copy a parked read returns today is discarded too; no buyer loses a credential
+it could have used during the park (03 F3).
+
+Rejected: re-delivering on a parked read, which would rotate the secret on
+every poll while the buyer discards it, while an operator may be deciding to
+revoke the key, and would contradict D2's pending-poll rule (03 F3).
 
 ### D5 — One appended migration clears the stored secrets
 
-The family chain's first migration after its baseline, in
-`arkhai_api_selling.migrations.MIGRATIONS`, sets `PRAGMA secure_delete=ON` on
-its connection, so freed pages are overwritten, deletes every row of
-`<prefix>_private_results`, drops the table and its owner index, and drops
-`<prefix>_issuance_progress.credentials_ref`. It applies to API credits and
-inference alike; the baseline is not edited, so a new database creates the
-table and the migration drops it.
+The family chain's first migration after its baseline sets `PRAGMA
+secure_delete=ON` on its connection, so the pages it frees are overwritten,
+deletes every row of `<prefix>_private_results`, drops the table and its owner
+index, drops `<prefix>_issuance_progress.credentials_ref`, and restores
+`secure_delete` as it found it. It applies to API credits and inference alike;
+the baseline is not edited, so a new database creates the table and the
+migration drops it.
+
+It declares `frees_space=True`, so the migrate command compacts the database
+with `VACUUM` once the chain has applied, and a compaction that fails stays
+owed for the next run (`market_schema_migrations.engine.Migration`). A
+re-drive's rotation rewrote a stored secret in place, so an earlier secret may
+sit in a page SQLite freed before this migration ran, which `secure_delete`
+does not reach and the compaction removes by rewriting every page from the
+live rows. This follows the contact-exchange custody migration
+(`DEPLOYMENT_AND_CONFIG.md`, "Migrations at startup"), which met the same
+problem for contacts (03 F4).
+
+A migration's body takes only its connection, and the family's tables are
+named from the storefront's prefix, so the migration cannot live in a
+module constant. `arkhai_api_selling.migrations` replaces `MIGRATIONS` with
+`family_migrations(table_prefix)`, which `storefront_chain` composes in its
+place as it already builds the baseline from the prefix. The migration's ID is
+one, shared by both storefronts, whose baselines already tell their databases
+apart (03 F5).
 
 No expand-and-contract step is taken: no two versions of a service share its
 database (`docs/guidance/engineering/migrations.md`, "No two versions share a
@@ -175,11 +239,14 @@ database"), so no reader of the table survives the upgrade, and the migration
 fails forward with the backup taken before the upgrade
 (`docs/guidance/repository/migrations-at-startup.md`, "Migrations fail
 forward"). That backup holds the secrets the table held; the operator handbook
-says to destroy it once the upgrade is verified.
+says to destroy it once the upgrade is verified, and that the compaction needs
+free disk of about the database's size.
 
 Rejected: keeping the table empty, a dead table named for what it no longer
-holds; and keeping `credentials_ref`, a column naming a table that no longer
-exists.
+holds; keeping `credentials_ref`, a column naming a table that no longer
+exists; `secure_delete` without the compaction, which leaves a secret in a
+page freed earlier (03 F4); and a body that discovers `*_private_results` from
+`sqlite_master`, which guesses its tables (03 F5).
 
 ### D6 — The secret leaves every storefront carrier
 
@@ -196,24 +263,50 @@ The buyer's private store is the durable copy of a delivered secret. A save
 replaces a run's record atomically, so the store holds the secret of the last
 read it saved.
 
-To make the last read saved the newest, the buying library serializes, per
+Because only the buyer's own reads re-deliver (D2), every rotation of an unused
+key's secret is caused by a read whose answer reaches the buyer: no seller-side
+call — the payment reconciler completing an issuance, or the escrow stage's
+re-drive — rotates a secret after the buyer's read without the buyer receiving
+it. To make the last read saved the newest, the buying library serializes, per
 run, every settlement read that can carry a secret with the save of what it
 carried: a command holds the run's lock in the credential store from its first
 settlement read until it has saved what its reads delivered, so a second
 command reading the same run waits, and within one command reads are made in
 order. A buyer that polls, or that runs two commands over one run, therefore
-ends with the secret of the last repeat its reads caused, which is the one that
-works. Reads from two stores — the same principal on two machines — are not
-serialized: the store whose read rotated last holds the working secret, the
-other holds one that stops working, and while the key is unused a read through
-either re-delivers a working one. A key is consumed only through the secret
-that works, so a stale stored secret is refused before the key is used, and a
-read after the refusal re-delivers.
+ends with the secret of the last repeat its reads caused, which is the one the
+authority accepts. Reads from two stores — the same principal on two machines
+— are not serialized: the store whose read rotated last holds the working
+secret, the other holds one the authority refuses, and while the key is unused
+a read through either re-delivers a working one.
+
+The lock is a `CredentialStore` operation, a context manager holding the run's
+lock file (`<run_id>.lock`, beside the run's record) under `flock`. A second
+command blocks on it, printing once that it is waiting for another command
+reading the run; the wait is bounded by the holder's own settlement timeout,
+after which it saves what it has and releases the lock, and by the holder's
+process ending, which releases an `flock`. The store's doubles in
+`domains/api/buying-alkahest/tests/integration/test_resume.py` and
+`domains/inference/buyer/tests/test_delivered_credential.py` implement it (03
+F11).
+
+The authority refuses a rotated-away secret at once, but a gate that verified
+it before the rotation may keep admitting it until its cached verification
+expires (`verify_ttl_seconds`), and with batched flushes its charges reach the
+authority later. A re-read before the key's first use therefore also
+invalidates a secret the buyer may already have put into a client, which
+today's stored copy did not. When a read's secret replaces a different stored
+secret, the buyer says that the earlier secret no longer works and names
+`credentials show`; the `api-family` companion's "Current limits" states the
+read-before-use limit and the gate's TTL (03 F6).
 
 A read of a new-key delivery that carries no secret, because the key has been
 used, leaves the stored copy untouched, and the buyer is told its stored copy
 is the credential (`credentials show`) rather than that the delivery returned
 no secret, which now describes a top-up alone.
+
+Rejected for the lock: refusing a second command at once, which the owner's
+"a second command reading the same run waits" rules out; and waiting silently,
+which leaves a user unable to tell a wait from a hang (03 F11).
 
 Rejected: a rotation counter on the authority's answer for the buyer to order
 secrets by, a change to the authority's wire and record, which D1 avoids.
@@ -222,25 +315,39 @@ secrets by, a change to the authority's wire and record, which D1 avoids.
 
 The status body's shape is unchanged: `tenant_credentials.secret` was optional
 and stays so. A read may newly be refused `502` or `503` (D3). The stored
-secrets are cleared (D5). A released delivery whose key is unused is
-re-delivered with a fresh secret on its buyer's next read, and one whose key
-was used carries none, its buyer having used it. A released buyer reads the
-same body. No compatibility path is owed. `arkhai-api-selling`,
-`arkhai-api-selling-alkahest`, `arkhai-api-selling-arkhai-payments` and
-`arkhai-api-buying` take the minor bump
-`docs/guidance/repository/package-versions.md` gives each; the authority and
-its contracts are unchanged.
+secrets are cleared (D5). A released delivery whose resource has a route is
+read as any delivery is: one whose key is unused is re-delivered with a fresh
+secret on its buyer's next read, and one whose key was used carries none, its
+buyer having used it. A released delivery whose resource has no route — its
+grant recorded no address — is refused `502 key_authority_refused` naming
+`route_not_registered` until its seller registers the route (D3, 03 F2). A
+released buyer reads the same body. No compatibility path is owed.
+
+`arkhai-api-selling`, `arkhai-api-selling-alkahest`,
+`arkhai-api-selling-arkhai-payments` and `arkhai-api-buying` take the minor
+bump `docs/guidance/repository/package-versions.md` gives each. The authority
+is unchanged. Its contracts are unchanged if `report-api-family-balances-to-buyers`
+lands first; if this change lands first, it declares `key_authority_unavailable`
+and `key_authority_refused` in `arkhai_api_contracts.storefront_routes`, where
+that change declares them, and `arkhai-api-contracts` takes its minor bump, and
+that change then reuses the declaration (03 F9).
 
 ### D9 — Specification and documentation
 
 `api-family` gains the requirement that a storefront keeps no bearer secret and
-re-delivers from the authority, and its escrow requirement's park changes;
-`api-credits`' delivery and progress requirements stop persisting private
-credentials; `buyer-orchestration` states the store as the durable copy and
-the newest-secret rule. `ARCHITECTURE.md`'s "Fulfillment status and results"
-extends its rule to the api family; the `api-credits` companion's "Secret
-handling" and the `api-family` companion's "Mechanism stages" and "Current
-limits" are rewritten; the operator handbook gains the backup note.
+re-delivers from the authority on an owner's read, and the requirement that a
+delivery recorded under the floor reproduces its request digest, and its
+escrow requirement's park changes; `api-credits`' delivery and progress
+requirements stop persisting private credentials; `buyer-orchestration` states
+the store as the durable copy and the newest-secret rule, and its "Buyer
+evidence is separate from private delivery" stops promising that the private
+result stays available to its caller. `ARCHITECTURE.md`'s "Fulfillment status
+and results" extends its rule to the api family; `DEPLOYMENT_AND_CONFIG.md`'s
+"Migrations at startup" lists the migration and its compaction; the
+`api-credits` companion's "Secret handling", "Failure and compensation" and
+"Payment composition and recovery" and the `api-family` companion's "Mechanism
+stages" and "Current limits" are rewritten; the operator handbook gains the
+backup and free-disk note (03 F8).
 
 ### How this change meets the changes running beside it
 
@@ -249,7 +356,10 @@ limits" are rewritten; the operator handbook gains the backup note.
   change appends to the storefront's chain and changes neither, so the chains do
   not race for order. Both edit `arkhai_api_selling.issuance`, a textual merge.
   Re-delivery reuses `submit_issuance` and `IssuanceResult` in whatever exact
-  form that change gives them.
+  form that change gives them. That change's D14 changes the projection the
+  repeat re-derives its request through; whichever of the two lands second
+  keeps the test that a delivery recorded under the floor reproduces its
+  grant's request digest passing (D1).
 - **`report-api-family-balances-to-buyers`** relays the authority's key records
   without a secret and falls back to the buyer's `credentials_delivered`
   events; neither is affected. This change uses its `key_authority_unavailable`
@@ -260,17 +370,26 @@ limits" are rewritten; the operator handbook gains the backup note.
 ### Implementation cadence
 
 One round, implemented in one session, then closeout: the re-delivery in
-`selling` and its two stages, the park's record, the carriers' removal, the
-migration, and the buyer's lock and message. The pieces share one path and one
+`selling` and its two stages' owner reads, the park's record, the carriers'
+removal, the migration, and the buyer's lock and messages. The pieces share one path and one
 test fixture.
 
 ## Risks / Trade-offs
 
-- [A status read writes at the authority] → only for an issued, unused new key;
-  a pending poll rotates nothing (D2), and a used key is never rotated.
+- [A status read writes at the authority] → only an owner's read of a `ready`,
+  unused new key; a pending or parked poll rotates nothing, a reconciliation
+  never does (D2), and a used key is never rotated.
 - [Two overlapping reads] → the buyer serializes its own (D7); reads from two
   stores leave one stale secret, recovered by another read while the key is
   unused.
+- [A re-read invalidates a secret already in a client] → the buyer says so
+  when a read replaces its stored secret, and a gate may admit the earlier one
+  until its cached verification expires (D7).
+- [Re-delivery depends on re-deriving the request digest] → a requirement and
+  a test from the floor fixture hold it (D1).
+- [A released delivery whose resource has no route is unreadable] → refused
+  `502` naming `route_not_registered` until the seller registers the route
+  (D3, D8).
 - [The pre-upgrade backup holds the secrets] → the operator handbook directs
   destroying it once the upgrade is verified.
 
@@ -278,13 +397,27 @@ test fixture.
 
 Provisional, for planning and review to confirm or move:
 
-- **Test levels.** Re-delivery, the used-key read, a top-up, a pending poll that
-  rotates nothing, and both refusals at integration level against a stubbed
-  authority, in `selling`'s tests; the parked read in `selling-alkahest`'s; the
-  migration in the family's migration-chain test from the floor fixture,
-  proving the rows, table, index and column gone; the buyer's per-run lock, two
-  overlapping commands ending with the later secret, and the used-key message
-  by unit tests in `buying`. The lanes run unchanged.
+- **Test levels.** Re-delivery on an owner's read, the used-key read, a top-up,
+  a pending poll that rotates nothing, both refusals, and `route_not_registered`
+  as `502`, at integration level against a stubbed authority, in `selling`'s
+  tests; the payment reconciler completing an issuance with no repeat, and the
+  buyer's later read carrying the secret that works, in
+  `selling-arkhai-payments`'s; the parked read carrying no secret and repeating
+  nothing, then the first read after resolution carrying it, in
+  `selling-alkahest`'s; the migration in the family's migration-chain test from
+  the floor fixture, proving the rows, table, index and column gone, the
+  compaction owed and run, and no secret the fixture stored left anywhere in
+  the migrated file's bytes; a delivery recorded under the floor fixture
+  reproducing its grant's request digest, and a released delivery whose
+  resource has no route refused `502`; the buyer's per-run lock, its waiting
+  message, two overlapping commands ending with the later secret, the
+  replaced-secret message and the used-key message by unit tests in `buying`.
+  The lanes run unchanged.
+- **Baselines.** The API-credits storefront's recorded schema baseline
+  (`domains/apicredits/storefront/tests/fixtures/baseline/schema.json`) records
+  `credentials_ref` and the private results table; it is re-recorded, as
+  `inventory-api-family-routes` re-recorded it, so "API credits composes the
+  api family kit" diffs empty (03 F8).
 
 ## Open Questions
 

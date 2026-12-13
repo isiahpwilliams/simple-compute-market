@@ -15,13 +15,15 @@ longer, by more people, than the secret was meant to reach.
   storefront chain, which also clears what a released API-credits storefront
   stored (design D5, D6).
 - **A buyer's read of a delivery carries a secret only when the authority
-  delivers one.** The storefront repeats the delivery's issuance at the
-  authority, which already rotates and returns the secret of a new key no one
-  has used and returns none after use; the storefront passes it through and
-  stores nothing (D1, D2). A read the authority does not answer is refused
-  whole (D3).
-- **A parked escrow obligation recovers its credential from the authority**,
-  where today it relies on the storefront's stored copy (D4).
+  delivers one.** On the buyer's own read of a ready delivery, the storefront
+  repeats the delivery's issuance at the authority, which already rotates and
+  returns the secret of a new key no one has used and returns none after use;
+  the storefront passes it through and stores nothing, and no call the
+  storefront makes without the buyer repeats it (D1, D2). A read the
+  authority does not answer is refused whole (D3).
+- **A parked escrow obligation recovers its credential from the authority**
+  once an operator resolves it, where today it relies on the storefront's
+  stored copy (D4).
 - **The buyer's private store is the durable copy** of a delivered secret, and
   a buyer that reads a delivery more than once ends with the newest, working
   secret (D7).
@@ -63,15 +65,19 @@ longer, by more people, than the secret was meant to reach.
 
 ## Impact
 
-- Touched: the api family's selling library (issuance, progress projection,
-  settlement composition, migrations) and its two mechanism stages; the buying
-  library (the per-run lock and a message); both api-family storefronts'
-  composition wiring.
+- Touched: the api family's selling library (issuance, re-delivery, settlement
+  composition, migrations) and its two mechanism stages; the buying library
+  (the credential store's per-run lock and its messages); both api-family
+  storefronts' composition wiring; the API-credits storefront's recorded
+  schema baseline. The api family's contracts only if this change lands before
+  `report-api-family-balances-to-buyers` (design D8).
 - Wire: no shape changes; a buyer's read of a delivery may be refused `503
   key_authority_unavailable` or `502 key_authority_refused`. Database: the
   storefront's private result table and progress column are removed by an
-  appended migration. Compatibility: read against `marketplace-v0.4.0`, which
-  stores secrets in the API-credits storefront; no compatibility path is owed.
+  appended migration, which compacts the database. Compatibility: read against
+  `marketplace-v0.4.0`, which stores secrets in the API-credits storefront; a
+  released delivery whose resource has no route is refused until its seller
+  registers one; no compatibility path is owed.
 
 ## Permanent documentation impact
 
@@ -80,29 +86,37 @@ longer, by more people, than the secret was meant to reach.
       companions.
 - [x] `docs/development/ARCHITECTURE.md` — that no storefront stores a
       credential holds for the api family too.
+- [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — "Migrations at startup"
+      lists the migration and its compaction.
 - [x] `docs/operator-handbook.md` — the backup taken before the upgrade holds
-      the cleared secrets.
+      the cleared secrets, and the compaction needs free disk.
 - [x] `docs/development/ROADMAP.md` — Goal 10's gap row leaves its table.
 
 ### Knowledge to promote
 
-- D1: re-delivery by the authority's repeat issuance, and its limits —
-  `openspec/specs/api-family/spec.md`; the `api-family` companion's
-  "Mechanism stages" and "Current limits"; `docs/development/ARCHITECTURE.md`,
-  "Fulfillment status and results".
-- D2: which reads re-deliver — `openspec/specs/api-family/spec.md`.
-- D3: a read the authority does not answer is refused —
-  `openspec/specs/api-family/spec.md`.
+- D1: re-delivery by the authority's repeat issuance, and its limits, the
+  request digest's reproduction among them — `openspec/specs/api-family/spec.md`;
+  the `api-family` companion's "Mechanism stages" and "Current limits";
+  `docs/development/ARCHITECTURE.md`, "Fulfillment status and results".
+- D2: which reads re-deliver, and that no call without the buyer does —
+  `openspec/specs/api-family/spec.md`; `openspec/specs/api-credits/spec.md`,
+  "Payment progress and credentials remain separate".
+- D3: a read the authority does not answer, or refuses, is refused —
+  `openspec/specs/api-family/spec.md`; the `api-family` companion's "Current
+  limits" for a released delivery with no route.
 - D4: the parked obligation's recovery — `openspec/specs/api-family/spec.md`,
   "Escrow delivery is retried without repeating an effect"; the `api-family`
   companion's "Mechanism stages".
-- D5: the migration clearing the stored secrets —
-  `openspec/specs/api-credits/spec.md`; `docs/operator-handbook.md`, the
-  upgrade's backup.
+- D5: the migration clearing the stored secrets, and its compaction —
+  `openspec/specs/api-credits/spec.md`; `docs/development/DEPLOYMENT_AND_CONFIG.md`,
+  "Migrations at startup"; `docs/operator-handbook.md`, the upgrade's backup
+  and free disk.
 - D6: no storefront carrier holds a secret — `openspec/specs/api-credits/spec.md`
-  and the `api-credits` companion's "Secret handling".
-- D7: the buyer's store keeps the newest secret —
-  `openspec/specs/buyer-orchestration/spec.md`.
+  and the `api-credits` companion's "Secret handling", "Failure and
+  compensation" and "Payment composition and recovery".
+- D7: the buyer's store keeps the newest secret, its lock and its messages —
+  `openspec/specs/buyer-orchestration/spec.md`; the gate's cached verification
+  of a rotated-away secret in the `api-family` companion's "Current limits".
 - D8: no permanent destination — the compatibility reading belongs to this
   change's release, and the release record carries the versions.
 - D9: no permanent destination — it lists where the other decisions go.

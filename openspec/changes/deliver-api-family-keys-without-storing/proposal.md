@@ -79,6 +79,16 @@ longer, by more people, than the secret was meant to reach.
   released delivery whose resource has no route is refused until its seller
   registers one; no compatibility path is owed.
 
+## New paths
+
+- `domains/apicredits/storefront/tests/fixtures/released_deliveries/` — a
+  new-key delivery's settlement evidence and recorded request digest from each
+  release since the storefront chain's floor (tasks 3.4).
+- `domains/api/contracts/src/arkhai_api_contracts/storefront_routes.py` — the
+  read's two refusal codes, created only if
+  `report-api-family-balances-to-buyers` has not landed first (design D8;
+  tasks 1.1).
+
 ## Permanent documentation impact
 
 - [x] Existing subsystem specification — `api-family`, `api-credits`,

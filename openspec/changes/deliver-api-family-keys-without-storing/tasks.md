@@ -1,0 +1,383 @@
+# Tasks
+
+The design's implementation cadence is one round of sections 1–4, then
+closeout. Sections run bottom-up through the package layers: the selling
+library, its two mechanism stages, the storefront compositions with the
+migration, then the buyer.
+
+## 1. Re-delivery in the selling library
+
+Delivers the selling library's owner-read re-delivery and its refusals, and
+stops the library writing or reading a stored secret (D1, D2, D3, D6; `api-family`
+"A storefront keeps no bearer secret and re-delivers it from the authority").
+Touches `domains/api/selling/src/arkhai_api_selling/issuance.py` and
+`settlement_store.py`, and, only if they are absent, the two refusal codes in
+`domains/api/contracts`. `PrivateResultRepository` and its composition field stay
+in place, unused, until section 3 removes them with their storefront wiring.
+
+- [ ] 1.1 Declare the read's refusal codes (D3, D8). If
+      `domains/api/contracts/src/arkhai_api_contracts/storefront_routes.py` exists
+      when this section starts (`report-api-family-balances-to-buyers` landed
+      first), import `KEY_AUTHORITY_UNAVAILABLE` and `KEY_AUTHORITY_REFUSED` from it.
+      Otherwise create that module holding only those two constants, worded as
+      that change's module words them (`key_authority_unavailable`,
+      `key_authority_refused`), and take `arkhai-api-contracts`' minor bump
+      (`docs/guidance/repository/package-versions.md`). Verify:
+      `domains/api/contracts`' suite passes.
+- [ ] 1.2 Make `fulfill` drop the secret where it receives it (D2, D6): its
+      `tenant_credentials` carries no `secret`, and its `issuance` entry carries
+      none. `persist_delivery` records the public result alone, with no
+      `PrivateResultRepository` call and no `credentials_ref`.
+      `settlement_store.save_issuance_progress` stops taking `credentials_ref`.
+      `project_progress` reads recorded progress alone and never reads a private
+      result or calls the authority. Verify: `domains/api/selling/tests/unit/test_issuance.py`
+      and `tests/integration/test_persistence.py` and `test_stores.py`, amended so
+      that a fulfilled delivery records no secret anywhere in the database and
+      `project_progress` answers no `secret` (unit and library integration).
+- [ ] 1.3 Add the re-delivery step, `redeliver`, to `arkhai_api_selling.issuance`
+      (D1, D2, D3). Over a projected owner read it acts only when the delivery is
+      `ready`, its evidence's key mode is `new`, and its public result names a
+      `key_id`. It then repeats the issuance through the composition's authority
+      client: the request `prepare_issuance_request` builds from the recorded
+      evidence, with no capacity reservation and `ACCEPTED_RESULT_VERSIONS`. It
+      checks the answer with `result_mismatch` and places the answer's secret,
+      when it carries one, in the read's `tenant_credentials`, writing nothing.
+      Refusals:
+      - no readable answer (a transport failure, `5xx`, unparsable, or a
+        mismatching answer) → `SettlementRefusal(503,
+        "key_authority_unavailable: …")`;
+      - a definite refusal, `route_not_registered` included →
+        `SettlementRefusal(502, "key_authority_refused: <reason> …")`.
+
+      `progress_result` takes whether it answers the owner and calls `redeliver`
+      only when it does. Verify: new unit and library-integration cases in
+      `domains/api/selling/tests/unit/test_issuance.py` against a stubbed
+      authority client:
+      - an unused key's `ready` read carries the rotated secret;
+      - a used key's read carries none;
+      - a top-up's, a `provisioning` and a `failed` read repeat nothing;
+      - an unreachable authority answers `503 key_authority_unavailable`;
+      - a mismatching answer answers `503`;
+      - `route_not_registered` and `fulfillment_conflict` answer `502
+        key_authority_refused` naming the reason;
+      - two reads answered in turn carry two different secrets, the stub
+        accepting only the later;
+      - nothing is written in any case.
+- [ ] 1.4 Bump `arkhai-api-selling`'s minor version (D8) and run `make lock`
+      (`hooks.after-functional-change`). Verify: the version-bumps check in
+      `change-workflow run pre-commit deliver-api-family-keys-without-storing`.
+- [ ] 1.5 Verification point: `domains/api/selling`'s whole suite (unit and
+      library integration) and `domains/api/contracts`' pass, and
+      `change-workflow run pre-commit deliver-api-family-keys-without-storing`
+      reports no failure of this change's.
+      End-to-end: `e2e_credits_deal`, `e2e_credits_payment_deal` and
+      `e2e_inference_deal` buy a new key and call the route with the secret the
+      buyer's `ready` read carried, which is now re-delivered. No scenario reads a
+      refusal; none is owed, since the integration cases prove them.
+
+## 2. The mechanism stages' owner reads and the park
+
+Delivers which calls re-deliver under each mechanism and the park's recovery (D2,
+D4, D6; `api-family` "Escrow delivery is retried without repeating an effect";
+`api-credits` "Payment progress and credentials remain separate"). Touches
+`domains/api/selling-alkahest/src/arkhai_api_selling_alkahest/stage.py` and
+`domains/api/selling-arkhai-payments/src/arkhai_api_selling_arkhai_payments/service.py`
+and `stage.py`.
+
+- [ ] 2.1 Escrow stage (D2, D4, D6):
+      - `settle` and `status` answer the owner, so they pass it to
+        `progress_result` and re-deliver.
+      - `keep_credential` records the delivery's public record (key id, address
+        issued, balance) as `provisioning` progress, with no secret, before the
+        park commits.
+      - A read of a parked delivery answers `provisioning` with no secret and
+        repeats nothing, since only a `ready` delivery re-delivers.
+      - `deliver_prepared`'s guard against issuing while parked stays.
+      - `FulfillmentOutcome.private_result` is `None`.
+
+      Verify: `domains/api/selling-alkahest/tests/integration/test_delivery.py`
+      amended and extended (library integration):
+      - an unknown attestation outcome parks with no secret recorded, and a buyer
+        read answers `provisioning` without one and repeats no issuance;
+      - after an operator's resolution, the re-drive makes the delivery `ready`
+        and the first read carries a re-delivered secret;
+      - no settlement outcome carries a secret.
+- [ ] 2.2 Payment stage (D2): `PaymentSettlementService.settle` takes from its
+      caller whether it answers the owner and re-delivers only then. The settle
+      and status routes (`stage.py`'s `settle`, `status` through `self.settle`)
+      say they do, and `reconcile_once` says it does not, so a reconciliation
+      that completes an issuance repeats none. Verify:
+      `domains/api/selling-arkhai-payments/tests/unit/test_stage.py` extended
+      (unit, over a stubbed authority):
+      - a reconciliation completing a new key's issuance makes no repeat;
+      - the buyer's later status read repeats once and carries the secret the
+        stub accepts;
+      - a buyer's inline settle that issues answers with a re-delivered secret.
+- [ ] 2.3 Bump `arkhai-api-selling-alkahest` and
+      `arkhai-api-selling-arkhai-payments` minor versions (D8) and run `make
+      lock`. Verify: the version-bumps check in `change-workflow run pre-commit`.
+- [ ] 2.4 Verification point: `domains/api/selling-alkahest` and
+      `domains/api/selling-arkhai-payments` suites pass (unit and library
+      integration), with `domains/api/selling`'s.
+      End-to-end: `e2e_credits_deal` and `e2e_inference_deal` settle through the
+      escrow stage, and `e2e_credits_payment_deal` through the payment stage,
+      including its run-log re-drive after the key was used, which now carries no
+      secret. No scenario parks an obligation or runs a reconciliation that issues;
+      none is owed, since the integration and unit cases prove them.
+
+## 3. The storefronts, the migration and the recorded digest
+
+Delivers the removal of every stored secret and of its carriers from both
+api-family storefronts (D5, D6), and holds the request digest of a released
+delivery (D1). Implements `api-credits` "An upgraded storefront holds no stored
+secret" and `api-family` "A recorded delivery reproduces its request digest". It
+also reaches the running application through the storefront: `api-family` "A
+storefront keeps no bearer secret…".
+
+Touches:
+- `domains/api/selling/src/arkhai_api_selling/migrations.py`,
+  `evidence_store.py`, `settlement_composition.py`, `contributions.py`,
+  `persistence.py`;
+- `domains/apicredits/storefront` and `domains/inference/storefront`;
+- `docs/development/DEPLOYMENT_AND_CONFIG.md` and `docs/operator-handbook.md`.
+
+- [ ] 3.1 Add the family migration (D5): replace `MIGRATIONS` with
+      `family_migrations(table_prefix)`, which `storefront_chain` composes in its
+      place. Its one migration, under one ID both storefronts share:
+      - sets `PRAGMA secure_delete=ON`;
+      - deletes every row of `<prefix>_private_results`;
+      - drops the table and `idx_<prefix>_private_result_owner`;
+      - drops `<prefix>_issuance_progress.credentials_ref`;
+      - restores `secure_delete` as it found it;
+      - is declared `frees_space=True`, as the custody migration in
+        `kit/contact-exchange-storefront/src/market_contact_exchange_storefront/migrations.py`
+        is.
+
+      The baseline is not edited. Verify: `domains/api/selling/tests/integration/test_migrations.py`
+      extended (library integration): a fresh database under either prefix ends
+      with no private results table, index or column, and a rerun changes nothing.
+- [ ] 3.2 Prove the upgrade from a released database (D5;
+      `api-credits` "An upgraded storefront holds no stored secret"). In
+      `domains/apicredits/storefront/tests/integration/test_migration_chain.py`,
+      beside "a database from marketplace 0.4.0 loses its replay table and is
+      compacted", add a case that:
+      - builds a 0.4.0 database from the floor's `ddl.sql` with the release's
+        later migrations recorded;
+      - stores secrets for a used and an unused key's deliveries;
+      - migrates it.
+
+      It holds that:
+      - the rows, table, index and column are gone;
+      - the compaction was owed and ran;
+      - no stored secret's bytes appear anywhere in the migrated file;
+      - every delivery's progress and public result are unchanged.
+
+      Re-record `domains/apicredits/storefront/tests/fixtures/baseline/schema.json`
+      as `inventory-api-family-routes` re-recorded it, so "API credits composes
+      the api family kit" diffs empty. Verify: the case passes, and
+      `test_schema_baseline.py` passes (library integration).
+- [ ] 3.3 Remove the carriers (D6): `PrivateResultRepository` and
+      `PrivateResultAccessError` from `evidence_store.py` (with
+      `persistence.py`'s mention); the `private_results` field of
+      `SellingSettlementComposition`; `credentials_ref_prefix` from
+      `contributions.py`; and `private_result_repository` and
+      `resolved_private_result_repository` from both storefronts' `server.py` and
+      `container.py`. Verify: no name of them remains under `domains/`
+      (`git grep`); both storefronts' suites pass, with
+      `domains/apicredits/storefront/tests/unit/test_server_composition.py`,
+      `test_settlement_fulfillment.py`,
+      `domains/api/selling/tests/unit/test_contributions.py` and
+      `domains/inference/storefront/tests/integration/issuance_authority.py`
+      amended to the removal (unit and application integration).
+- [ ] 3.4 Hold the released delivery's request digest (D1; `api-family` "A
+      recorded delivery reproduces its request digest"). Add fixture
+      `domains/apicredits/storefront/tests/fixtures/released_deliveries/`: for
+      each release since the chain's floor, 0.3.0 and 0.4.0, a settlement
+      evidence record for a new-key delivery and the request digest its grant
+      recorded, each produced by that release's published wheels, with a
+      `README.md` giving the recipe, as the v0.3.0 floor's `README.md` gives its
+      own. Then add an application-integration test in
+      `domains/apicredits/storefront/tests/integration/` that, for each release:
+      - loads the record into a migrated database;
+      - shows that `prepare_issuance_request` reproduces the recorded digest;
+      - shows that a buyer's read through the storefront client, against the
+        repository's issuance authority double holding that grant, is answered
+        as a repeat rather than `fulfillment_conflict`.
+
+      Verify: the test passes.
+- [ ] 3.5 Prove owner-read re-delivery through the running storefront (D1, D2,
+      D3). Extend `domains/apicredits/storefront/tests/integration/test_payment_settlement.py`
+      and `test_settlement_retries.py`, and the inference storefront's
+      `test_settlement_retries.py`, through the typed storefront client against
+      the authority double:
+      - a buyer's `ready` read carries a secret the double accepts, and the
+        storefront's database holds none;
+      - a second read carries another, and only it is accepted;
+      - a read after consumption carries none;
+      - an unreachable authority answers `503 key_authority_unavailable`;
+      - a released grant whose resource has no route answers `502
+        key_authority_refused` naming `route_not_registered`.
+
+      Verify: the cases pass (application integration).
+- [ ] 3.6 Describe the migration and its upgrade (D5):
+      - `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Migrations at startup":
+        the api-family storefront chain's migration and its compaction, beside
+        the custody migration's entry.
+      - `docs/operator-handbook.md`, the API-credit pair's upgrade: the backup
+        taken before the upgrade holds the cleared secrets and is destroyed once
+        the upgrade is verified, and the compaction needs free disk of about the
+        database's size.
+
+      Verify: `make check-doc-citations
+      CHANGE=deliver-api-family-keys-without-storing` passes.
+- [ ] 3.7 Bump `arkhai-apicredits-storefront` and `arkhai-inference-storefront`
+      as `docs/guidance/repository/package-versions.md` gives each, and run `make
+      lock`. Verify: the version-bumps check in `change-workflow run pre-commit`.
+- [ ] 3.8 Verification point: the suites of `domains/api/selling`,
+      `domains/apicredits/storefront` and `domains/inference/storefront` pass
+      (unit, library and application integration).
+      End-to-end: `e2e_credits_deal`, `e2e_credits_payment_deal` and
+      `e2e_inference_deal` run both storefronts on the migrated chain and buy
+      through them. No scenario upgrades a released database; none is owed, since
+      3.2's migration-chain case proves it.
+
+## 4. The buyer keeps the newest secret
+
+Delivers the buyer's per-run lock and its messages (D7; `buyer-orchestration` "A
+buyer keeps the newest delivered secret" and "Buyer evidence is separate from
+private delivery"). Touches:
+- `domains/api/buying/src/arkhai_api_buying/credentials.py`, `common.py`,
+  `stages.py`;
+- `domains/api/buying-alkahest/src/arkhai_api_buying_alkahest/stage.py`;
+- `domains/api/buying-arkhai-payments/src/arkhai_api_buying_arkhai_payments/payments.py`;
+- the store's doubles.
+
+- [ ] 4.1 Add the lock to the `CredentialStore` protocol (D7): a context manager
+      `lock(run_id)`. `FileCredentialStore` implements it by holding
+      `<run_id>.lock` beside the run's record under `flock`, opened through the
+      store's no-follow directory descriptor. A holder already waiting is told
+      once, through a callback the caller passes, that another command is reading
+      the run. Verify: `domains/api/buying/tests/unit/test_credentials.py`
+      extended (unit):
+      - a second holder in another process blocks until the first releases;
+      - the waiting message is printed once;
+      - the lock file is created `0600`;
+      - a lock file that is a symbolic link is refused.
+- [ ] 4.2 Hold the lock from a command's first settlement read until it has saved
+      what its reads delivered (D7):
+      - in the escrow buyer stage's settle and resume path (`stage.py`, around
+        `submit_settlement_request` through `resume.finish`);
+      - in the payment buyer stage's (`payments.py`), up to its `finish`.
+
+      Implement the lock in the store doubles in
+      `domains/api/buying-alkahest/tests/integration/test_resume.py` and
+      `domains/inference/buyer/tests/test_delivered_credential.py`. Verify:
+      - `domains/api/buying-alkahest/tests/integration/test_resume.py` and
+        `domains/api/buying-arkhai-payments/tests/unit/test_payments.py`
+        extended: two commands over one run end with the store holding the
+        later read's secret, the second having said it waits;
+      - a poll through `provisioning` to `ready` stores the `ready` read's
+        secret;
+      - both suites pass, and `domains/inference/buyer`'s.
+- [ ] 4.3 Change the messages (D7), in `record_delivery` and the
+      delivered-credential panel in `common.py`:
+      - a read whose secret replaces a different stored secret says the earlier
+        secret no longer works and names `credentials show`;
+      - a new-key read carrying no secret leaves the stored record unchanged,
+        still records `credentials_delivered` with the key id and no
+        `delivery_ref`, and says the stored copy is the credential, naming
+        `credentials show`;
+      - "no secret returned" is shown for a top-up alone.
+
+      Verify: `domains/api/buying/tests/unit/test_credentials.py` and
+      `test_common.py` extended (unit).
+- [ ] 4.4 Bump `arkhai-api-buying`'s minor version (D8), and
+      `arkhai-api-buying-alkahest` and `arkhai-api-buying-arkhai-payments` as
+      `docs/guidance/repository/package-versions.md` gives each, and run `make
+      lock`. Verify: the version-bumps check in `change-workflow run pre-commit`.
+- [ ] 4.5 Verification point: the suites of `domains/api/buying`,
+      `domains/api/buying-alkahest`, `domains/api/buying-arkhai-payments` and
+      `domains/inference/buyer` pass (unit and library integration), and
+      `change-workflow run pre-commit deliver-api-family-keys-without-storing`
+      reports no failure of this change's.
+      End-to-end: `e2e_credits_deal`, `e2e_credits_payment_deal` and
+      `e2e_inference_deal` run each buy under the lock and use the stored secret.
+      The payment scenario's run-log re-drive, after the key was used, now shows
+      the stored-copy message and still records `credentials_delivered`. No
+      scenario runs two commands over one run; none is owed, since 4.2's cases
+      prove it.
+
+## 5. Closeout
+
+Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts
+in `openspec/README.md#this-repositorys-closeout-parts`, in that guidance's
+order. Closeout changes documentation only; a part needing a code edit returns
+the change to implementation.
+
+- [ ] 5.1 **Comment hygiene.** Run `change-workflow check change-names
+      deliver-api-family-keys-without-storing --base origin/dev`,
+      `change-workflow check task-references deliver-api-family-keys-without-storing
+      --base origin/dev`, and `make check-comment-hygiene`.
+- [ ] 5.2 **Import placement.** Every import sections 1–4 and their review rounds
+      added is module-level, or its note records why not.
+- [ ] 5.3 **Documentation compliance.** Re-check D1–D9 against the placement
+      rules and the destinations 5.9 names. The deltas state current behaviour and
+      record no decision history.
+- [ ] 5.4 **Narrative compression.** Shorten the notes of sections 1–4 and their
+      review rounds to what a later reader needs.
+- [ ] 5.5 **Roadmap currency.** In `docs/development/ROADMAP.md`'s Goal 10, remove
+      the gap row "An api-family storefront keeps every delivered key's secret in
+      plain text", and absorb into the goal's current state that a storefront
+      keeps no secret and re-delivers it from the authority. Name the update in
+      the design-promotion record in `design.md`.
+- [ ] 5.6 **Campaign index currency.** This change's row in
+      `openspec/changes/README.md` reads `in closeout`, with its notes rewritten
+      to the delivered result. The Goal 10 graph line
+      `inventory-api-family-routes (archived) ──► deliver-api-family-keys-without-storing`
+      is unchanged, since dependents are released at archive cleanup. Run `make
+      check-change-index`, and name the update in the design-promotion record.
+- [ ] 5.7 **Packaging.** Run `make check-packaging`, then `make
+      check-architecture-change CHANGE=deliver-api-family-keys-without-storing`;
+      the change owns no exception row. It touches no `.agents/`, `.claude/` or
+      `.codex/` path.
+- [ ] 5.8 **End-to-end pipeline.** Record the latest passing validation's
+      pipeline run, with `e2e_credits_deal`, `e2e_credits_payment_deal` and
+      `e2e_inference_deal` as the scenarios that exercise the change: a delivered
+      secret re-delivered on the buyer's read and used, and the payment run-log
+      re-drive after use.
+- [ ] 5.9 **Promotion.** Write the permanent documents:
+      - `openspec/specs/api-family/architecture.md`:
+        - "Mechanism stages": the park records the public result and no secret;
+          the credential is re-delivered on the owner's first `ready` read; the
+          composition assembles no private-result repository (D1, D4, D6).
+        - "Current limits": every owner read of a `ready`, unused new key
+          rotates its secret; the storefront can obtain one until first use; a
+          gate's cached verification may admit a rotated-away secret until
+          `verify_ttl_seconds`; re-delivery depends on reproducing the recorded
+          request digest; a released delivery whose resource has no route is
+          refused `502` until the seller registers one (D1, D3, D7).
+      - `openspec/specs/api-credits/architecture.md`, "Secret handling",
+        "Failure and compensation" and "Payment composition and recovery": the
+        storefront keeps no secret and never re-delivers on a reconciliation;
+        the released table is cleared by migration (D2, D5, D6).
+      - `docs/development/ARCHITECTURE.md`, "Fulfillment status and results":
+        an api-family storefront obtains a key's secret from its authority on
+        the owner's read, while the key is unused, and stores none (D1).
+
+      Then complete `design.md`'s design-promotion record:
+      - D1–D9, each with its permanent locations;
+      - the documents section 3.6 wrote (D5);
+      - the roadmap and index rows 5.5 and 5.6 name;
+      - the `spec.md` files the archive writes.
+
+      No touched capability has an `index.md`; run `make check-spec-index
+      CHANGE=deliver-api-family-keys-without-storing`.
+- [ ] 5.10 **Guidance placement.** The change edits no guidance file; record
+      that, and run `make check-guidance`.
+- [ ] 5.11 **Documentation citations.** Run `make check-doc-citations
+      CHANGE=deliver-api-family-keys-without-storing` and `make check-citations
+      CHANGE=deliver-api-family-keys-without-storing CHANGE_BASE=origin/dev`.
+- [ ] 5.12 **Archival.** Run `change-workflow openspec archive
+      deliver-api-family-keys-without-storing`, merging the three deltas into
+      `api-family`, `api-credits` and `buyer-orchestration`; use `--skip-specs`
+      only if a permanent specification already holds a delta's text.

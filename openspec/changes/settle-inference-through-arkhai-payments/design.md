@@ -89,7 +89,7 @@ conforming to `docs/development/ARCHITECTURE.md` and the maintainers' review. D2
 states the owner's decision 7 as it applies here. The triage of design review 03
 amended D1–D5, D9, D10 and D13, each as that triage recommended, on the
 orchestrating session's dispositions under the same delegation; its reading of
-decision 7 in D2 waits for the owner's review (Open Questions).
+decision 7 in D2 waits for the owner's review, D2's revisit trigger.
 
 ### D1 — The payment stage's reconciliation reads each purchase's reversals
 
@@ -138,8 +138,12 @@ allowance only, and never computes or applies a financial remedy.
 
 This reads decision 7 ("the ruling sets the money; the storefront cancels that
 purchase's unused allowance") as applying to a reversal of the purchase. The
-reading is the orchestrating session's, under the owner's standing delegation, and
-waits for the owner's review (Open Questions).
+reading is the orchestrating session's, under the owner's standing delegation, made
+because it interprets the owner's own decision. Revisit trigger: the owner's review
+of this reading (03 F1). Should the owner read decision 7 otherwise, D2 changes with
+it, and so do the api-family delta's requirement "A wholly reversed payment cancels
+its purchase's unused allowance" and its partial-ruling scenarios, and the tasks
+that implement them.
 
 A whole reversal observed before the purchase's issuance starts is recorded through
 the same serialized write as refund intent, so exactly one of delivery start
@@ -476,14 +480,10 @@ Two rounds, one session each, each reviewed before the next:
 
 ## Open Questions
 
-- **For the owner's review: the reading of decision 7 (03 F1).** D2 reads "the
-  ruling sets the money; the storefront cancels that purchase's unused allowance"
-  as applying to a reversal of the purchase: a whole reversal cancels the unused
-  allowance, and a partial reverse is the ruling setting the money, leaving the
-  allowance intact. The orchestrating session made this reading under the owner's
-  standing delegation, since it interprets the owner's own decision. It does not
-  block planning: should the owner read decision 7 otherwise, D2, the api-family
-  delta's reversal requirement and its partial-ruling scenario change with it.
+None. The owner's review of D2's reading of decision 7 (03 F1) is D2's revisit
+trigger, recorded there at planning: the plan implements D2, and a task may not
+answer an open question (`arkhai-change-workflow`'s guidance, "Open questions and
+prescribed tasks").
 
 ## Design promotion record
 

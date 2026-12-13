@@ -51,7 +51,8 @@ Every decision below was settled by the owner, answered by the orchestrating
 session under the owner's standing delegation, each as recommended and each
 conforming to `docs/development/ARCHITECTURE.md` and the maintainers' review.
 D17–D19 are the owner's own decisions from their handoff, stated as proposed
-decisions.
+decisions. The triage of design review 03 amended D1–D5, D7–D9, D11 and D14–D16
+on the same delegation; each amendment names its finding, `03 F<n>`.
 
 ### D1 — The meter is the upstream the deployment's own ingress forwards to
 
@@ -62,9 +63,10 @@ balances no load and routes no host: those stay the ingress's.
 
 The meter must be in the response path. It forces
 `stream_options.include_usage` on a streamed request, which rewrites the
-request, and it drains the upstream when a client disconnects, which reads the
-response after the client has gone (D5); no component outside the response
-path can do either. The proposal's "no reverse proxy in the marketplace"
+request, and when a client disconnects it closes the upstream at the last usage
+the server reported, or drains it where the server reports usage only at the
+end (D5), each a reading of the response the client no longer receives; no
+component outside the response path can do either. The proposal's "no reverse proxy in the marketplace"
 therefore means what the review means: the gateway's binding to one listing per
 process and its library in the family go (D6), and no gateway product is
 depended on. Neither the storefront nor any marketplace product is on the
@@ -102,6 +104,17 @@ answers a model with no such route — unknown, unconfigured or withdrawn —
 `404 model_not_found` before anything is charged. A configuration naming two
 routes with one served name is refused at startup. The route's registered
 address is the address the deployment's ingress exposes for the meter.
+`GET /v1/models` lists the served model names of the enabled routes it is
+configured for, and nothing else (03 F11).
+
+The meter builds one gate per configured route, each with that route's service
+and resource as its scope, so each keeps the verification cache and scope the
+gate keeps today and the gate's interface is unchanged. The storefront's and
+the registry's addresses are configured once for the meter; a route's `402`
+purchase pointer is its served model name with those two addresses, and names
+no listing, since the meter reads none and a buyer finds the listing by its
+served model (03 F2). Rejected: a scope and pointer passed per call, which
+changes the gate's interface and its cache's key for no caller that needs it.
 
 Convention: the gateway's configured upstream and credential file. Rejected:
 the upstream in the route document, which would make the authority hold the
@@ -123,17 +136,20 @@ POST /api/v1/keys/inf_7Qx2mL/reserve
 ```
 
 ```json
-{"ok": true, "held": 3, "balance": 1999240, "expires_at": "2026-12-12T15:17:11Z"}
+{"ok": true, "held": 3, "balance": 1999240, "available": 1999237, "hold_seconds": 600}
 ```
 
 ```json
-{"ok": false, "reason": "insufficient_credits", "balance": 2, "required": 3}
+{"ok": false, "reason": "insufficient_credits", "balance": 5, "available": 2, "required": 3}
 ```
 
 The authority prices the bound itself, with the domain's charge derivation
 over the price the key's first grant pins, and holds the result when the key's
-free allowance — its balance less its live holds — covers it. After the
-response, the meter settles the measured usage:
+free allowance — its balance less its live holds — covers it. Every reserve
+answer states the free allowance as `available`, beside `balance` and, on a
+refusal, `required`, so a refusal under concurrent holds explains itself
+without giving `balance` a second meaning (03 F5). After the response, the
+meter settles the measured usage:
 
 ```json
 POST /api/v1/keys/inf_7Qx2mL/settle
@@ -144,23 +160,56 @@ POST /api/v1/keys/inf_7Qx2mL/settle
 ```
 
 ```json
-{"ok": true, "charged": 2, "balance": 1999238, "position": 42}
+{"ok": true, "charge": 2, "debited": 2, "balance": 1999238, "position": 42}
 ```
 
 Settle derives the charge, debits at most the hold plus the free allowance,
-releases the hold, and records and signs the usage report (D7), in one
-transaction. A charge beyond what it may debit is the provider's loss (D17).
-Settle is idempotent on the key and request identity: a repeat answers the
-recorded outcome and debits nothing, so each usage record is debited once.
-Reserve and settle are judged for scope, an unknown key and a revoked key as
-`consume` is; a domain whose service root composes no usage contribution
-serves neither. Amounts follow the pricing change's wire forms (its D8, D9)
-and are stored as its D10 stores them.
+releases the hold, records the debit as the key's consumption event — so the
+key read's `recent_usage` lists metered debits as it lists consumes — and
+records and signs the usage report, the amount debited in it (D7), in one
+transaction. A charge beyond what it may debit is the provider's loss (D17),
+and the report states both figures (03 F1).
 
-A hold lapses at a deadline the authority records from its own clock plus a
-configured period. A lapsed hold no longer counts against the allowance, and
-is closed when the key is next reserved or settled; no sweeper worker runs. A
-settle arriving after its hold lapsed still debits what the allowance has free.
+A request identity names one request on one key (03 F3):
+
+- **Reserve.** An unknown or out-of-scope key is refused as a consume's is,
+  and so is a revoked one: revocation stops new requests. A reserve repeated
+  under an identity already held answers the existing hold; one whose bound or
+  scope differs from the hold's is refused `request_mismatch`, with nothing
+  written; one under an identity already settled is refused
+  `request_settled`.
+- **Settle.** An unknown key, or a scope other than the key's, is refused. A
+  settle is otherwise admitted whatever the key's status, so usage a revoked
+  key's request already consumed is still recorded, debited and reported. A
+  settle with no live hold — its hold lapsed and closed, or never made —
+  debits from the free allowance alone. A settle repeated with the usage it
+  recorded answers the recorded outcome and debits nothing; one with other
+  usage, or another scope, is refused `request_mismatch`, with nothing written.
+  Each usage record is therefore debited once.
+
+A domain whose service root composes no usage contribution serves neither
+route. On a key of a domain that does, the authority refuses `consume` and each
+batched consume item `metered_key`, uncharged, so settle is the only debit path
+and every debit is held, reported and in the storefront's ledger (03 F6).
+Amounts follow the pricing change's wire forms (its D8, D9) and are stored as
+its D10 stores them.
+
+A hold lapses at a deadline the authority records from its own clock plus its
+hold period, a named setting of the authority (`metering.hold_seconds`). The
+reserve answers that period as a duration, `hold_seconds`, never as an
+instant, so the meter needs no clock agreement with the authority: the meter
+takes its own deadline as the instant it sent the reserve plus `hold_seconds`,
+less its settle margin — the worst case of its bounded settle retries and the
+authority's answer time, derived term by term — and cuts off a forwarded
+request it is still reading at that deadline (D5), so its settle reaches the
+authority before the hold lapses, as "The party that must react has the later
+deadline" asks (03 F8). A lapsed hold no longer counts against the allowance,
+and is deleted when the key is next reserved or settled; a settle deletes the
+hold it closes, so the holds table keeps only open holds and needs no
+retention (03 F12). No sweeper worker runs. Rejected: a route renewing a hold
+while its stream runs (a fourth operation for what a deadline the meter derives
+decides); a startup check comparing the meter's configured timeout with the
+authority's period (two services' configurations, checked by neither).
 
 Rejected:
 
@@ -178,17 +227,27 @@ The bound the meter reserves is computed from the request body and the route's
 served facts alone:
 
 - prompt tokens: the request body's UTF-8 byte length, capped at the route's
-  `context_length`;
-- completion tokens: `n` times the least of the request's
-  `max_completion_tokens` or `max_tokens` where given, the route's
-  `max_completion_tokens` where registered, and its `context_length`;
+  `context_length` for each prompt the request carries — one for a chat
+  request, k for a completions request whose `prompt` is a list of k prompts;
+  and the route's `context_length` for each prompt where a chat message
+  carries any content part that is not text, such as an image or audio;
+- completion tokens: the number of prompts times the greater of `n` and
+  `best_of` times the least of the request's `max_completion_tokens` or
+  `max_tokens` where given, the route's `max_completion_tokens` where
+  registered, and its `context_length`;
 - cached prompt tokens: none; the authority prices the prompt bound at the
   higher of the prompt and cached-prompt rates;
 - image units: none (D11).
 
 Byte-level tokenizers produce at most one token per byte, and the body's JSON
-overhead covers a chat template's added tokens. Where the bound still falls
-short, the overrun is the provider's loss (D17). A buyer whose balance is
+overhead covers a chat template's added tokens. A non-text part's tokens are
+not bounded by its bytes — an image URL of a few dozen bytes becomes hundreds
+of prompt tokens — but no prompt exceeds the model's context, so the route's
+`context_length` bounds it; a prompt list yields completions for each prompt,
+and `best_of` generates candidates beyond `n` (03 F4). Where the bound still
+falls short, the overrun is the provider's loss (D17). Rejected: refusing
+non-text parts, prompt lists and `best_of`, which reverses D11's admission of
+images in chat for a bound a few lines compute. A buyer whose balance is
 below a large route's bound sets `max_tokens`, and the `402` states the
 balance and the amount required.
 
@@ -202,9 +261,22 @@ alone (refuses balances that would have covered the request).
   streamed request, and strips the final usage-only chunk from the relayed
   stream when the client did not ask for it, so a client receives the stream
   it requested.
-- **Disconnect.** When a client disconnects mid-stream, the meter drains the
-  upstream to its end and settles `cancelled` with the measured counts: the
-  model produced those tokens. The hold already covers the drained maximum.
+- **Disconnect.** A route's configuration states whether its model server
+  reports cumulative usage on every chunk (`continuous_usage`, false by
+  default); for such a route the meter also requests
+  `stream_options.continuous_usage_stats` and strips the per-chunk usage the
+  client did not ask for. When a client disconnects mid-stream from such a
+  route, the meter closes the upstream, which stops generation, and settles
+  `cancelled` from the last cumulative usage the server reported: the buyer
+  pays for what was produced before it left, and the provider generates
+  nothing for no one; tokens generated between that chunk and the close are
+  the provider's loss. For a route whose server reports usage only at the end,
+  the meter drains the upstream to its end and settles `cancelled` with the
+  measured counts, the only measurement such a server gives; the hold already
+  covers the drained maximum (03 F7).
+- **Deadline.** A request the meter is still reading at its deadline (D3) is
+  cut off and settled from what was measured: `cancelled` from the last
+  cumulative usage on a `continuous_usage` route, `unmeasured` on another.
 - **Upstream failure.** A non-2xx answer, or a transport failure before an
   answer, settles `failed` and is charged nothing.
 - **No usage reported.** A 2xx answer with no usage block settles under a new
@@ -212,9 +284,14 @@ alone (refuses balances that would have covered the request).
   that did not report what it consumed. Inference is unreleased, so adding the
   value owes nothing.
 
-Rejected: aborting the upstream on disconnect and counting relayed chunks
-(an estimate, not a measurement); charging the pre-flight estimate when usage
-is missing (charges more than the derived amount, against the roadmap's
+Rejected: draining every route on disconnect (charges a cancelled stream as a
+completed one and runs the model for no reader, against the companion's "a
+cancelled request is charged for what was produced"); aborting and counting
+relayed chunks (an estimate, not a measurement); aborting and settling at the
+hold (charges the worst case); requesting `continuous_usage_stats` of every
+server (not part of the OpenAI interface, so a server that does not know it
+may refuse the request); charging the pre-flight estimate when usage is
+missing (charges more than the derived amount, against the roadmap's
 completion test).
 
 ### D6 — The gate reserves and settles; the gateway library is removed
@@ -240,9 +317,29 @@ Consequence of D3; convention: the gate's separable verify and charge steps.
 Settle signs the settled record as `SignedInferenceUsageEvidenceV1`, with the
 authority's signing credential and in settle's transaction, carrying the
 record, the pinned price as the pricing change leaves the evidence, the
-derived charge and the grant and fulfillment identities: secret-free, as the
-evidence format already holds. The authority serves its reports to `seller`
-by position:
+derived charge, the amount the authority debited, and the grant and
+fulfillment identities: secret-free, as the evidence format already holds. The
+evidence body gains `debited`, which its validator requires to be at most
+`charge`; it is less only where the key's allowance could not cover the charge
+(D3), and the difference is the provider's loss. The debit is signed beside
+the charge because it is what the storefront's ledger charges (D8): no rule
+the storefront applies by itself reproduces it, since the storefront sees
+neither the live holds nor the order of a top-up against a settle (03 F1). The
+inference evidence format is unreleased, so the field is owed nothing.
+Rejected: the debit as an unsigned field of the report read beside the
+evidence, which leaves the figure a ledger charges with no signature of its
+own.
+
+Each party keeps the records that protect it (`adversarial-design.md`,
+"Questions a design answers", 6): the authority keeps every report it signed,
+proving to the storefront and to a buyer what it measured and debited; the
+storefront keeps each report it read beside its ledger entry, proving what it
+charged and why. The buyer keeps no report in version 1, which has no dispute
+procedure to bring one to; that gap is unowned in
+`openspec/changes/README.md`, under the inference goal, its trigger the first
+dispute over a metered charge (03 F9).
+
+The authority serves its reports to `seller` by position:
 
 ```json
 GET /api/v1/usage-reports?after=41&limit=100
@@ -251,7 +348,11 @@ GET /api/v1/usage-reports?after=41&limit=100
 ```
 
 Positions are assigned under the authority's write lock, so none commits
-behind one a reader has seen.
+behind one a reader has seen, and densely, so a reader that finds one missing
+knows it was pruned. The report table's retention is configured
+(`metering.report_retention_days`), with no limit by default: reports are
+evidence a reader may need indefinitely, and an operator who sets a limit sets
+it above the storefront's read lag (03 F12).
 
 Rejected: a push through a `tools/eventing` consumer to a storefront callback
 route — the api family's first eventing system and a new storefront route, for
@@ -266,15 +367,30 @@ The family's `selling` library gains the ledger, driven by an optional usage
 contribution in `SellingContributions`; API credits contributes none and runs
 no ledger. A storefront loop pulls the authority's reports from its last
 position, verifies each with the domain's verifier against the grant it issued
-and the price it recorded at acceptance, derives the charge itself, and
-records each key and request once, charging the lesser of the charge and the
-key's remaining purchased amount. A report that does not verify is recorded as
-refused, with its reason, and charges nothing. The ledger's tables sit in
-`selling`'s migration chain under the domain's table prefix; that chain has
-never been released.
+and the price it recorded at acceptance, derives the charge itself from the
+report's usage and that price, and records each key and request once. It
+charges the amount the report says the authority debited, never more, and
+records its own derived charge beside it: where the derived charge exceeds the
+debit, the entry records the difference as the provider's loss (D17), charged
+to no one. A report whose `charge` differs from the storefront's own
+derivation, like one that does not verify, is recorded as refused, with its
+reason, and charges nothing. So the ledger's charges are the authority's
+debits by construction, and its own derivation is the check on them (03 F1).
+A report missing from a dense run of positions is recorded as a gap, naming
+the positions (D7). The ledger keeps every entry, refused ones included,
+without limit: it is the storefront's commercial record (03 F12). The ledger's
+tables sit in `selling`'s migration chain under the domain's table prefix;
+that chain has never been released.
+
+Rejected: charging the storefront's own derivation capped at the key's
+remaining purchase, which drifts from the authority's figure whenever a charge
+overruns a hold beside another live hold, or a top-up is issued before the
+report of a capped settle is read (03 F1).
 
 Consequence of D17 and of "each party derives for itself"
-(`docs/development/ARCHITECTURE.md`, "Deciding which party is authoritative").
+(`docs/development/ARCHITECTURE.md`, "Deciding which party is authoritative"):
+the storefront derives every charge for itself, and records what the provider
+debited.
 
 ### D9 — A buyer's key read states the ledger beside the authority's balance
 
@@ -291,10 +407,14 @@ that meters usage:
 ```
 
 `balance` stays the authority's figure, which for a metered key is its
-remaining allowance, and the gate's `402 balance` is unchanged. The ledger's
-figures carry names of their own, as "One name per concept" requires. In
-version 1 `remaining` and `balance` agree once the storefront has read every
-report. An API-credits key carries no `ledger`.
+remaining allowance, and the gate's `402 balance` keeps that meaning; a
+metered refusal adds `available`, the free allowance, beside it (D3, 03 F5).
+The ledger's figures carry names of their own, as "One name per concept"
+requires. `charged` is the sum of what the authority reported it debited
+(D8), so in version 1, where the allowance equals the purchase, `remaining`
+and `balance` agree once the storefront has read every report, whatever holds
+were live and whenever a top-up was issued (03 F1). An API-credits key carries
+no `ledger`.
 
 Rejected: the ledger's figure as `balance` (one name, two concepts); no ledger
 in the read (leaves the ledger with no reader, against the review's buyers'
@@ -313,7 +433,13 @@ A charge is `price-api-family-options-in-shared-envelope`'s D7 derivation —
 one exact ceiling over the whole sum, zero for a failed record — over the
 price its D14 pins on the key's first grant; an `unmeasured` record is charged
 zero too. Its flat-charge guard is retired: a listing publishes with token
-rates. A publication guard refuses an option with a non-zero image rate,
+rates. The inference projection therefore pins no per-request charge on the
+issuance subject — the option's request rate, zero admitted, stays in the
+pinned price the derivation reads — so issuance never meets the subject's
+floor of one, and `verify` returns no charge for a metered key, whose debits
+are settle's alone (D3, 03 F6). Rejected: pinning the request rate as the
+charge and keeping `consume` open (a second debit path that holds nothing and
+reports nothing, and an issuance that fails for a zero rate). A publication guard refuses an option with a non-zero image rate,
 since the meter counts no image units and the proposal declares image metering
 a non-goal; an image in a chat request is counted in the model server's prompt
 tokens.
@@ -341,16 +467,28 @@ The OpenAI request, stream and usage parsing — the request's model, stream
 flag and bounds, the forced `include_usage`, the usage block in a body and in
 a server-sent-event stream — lives in `arkhai_inference.openai`, in the
 domain package. A new meter executable, its own distribution under
-`domains/inference`, replaces `domains/inference/gateway-service`; its time source, time control and control
-token follow the gateway's, under settings renamed `INFERENCE_METER_*`.
+`domains/inference`, replaces `domains/inference/gateway-service`. Its time
+control follows the gateway's, but its settings do not: the meter loads every
+setting through the shared configuration loader, as the inference service and
+storefront do — its routes as the `[[routes]]` table of D2, each with its
+`continuous_usage` flag (D5), the storefront and registry addresses (D2), its
+authority, its time as `time.source`, and its control token in a secret
+profile — and its image sets only the resolver variables
+(`configuration.md`, "Application settings stay out of the environment";
+03 F10). Rejected: the gateway's `INFERENCE_GATEWAY_*` environment variables
+renamed, which a new executable has no reason to keep and an exception row
+would have to justify.
 
-Convention: the gateway service.
+Convention: the gateway service's composition; the inference service's
+settings.
 
 ### D15 — Compatibility
 
 The authority's holds and usage-report tables are created by migrations
 appended to its released chain, additive, so an API-credits database gains two
-empty tables and `consume` and `verify` are unchanged. The gate takes a minor
+empty tables and `consume` and `verify` are unchanged for its keys; the
+`metered_key` refusal reaches only keys of a domain that meters, which no
+release carries, and so does the usage evidence's `debited` field. The gate takes a minor
 version bump for its new operations. The gateway library, the gateway
 executable, the inference distributions and the family's selling library are
 absent from `marketplace-v0.4.0`, so their removal or change owes no
@@ -361,8 +499,9 @@ retirement.
 Three rounds, one session each, each reviewed before the next:
 
 1. **The authority and the gate**: reserve, settle, holds, signed usage
-   reports and their read, inference's usage contribution to the authority,
-   the gate's reserve and settle, and the metered conformance trace.
+   reports carrying the debit and their read, the `metered_key` refusal,
+   inference's usage contribution to the authority, the gate's reserve and
+   settle, and the metered conformance trace.
 2. **The meter**: the OpenAI parsing, the meter executable, the estimate,
    streams, disconnects and failures, the gateway's removal, the image-rate
    guard, the inference stack and lane.
@@ -404,21 +543,34 @@ raised with them (Open Questions).
   projection and the flat-charge guard), the requirements left naming the
   gateway that this delta does not modify (the inference projection's "the
   model name the gateway admits", the api-family scope scenario "A key is
-  presented at another offering's gateway"), and the key read's model.
+  presented at another offering's gateway"), and the key read's model. The
+  added inference requirement "An inference grant pins no per-request charge"
+  (D11) is then folded into the projection requirement as the pricing change
+  leaves it, and the api-family pinned-charge requirement ("A key is scoped to
+  its first grant") gains the `metered_key` refusal beside `charge_mismatch`.
 - **Test levels**, provisional. The authority's reserve, settle, lapsed holds
   and report read at integration level against its database, concurrency
-  included; the meter at integration level over a stub model server —
-  streamed and unstreamed, a disconnect, an upstream failure, a missing usage
-  block, an unlisted model; the gate's operations through the metered trace;
-  the storefront's ledger at integration level over a stubbed report read,
-  including a report under another price; the inference lane's deal charged by
-  the stub's fixed usage.
+  included, with each reserve and settle case of D3 (a revoked key's settle, a
+  changed repeat, a settle with no hold, an overrun beside another live hold)
+  and the `metered_key` refusal; the meter at integration level over a stub
+  model server — streamed and unstreamed, a disconnect on a
+  `continuous_usage` route and on another, a request cut off at its deadline,
+  an upstream failure, a missing usage block, an unlisted model, a request
+  with an image part, a prompt list and `best_of`, two routes' gates; the
+  gate's operations through the metered trace; the storefront's ledger at
+  integration level over a stubbed report read, including a report under
+  another price, a capped debit and a gap in positions; the inference lane's
+  deal charged by the stub's fixed usage.
 - **Documentation**, provisional: the `inference`, `api-family`,
   `market-composition`, `test-compatibility` and `deployment-state`
-  specifications and companions; `docs/development/ARCHITECTURE.md`'s runtime
-  service map, authority rows and family-kit distribution count;
-  `docs/development/TESTING.md`'s metered trace; the roadmap's inference gap
-  row.
+  specifications and companions, both specifications' purposes, which name the
+  gateway; `docs/development/ARCHITECTURE.md`'s runtime service map, authority
+  rows and family-kit distribution count; `docs/development/TESTING.md`'s
+  metered trace; `docs/development/DEPLOYMENT_AND_CONFIG.md`'s time-source row
+  and inference stack; `docs/guidance/repository/published-packages.md`'s
+  distribution table and `manifests/release-components.json` (the gateway's two
+  components out, the meter's in); the operator handbook's inference
+  description; the roadmap's inference gap row (03 F14).
 - **Dependents.** `qualify-inference-market`'s proposal settles a response
   with no usage block from the pre-flight estimate; D5 charges it nothing, and
   that change's design follows this one.

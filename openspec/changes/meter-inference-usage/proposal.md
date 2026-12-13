@@ -20,8 +20,9 @@ keeps the commercial account, must price what the provider reports.
   request, it verifies the key and reserves the request's upper-bound charge
   against the key's grant; it resolves the route and model from the inventory;
   it measures tokens from the response, streams included, forcing
-  `stream_options.include_usage` and draining on a client's disconnect, and
-  settles what was measured. It must be in the response path to do so; no
+  `stream_options.include_usage` and, on a client's disconnect, closing the
+  upstream at the last usage its server reported or draining a server that
+  reports usage only at the end, and settles what was measured. It must be in the response path to do so; no
   gateway product, and neither the storefront nor any marketplace product, is
   on the request path.
 - **The ledger split.** The provider's authority keeps the key and its grant:
@@ -29,7 +30,9 @@ keeps the commercial account, must price what the provider reports.
   version 1 to the full purchase. The storefront keeps a commercial ledger fed
   by the provider's signed usage reports, which it pulls and prices itself.
 - **Usage both ways.** The authority signs a usage report for each settled
-  request; the storefront reads them by position and records each once; the
+  request, stating the charge it derived and the amount it debited; the
+  storefront reads them by position, records each once and charges the debit,
+  checking it against its own derivation; the
   provider stops admitting under a spent or revoked grant. Usage admitted
   beyond a grant is the provider's loss. Renewal is deferred: a top-up raises
   the allowance.
@@ -94,8 +97,9 @@ keeps the commercial account, must price what the provider reports.
   the metering service, replacing the gateway executable; the inference domain
   (request and usage parsing, the outcome, the guard); the storefronts' key
   read; the inference stack, scenarios and conformance trace.
-- Wire: the authority's reserve, settle and usage-report read; the key read's
-  `ledger`. Database: the authority's holds and usage reports, by additive
+- Wire: the authority's reserve, settle and usage-report read; the usage
+  evidence's `debited`; the `metered_key` refusal of `consume`; `available` on
+  a metered `402`; the key read's `ledger`. Database: the authority's holds and usage reports, by additive
   migrations to its released chain; the storefront's ledger. Deployment: the
   metering service replaces the gateway.
 
@@ -110,6 +114,15 @@ keeps the commercial account, must price what the provider reports.
 - [x] `docs/development/TESTING.md` — the metered conformance trace.
 - [x] `docs/development/ROADMAP.md` — the inference goal's gap row and current
       state.
+- [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — the meter's time-source row
+      and the inference stack, both naming the gateway today.
+- [x] `docs/guidance/repository/published-packages.md` and
+      `manifests/release-components.json` — the gateway library's and the
+      gateway executable's distributions removed, the meter's added.
+- [x] `docs/operator-handbook.md` — the inference description naming the
+      gateway.
+- [x] The purposes of `openspec/specs/api-family/spec.md` and
+      `openspec/specs/inference/spec.md`, which name the gateway.
 
 ### Knowledge to promote
 

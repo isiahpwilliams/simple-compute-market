@@ -60,8 +60,9 @@ wall time.
 A metered conformance trace, beside the shared session trace under
 `domains/api/gate-ports/conformance/`, MUST encode a gate's reserve and settle
 exchanges with the authority and their outcomes: a bound held and settled for
-less, a bound refused for insufficient allowance, a settle repeated under one
-request identity, and a hold left to lapse. The Python gate MUST replay it. The
+less, a bound refused for insufficient allowance stating what is available, a
+settle repeated under one request identity, a settle repeated with other usage
+and refused, and a hold left to lapse. The Python gate MUST replay it. The
 shared session trace MUST NOT carry a metered step, so a gate that implements
 no metered operation still replays it.
 

@@ -42,6 +42,45 @@ charge.
 - **WHEN** a record's outcome is `unmeasured`
 - **THEN** its charge is zero, including the request charge
 
+### Requirement: Usage evidence is secret-free
+
+Inference usage evidence MUST carry the usage record, the pinned rate card, the
+derived charge, the amount the authority debited for it, which MUST be at most
+the derived charge, the request identity, and the grant and fulfillment
+identities, and MUST NOT carry the bearer secret, the prompt, the completion,
+or any response payload. Its format MUST admit no free-form field: an
+attestation it carries is a reference — a `kind`, a `schema_version`, and a
+`sha256` digest of the proof, which is held elsewhere — never an opaque
+payload. Verification MUST bind evidence to the grant and the request the
+consumer expects; the grant and request identities together name one usage
+record.
+
+#### Scenario: Evidence is emitted for a completed request
+
+- **WHEN** a usage evidence body is produced for any request
+- **THEN** a canary bearer secret, prompt text, and completion text supplied to
+  the producing code are absent from the serialized body
+
+#### Scenario: A producer places a secret in the attestation slot
+
+- **WHEN** a usage evidence body is built with a canary bearer secret or prompt
+  text as its attestation's payload, digest, or kind
+- **THEN** the body is refused, so no signed evidence carries it: the reference
+  admits no payload, a digest only as `sha256:` hex, and a kind only as a short
+  lowercase identifier
+
+#### Scenario: Evidence for another request is presented
+
+- **WHEN** valid evidence for one request is verified against expected facts
+  naming another request on the same grant
+- **THEN** verification refuses it
+
+#### Scenario: Evidence states a debit above its charge
+
+- **WHEN** a usage evidence body states an amount debited greater than its
+  derived charge
+- **THEN** the body is refused
+
 ### Requirement: Inference roles are composed from independent distributions
 
 The inference domain MUST be served by four roles, each an independently
@@ -88,16 +127,17 @@ The inference storefront MUST take its time source, its time-setting route and
 its status's time section as `market-composition`'s "Storefront time is
 configured and set through one kit route service" requires of every storefront.
 
-The metering service MUST install its process time source from
-`INFERENCE_METER_TIME_SOURCE`, `"wall"` by default or `"injected"`, refusing
-to start on any other value, naming the setting and the value, and its gate
-MUST read that source for every timestamp it signs and every response it
-verifies. Under injected time alone the meter MUST serve `POST /test/time`,
-taking `{"now": <Unix seconds>}` and answering
+The metering service MUST load its settings through the shared
+configuration loader, its image setting only the resolver variables. It MUST
+install its process time source from `time.source`, `"wall"` by default or
+`"injected"`, refusing to start on any other value, naming the setting and
+the value, and its gates MUST read that source for every timestamp they sign
+and every response they verify. Under injected time alone the meter MUST serve
+`POST /test/time`, taking `{"now": <Unix seconds>}` and answering
 `{"source": "injected", "now": <Unix seconds>}`, and `GET /test/status`,
-reporting its source and now, each behind the control bearer token
-`INFERENCE_METER_CONTROL_TOKEN` names, ahead of its gate and whether or not
-it has read its routes. A call without that token MUST be refused
+reporting its source and now, each behind the control bearer token its
+`time.control_token` setting names, supplied from a secret profile, ahead of
+its gates and whether or not it has read its routes. A call without that token MUST be refused
 `401 authentication_required` and change nothing. A meter configured for
 injected time with no control token MUST refuse to start, naming the token's
 setting. On wall time the meter MUST serve neither path.
@@ -152,7 +192,7 @@ setting. On wall time the meter MUST serve neither path.
 #### Scenario: An injected meter has no control token
 
 - **WHEN** a meter is composed on injected time with no control token
-- **THEN** it refuses to start, naming `INFERENCE_METER_CONTROL_TOKEN`
+- **THEN** it refuses to start, naming `time.control_token`
 
 #### Scenario: A wall-time meter serves no control
 
@@ -170,11 +210,13 @@ no route it serves names before anything is charged; verify the bearer
 credential against the scope of that route; call the verification hook; and
 reserve the request's pre-flight bound at the authority before the model
 server receives anything. It MUST answer `401` for a missing or unknown
-credential, `403` for a revoked or out-of-scope one, and `402` with a pointer
-to where credits can be bought for a key whose free allowance does not cover
-the bound, the refusal stating the key's balance and the amount required. Only
-a reserved request is forwarded, and every reserved request MUST be settled
-with what its response consumed.
+credential, `403` for a revoked or out-of-scope one, and `402` for a key
+whose free allowance does not cover the bound, the refusal stating the key's
+balance, its free allowance as `available`, and the amount required, beside a
+purchase pointer naming the route's served model and the storefront and
+registry addresses the meter's configuration names. Only a reserved request
+is forwarded, and every reserved request MUST be settled with what its
+response consumed.
 
 #### Scenario: A request names an unlisted model
 
@@ -194,9 +236,9 @@ with what its response consumed.
 
 - **WHEN** a key whose free allowance is 2 credits sends a request whose
   pre-flight bound prices at 3
-- **THEN** the meter answers `402 insufficient_credits` with the balance, the
-  amount required and the purchase pointer, and the model server receives
-  nothing
+- **THEN** the meter answers `402 insufficient_credits` with the balance, 2
+  available, 3 required and the purchase pointer, and the model server
+  receives nothing
 
 #### Scenario: A metered request is charged what it consumed
 
@@ -209,11 +251,15 @@ with what its response consumed.
 ### Requirement: One meter serves the routes its configuration names
 
 A meter's configuration MUST name each route it serves by its `route_id`, with
-that route's upstream address and an optional upstream credential reference.
-The meter MUST read the routes from its authority and serve a request whose
-`model` is the `served_model_name` of an enabled route it is configured for,
-sending that route's service and resource as the key scope on every authority
-call. A configuration naming two routes with one served model name MUST be
+that route's upstream address, an optional upstream credential reference,
+and whether its model server reports cumulative usage on every chunk, and
+MUST name the storefront's and the registry's addresses once. The meter MUST
+read the routes from its authority and serve a request whose `model` is the
+`served_model_name` of an enabled route it is configured for, admitting it
+through a gate of that route's own, which sends that route's service and
+resource as the key scope on every authority call. Its `/v1/models` MUST list
+the served model names of the enabled routes it is configured for, and no
+other. A configuration naming two routes with one served model name MUST be
 refused at startup. A route withdrawn at the authority MUST stop being served
 once the meter has read its routes again.
 
@@ -224,20 +270,57 @@ once the meter has read its routes again.
 - **THEN** a request naming each model reaches that model's server alone, and
   each is charged against its own key's scope
 
+#### Scenario: A client lists the models
+
+- **WHEN** a client reads `/v1/models` from a meter configured for two routes,
+  one of them not enabled at the authority
+- **THEN** the list names the enabled route's served model alone
+
 #### Scenario: A configured route is withdrawn
 
 - **WHEN** the operator registers a route the meter serves as not enabled and
   the meter reads its routes
 - **THEN** a request naming that route's model is answered `404` uncharged
 
+### Requirement: The inference authority refuses an unscoped call
+
+The inference authority MUST refuse a verification, a reserve, a settle, or a
+consume, batched or not, that names no key scope, as `scope_required`, so no
+caller can reach a key except through the route it was bought for.
+
+#### Scenario: A caller names no scope
+
+- **WHEN** a trusted caller verifies, reserves, settles or consumes against an
+  inference key, singly or in a batch, without naming a service and resource
+- **THEN** the authority refuses it as `scope_required` and the key's balance
+  is unchanged
+
+### Requirement: An inference grant pins no per-request charge
+
+The inference issuance projection MUST pin the selected option's price and no
+per-request charge on the issuance subject, so an option whose request rate is
+zero issues, and a key's charges are derived from its pinned price at settle
+alone.
+
+#### Scenario: A token-priced option with no request rate is bought
+
+- **WHEN** a buyer buys an option whose price states token rates and a request
+  rate of zero
+- **THEN** the key is issued with the option's price pinned and no
+  per-request charge, and `verify` returns none
+
 ### Requirement: The pre-flight bound is computed without a tokenizer
 
 The bound a meter reserves for a request MUST be computed from the request
-body and the route's served facts alone: prompt tokens as the body's UTF-8
-byte length capped at the route's `context_length`; completion tokens as the
-request's `n` times the least of its `max_completion_tokens` or `max_tokens`
-where given, the route's `max_completion_tokens` where registered, and its
-`context_length`; no cached prompt tokens and no image units. The authority
+body and the route's served facts alone, for a request carrying k prompts —
+one for a chat request, the length of a completions request's `prompt` list:
+prompt tokens as the body's UTF-8 byte length capped at k times the route's
+`context_length`, or k times the route's `context_length` where a chat message
+carries any content part that is not text; completion tokens as k times the
+greater of the request's `n` and `best_of` times the least of its
+`max_completion_tokens` or `max_tokens` where given, the route's
+`max_completion_tokens` where registered, and its `context_length`; no cached
+prompt tokens and no image units. The authority
 MUST price the bound's prompt tokens at the higher of the prompt and
 cached-prompt rates.
 
@@ -246,6 +329,19 @@ cached-prompt rates.
 - **WHEN** a 1,840-byte request asks for at most 512 completion tokens with
   `n` of one on a route of context length 8,192
 - **THEN** the bound is 1,840 prompt tokens and 512 completion tokens
+
+#### Scenario: A chat request carries an image
+
+- **WHEN** a 900-byte chat request with an image part asks for at most 256
+  completion tokens on a route of context length 8,192
+- **THEN** the bound is 8,192 prompt tokens and 256 completion tokens
+
+#### Scenario: A completions request carries several prompts
+
+- **WHEN** a 600-byte completions request carries a list of three prompts with
+  `n` of one, `best_of` of two and at most 100 completion tokens, on a route of
+  context length 8,192
+- **THEN** the bound is 600 prompt tokens and 600 completion tokens
 
 #### Scenario: A request states no completion limit
 
@@ -256,12 +352,19 @@ cached-prompt rates.
 ### Requirement: The meter measures what each response consumed
 
 The meter MUST set `stream_options.include_usage` on every streamed request it
-forwards, and MUST remove the final usage-only chunk from the stream it relays
-when the client did not ask for usage. It MUST settle a request from the usage
-the model server reported: `completed` for a response read to its end;
-`cancelled` when the client disconnected, after reading the upstream to its
-end; `failed` for a non-2xx answer or a transport failure before any answer;
-and `unmeasured` for a 2xx answer that reported no usage.
+forwards, and, for a route whose configuration says its server reports
+cumulative usage on every chunk, `stream_options.continuous_usage_stats`; it
+MUST remove from the stream it relays the usage the client did not ask for. It
+MUST settle a request from the usage the model server reported: `completed`
+for a response read to its end; `cancelled` when the client disconnected —
+on a route reporting cumulative usage, after closing the upstream, from the
+last usage reported, and on another, after reading the upstream to its end;
+`failed` for a non-2xx answer or a transport failure before any answer; and
+`unmeasured` for a 2xx answer that reported no usage. The meter MUST stop
+reading a forwarded request at the instant it sent the reserve plus the hold
+period the reserve answered, less the worst case of its settle and its
+retries, and settle what it measured: `cancelled` from the last cumulative
+usage on a route reporting it, `unmeasured` on another.
 
 #### Scenario: A streamed completion is relayed as asked
 
@@ -273,8 +376,23 @@ and `unmeasured` for a 2xx answer that reported no usage.
 #### Scenario: A client disconnects mid-stream
 
 - **WHEN** a client disconnects after receiving part of a streamed completion
+  from a route whose server reports cumulative usage on every chunk
+- **THEN** the meter closes the upstream and settles `cancelled` with the last
+  usage the model server reported
+
+#### Scenario: A client disconnects from a server reporting usage at the end
+
+- **WHEN** a client disconnects after receiving part of a streamed completion
+  from a route whose server reports usage only at the end
 - **THEN** the meter reads the upstream to its end and settles `cancelled`
   with the usage the model server reported
+
+#### Scenario: A stream outlives the meter's deadline
+
+- **WHEN** a streamed completion on a route reporting cumulative usage is
+  still running at the meter's deadline for its hold
+- **THEN** the meter closes it and settles `cancelled` with the last usage
+  reported, before the hold lapses
 
 #### Scenario: The model server fails
 
@@ -382,5 +500,6 @@ proof".
 metering service.
 
 **Migration**: "Each inference party, the meter included, sets its time
-through its own control", with `INFERENCE_METER_TIME_SOURCE` and
-`INFERENCE_METER_CONTROL_TOKEN` in place of the gateway's settings.
+through its own control", with the meter's `time.source` and
+`time.control_token`, loaded through the configuration loader, in place of the
+gateway's environment settings.

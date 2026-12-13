@@ -1,63 +1,128 @@
 ## Why
 
 No api-family domain can be deployed with Helm: the charts carry the
-API-credits registry as an alias of the registry chart and nothing else. An
-inference seller or operator on Kubernetes has no supported deployment, and
-inference cannot launch without one.
+API-credits registry as an alias of the registry chart and nothing else, and
+neither the API-credit service's nor its storefront's image is published. An
+API-credits seller or operator on Kubernetes has no supported deployment, and
+the inference chart that follows has no family charts to stand on.
 
 ## What Changes
 
-- **Charts for the roles**, as subcharts of the umbrella chart: the
-  API-credits storefront and authority; the inference storefront, authority
-  (which holds the route inventory), and metering service. Each authority's
-  route-definitions document is mounted from the chart's values.
-- **Migrations before start**, through each service's packaged migrate
-  command.
-- **Secrets as files** mounted under the documented role paths.
-- **No ingress product assumed**: services are exposed for the deployment's
-  own ingress.
-- **Local Helm validation** for both domains: render tests and the owned
-  validation run, as the compute charts have.
+- **Family role charts, aliased per domain**: an api-family storefront chart
+  and an api-family authority chart, each instantiated in the umbrella chart
+  under a domain's alias, as the registry chart is; this change adds the
+  API-credits aliases.
+- **The authority's route-definitions document** rendered from the chart's
+  values, keyed by route, and mounted, its path derived from the mount.
+- **Migrations before start**: each role's packaged migrate command as its one
+  init container; the application container states its own command.
+- **Secrets as files**: the storefront's overlay and the authority's signing
+  credential are mounted files; the storefront's signing credential reaches it
+  as the identity exception in `AGENTS.md` records, from a Secret.
+- **No ingress product assumed**: ClusterIP Services, exposed for the
+  deployment's own ingress; the authority stays internal.
+- **The API-credit images published**: the service and storefront images
+  become release images.
+- **Local Helm validation**: render tests and loader checks, and release 1 of
+  the local cluster runs API credits with a local-only sample app, rehearses its
+  payments interface, and completes `e2e_credits_deal`.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `deployment-state`: the api-family domains' charts and their validation.
+- `deployment-state`: the api-family charts, their route document, and their
+  validation.
 
 ## Non-Goals
 
+- No inference chart: it is `chart-inference-domain`'s, split from this change
+  at design because it deploys `meter-inference-usage`'s metering service.
 - No hosted registry deployment.
 - No ingress controller or TLS automation.
+- No configuration file for the family's bearer gate; the sample app is
+  configured through its environment, recorded as deferred work.
 
 ## Dependencies and Related Changes
 
-- **The API-credits chart depends on nothing open.**
-- **The inference chart depends on** `inventory-api-family-routes`, whose
-  route documents it mounts, and `meter-inference-usage`, whose metering
-  service it deploys. The change may close out
-  in two parts, or be split at design.
-- `package-inference-seller` no longer has to exclude Kubernetes sellers.
-- Whether the maintainers' chart list ("the inference storefront, authority
-  and inventory, and the metering service") means an inventory deployed apart
-  from the authority is theirs to answer before this design settles.
-  `inventory-api-family-routes`' D1 places routes in the authority, and this
-  proposal assumes it; a separate inventory reopens D1.
+- **Depends on nothing open.** `inventory-api-family-routes`, whose route
+  documents the authority chart mounts, is archived.
+- `chart-inference-domain` (proposed here) charts the inference domain over
+  these family charts once `meter-inference-usage` lands, and carries the
+  maintainers' question whether "authority and inventory" means an inventory
+  deployed apart from the authority.
+- `package-inference-seller` depends on `chart-inference-domain` in place of
+  this change.
+- `price-api-family-options-in-shared-envelope` and
+  `report-api-family-balances-to-buyers` need no chart change; design D11 says
+  how they meet.
 
 ## Impact
 
-- Touched: `helm/` (new subcharts, umbrella values and schema, render tests),
-  the validation targets.
-- Wire: none. Database: none. Deployment: two new chart-deployed domains.
+- Touched: `helm/` (two family charts, a sample-app subchart, the umbrella's
+  dependencies, values and local values, render tests, the topology secrets),
+  `manifests/release-components.json`, `compose.apicredits.yml`'s image tags,
+  `scripts/validate_slice.py`'s Helm scenarios.
+- Wire: none. Database: none. Deployment: the API-credits domain installs from
+  the umbrella chart; two release images are added.
 
 ## Permanent documentation impact
 
 - [x] Existing subsystem specification — `deployment-state`.
-- [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — the charts.
+- [x] `docs/development/ARCHITECTURE.md` — "Deployment topology": the
+      api-family case beside the compute rule.
+- [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — the charts, release 1,
+      and "Current limits".
 - [x] `docs/development/VALIDATION_RUNBOOK.md` — rendering and validating
       them.
+- [x] `docs/guidance/repository/helm-charts.md`, `chart-render-tests.md`,
+      `migrations-at-startup.md`, `published-packages.md` — the family charts'
+      rules, tests, init containers and release images.
+
+### Knowledge to promote
+
+- D1: the inference chart is `chart-inference-domain`'s — the change index and
+  `docs/development/ROADMAP.md`'s Goal 10 gap table.
+- D2: one chart per family role, aliased per domain —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Kubernetes: ConfigMap and
+  Secret mounting".
+- D3: the storefront chart's pass-through and its refusals —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/guidance/repository/helm-charts.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`; the api-family storefront
+  loader's missing refusals as an unowned row in `openspec/changes/README.md`.
+- D4: the authority chart's profile, credential mount and refusals —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`;
+  `docs/guidance/repository/migrations-at-startup.md`'s table.
+- D5: routes keyed by identity, the document mounted and its path derived —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`.
+- D6: ClusterIP Services, no Ingress, the authority internal —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`.
+- D7: API credits in release 1, and the api-family case of the topology —
+  `docs/development/ARCHITECTURE.md`, "Deployment topology";
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Release topology".
+- D8: the local-only sample-app subchart — `docs/development/DEPLOYMENT_AND_CONFIG.md`,
+  "Release topology"; the gate's environment-only configuration as an unowned
+  row in `openspec/changes/README.md`.
+- D9: the charts' render tests, loader checks and the Helm deal —
+  `docs/guidance/repository/chart-render-tests.md`;
+  `docs/development/TESTING.md`; `docs/development/VALIDATION_RUNBOOK.md`.
+- D10: the API-credit images are release images —
+  `docs/guidance/repository/published-packages.md`, "What a release
+  comprises".
+- D11: no permanent destination — how this change meets two parallel changes
+  is change history.
+- D12: no permanent destination — it names where the other decisions go; its
+  two unowned rows are D3's and D8's.
+- D13: no permanent destination — the implementation cadence is change
+  history.
 
 ## Status
 
-Design phase. Starter proposal taken from the SCM maintainers' design review
-of the inference fork (2026-11-11).
+Design settled; ready for design review. Starter proposal taken from the SCM
+maintainers' design review of the inference fork (2026-11-11); the inference
+chart split to `chart-inference-domain` at design.

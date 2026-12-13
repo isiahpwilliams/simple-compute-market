@@ -1,0 +1,168 @@
+## ADDED Requirements
+
+### Requirement: An api-family domain deploys from the umbrella chart
+
+The umbrella chart MUST deploy an api-family domain's storefront and authority from
+one storefront chart and one authority chart for the family, each instantiated per domain
+under an alias that names the domain's image, migrate and serve commands, and port, and
+each alias MUST be switchable off on its own. The API-credits domain MUST be deployable
+this way, its aliases off by default.
+
+The storefront chart MUST render the agent's `config` into `storefront.json` as "A
+storefront chart passes service configuration through" requires of a single agent,
+adding only the port, its Service URL as `base_url`, and `db_path` under its persistence
+mount; it MUST mount the secret overlay from a deployment-supplied Secret, and the pod's
+environment MUST carry only `XDG_CONFIG_HOME` and the signing credential from a Secret.
+Its values schema MUST refuse in `config`, in any spelling and as `null`,
+`Settlement.arkhai_payments.api_key`, `Settlement.arkhai_payments.api_key_env`, every
+`DisputeCredential` entry, `Wallet.private_key` and `credits.admin_key`, and MUST
+otherwise leave `config` untyped.
+
+The authority chart MUST render its `config` into a profile file mounted at
+`CONFIG_DIRECTORY`, with hex identifiers kept strings, and the pod's environment MUST
+carry only `CONFIG_DIRECTORY` and `ACTIVE_PROFILES`. It MUST mount the signing credential
+from a deployment-supplied Secret and set `site_signing_key_file` to the mounted file,
+and MUST refuse a release that names no such Secret. Its values schema MUST refuse under
+`config` the keys the chart derives, `site_signing_key_file` and
+`route_definitions_path`, and `database_url`, `storefront_admin_key` and
+`storefront_admin_key_file`. Its application container MUST state its own command, so it
+does not migrate again.
+
+Each role MUST deploy with the `Recreate` strategy over its own volume, with
+`enableServiceLinks: false`, behind a ClusterIP Service by default, and the charts MUST NOT
+render an Ingress. A release's published images MUST include the images the API-credits aliases
+deploy.
+
+#### Scenario: An operator installs API credits
+
+- **WHEN** a release enables the API-credits registry, authority and storefront aliases
+  with their configuration and the Secrets they name
+- **THEN** each role runs from its own image after its own migration, the storefront
+  reads `storefront.json` and its overlay, the authority reads its profile and signs with
+  the mounted credential, and no Ingress renders
+
+#### Scenario: The defaults are rendered
+
+- **WHEN** the umbrella chart is rendered with its default values
+- **THEN** nothing of the API-credits authority or storefront renders
+
+#### Scenario: Public storefront configuration states a secret
+
+- **WHEN** a release's storefront `config` states `Wallet.private_key` or
+  `credits.admin_key`, in any spelling or as `null`
+- **THEN** the values schema refuses it before anything renders, naming the key
+
+#### Scenario: Authority configuration states a derived key
+
+- **WHEN** a release's authority `config` states `site_signing_key_file`,
+  `route_definitions_path` or `database_url`
+- **THEN** rendering is refused naming the key
+
+#### Scenario: The authority names no credential
+
+- **WHEN** a release enables the authority without naming its credential Secret
+- **THEN** rendering fails naming the missing value
+
+#### Scenario: A storefront's rendered configuration is loaded
+
+- **WHEN** the API-credits storefront's rendered `storefront.json` is loaded with the
+  storefront's own loader and startup refusal
+- **THEN** the storefront accepts it
+
+#### Scenario: The local release completes a deal
+
+- **WHEN** the local release runs API credits with its sample app and the API-credit
+  deal scenario runs against it
+- **THEN** a buyer discovers the listing, buys a key, consumes it to exhaustion, tops it
+  up and consumes again, and the stage needing injected time reports blocked on the
+  wall-time release
+
+### Requirement: An api-family authority chart registers routes from its values
+
+The authority chart MUST take its routes as a map from each route's identity to the rest
+of the route, MUST render them, each carrying its key as `route_id`, as the
+route-definitions document's `routes` list into its ConfigMap, mount it read-only, and set
+`route_definitions_path` to the mounted file; an empty map MUST render no document, mount
+or path. A change to the routes MUST change the checksum the Deployment carries, so the
+pod is replaced and the authority applies the document at its start. A Helm release
+MUST NOT order the storefront's start after the authority's: the storefront starts while
+its authority is unreachable and derives its listings once it answers.
+
+#### Scenario: A release registers a route
+
+- **WHEN** a release sets one route under the authority's routes
+- **THEN** the document renders with that route and its identity, mounts, and the
+  rendered profile names its path
+
+#### Scenario: An overlay withdraws one route
+
+- **WHEN** an overlay sets one route's `enabled` to `false`
+- **THEN** the document renders that route disabled and every other route as before
+
+#### Scenario: A release has no routes
+
+- **WHEN** the routes map is empty
+- **THEN** no document renders or mounts, and the profile sets no `route_definitions_path`
+
+#### Scenario: A route's capacity exceeds 2^53
+
+- **WHEN** a release states a route's units as a decimal string above 2^53
+- **THEN** the document carries the value exactly and the authority reads it as that
+  integer
+
+#### Scenario: The storefront starts before its authority
+
+- **WHEN** the storefront starts while the authority has not yet applied its routes
+- **THEN** the storefront starts and answers its health check, and publishes the routes'
+  listings once the authority answers, without a restart
+
+## MODIFIED Requirements
+
+### Requirement: A deployment does not wait on a service's dependencies
+
+A chart MUST NOT hold a service back with init containers that wait for or validate its
+external dependencies, such as a registry, a chain, or a site, and a service MUST NOT
+wait for one, or refuse to start because one is unreachable, in its own startup. The only
+init container a chart runs for a service is that service's own migration, which acts on
+its own state. The service MUST start while a dependency is unreachable, report the
+dependency as degraded in its status while its process health check answers, and recover
+without a restart when the dependency answers. A chart whose service starts slowly MUST
+give it a startup probe, so that a slow start is not judged by its liveness probe.
+
+#### Scenario: The VM storefront starts before its registry and chain
+
+- **WHEN** the VM storefront starts while its registry, its site, and its chain are
+  unreachable
+- **THEN** it starts and answers its health check; its status reports the registry check
+  unreachable, the storefront degraded, and Alkahest unready with a reachability blocker;
+  its publication cycle holds the listings of the site whose projection it has not loaded
+  and closes none of them
+- **AND** Alkahest becomes ready once the chain answers, and publication reaches the
+  registry once it answers, both without a restart
+
+#### Scenario: A storefront starts before its site or service
+
+- **WHEN** the VM storefront starts while its provisioning service is unreachable, or the
+  API-credit storefront while its credits service is
+- **THEN** it starts and answers its health check, calls to that service fail retryably,
+  and they succeed once it answers, without a restart
+
+#### Scenario: A storefront chart renders
+
+- **WHEN** the VM, bare-metal or api-family storefront chart is rendered
+- **THEN** its Deployment carries exactly one init container, the storefront's migration
+  command from the application's image, none that waits on a dependency, and its
+  container carries a startup probe
+
+#### Scenario: The api-family authority chart renders
+
+- **WHEN** the api-family authority chart is rendered
+- **THEN** its Deployment carries exactly one init container, the authority's migration
+  command from the application's image over the authority's data volume, none that waits
+  on a dependency, and its container carries a startup probe and states its own command
+
+#### Scenario: The registry chart renders
+
+- **WHEN** the registry chart is rendered
+- **THEN** its Deployment carries exactly one init container, the registry's migration
+  command from the application's image over the registry's data volume

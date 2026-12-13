@@ -39,7 +39,9 @@ keeps the commercial account, must price what the provider reports.
 - **Evidence.** Every admitted request yields a signed usage report kept as
   dispute evidence; an open-weight model's count can be recounted with its
   public tokenizer. A failed upstream request costs nothing, and so does one
-  whose model server reports no usage (`unmeasured`).
+  whose model server reports no usage (`unmeasured`). A stream the meter cuts
+  off at its hold's deadline is charged from what the meter read, and the free
+  service a cut-off leaves is bounded and stated.
 - **A thin meter, written here**, rather than an imported metering product.
 - **The gateway goes.** `domains/api/gateway` is removed; the OpenAI request
   and usage parsing moves under `domains/inference`; the family's bearer gate
@@ -136,7 +138,7 @@ keeps the commercial account, must price what the provider reports.
   `openspec/specs/api-family/spec.md` and its companion's "The gate".
 - D4: the tokenizer-free pre-flight bound — `openspec/specs/inference/spec.md`
   and its companion.
-- D5: streams, disconnects, failures and `unmeasured` —
+- D5: streams, disconnects, the deadline's cut-off, failures and `unmeasured` —
   `openspec/specs/inference/spec.md`.
 - D6: the gate's reserve and settle, the gateway's removal, the metered trace —
   `openspec/specs/api-family/spec.md`, `openspec/specs/test-compatibility/spec.md`,

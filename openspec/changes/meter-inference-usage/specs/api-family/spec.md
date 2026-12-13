@@ -128,7 +128,9 @@ debited, at most the charge, and MUST serve its reports to the `seller` role
 in the order of their positions after a given position, a page at a time.
 Positions MUST be dense and assigned so that no report commits behind one a
 reader has seen. The report table's retention MUST be configured, with no limit
-unless one is set.
+unless one is set. An authority sells through one storefront, whose identity
+and its rotation identity are the `seller` role's, so the read serves every
+report to that storefront.
 
 #### Scenario: The storefront reads reports after its position
 
@@ -171,9 +173,10 @@ itself from the report's usage and that price, and record each key and request
 identity once, charging the amount the report states the authority debited
 and recording its own derived charge beside it; where the derived charge
 exceeds the debit, the entry MUST record the difference as the provider's
-loss, charged to no one. A report that does not verify, or whose charge differs
-from the storefront's derivation, MUST be recorded as refused, with its
-reason, and charge nothing. A position missing from the run the storefront
+loss, charged to no one. A report that does not verify, names a grant the
+storefront did not issue, or states a charge that differs from the
+storefront's derivation, MUST be recorded as refused, with its reason, and
+charge nothing. A position missing from the run the storefront
 reads MUST be recorded as a gap, naming it. An authority that cannot be read
 MUST leave the ledger and its position as they were. The ledger MUST keep
 every entry.
@@ -197,7 +200,15 @@ every entry.
 - **WHEN** the storefront reads a verified report stating a charge of 5 and 3
   debited
 - **THEN** its ledger charges 3, records 2 as the provider's loss, and its
-  remaining equals the authority's balance once every report is read
+  remaining equals the authority's balance once every report is read, none
+  refused and no position a gap
+
+#### Scenario: A refused report leaves the ledger above the balance
+
+- **WHEN** the storefront refuses a report on which the authority debited 4
+- **THEN** the ledger charges nothing for it, and once every report is read its
+  remaining exceeds the authority's balance by 4, the refused entry naming the
+  report's position and reason
 
 #### Scenario: A report is read twice
 

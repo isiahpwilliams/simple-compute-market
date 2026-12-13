@@ -52,7 +52,9 @@ session under the owner's standing delegation, each as recommended and each
 conforming to `docs/development/ARCHITECTURE.md` and the maintainers' review.
 D17–D19 are the owner's own decisions from their handoff, stated as proposed
 decisions. The triage of design review 03 amended D1–D5, D7–D9, D11 and D14–D16
-on the same delegation; each amendment names its finding, `03 F<n>`.
+on the same delegation; each amendment names its finding, `03 F<n>`. The
+triage of design review 06 amended D4, D5 and D7–D9 on the same delegation,
+each amendment naming its finding, `06 F<n>`.
 
 ### D1 — The meter is the upstream the deployment's own ingress forwards to
 
@@ -228,8 +230,11 @@ served facts alone:
 
 - prompt tokens: the request body's UTF-8 byte length, capped at the route's
   `context_length` for each prompt the request carries — one for a chat
-  request, k for a completions request whose `prompt` is a list of k prompts;
-  and the route's `context_length` for each prompt where a chat message
+  request, and for a completions request one where its `prompt` is a string or
+  a list of token ids, and k where it is a list of k strings or of k token-id
+  lists (06 F3), a token id taking at least one byte of the body, so the byte
+  bound holds for every form; and the route's `context_length` for each prompt
+  where a chat message
   carries any content part that is not text, such as an image or audio;
 - completion tokens: the number of prompts times the greater of `n` and
   `best_of` times the least of the request's `max_completion_tokens` or
@@ -275,8 +280,35 @@ alone (refuses balances that would have covered the request).
   measured counts, the only measurement such a server gives; the hold already
   covers the drained maximum (03 F7).
 - **Deadline.** A request the meter is still reading at its deadline (D3) is
-  cut off and settled from what was measured: `cancelled` from the last
-  cumulative usage on a `continuous_usage` route, `unmeasured` on another.
+  cut off: the meter closes the upstream, and a streamed client's stream ends
+  where it stands (06 F1).
+  - On a `continuous_usage` route it settles `cancelled` from the last
+    cumulative usage the server reported.
+  - On another route a streamed request — relayed, or drained after a
+    disconnect — settles `cancelled` with as many completion tokens as the
+    content-bearing deltas the meter read and no prompt tokens. Every such
+    delta carries at least one whole token, since a detokenizer holding back an
+    incomplete character sends no delta and adds the token to the next, so
+    the count is a lower bound of what was produced: the buyer pays at least
+    for every token the meter read and never for one not produced.
+  - A request that is not streamed has relayed nothing: the meter answers it
+    `504` and settles it `unmeasured`.
+  - Where the reserve answers a `hold_seconds` no longer than the meter's
+    settle margin, the meter forwards nothing, answers `503`, and leaves the
+    hold to lapse unsettled within that margin: nothing was served, so nothing
+    is reported.
+
+  The cut-off is a move a buyer can provoke — a large `max_tokens` on a slow
+  or loaded route — so the free service it leaves is bounded, as
+  `adversarial-design.md`, "A move that is cheap to make and costly to suffer
+  is priced, or its abuse is bounded", asks. On a `continuous_usage` route the
+  loss is the tokens generated after the last reported chunk. On another, it
+  is a cut-off stream's prompt and the tokens its counted deltas carried
+  beyond one each, and, for a request that is not streamed, the generation
+  until the deadline, of which the buyer receives nothing. Each request's loss
+  is bounded by what the route can generate within one hold, and an operator
+  makes the unstreamed loss unreachable by setting `metering.hold_seconds`
+  above the route's longest generation, which the operator handbook states.
 - **Upstream failure.** A non-2xx answer, or a transport failure before an
   answer, settles `failed` and is charged nothing.
 - **No usage reported.** A 2xx answer with no usage block settles under a new
@@ -287,8 +319,14 @@ alone (refuses balances that would have covered the request).
 Rejected: draining every route on disconnect (charges a cancelled stream as a
 completed one and runs the model for no reader, against the companion's "a
 cancelled request is charged for what was produced"); aborting and counting
-relayed chunks (an estimate, not a measurement); aborting and settling at the
-hold (charges the worst case); requesting `continuous_usage_stats` of every
+relayed chunks on a disconnect (an estimate, where draining gives a
+measurement; at the deadline no measurement is left, so the count is the
+charge, 06 F1); aborting and settling at the hold (charges the worst case);
+settling a cut-off at the bound the hold priced (charges output the buyer never
+received, pays the provider in full for its own slowness, against "Silence
+never pays", and signs counts nobody measured, 06 F1); settling every
+cut-off on a route without `continuous_usage` `unmeasured` (a stream outliving
+the hold is free on the default route, 06 F1); requesting `continuous_usage_stats` of every
 server (not part of the OpenAI interface, so a server that does not know it
 may refuse the request); charging the pre-flight estimate when usage is
 missing (charges more than the derived amount, against the roadmap's
@@ -331,7 +369,8 @@ evidence, which leaves the figure a ledger charges with no signature of its
 own.
 
 Each party keeps the records that protect it (`adversarial-design.md`,
-"Questions a design answers", 6): the authority keeps every report it signed,
+"Questions a design answers", 6): the authority keeps every report it signed
+for its configured retention, without limit by default (below; 06 F2),
 proving to the storefront and to a buyer what it measured and debited; the
 storefront keeps each report it read beside its ledger entry, proving what it
 charged and why. The buyer keeps no report in version 1, which has no dispute
@@ -354,6 +393,15 @@ knows it was pruned. The report table's retention is configured
 evidence a reader may need indefinitely, and an operator who sets a limit sets
 it above the storefront's read lag (03 F12).
 
+An authority sells through one storefront in version 1, as the stack and the
+lane compose it: its `seller` role trusts that storefront's identity and at
+most one overlapping rotation identity (`TrustedIdentitySet`), so the read
+serves every report to the one storefront that issued every grant, and is not
+filtered by grant (06 F4). Its trigger is an authority selling through a second
+storefront: grants then record the principal that issued them, and the read
+serves each `seller` only its own grants' reports, since otherwise each
+storefront reads the other's buyers' usage and records it as refused.
+
 Rejected: a push through a `tools/eventing` consumer to a storefront callback
 route — the api family's first eventing system and a new storefront route, for
 records the storefront can read whenever it runs. A pull read of durable signed
@@ -374,7 +422,10 @@ records its own derived charge beside it: where the derived charge exceeds the
 debit, the entry records the difference as the provider's loss (D17), charged
 to no one. A report whose `charge` differs from the storefront's own
 derivation, like one that does not verify, is recorded as refused, with its
-reason, and charges nothing. So the ledger's charges are the authority's
+reason, and charges nothing; a report for a grant the storefront did not
+issue is refused so, since in version 1 the storefront issued every grant its
+authority holds (D7, 06 F4), and such a report shows a defect, not another
+storefront's sale. So the ledger's charges are the authority's
 debits by construction, and its own derivation is the check on them (03 F1).
 A report missing from a dense run of positions is recorded as a gap, naming
 the positions (D7). The ledger keeps every entry, refused ones included,
@@ -413,8 +464,15 @@ The ledger's figures carry names of their own, as "One name per concept"
 requires. `charged` is the sum of what the authority reported it debited
 (D8), so in version 1, where the allowance equals the purchase, `remaining`
 and `balance` agree once the storefront has read every report, whatever holds
-were live and whenever a top-up was issued (03 F1). An API-credits key carries
-no `ledger`.
+were live and whenever a top-up was issued (03 F1), unless a report was
+refused or its position recorded as a gap: the authority debited it and the
+ledger charged nothing, so `remaining` stays above `balance` by that debit for
+good (06 F2). Neither happens in a correct deployment — a refusal shows a
+defect in the authority or a price mismatch, a gap a retention set below the
+storefront's read lag — and the operator finds both among the ledger's
+entries. A buyer's key read shows the two figures and not the cause in version
+1: passing the reports, refused ones included, to the buyer is the unowned
+buyer's-record row's (D7). An API-credits key carries no `ledger`.
 
 Rejected: the ledger's figure as `balance` (one name, two concepts); no ledger
 in the read (leaves the ledger with no reader, against the review's buyers'
@@ -554,9 +612,11 @@ raised with them (Open Questions).
   changed repeat, a settle with no hold, an overrun beside another live hold)
   and the `metered_key` refusal; the meter at integration level over a stub
   model server — streamed and unstreamed, a disconnect on a
-  `continuous_usage` route and on another, a request cut off at its deadline,
-  an upstream failure, a missing usage block, an unlisted model, a request
-  with an image part, a prompt list and `best_of`, two routes' gates; the
+  `continuous_usage` route and on another, a stream cut off at its deadline on
+  each kind of route, an unstreamed request cut off (`504`), a `hold_seconds`
+  within the settle margin (`503`), an upstream failure, a missing usage
+  block, an unlisted model, a request with an image part, a prompt list, a
+  token-id prompt and `best_of`, two routes' gates; the
   gate's operations through the metered trace; the storefront's ledger at
   integration level over a stubbed report read, including a report under
   another price, a capped debit and a gap in positions; the inference lane's
@@ -570,7 +630,8 @@ raised with them (Open Questions).
   and inference stack; `docs/guidance/repository/published-packages.md`'s
   distribution table and `manifests/release-components.json` (the gateway's two
   components out, the meter's in); the operator handbook's inference
-  description; the roadmap's inference gap row (03 F14).
+  description, which states that `metering.hold_seconds` is set above each
+  route's longest generation (06 F1); the roadmap's inference gap row (03 F14).
 - **Dependents.** `qualify-inference-market`'s proposal settles a response
   with no usage block from the pre-flight estimate; D5 charges it nothing, and
   that change's design follows this one.

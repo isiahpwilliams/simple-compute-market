@@ -313,7 +313,9 @@ alone.
 
 The bound a meter reserves for a request MUST be computed from the request
 body and the route's served facts alone, for a request carrying k prompts —
-one for a chat request, the length of a completions request's `prompt` list:
+one for a chat request, and for a completions request one where its `prompt`
+is a string or a list of token ids, and the list's length where it is a list
+of strings or a list of token-id lists:
 prompt tokens as the body's UTF-8 byte length capped at k times the route's
 `context_length`, or k times the route's `context_length` where a chat message
 carries any content part that is not text; completion tokens as k times the
@@ -343,6 +345,14 @@ cached-prompt rates.
   context length 8,192
 - **THEN** the bound is 600 prompt tokens and 600 completion tokens
 
+#### Scenario: A completions prompt is a list of token ids
+
+- **WHEN** a 5,200-byte completions request carries one prompt as a list of
+  1,000 token ids with `n` of one and at most 100 completion tokens, on a route
+  of context length 8,192
+- **THEN** the request carries one prompt, and the bound is 5,200 prompt
+  tokens and 100 completion tokens
+
 #### Scenario: A request states no completion limit
 
 - **WHEN** a 1,840-byte request states no completion limit on a route of
@@ -363,8 +373,13 @@ last usage reported, and on another, after reading the upstream to its end;
 `unmeasured` for a 2xx answer that reported no usage. The meter MUST stop
 reading a forwarded request at the instant it sent the reserve plus the hold
 period the reserve answered, less the worst case of its settle and its
-retries, and settle what it measured: `cancelled` from the last cumulative
-usage on a route reporting it, `unmeasured` on another.
+retries, closing the upstream and ending a streamed client's stream, and
+settle it: `cancelled` from the last cumulative usage on a route reporting it;
+for a streamed request on another route, `cancelled` with as many completion
+tokens as the content-bearing deltas the meter read and no prompt tokens; and
+for a request that is not streamed, `unmeasured`, answering the client `504`.
+Where the hold period a reserve answers does not exceed that worst case, the
+meter MUST forward nothing and answer `503`, settling nothing.
 
 #### Scenario: A streamed completion is relayed as asked
 
@@ -393,6 +408,29 @@ usage on a route reporting it, `unmeasured` on another.
   still running at the meter's deadline for its hold
 - **THEN** the meter closes it and settles `cancelled` with the last usage
   reported, before the hold lapses
+
+#### Scenario: A stream outlives the deadline on a server reporting usage at the end
+
+- **WHEN** a streamed completion on a route whose server reports usage only at
+  the end is still running at the meter's deadline, after the meter read 40
+  content-bearing deltas
+- **THEN** the meter closes the upstream, the client's stream ends, and the
+  request is settled `cancelled` with 40 completion tokens and no prompt
+  tokens, before the hold lapses
+
+#### Scenario: An unstreamed request outlives the deadline
+
+- **WHEN** a request that is not streamed has no answer from the model server
+  at the meter's deadline
+- **THEN** the meter closes the upstream, answers the client `504`, and
+  settles the request `unmeasured`, charged nothing
+
+#### Scenario: The hold period leaves no time to settle
+
+- **WHEN** a reserve answers a hold period no longer than the meter's worst
+  case for its settle and its retries
+- **THEN** the meter forwards nothing, answers the client `503`, and settles
+  nothing, the hold lapsing unsettled
 
 #### Scenario: The model server fails
 

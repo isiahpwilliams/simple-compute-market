@@ -386,7 +386,7 @@ the inference schema identity" and "The buyer plugin discovers by model card und
 the inference schema". Touches `domains/inference/registry/filter-spec.yaml` and
 `domains/inference/buyer/src/arkhai_inference_buyer/cli.py`.
 
-- [ ] 5.1 Write the specification's version 3 as D12 gives it: `prompt_rate_max` and
+- [x] 5.1 Write the specification's version 3 as D12 gives it: `prompt_rate_max` and
       `completion_rate_max` on `price.usage`, each `requires: [option_asset]`;
       `option_asset` replacing `settlement_asset`; the served shape describing
       `price.usage` and no `rate_card`; `rate_card_asset`, `prompt_credits_max` and
@@ -397,14 +397,67 @@ the inference schema". Touches `domains/inference/registry/filter-spec.yaml` and
       options", "Buyer bounds a rate without naming an asset", a listing with a
       `rate_card` refused at publication) and `core/registry/tests/unit/test_filter_spec.py`
       for the specification's load.
-- [ ] 5.2 The buyer plugin offers the option-asset filter and the two rate bounds,
+      Done: `filter-spec.yaml` at version 3 with D12's three filters verbatim.
+      The escrow `token` and `token_exclude` filters and the `accepted_escrows`
+      description are removed too, outside D12's list: the delta's discovery
+      requirement does not name them, and on a listing that carries no escrow
+      (D6) they matched every listing whatever its asset. The served card is
+      `additionalProperties: false`, its properties exactly the domain card's, so a
+      card carrying a `rate_card` is refused without the shape describing one —
+      broader than D12's "drops `rate_card`": a later optional card field needs
+      the specification's edit before a registry admits it; for the review to
+      confirm or narrow. Each option's `price.usage` is described as `{per,
+      value}` entries with core's patterns; the units an option must state stay
+      the codec's, though the shape could require them with `contains`. No registry code changed: `evaluate_all` already matches every
+      `$.settlement_options[...]` criterion and `option_asset` within one option.
+      Application integration through `RegistryClient` against the SQLite
+      registry (`test_inference_spec.py`, 20 passed), every listing published with
+      no escrow: every declared filter finds the published listing; "Buyer bounds a rate" (an option in the asset lacking
+      the rate excluded, another asset's cheaper option not matched), "Buyer bounds a
+      fractional rate" (`7.5` matches, `7.51` not), "The asset and the rate are met by
+      different options", "Buyer bounds a rate without naming an asset" (400, naming
+      `option_asset`), an 18-decimal
+      rate bounded exactly, and a card with a `rate_card` refused at publication and
+      the dry run. The suite's PostgreSQL variants skip with no
+      `ARKHAI_TEST_POSTGRES_URL`, as the repository's gate arranges. Unit
+      (`test_filter_spec.py`): the specification loads at `(3, 1)`, names none of
+      the retired filters, its shape refuses a `rate_card` and a negative, exponent
+      or numeric usage value, and every `on_missing: fail` path resolves on a
+      complete listing; the test's JSONPath parser is now `jsonpath_ng.ext`, the
+      registry's own, since the plain parser has no filter expressions. Against
+      section 4's commit `test_inference_spec.py` fails 11. `make -C core/registry
+      test`: 368 unit and 375 integration passed.
+- [x] 5.2 The buyer plugin offers the option-asset filter and the two rate bounds,
       compiled from the served specification, and refuses an unpaired bound before
       sending. Verify with `domains/inference/buyer/tests/test_discovery_routing.py`
       and `test_listing_helpers.py` (unit), including "Buyer bounds a rate without
       naming an asset".
-- [ ] 5.3 Verification point: the suites of 5.1–5.2. End-to-end: `e2e_inference_deal`
+      Done: the plugin compiles its filters from the served specification, so
+      version 3 gives it `option_asset`, `prompt_rate` and `completion_rate`; its code
+      changed only where it read the card's `rate_card`: the "Per request" column and
+      the "Rate asset" and "Request charge" details are gone, since the card states
+      no price. Unit (`test_discovery_routing.py`, against the repository's
+      specification file): each rate bound without `option_asset` refused before
+      sending, the pair compiled, a filter version 3 does not declare
+      (`prompt_credits`, `rate_card_asset`, `settlement_asset`, `token`) refused as
+      unknown;
+      `test_listing_helpers.py`: the card's columns and details. Against section 4's
+      commit `test_discovery_routing.py` fails 5. `make -C domains/inference
+      test-buyer`: 29 passed. `arkhai-inference-buyer` takes 0.2.0 and
+      `arkhai-inference-domain>=0.4.0`.
+- [x] 5.3 Verification point: the suites of 5.1–5.2. End-to-end: `e2e_inference_deal`
       discovers by model on the inference registry once section 7 publishes under
       version 3.
+      Done: as 5.1 and 5.2. End-to-end as planned.
+
+Notes (section 5): the buyer's `show` and list commands render the card through
+the plugin and the options through the family (`Unit price`) and the Alkahest
+stage (`Accepted escrows`), none of which shows an option's usage rates, so a
+buyer now reads them only from the raw listing; a `listing_rows` row of the
+inference stage rendering each option's usage rates would restore what the
+removed column showed, and is left for the round's review to place. The
+filter specification packaged in the registry image changes with no registry
+version bump, as earlier changes to it took none.
 
 ## 6. The inference storefront: offers by clause, no escrow, the selected option pinned
 

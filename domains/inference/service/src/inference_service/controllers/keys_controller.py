@@ -1,4 +1,4 @@
-"""Keys API bindings: issuance, consume/verify, reserve/settle, the usage reports, and the admin/guard surface.
+"""Keys API bindings: issuance, consume/verify, and the admin/guard surface.
 
 Each binding maps its route to the authority's route service and a refusal to
 its response; the only decision of its own is refusing key access that names
@@ -18,10 +18,7 @@ from arkhai_api_contracts.models import (
     GrantListResponse,
     KeyListResponse,
     OwnerKeysResponse,
-    ReserveRequest,
-    SettleRequest,
     UsageListResponse,
-    UsageReportsResponse,
     VerifyRequest,
     issuance_request_model,
     issuance_response_model,
@@ -108,62 +105,6 @@ def make_keys_router(get_service: Callable[[], AuthorityRouteService]) -> APIRou
             )
         except RouteRefusal as refusal:
             return _refused(refusal)
-
-    @router.post(
-        "/keys/{key_id}/reserve",
-        summary="Hold a request's bound against the key's free allowance (402 when it does not fit)",
-    )
-    def reserve(
-        key_id: str,
-        body: ReserveRequest,
-        service: AuthorityRouteService = Depends(get_service),
-    ):
-        if (refused := _unscoped(body)) is not None:
-            return refused
-        try:
-            return service.reserve(
-                key_id,
-                request_id=body.request_id,
-                bound=body.bound,
-                service=body.service,
-                resource_id=body.resource_id,
-            )
-        except RouteRefusal as refusal:
-            return _refused(refusal)
-
-    @router.post(
-        "/keys/{key_id}/settle",
-        summary="Debit a held request's measured usage and sign its report",
-    )
-    def settle(
-        key_id: str,
-        body: SettleRequest,
-        service: AuthorityRouteService = Depends(get_service),
-    ):
-        if (refused := _unscoped(body)) is not None:
-            return refused
-        try:
-            return service.settle(
-                key_id,
-                request_id=body.request_id,
-                usage=body.usage,
-                service=body.service,
-                resource_id=body.resource_id,
-            )
-        except RouteRefusal as refusal:
-            return _refused(refusal)
-
-    @router.get(
-        "/usage-reports",
-        response_model=UsageReportsResponse,
-        summary="The signed usage reports after a position, a page at a time",
-    )
-    def list_usage_reports(
-        after: int = Query(default=0, ge=0),
-        limit: int = Query(default=100, ge=1, le=1000),
-        service: AuthorityRouteService = Depends(get_service),
-    ) -> UsageReportsResponse:
-        return UsageReportsResponse(**service.list_usage_reports(after=after, limit=limit))
 
     @router.post(
         "/keys/consume-batch",

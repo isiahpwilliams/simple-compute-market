@@ -472,7 +472,7 @@ built but not composed (D3, D7, D17). Touches
 `domains/inference/service/src/inference_service/` (`config.py`, `settings.toml`,
 `container.py`; package `arkhai-inference-service`).
 
-- [ ] 4.1 Read `metering.hold_seconds` and `metering.report_retention_days` through
+- [x] 4.1 Read `metering.hold_seconds` and `metering.report_retention_days` through
       the shared loader, and build the contribution of section 2 as the service's
       `InferenceUsage` with `build_metering`, signing reports with the service's
       signing credential, without composing it into the authority: the service
@@ -527,16 +527,85 @@ built but not composed (D3, D7, D17). Touches
       `make -C domains test-inference-gateway-service` fails 5 of 40, as
       recorded above; the resumed implementation backs the composition out
       of section 4 as the amended plan places it.
+      Done, after the amendment: `container.init()` composes the authority
+      config as it did, with no metering; `keys_controller.py`,
+      `test_canonical_client.py` and `test_route_contract_coverage.py` are
+      back as section 3 left them, the last leaving `METERED_OPERATIONS` out
+      as unmounted; `test_metering_routes.py` is removed (`git rm`), to be
+      written again in section 9 from the work-in-progress commit
+      (`8b58e7c13`), which holds it and the three bindings. Kept: the
+      `[metering]` settings (`MeteringSettings`, `hold_seconds` 600 by
+      default, retention unset, read through the shared loader),
+      `InferenceUsage` over section 2's functions, signing with the signer
+      it is built with, and `build_metering(signer, settings)`, whose
+      docstring says `init` does not compose it; section 9 composes it with
+      the service's credential (`require_signer()`) and `settings.metering`.
+      The settings file's comment says the startup composes no metering, so
+      the keys change nothing the service serves.
+      Unit: `tests/unit/test_config.py` — the committed defaults and the
+      environment read through the shared loader, and values set on a
+      settings source, each as typed `MeteringSettings` (the settings
+      wrapper hands an unknown attribute to the raw source, so comparing the
+      typed value is what shows the section's reading); 0, -1, 1.5, a
+      boolean (`true`) and a word refused naming each key, an unknown key
+      refused; `tests/unit/test_composition.py` — the contribution built
+      under given settings prices a bound and a usage over a pinned price
+      (3 each) and signs a report that `verify_inference_usage_evidence`
+      accepts against a `TrustedIdentitySet` of the signer's principal and
+      the distinct grant, fulfillment, request, key and model identities
+      and price it names, its `charge` 3 and `debited` 2;
+      `tests/unit/test_route_contract_coverage.py` with the metered
+      operations unmounted. The service's suite passes, 84. Against the
+      round's base (`test-before`) both files fail at collection
+      (`InferenceUsage` and `MeteringSettings` absent there).
+      Outside the plan: the work-in-progress commit made the service import
+      `arkhai-kit-identity` (`market_identity.Signer`, the contribution's
+      signer) while its `pyproject.toml` still declared that distribution
+      among `runtime-dependencies`, imported by nothing, which `make
+      check-packaging` refuses; the declaration is removed, the `==0.8.0`
+      pin kept, as the other roles pin it.
 - [x] 4.2 (Moved to section 9.) Verify the metering routes through the typed client in
       `domains/inference/service/tests/integration/test_metering_routes.py`
       (application integration): reserve, settle and the report read; a reserve
       without a scope refused `scope_required` ("A caller names no scope"); a consume
       on an inference key refused `metered_key`; a report that verifies with
       `verify_inference_usage_evidence` against the service's principal.
-- [ ] 4.3 Verification point: `make -C domains test-inference-service` (unit and
+- [x] 4.3 Verification point: `make -C domains test-inference-service` (unit and
       application integration, its consumes unchanged) and `make -C domains
       test-inference-gateway-service`, which passes again once the composition is
       backed out. End-to-end: `e2e_inference_deal`, unchanged, through the gateway.
+      `make -C domains test-inference-service`: 84 passed, the canonical
+      client's consumes charged and refused as before. `make -C domains
+      test-inference-gateway-service`: 40 passed, once the service's wheel is
+      rebuilt (`make -C domains dist-inference-service`): the gateway's
+      suite runs the service from `.dist`, and a wheel left from the
+      work-in-progress commit still refuses its consumes `metered_key`.
+      End-to-end confirmed: `e2e_inference_deal`, unchanged, through the
+      gateway. No version bump: `arkhai-inference-service` is 0.3.0, one step
+      above the landing branch's 0.2.0. `make -C domains test-inference`:
+      the domain (244), service (84), storefront (139), buyer (29) and
+      gateway (40) suites pass, the storefront and buyer against section
+      3a's vocabulary. `change-workflow run pre-commit`: the relock and the
+      packaging check pass; the full `make test` stops at the bare-metal
+      infrastructure-as-code suite, Linux-only, as in sections 2 and 3, and
+      the skills check fails as before this change; every other check
+      passes.
+      Fresh-context check: fixed the settings file's and `InferenceUsage`'s
+      claims that the service reads the settings and signs with its own
+      credential, a docstring worded as a temporary state, `build_metering`
+      reading the module's settings (it takes them now, so the test states
+      its own), the test's identical grant and fulfillment identities, the
+      missing boolean case, an import out of order, and the notes above.
+      Declined: none.
+      Handoff for section 9: compose with
+      `replace(authority_config, metering=build_metering(require_signer(),
+      settings.metering))` in `init()` (`dataclasses.replace`,
+      `inference_service.identity.require_signer`), and take the bindings,
+      `test_metering_routes.py` and `test_canonical_client.py`'s
+      `metered_key` cases from `8b58e7c13`; the route-coverage test then
+      requires every contract mounted. A gateway test run reads the
+      service from `.dist`, so rebuild its wheel before trusting the
+      gateway's suite.
 
 ## 5. The gate reserves and settles, with a metered conformance trace
 

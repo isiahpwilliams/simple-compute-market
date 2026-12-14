@@ -43,10 +43,6 @@ dev = [
     "arkhai-kit-site-client",
 ]
 
-# Internal distributions declared without an import, with the runtime reason for each.
-[tool.arkhai.architecture.runtime-dependencies]
-arkhai-kit-identity = "Pins the one identity-kit release every signing peer in the stack runs; the site kit signs and verifies on this service's behalf."
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"

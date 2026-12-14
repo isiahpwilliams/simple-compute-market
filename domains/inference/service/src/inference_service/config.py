@@ -13,9 +13,9 @@ from arkhai_inference.listings import INFERENCE_OFFERING_MODE
 from arkhai_inference.routes import InferenceRouteResource
 from dynaconf import Dynaconf
 from market_authenticated_requests import AuthenticatedRequestsSettings
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from market_resource_pools import DEFAULT_POOL_ID
 from market_resource_pools_contracts import BACKED
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from inference_service.settings_source import load_settings_source
 

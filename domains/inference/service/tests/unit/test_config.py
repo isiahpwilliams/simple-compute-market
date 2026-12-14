@@ -9,7 +9,7 @@ from market_resource_pools_contracts import BACKED
 from market_resource_pools_contracts.hints import resolve_pool_declarations
 from pydantic import ValidationError
 
-from inference_service.config import CAPACITY_PROFILE, ISSUANCE_LABEL, Settings, authority_config
+from inference_service.config import CAPACITY_PROFILE, ISSUANCE_LABEL, MeteringSettings, Settings, authority_config
 from inference_service.settings_source import load_settings_source
 
 HOLD = "INFERENCE_METERING__HOLD_SECONDS"
@@ -71,7 +71,7 @@ def test_metering_holds_for_ten_minutes_and_keeps_every_report_when_no_layer_sta
 def test_metering_is_read_as_the_environment_states_it(monkeypatch, tmp_path) -> None:
     metering = _loaded(monkeypatch, tmp_path, **{HOLD: "900", RETENTION: "30"}).metering
 
-    assert (metering.hold_seconds, metering.report_retention_days) == (900, 30)
+    assert metering == MeteringSettings(hold_seconds=900, report_retention_days=30)
 
 
 def test_metering_is_read_as_a_configuration_layer_states_it() -> None:
@@ -80,13 +80,13 @@ def test_metering_is_read_as_a_configuration_layer_states_it() -> None:
 
     metering = Settings(source).metering
 
-    assert (metering.hold_seconds, metering.report_retention_days) == (120, 7)
+    assert metering == MeteringSettings(hold_seconds=120, report_retention_days=7)
 
 
 @pytest.mark.parametrize(
     ("name", "key"), [(HOLD, "hold_seconds"), (RETENTION, "report_retention_days")]
 )
-@pytest.mark.parametrize("value", ["0", "-1", "1.5", "a-day"])
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "true", "a-day"])
 def test_a_metering_value_that_is_not_a_positive_whole_number_is_refused_naming_the_key(
     monkeypatch, tmp_path, name: str, key: str, value: str
 ) -> None:

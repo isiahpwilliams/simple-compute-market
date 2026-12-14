@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from arkhai_api_authority import (
@@ -27,8 +27,7 @@ from market_site.ledger import CapacityLedgerService
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from inference_service.config import authority_config, settings
-from inference_service.identity import require_signer
+from inference_service.config import MeteringSettings, authority_config, settings
 from inference_service.migrate import CHAIN
 
 if TYPE_CHECKING:
@@ -52,11 +51,11 @@ def initialise_database(engine: Engine) -> None:
 
 @dataclass(frozen=True)
 class InferenceUsage:
-    """The inference domain's usage contribution, its reports signed with the service's credential.
+    """The inference domain's usage contribution, its reports signed by the signer it is built with.
 
     A bound and a usage are token and image-unit counts, priced over the
     price a key's grant pinned; the report is the domain's signed usage
-    evidence, whose issuer is this service.
+    evidence, whose issuer is that signer's principal.
     """
 
     signer: Signer
@@ -102,9 +101,12 @@ class InferenceUsage:
         )
 
 
-def build_metering(signer: Signer) -> Metering:
-    """The authority's metering: the inference contribution, signing with ``signer``, and the configured settings."""
-    configured = settings.metering
+def build_metering(signer: Signer, configured: MeteringSettings) -> Metering:
+    """The authority's metering: the inference contribution, signing with ``signer``, under ``configured``.
+
+    ``init`` does not compose it, so the service mounts no metered route and
+    its keys are consumed per request.
+    """
     return Metering(
         usage=InferenceUsage(signer),
         hold_seconds=configured.hold_seconds,
@@ -151,7 +153,7 @@ def init() -> None:
     resolved_keys_service = KeysService(
         session_factory=resolved_session_factory,
         capacity_ledger=resolved_capacity_ledger_service,
-        config=replace(authority_config, metering=build_metering(require_signer())),
+        config=authority_config,
     )
     resolved_route_service = AuthorityRouteService(resolved_keys_service)
     resolved_system_service = SystemRouteService(authority_config.distribution, resolved_keys_service)

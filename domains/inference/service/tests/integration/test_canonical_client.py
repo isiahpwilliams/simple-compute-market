@@ -141,9 +141,8 @@ async def test_a_purchase_is_issued_as_an_ik_key_holding_its_quantity_under_the_
         accepted_terms_digest(TERMS),
         3,
     )
-    # An inference key is debited by settle alone.
     consumed = await _gateway(app).consume(key_id=issued.key_id, amount=verified.request_charge, **SCOPE)
-    assert (consumed.ok, consumed.reason, consumed.balance) == (False, "metered_key", 2_000_000)
+    assert (consumed.ok, consumed.balance) == (True, 2_000_000 - 3)
 
 
 @pytest.mark.parametrize(
@@ -223,24 +222,36 @@ async def test_a_caller_naming_no_scope_can_neither_verify_nor_charge_a_key(app)
         {"key_id": issued.key_id, "amount": 3},
         {"key_id": issued.key_id, "amount": 3, **SCOPE},
     ])
-    assert [(r.ok, r.reason) for r in batched] == [(False, "scope_required"), (False, "metered_key")]
+    assert [(r.ok, r.reason) for r in batched] == [(False, "scope_required"), (True, None)]
 
-    assert (await gateway.verify(key_id=issued.key_id, secret=issued.secret, **SCOPE)).balance == 100
+    assert (await gateway.verify(key_id=issued.key_id, secret=issued.secret, **SCOPE)).balance == 97
 
 
-async def test_a_consume_on_an_inference_key_is_refused_metered_key_and_charges_nothing(app):
-    issued = await _storefront(app).submit_issuance(_request("neg-metered-1", 100))
+async def test_a_consumption_at_another_amount_than_the_pinned_charge_is_refused_and_charges_nothing(app):
+    issued = await _storefront(app).submit_issuance(_request("neg-charge-1", 100))
     gateway = _gateway(app)
 
-    consumed = await gateway.consume(key_id=issued.key_id, amount=3, idempotency_key="c-1", **SCOPE)
-    assert (consumed.ok, consumed.reason, consumed.balance) == (False, "metered_key", 100)
+    consumed = await gateway.consume(key_id=issued.key_id, amount=5, **SCOPE)
+    assert (consumed.ok, consumed.reason, consumed.balance) == (False, "charge_mismatch", 100)
     batched = await gateway.consume_batch([
         {"key_id": issued.key_id, "amount": 5, "idempotency_key": "b1", **SCOPE},
         {"key_id": issued.key_id, "amount": 3, "idempotency_key": "b2", **SCOPE},
     ])
-    assert [(r.ok, r.reason, r.balance) for r in batched] == [
-        (False, "metered_key", 100),
-        (False, "metered_key", 100),
-    ]
+    assert [(r.ok, r.reason, r.balance) for r in batched] == [(False, "charge_mismatch", 100), (True, None, 97)]
 
-    assert (await gateway.verify(key_id=issued.key_id, secret=issued.secret, **SCOPE)).balance == 100
+    assert (await gateway.verify(key_id=issued.key_id, secret=issued.secret, **SCOPE)).balance == 97
+
+
+async def test_a_recorded_consumption_is_a_duplicate_after_its_key_is_revoked(app):
+    issued = await _storefront(app).submit_issuance(_request("neg-repeat-1", 100))
+    gateway = _gateway(app)
+    assert (await gateway.consume(key_id=issued.key_id, amount=3, idempotency_key="r-1", **SCOPE)).ok
+    await _storefront(app).revoke_key(issued.key_id)
+
+    repeated = await gateway.consume(key_id=issued.key_id, amount=3, idempotency_key="r-1", **SCOPE)
+    changed = await gateway.consume(key_id=issued.key_id, amount=5, idempotency_key="r-1", **SCOPE)
+    refused = await gateway.consume(key_id=issued.key_id, amount=3, idempotency_key="r-2", **SCOPE)
+
+    assert (repeated.ok, repeated.duplicate, repeated.balance) == (True, True, 97)
+    assert (changed.ok, changed.reason) == (False, "key_revoked")
+    assert (refused.ok, refused.reason) == (False, "key_revoked")

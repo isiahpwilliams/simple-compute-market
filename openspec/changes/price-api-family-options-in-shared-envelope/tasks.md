@@ -1898,15 +1898,115 @@ Delivers exact TypeScript and Rust ports (D11); implements api-family scenario "
 port reads a balance beyond 2^53". Touches `domains/api/gate-ports/typescript/src/`,
 `domains/api/gate-ports/rust/src/` and `domains/api/gate-ports/conformance/session.json`.
 
-- [ ] 12.1 The TypeScript port carries balances and amounts as `bigint`, parsing a
+- [x] 12.1 The TypeScript port carries balances and amounts as `bigint`, parsing a
       response's integer or text without `Number`; the Rust port uses an exact
       unsigned type with no `i64` or `f64` path; both refuse a value they cannot carry
       and send amounts by section 8's rule; the conformance session carries a balance
       beyond 2^53 (`"9007199254740993"`). Verify with `make -C domains/api
       test-middleware` (the ports' own suites over the shared session) and the Python
       gate's `domains/api/gate/tests/test_conformance.py`.
-- [ ] 12.2 Verification point: `make -C domains/api test-middleware` and `make -C
+
+      Done. TypeScript: the client's results, `ConsumeItem`, `TokensApi.consume`,
+      the gate's estimate and `GateConfig`'s `amountPerRequest` and
+      `lowBalanceThreshold` are `bigint`. The client parses an answer with a
+      `JSON.parse` reviver that takes each JSON integer from its source
+      digits as a `bigint` and any other number as its source text (Node ≥
+      22.6, the package's `engines`, gives the reviver the source; a runtime
+      that gives none leaves numbers parsed, and a safe non-negative integer
+      is then read, any other refused — no test runs that path, which Node
+      never takes), so it reads a JSON integer or 1–78 digit text within
+      2^256 − 1 exactly and an absent amount as 0, as the Python gate's
+      `_whole` does but for a JSON `-0`, which Python reads as 0, and refuses
+      a number written with a fraction, a sign or an exponent and any other
+      text: a verify then denies, a
+      consume fails closed `insufficient_credits`, and a batched item is
+      reported `batch_unavailable`. It sends an amount as a JSON integer
+      within 2^53 − 1 and text beyond; `gateConfigFromEnv` reads the two
+      amounts as digits into `bigint`. Rust: the same fields are `u128`, read
+      from a JSON integer within `u64` (serde_json holds no larger integer
+      exactly, and refuses it) or 1–78 digit text that parses into a `u128`,
+      with no `f64` path; a value beyond 2^128 − 1, which the Python gate
+      carries, is refused as one the port cannot carry, as its README says.
+      The estimate subtracts with `saturating_sub`, which decides as the
+      signed subtraction did (synchronous at or under any threshold).
+      Both ports' flush now requeues an item reported `batch_unavailable`
+      unchanged, keeping its idempotency key, and an item the answer leaves
+      out (a short or unparsable answer) the same way, as the Python gate
+      does; before, the first minted a fresh key, which would debit twice a
+      charge the service applied but whose answer was lost, and the second
+      was dropped, its charge never billed — defects for a flush left
+      unanswered before this change too, fixed here as small and
+      understood, outside the plan. `GateConfig::from_lookup` gives the Rust
+      configuration an injected environment, which `from_env` delegates to.
+
+      Unit, TypeScript (31 passed, typecheck clean): `test/client.test.ts`
+      through the client's injected `fetch` — `"9007199254740993"` and the
+      JSON integer 9007199254740993 each read exactly, a text consumed
+      balance read, `"amount":2` and `"amount":"10000000000000000"` sent, a
+      batch's 2^53 − 1 and 2^53 sent by the rule, a verify refusing `1e3`,
+      `5.0`, `-0`, `1.5`, `-1`, `"1.5"`, `"-1"`, `"1e3"`, `" 1"`, `true` and
+      2^256 as text, a consume failing closed on `1e3`, a batched item reported
+      unavailable, and the environment's amounts; `test/gate.test.ts` "a
+      balance beyond 2^53 is estimated exactly" (2^53 + 1 less one charge
+      batches above a threshold of 2^53 − 1, where a `number` estimate
+      would go synchronous) and "a batched charge left unanswered is resent
+      under its own idempotency key" and "a batched charge the answer leaves
+      out is requeued". Unit, Rust (16 passed; the adapter's 2;
+      clippy clean): `client.rs` tests call the reading and writing
+      functions directly (text beyond 2^53 read exactly; an integer, null
+      and absent read; a float, a negative, `"1.5"`, `"-1"`, `"1e3"`, `" 1"`,
+      `""`, `true` and text beyond `u128` refused; the written forms; a
+      result with an unreadable amount is none) — no Rust test drives
+      `TokensClient`'s `verify`, `consume` or `consume_batch` mapping or its
+      request bodies, which only the conformance session reaches;
+      `config.rs` reads the two amounts exactly through `from_lookup`
+      (`u128::MAX` among them); `gate.rs` "a balance beyond 2^64 is
+      estimated exactly" (a value no `i64` holds), the resend under the same
+      idempotency key and the requeue of an item the answer leaves out. `test-before` runs pytest only, so it shows
+      neither port's tests failing before; at the round's base they do not
+      typecheck or compile (`bigint`, `u128` passed where `number`, `i64`
+      are taken), and the resend cases fail there by reasoning, each resend
+      then carrying a fresh key.
+
+      The conformance session's `ak_large` answers a verify of
+      `"9007199254740993"` and a consume of `"9007199254740992"`, and its step
+      expects the request allowed with one verify and one consume. In
+      synchronous mode nothing in the step depends on the balance, so it
+      shows only that each harness's real client accepts the text form over
+      HTTP; a client reading it as 0 or rounding it would pass too. The
+      ports' unit tests carry the exactness, as `conformance/README.md` now
+      says. The session passes in all three: TypeScript, Rust
+      (`tests/conformance.rs`), and the Python gate's `make -C
+      domains/api/gate test` (140 passed, its conformance case included).
+      The TypeScript package takes 0.2.0 and the Rust crate 0.2.0
+      (incompatible public types, before 1.0.0), each lock beside it; `make
+      check-version-bumps` reads only `pyproject.toml`, so neither is checked
+      by it. Both READMEs say what the amounts are and the Rust one its bound.
+
+      The section's fresh-context checks, declined and recorded as unowned
+      rows in `openspec/changes/README.md`: the ports answer an unusable
+      authority (unanswered, or an amount they cannot read) as a refusal of
+      the key where the Python gate answers 503 `credits_unavailable` —
+      their transport failures did so before this change, and adding the
+      outcome is a behaviour of the ports' own, wider than exactness; and
+      the conformance session, run synchronously with no request body
+      recorded, pins neither exact holding nor the amounts' wire forms —
+      carrying them needs a batched session and harnesses that record
+      bodies in all three languages, a redesign of the trace.
+- [x] 12.2 Verification point: `make -C domains/api test-middleware` and `make -C
       domains/api test`. End-to-end: none; no lane runs a port.
+
+      Done: `make -C domains/api test-middleware` (TypeScript 31 passed; Rust
+      16 unit, 2 adapter, 1 conformance passed) and `make -C domains/api test`
+      (127 passed). End-to-end: none, confirmed; no lane runs either port.
+
+Notes (section 12, handoff): `change-workflow run test-before` runs pytest
+alone, so a TypeScript or Rust test cannot be shown failing before through it.
+The ports' resend and omitted-item fixes touch the same flush loop as the
+Python gate's `_settle_batch`, which stays the reference for them. Node's
+`JSON.parse` gives a reviver the source text from Node 22 on, which the
+TypeScript client's exact reading rests on; the package's `engines` already
+require 22.6. Neither port's version is held by `make check-version-bumps`.
 
 ## 13. Core buyer scaling is exact
 

@@ -21,7 +21,8 @@
       "ak_shared": [
         {"valid": true, "status": "active", "balance": 5},
         {"valid": false, "status": null, "balance": 0}
-      ]
+      ],
+      "ak_large": [{"valid": true, "status": "active", "balance": "9007199254740993"}]
     },
     "consume": {
       "ak_live": [
@@ -33,6 +34,9 @@
       "ak_shared": [
         {"status": 200, "body": {"ok": true, "consumed": 1, "balance": 4}},
         {"status": 200, "body": {"ok": true, "consumed": 1, "balance": 3}}
+      ],
+      "ak_large": [
+        {"status": 200, "body": {"ok": true, "consumed": 1, "balance": "9007199254740992"}}
       ]
     }
   },
@@ -132,6 +136,14 @@
       "verify_calls": 0,
       "consume_calls": 1,
       "verified_secrets": []
+    },
+    {
+      "name": "a balance beyond 2^53, answered as decimal text, is read and the request charged",
+      "authorization": "Bearer ak_large.s3cr3t",
+      "expect": {"allowed": true, "status": 200},
+      "verify_calls": 1,
+      "consume_calls": 1,
+      "verified_secrets": ["ak_large.s3cr3t"]
     }
   ]
 }

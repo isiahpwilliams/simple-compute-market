@@ -14,11 +14,20 @@ The behavioral contract — status codes, machine-readable bodies, and
 per-step service-call counts — is shared with the Python and TypeScript
 middlewares and pinned by `../conformance/session.json`.
 
+Amounts — `amount_per_request`, `low_balance_threshold`, and every balance
+and charge the client reads or sends — are `u128`, read exactly from a JSON
+integer or decimal-digit text. An amount beyond `u128::MAX` (2^128 − 1),
+which the Python reference carries up to 2^256 − 1, cannot be held, so an
+answer carrying one is treated as no answer and the gate fails closed.
+
 ## Layout
 
-- `src/config.rs` — `GateConfig` / `PurchasePointer` (+ `from_env`).
+- `src/config.rs` — `GateConfig` / `PurchasePointer` (+ `from_env`,
+  `from_lookup`), plus a unit test for reading amounts from the
+  environment.
 - `src/client.rs` — `TokensClient` over `reqwest`, and the `TokensApi`
-  trait the gate depends on.
+  trait the gate depends on, plus unit tests for reading and writing
+  amounts.
 - `src/gate.rs` — framework-neutral `TokenGate` (verify cache, balance
   estimate, batched-charge accumulator), `parse_bearer`,
   `key_id_from_secret`, plus unit tests for the batched-charge path.

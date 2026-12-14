@@ -346,6 +346,44 @@ inference "The inference authority refuses an unscoped call". Touches
       three routes in `controllers/keys_controller.py`. Verify with
       `domains/inference/service/tests/unit/test_config.py` (unit) and
       `domains/inference/service/tests/unit/test_route_contract_coverage.py`.
+      Work in progress, committed with no task checked; the change returns
+      to planning. Composing metering into
+      the service refuses every consume on an inference key `metered_key`, so
+      the gateway, which consumes per request until section 9 removes it,
+      can no longer admit a request. `make -C domains
+      test-inference-gateway-service` fails 5 of 40 (its cases against the
+      in-process inference service answer 502), and `e2e_inference_deal`
+      would fail the same way from this section until section 9; neither the
+      design nor the plan names that interim break. Written so far: the
+      `metering` settings (`MeteringSettings`, `hold_seconds` 600 by default,
+      retention unset), `InferenceUsage` and `build_metering` in
+      `container.py`, the three bindings, the service's
+      `arkhai-inference-domain>=0.4.0` floor; `test_config.py`,
+      `test_composition.py`, the route-coverage test requiring every
+      contract, `test_canonical_client.py`'s consumes refused `metered_key`,
+      and `tests/integration/test_metering_routes.py`; the service's suite
+      passes, 88.
+      The owner's decision (B, through the orchestrating session under the
+      owner's standing delegation): the service's metering composition — the
+      `replace(authority_config, metering=build_metering(require_signer()))`
+      in `container.init()` — and its service-level tests from 4.1 and 4.2
+      (`test_metering_routes.py`, `test_canonical_client.py`'s consumes
+      refused `metered_key`, `test_composition.py`'s composed contribution,
+      and the route-coverage test requiring the metered routes mounted) move
+      to section 9, where the gateway goes and the meter arrives, so the
+      inference lane and the gateway's suite stay green in between. The
+      amendment for planning: section 4 keeps the `metering` settings,
+      `InferenceUsage` and `build_metering`, and the three bindings, with
+      unit evidence, its route-coverage test leaving `METERED_OPERATIONS`
+      out while the service composes no metering (an unmounted route then
+      answers 404 as on API credits, or the bindings move with the
+      composition — planning's to choose); section 9 composes it, drops that
+      exclusion, and carries the application integration and the
+      double-dispatch proof of reserve and settle (3.5's handoff). This
+      commit holds the composition as written, so at it
+      `make -C domains test-inference-gateway-service` fails 5 of 40, as
+      recorded above; the resumed implementation backs the composition out
+      of section 4 as the amended plan places it.
 - [ ] 4.2 Verify the metering routes through the typed client in
       `domains/inference/service/tests/integration/test_metering_routes.py`
       (application integration): reserve, settle and the report read; a reserve

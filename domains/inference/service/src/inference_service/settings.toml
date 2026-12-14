@@ -54,6 +54,18 @@ route_definitions_path = ""
 #   INFERENCE_AUTHENTICATED_REQUESTS__RECORDED_OUTCOME_RETENTION_SECONDS
 #   INFERENCE_AUTHENTICATED_REQUESTS__REPLAY_PRUNE_INTERVAL_SECONDS
 
+# Metering. Every inference key is admitted by reserve and settle.
+[metering]
+# Seconds a request's usage hold stands on this service's clock, answered to
+# the meter as a duration; set above each route's longest generation.
+hold_seconds = 600
+# Days a signed usage report is kept, a positive whole number; unset keeps
+# every report. Documented here for discoverability only:
+#   metering.report_retention_days
+# As environment variables:
+#   INFERENCE_METERING__HOLD_SECONDS
+#   INFERENCE_METERING__REPORT_RETENTION_DAYS
+
 # Who may call, by role, as scheme/identifier pairs. A role with no entries
 # refuses its requests. `seller` is the storefront (eip191), `service` the
 # gateway spending request credits (ed25519), `admin` an operator. At most two

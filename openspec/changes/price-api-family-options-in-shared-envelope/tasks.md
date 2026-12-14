@@ -1699,6 +1699,18 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
       the API-credits storefront raises `arkhai-api-selling>=0.9.0` and
       `arkhai-api-selling-arkhai-payments>=0.1.1`, since an authority that
       mirrors no credits needs both readers.
+- [ ] 11.4 (Added after design review 28; D10, "The released API-credits storefront
+      is owed none of these readers".) Pin what the authority does not do for the
+      released scalar readers. In `domains/api/authority/tests/integration/test_routes.py`
+      (library integration, a real `RouteLedger`):
+      - a credit resource's snapshot row carries `available` and no
+        `available_units`;
+      - a claim naming `units` and no `dimensions` reserves nothing on a credit
+        resource.
+
+      No compatibility path is added. The released storefront's requests are
+      refused at admission, as the handbook's "Upgrading an API-credit pair to
+      routes" says.
 - [ ] 11.3 Verification point: `make -C domains/api test` and `make -C
       domains/apicredits test`. End-to-end: `e2e_credits_deal` and
       `e2e_credits_payment_deal` (quota reserved and released per purchase).
@@ -1812,6 +1824,21 @@ disagreeing with its `capacity`, its tests moved to `test_routes.py`; 11.2 and
 apicredits still sends", is recorded as unowned in `openspec/changes/README.md`.
 Once the design settles it, the work left is the chosen resolution with its
 tests, 11.2 and 11.3 checked, then sections 12–14, none started.
+
+Settled by design (replanned against the reviewed design, 28 F1): D10 stands as
+11.2's work in progress builds it. The direction to serve the released storefront
+from the authority's ledger (workflow log seq 50) is withdrawn. The
+`marketplace-v0.4.0` storefront signs under `arkhai.market-request-signature.v2`,
+which every authority refuses at admission (`400 unsupported_protocol`), so no
+request of it reaches the ledger. Its reserve would also lack the `placement_key`
+that `ReserveRequest` requires. It is owed its persisted state, which 11.1 and the
+migration-chain proof carry, and the parsing of the new wire forms (section 10's
+compatibility baseline), not its requests.
+
+So the snapshot reports no `available_units` for a credit resource, and a
+`units`-only claim stays refused. The resolution adds no code. 11.4 pins that
+behaviour, then 11.2 and 11.3 are checked as they stand. The `most_available` row
+in `openspec/changes/README.md` stays unowned, as recorded.
 
 ## 12. The gate ports carry values exactly
 

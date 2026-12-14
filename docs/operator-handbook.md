@@ -2008,8 +2008,8 @@ they are registered.
 ### The stored secrets of an API-credit storefront
 
 An API-credit storefront of marketplace 0.4.0 or earlier kept each new key's
-secret in its database. The storefront now keeps none: a buyer's read of a
-delivery obtains the secret from the credits service. Its migration deletes
+secret in its database. A storefront of a later release keeps none: a buyer's
+read of a delivery obtains the secret from the credits service. Its migration deletes
 every stored secret, with the table and column that held them, and compacts the
 database
 ([Migrations at startup](development/DEPLOYMENT_AND_CONFIG.md#migrations-at-startup)).

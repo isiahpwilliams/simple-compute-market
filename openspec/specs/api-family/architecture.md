@@ -330,8 +330,13 @@ submission is recorded before it is submitted, and the attestation's reference
 before the obligation completes. An attempt that finds
 a recorded submission with no reference, or an attestation whose outcome is
 lost, cannot tell whether the chain holds one, so it parks the obligation for
-an operator; the delivered credential is stored privately before the park
-commits, and the grant stands. Only a definite refusal or non-submission
+an operator; the delivery's public record — key, address issued and balance —
+is recorded as `provisioning` progress, with no secret, before the park
+commits, and the grant stands. Neither a re-drive nor a read repeats the
+issuance while the obligation is parked, so a buyer's read of it answers
+`provisioning` with no secret; once an operator resolves the park and the
+delivery is `ready`, the buyer's read re-delivers the secret as any owner read
+does. Only a definite refusal or non-submission
 withdraws the submission and compensates the grant. Issuance whose outcome is
 unknown is a `deferred` outcome, re-driven under the same fulfillment identity
 with its hold kept. The rule is
@@ -345,8 +350,8 @@ resources, and the chain probe — and passes them with its signer, authority
 client, failure policy, worker identity, and event recorder. `selling` resolves
 and validates the settlement configuration against the stages before it builds
 any client, then opens the repository and assembles the settlement runtime, the
-issuance evidence service, the private-result repository, and the servicing
-worker. The evidence service trusts issuance evidence only from the signer the
+issuance evidence service, and the servicing worker; no repository holds a
+delivered secret. The evidence service trusts issuance evidence only from the signer the
 storefront passed, so that rule and the order of assembly are the family's,
 stated once. A storefront that reads a dispute authority passes its dispute
 policy and the mediation interface; one that passes none gets the empty policy.
@@ -354,6 +359,32 @@ Each storefront keeps the function that builds its resources and a thin
 builder over the library's; its `services/fulfillment_service.py` only binds
 the storefront's process-wide objects to the library's functions, which is
 wiring and belongs in its composition root.
+
+A storefront is the commercial party, not a key's authority, so it keeps no
+bearer secret: `fulfill` (`arkhai_api_selling.issuance`) drops the secret
+issuance returns, and the delivery records its public result alone. The
+authority already answers a repeat of an issuance — the same fulfillment
+identity and request digest — by rotating and returning the secret of a new
+key no consumption has touched, and with no secret once the key has been used
+or for a top-up, so the secret is re-delivered from there. `project_progress`
+reads recorded progress alone and never calls the authority; `redeliver`, which
+only an answer to the delivery's own buyer takes, repeats the issuance for a
+`ready` new-key delivery whose public result names its key — the request
+`prepare_issuance_request` builds from the recorded evidence, with the
+addressed result version and no capacity reservation, which the digest does
+not cover — and passes the answer's secret through, writing nothing. The
+escrow stage's settle and status, and the payment stage's settle and status
+routes, answer the owner and take it; the payment reconciliation, which
+advances deals with no buyer request open, does not, so no rotation happens
+that a buyer's read does not receive. A re-drive that completes an issuance
+whose outcome was unknown repeats it before the delivery is `ready` and drops
+the secret its answer carries. A repeat with no readable answer — a transport
+failure, a `5xx`, an unparsable or unverified answer, or one that does not
+answer the request — refuses the read `503 key_authority_unavailable`, and a
+definite refusal, `route_not_registered` among them, refuses it `502
+key_authority_refused` naming the reason, so no read is answered `ready`
+without the secret it could not obtain. A payment settle that issues inline
+therefore calls the authority twice, once to issue and once to re-deliver.
 
 On the buyer side, every step that differs by mechanism is a method of the
 stage the selected or accepted option names (`BuyerStage` in
@@ -363,8 +394,19 @@ from a run log, the command-line options it reads, and the per-chain
 configuration the negotiation guards read. A command's options are the union of
 its stages' and reach only the stages. At most one stage supplies the escrow
 codec core's negotiation client carries. A delivered bearer key is kept in the
-buyer's private credential store (`arkhai_api_buying.credentials`), and the run
-log records only a non-secret reference to it.
+buyer's private credential store (`arkhai_api_buying.credentials`), the durable
+copy, and the run log records only a non-secret reference to it. A command
+holds the run's lock in the store (`CredentialStore.lock`, an `flock` on
+`<run_id>.lock` beside the run's record) from just before its first settlement
+read until it has saved what its reads delivered, so reads of one run through
+one store are made and saved in order and the store holds the secret of the
+last; a second command says once that it is waiting and waits. A settle answer
+already `ready` or `failed` is kept as the delivery, with no status read after
+it (`settlement_delivery` in `arkhai_api_buying.stages`), so the secret it
+carried is the one stored. When a read's secret replaces a different stored
+one, the buyer tells its user that the earlier secret has stopped working and
+names `credentials show`; when a read of the run's key carries none, it leaves
+the record as it is and names the stored copy.
 
 The Alkahest buyer stage takes no option of its own, so a normal command
 carries no wallet, chain, token, or escrow override; it derives each input. The
@@ -486,6 +528,35 @@ place a proof format attaches.
 - A key whose route is withdrawn, or replaced under a new route identity, keeps
   its balance with nowhere to be served, and a top-up from the successor listing
   is refused as out of scope.
+- Every owner read of a `ready` new-key delivery whose key is unused rotates its
+  secret, so only the secret of the last repeat the authority committed works,
+  and a re-read before first use invalidates a secret the buyer may already have
+  put into a client. A gate that verified the earlier secret before the rotation
+  may keep admitting it until its cached verification expires
+  (`verify_ttl_seconds`), and with batched flushes its charges reach the
+  authority later. Reads through two stores — one principal on two machines —
+  are not serialized: the store whose read rotated last holds the working
+  secret, and while the key is unused a read through either re-delivers one.
+- Until the buyer first uses the key, the seller's storefront can obtain its
+  secret by repeating the issuance; once the key has been used, no party can.
+- The storefront cannot tell a used key from an unused one without asking, so
+  every owner read of a `ready` new-key delivery repeats the issuance, and
+  re-delivery depends on the current issuance projection reproducing the
+  request digest the grant was issued under: the authority refuses a differing
+  digest (`fulfillment_conflict`), which would refuse that delivery's every
+  read `502`. Records of a delivery from each release since the storefront
+  chain's floor
+  (`domains/apicredits/storefront/tests/fixtures/released_deliveries/`) hold
+  the digest.
+- A delivery a `marketplace-v0.4.0` storefront made recorded no address, and
+  the repeat asks for the addressed result version, so while its resource has
+  no registered route every read of it is refused `502 key_authority_refused`
+  naming `route_not_registered`, until the seller registers the route.
+- The escrow buy runs the core buyer's settle sequence, which polls after its
+  answer. That answer carries no secret, since the storefront issues in the
+  background, unless a retried submit finds the delivery already `ready`; then
+  the poll rotates the secret once more and the poll's secret is the one
+  stored.
 - A grant's accepted terms, their digest, and its request charge are kept in
   `grant_terms`, a table beside `credit_grants` that the authority chain's
   `20261109_001_grant_terms` creates. A key's pinned values are its first

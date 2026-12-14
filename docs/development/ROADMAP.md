@@ -425,7 +425,9 @@ the domain's authority, by a mounted document or an operator-only route; the
 storefront derives one listing per enabled route from the route's served facts
 and its configured offer, so a card's served facts are the provider's registered ones
 and no listing states an address; issuance returns the route's address and
-the delivery records it. Nothing meters a request: a
+the delivery records it. No storefront keeps a delivered key's secret: the
+buyer's own read of a ready delivery obtains it from the authority while the
+key is unused, and the buyer's private store is the durable copy. Nothing meters a request: a
 listing publishes only at a flat charge per request, as API credits consumes
 one configured fixed amount per admitted request; that domain's architecture
 companion records that variable-cost metering is not established.
@@ -451,7 +453,6 @@ goal's changes and their readiness.
 | Open gap | Owned by |
 |---|---|
 | A price is stated twice, in the option and in an integer rate card with its own asset, and integers cannot carry a fraction of a base unit or a fiat price | [`price-api-family-options-in-shared-envelope`](../../openspec/changes/price-api-family-options-in-shared-envelope/) |
-| An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
 | A buyer learns its balance only from a refusal | [`report-api-family-balances-to-buyers`](../../openspec/changes/report-api-family-balances-to-buyers/) |
 | Every request costs the same; the request path is a reverse proxy bound to one listing, which cannot run behind a deployment's own ingress; no usage is measured, reported or priced | [`meter-inference-usage`](../../openspec/changes/meter-inference-usage/) |
 | Inference settles only through Alkahest, so a buyer cannot pay by card | [`settle-inference-through-arkhai-payments`](../../openspec/changes/settle-inference-through-arkhai-payments/) |

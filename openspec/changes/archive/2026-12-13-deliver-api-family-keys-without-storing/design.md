@@ -438,3 +438,74 @@ Provisional, for planning and review to confirm or move:
 ## Open Questions
 
 None.
+
+## Implementation notes
+
+Rationale and limits from implementation and its reviews, kept here when the
+task notes were compressed at closeout.
+
+- **The park's resolution is tested from its result.** The settlement runtime
+  has no call that lifts a park (`complete_fulfillment` refuses a parked
+  operation as a lost lease), so the escrow stage's resolution case writes the
+  parked operation's journal row `succeeded` with a receipt and proves what
+  follows the operator's resolution, not the resolution itself.
+- **A refused re-delivery is not retried within one status read.** The payment
+  stage's `status` swallows a `5xx` refusal of its own settle and reads again;
+  `RedeliveryRefusal`, the `SettlementRefusal` subclass `redeliver` raises, is
+  re-raised instead, so a refused read repeats the issuance once.
+- **The migration's freed-page proof uses a stand-in.** A release capped a
+  stored secret at 512 bytes, so the upgrade case rotates one in place from an
+  oversized secret, whose overflow pages go to the freelist unwritten. It shows
+  that the compaction removes what a freed page held, not that a release's
+  rotation freed one; the documents say a secret "may" sit in such a page.
+- **The released-delivery records hold evidence and digest alone.** They were
+  produced by each release's published `arkhai-apicredits-storefront`,
+  constrained to its tag's lock, in throwaway environments; their README holds
+  the recipe. The progress row's public result in the test is written in the
+  shape the test gives it.
+- **A store that cannot be locked refuses before any read.** A read the store
+  could not keep would rotate an unused key's secret into a run that cannot
+  hold it, so the lock's refusal ends the run before the first settlement read
+  (exit 5 on a resume, "Buy failed" on the escrow buy, a `failed` result from
+  the payment buy's `settle_negotiation`), and `settle --from` recovers once
+  the store is fixed.
+- **Within one process the lock is taken once.** A second `flock` from the same
+  process on a newly opened descriptor would wait on the first forever, so
+  `SettlementReads` takes the lock on its first `hold()` only and releases it
+  on close.
+- **The buyer tells a used key's read by its store.** A resumed deal does not
+  carry its key mode, so `record_delivery` names the stored copy only when the
+  store holds a secret for the run's key, and its callers pass nothing new.
+- **Each path takes the lock just before its first settlement read**, after the
+  escrow is funded or the mandate approved, so no command waits on a
+  confirmation prompt or an escrow creation.
+- **`fulfill`'s parse failure carries no parser text.** Pydantic quotes the
+  input in its message, secret included, and `persist_delivery` records the
+  result message as `reason`.
+- **Test-before cannot isolate a dependency's bumped wheels.** A project's
+  reinit upgrades to the highest version in the copied wheelhouse, so a
+  test-before of a buying stage installs the checkout's newer buying wheels.
+- **Declined in the fresh-context checks:** treating the request binding's own
+  `ValueError` as an unparsable answer (the request is the one
+  `prepare_issuance_request` validated); moving the operator handbook's entry
+  into "What the upgrade from v0.3.0 changes" (it follows the API-credit pair's
+  routes upgrade); deduplicating the two stages' two-commands cases (each
+  drives its own stage's resume); and replacing module-level patches in
+  `test_buy_session.py` and `test_settle_credentials.py` with constructor seams
+  (the technique of those files' existing cases).
+
+## Design promotion record
+
+| Accepted decision | Permanent location |
+|---|---|
+| D1 — re-delivery by the authority's repeat issuance, and its limits | `openspec/specs/api-family/spec.md`, "A storefront keeps no bearer secret and re-delivers it from the authority" and "A recorded delivery reproduces its request digest" (written by the archive); `openspec/specs/api-family/architecture.md#mechanism-stages` and `openspec/specs/api-family/architecture.md#current-limits`; `docs/development/ARCHITECTURE.md#fulfillment-status-and-results` |
+| D2 — only an owner's read re-delivers | `openspec/specs/api-family/spec.md` (as D1); `openspec/specs/api-credits/spec.md`, "Payment progress and credentials remain separate" (written by the archive); `openspec/specs/api-family/architecture.md#mechanism-stages`; `openspec/specs/api-credits/architecture.md#payment-composition-and-recovery` |
+| D3 — an unanswered read is refused `503`, a definite refusal `502` | `openspec/specs/api-family/spec.md` (as D1); `openspec/specs/api-family/architecture.md#mechanism-stages`, and "Current limits" for a released delivery with no route |
+| D4 — a parked obligation recovers its credential from the authority | `openspec/specs/api-family/spec.md`, "Escrow delivery is retried without repeating an effect" (written by the archive); `openspec/specs/api-family/architecture.md#mechanism-stages`; `openspec/specs/api-credits/architecture.md#failure-and-compensation` |
+| D5 — one appended migration clears the stored secrets and compacts | `openspec/specs/api-credits/spec.md`, "An upgraded storefront holds no stored secret" (written by the archive); `docs/development/DEPLOYMENT_AND_CONFIG.md#migrations-at-startup` and the operator handbook, "The stored secrets of an API-credit storefront" (`docs/operator-handbook.md#the-stored-secrets-of-an-api-credit-storefront`), both written in section 3; `openspec/specs/api-credits/architecture.md#secret-handling` |
+| D6 — no storefront carrier holds a secret | `openspec/specs/api-credits/spec.md`, "Verified settlement fulfillment" (written by the archive); `openspec/specs/api-credits/architecture.md#secret-handling`, `openspec/specs/api-credits/architecture.md#failure-and-compensation` and `openspec/specs/api-credits/architecture.md#payment-composition-and-recovery`; `openspec/specs/api-family/architecture.md#mechanism-stages` |
+| D7 — the buyer's store keeps the newest secret | `openspec/specs/buyer-orchestration/spec.md`, "A buyer keeps the newest delivered secret" and "Buyer evidence is separate from private delivery" (written by the archive); `openspec/specs/api-family/architecture.md#mechanism-stages` for the lock and messages and `openspec/specs/api-family/architecture.md#current-limits` for the gate's cached verification; `openspec/specs/buyer-orchestration/architecture.md` for the durable copy |
+| D8 — compatibility with `marketplace-v0.4.0` | No permanent destination: the compatibility reading belongs to the release, and the release record carries the versions; the released delivery with no route is D3's limit |
+| D9 — specification and documentation | No permanent destination: it lists where the other decisions go |
+| The roadmap (5.5) | `docs/development/ROADMAP.md#goal-10--sell-metered-inference-as-its-own-market-domain`: the gap row leaves the table, and the current state says no storefront keeps a delivered key's secret |
+| The change index (5.6) | This change's row in `openspec/changes/README.md`, `in closeout` with its notes rewritten; the Goal 10 graph unchanged; the unowned row for the API-credit qualification script (18 F2) |

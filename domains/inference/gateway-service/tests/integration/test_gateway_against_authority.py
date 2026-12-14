@@ -53,7 +53,7 @@ async def authority(tmp_path: Path, monkeypatch):
         )
         for quota, model in ((QUOTA, SERVED_MODEL), (OTHER_QUOTA, OTHER_MODEL)):
             await admin.register_resource(
-                quota, total_units=10_000_000, resource_type="inference",
+                quota, capacity={"units": 10_000_000}, resource_type="inference",
                 attributes={"service": model}, pool_id="default",
             )
         yield app

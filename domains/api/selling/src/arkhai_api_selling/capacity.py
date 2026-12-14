@@ -1,13 +1,15 @@
-"""A quota-backed storefront's capacity: its configured sites and the one runtime over them."""
+"""A quota-backed storefront's capacity: its configured sites, the one runtime over them, and the credits its snapshot rows report."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from arkhai_api.purchase import CREDIT_DIMENSION
 from core_storefront.aggregation import PLACEMENT_POLICIES, AggregateCapacityClient
 from market_capacity_publication import (
+    CapacityProjection,
     CapacityReconcileContext,
     CapacityRuntime,
     CapacitySite as KitCapacitySite,
@@ -60,6 +62,37 @@ def read_capacity_sites(
     return sites, placement
 
 
+def available_credits(row: Mapping[str, Any]) -> int | None:
+    """The credits a snapshot row has left, or None where it declares none.
+
+    Read from the row's ``available`` dimension map under the credit
+    dimension, which carries any quantity exactly; the authority's ledger
+    reports no scalar ``available_units`` for a credit resource.
+    """
+    available = row.get("available")
+    if not isinstance(available, Mapping):
+        return None
+    value = available.get(CREDIT_DIMENSION)
+    if value is None or isinstance(value, bool):
+        return None
+    return int(value)
+
+
+def credit_availability(
+    projections: Iterable[CapacityProjection],
+) -> dict[tuple[str, str], int]:
+    """Each quota resource's available credits, keyed by its site and resource; a row declaring none is left out."""
+    view: dict[tuple[str, str], int] = {}
+    for projection in projections:
+        for row in projection.rows:
+            resource_id = row.get("resource_id")
+            credits = available_credits(row)
+            if not isinstance(resource_id, str) or not resource_id.strip() or credits is None:
+                continue
+            view[(projection.site_id, resource_id)] = max(credits, 0)
+    return view
+
+
 class QuotaCapacity:
     """The storefront's one capacity runtime, rebuilt only when its sites, signer, placement, or database change."""
 
@@ -109,3 +142,9 @@ class QuotaCapacity:
 
     def client(self, sqlite_client_factory: SQLiteClientFactory) -> AggregateCapacityClient:
         return self.runtime(sqlite_client_factory).client()
+
+    async def availability(
+        self, sqlite_client_factory: SQLiteClientFactory
+    ) -> dict[tuple[str, str], int]:
+        """Each quota resource's available credits at every configured site, read from the sites' snapshots."""
+        return credit_availability(await self.runtime(sqlite_client_factory).projections())

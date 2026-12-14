@@ -53,8 +53,8 @@ class NegotiableQuotaSite(QuotaSite):
             {
                 "resource_id": rid,
                 "resource_type": "inference",
-                "available_units": units,
-                "total_units": units,
+                "capacity": {"units": units},
+                "available": {"units": units},
                 "state": "available",
             }
             for rid, units in self.units.items()

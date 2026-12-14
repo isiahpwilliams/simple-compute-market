@@ -286,7 +286,7 @@ LISTING_DERIVATION = ListingDerivation(
             resolved_settlement_composition, escrows, readiness=readiness
         ),
     ),
-    availability=lambda: QUOTA_CAPACITY.runtime(lambda: resolved_sqlite_client).availability(),
+    availability=lambda: QUOTA_CAPACITY.availability(lambda: resolved_sqlite_client),
     seller_principal=lambda: config.resolve_identity_config().principal,
     storefront_url=lambda: config.BASE_URL_OVERRIDE,
     stage_event=stage_event,

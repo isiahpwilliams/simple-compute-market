@@ -17,6 +17,7 @@ from datetime import timezone
 from typing import Any, Mapping, Optional, Sequence
 
 from arkhai_api.amounts import UINT256_MAX
+from arkhai_api.purchase import CREDIT_DIMENSION
 from arkhai_api.issuance import (
     ADDRESSED_RESULT_VERSION,
     RESULT_VERSION,
@@ -119,6 +120,14 @@ def _within_domain(balance: int) -> int:
     if balance > UINT256_MAX:
         raise ValueError("the resulting balance would exceed 2^256 - 1, the uint256 domain")
     return balance
+
+
+def _held_credits(reservation: Mapping[str, Any]) -> int | None:
+    """The credits a reservation holds, read from its dimensions, or None where it holds none."""
+    held = (reservation.get("dimensions") or {}).get(CREDIT_DIMENSION)
+    if held is None or isinstance(held, bool) or held != int(held):
+        return None
+    return int(held)
 
 
 def _hash_secret(secret: str) -> str:
@@ -681,7 +690,7 @@ class KeysService:
             )
             if (
                 reservation["offering_mode"] != self._profile.offering_mode
-                or int(reservation["units"]) != quantity
+                or _held_credits(reservation) != quantity
                 or backing_resource != resource_id
                 or reservation["deal_ref"].get("negotiation_id") != negotiation_id
             ):
@@ -697,10 +706,13 @@ class KeysService:
             if committed is not None:
                 return str(committed["capacity_reservation_id"])
 
+        # Credits are claimed as a dimension, which the ledger holds exactly;
+        # its scalar mirror is an INTEGER column, and the ledger a root
+        # composes mirrors a dimension no route declares.
         claim: dict[str, Any] = {
             "offering_mode": self._profile.offering_mode,
             "resource_id": resource_id,
-            "units": quantity,
+            "dimensions": {CREDIT_DIMENSION: quantity},
         }
         # The quota ledger's correlation field is named escrow_uid; its value
         # here is the neutral fulfillment ID, not a settlement reference. The

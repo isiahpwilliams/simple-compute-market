@@ -1,4 +1,4 @@
-"""The payment stage's validators, servicing, reconciliation loop, and refusals, over injected collaborators."""
+"""The payment stage's validators, servicing, reconciliation loop, refusals, and quota hold, over injected collaborators."""
 
 from __future__ import annotations
 
@@ -139,3 +139,58 @@ async def test_without_payments_servicing_settlement_refuses_and_refund_is_skipp
     }
     with pytest.raises(ValueError, match="not enabled"):
         stage.agreement_artifacts({}, composition)
+
+
+class _Holds:
+    """The storefront's capacity runtime, answering a reserve as the authority's ledger does."""
+
+    def __init__(self) -> None:
+        self.claims: list[dict] = []
+
+    def runtime(self, _factory):
+        return self
+
+    async def reserve(self, _binding, *, placement_key, claim, deal_ref, ttl_seconds):
+        self.claims.append(claim)
+        return {
+            "capacity_reservation_id": "hold-1",
+            "resource_id": claim["resource_id"],
+            "dimensions": claim["dimensions"],
+            "units": 0,
+            "hold_expires_at": "2099-01-01T00:00:00+00:00",
+        }
+
+
+class _Repository:
+    def __init__(self) -> None:
+        self.holds: list[dict] = []
+
+    async def load_listing_binding(self, *, listing_id):
+        return SimpleNamespace(
+            physical_resource_id="svc-quota",
+            capacity_backing="backed",
+            site_id="quota",
+            binding=SimpleNamespace(offering_mode="example"),
+        )
+
+    async def save_capacity_hold(self, **hold):
+        self.holds.append(hold)
+
+
+async def test_a_purchase_beyond_2_63_is_held_as_the_credit_dimension():
+    """The hold claims a purchase's credits in the ledger's dimensions, which
+    carry them exactly, and names no scalar ``units`` the ledger would mirror."""
+    holds, repository = _Holds(), _Repository()
+    acceptance = SimpleNamespace(
+        negotiation_id="neg-1",
+        listing_id="L-1",
+        terms=SimpleNamespace(decoded=SimpleNamespace(payload={"quantity": "100000000000000000000"})),
+    )
+
+    await _stage(capacity=holds, hold_ttl_seconds=lambda: 300).place_hold(repository, acceptance)
+
+    assert holds.claims == [
+        {"offering_mode": "example", "dimensions": {"units": 10**20}, "resource_id": "svc-quota"}
+    ]
+    ((hold,),) = [repository.holds]
+    assert (hold["capacity_reservation_id"], hold["payload"]["dimensions"]) == ("hold-1", {"units": 10**20})

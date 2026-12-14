@@ -27,6 +27,7 @@ from arkhai_api_selling.publication import RegistryPublication
 from arkhai_inference.routes import INFERENCE_ROUTE_KIND
 from core_storefront.aggregation import AggregateCapacityClient
 from core_storefront.multi_registry_client import RegistryListings
+from market_capacity_publication import CapacityProjection
 from market_alkahest.dev_chain import anvil_address_book_path
 from market_config.config_loader import ChainConfig
 from market_identity import Ed25519Signer, TrustedIdentitySet
@@ -158,9 +159,8 @@ class QuotaSite:
     def set_topology_error_handler(self, _handler: Any) -> None:
         return None
 
-    async def availability(self) -> dict[tuple[str, str], int]:
-        self._raise()
-        return {(SITE, rid): units for rid, units in self.units.items()}
+    async def projections(self) -> tuple[CapacityProjection, ...]:
+        return (CapacityProjection(SITE, tuple(await self.snapshot())),)
 
     def client(self) -> AggregateCapacityClient:
         return AggregateCapacityClient({SITE: self})
@@ -173,7 +173,7 @@ class QuotaSite:
     async def snapshot(self) -> list[dict[str, Any]]:
         self._raise()
         return [
-            {"resource_id": rid, "available_units": units} for rid, units in self.units.items()
+            {"resource_id": rid, "available": {"units": units}} for rid, units in self.units.items()
         ]
 
 

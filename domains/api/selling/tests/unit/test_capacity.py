@@ -1,11 +1,17 @@
-"""The storefront's capacity sites as configured, and the one runtime over them."""
+"""The storefront's capacity sites as configured, the one runtime over them, and the credits a snapshot reports."""
 
 from __future__ import annotations
 
 import pytest
+from market_capacity_publication import CapacityProjection
 from market_identity import Ed25519Signer
 
-from arkhai_api_selling.capacity import QuotaCapacity, read_capacity_sites
+from arkhai_api_selling.capacity import (
+    QuotaCapacity,
+    available_credits,
+    credit_availability,
+    read_capacity_sites,
+)
 
 # Deterministic development keys for these tests only; never used on any network.
 AUTHORITY = Ed25519Signer(bytes(range(4, 36))).identity
@@ -70,3 +76,33 @@ def test_no_runtime_is_built_without_a_signer_or_with_an_unknown_placement():
         _capacity(signer=None).runtime(lambda: _Store("a.db"))
     with pytest.raises(RuntimeError, match="placement policy 'nearest'"):
         _capacity(placement="nearest").runtime(lambda: _Store("a.db"))
+
+
+def test_a_rows_credits_are_read_from_its_available_dimensions_exactly():
+    """The authority reports a credit resource's availability only in its
+    dimension map; a scalar ``available_units`` beside it is not read."""
+    assert available_credits({"available": {"units": 10**20}, "available_units": 3}) == 10**20
+    assert available_credits({"available": {"units": 0}}) == 0
+    assert available_credits({"available": {"gpu_count": 4}, "available_units": 4}) is None
+    assert available_credits({"available_units": 4}) is None
+
+
+def test_availability_is_keyed_by_site_and_resource_and_omits_a_row_declaring_no_credits():
+    projections = (
+        CapacityProjection(
+            "quota",
+            (
+                {"resource_id": "route-a", "available": {"units": 10**20}},
+                {"resource_id": "route-b", "available": {"units": 0}},
+                {"resource_id": "gpu", "available": {"gpu_count": 4}, "available_units": 4},
+                {"resource_id": " ", "available": {"units": 9}},
+            ),
+        ),
+        CapacityProjection("other", ({"resource_id": "route-a", "available": {"units": 7}},)),
+    )
+
+    assert credit_availability(projections) == {
+        ("quota", "route-a"): 10**20,
+        ("quota", "route-b"): 0,
+        ("other", "route-a"): 7,
+    }

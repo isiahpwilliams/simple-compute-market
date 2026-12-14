@@ -261,7 +261,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-selling-arkhai-payments"
-version = "0.1.0"
+version = "0.1.1"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -274,7 +274,7 @@ dependencies = [
     { name = "arkhai-kit-storefront" },
 ]
 wheels = [
-    { path = "arkhai_api_selling_arkhai_payments-0.1.0-py3-none-any.whl" },
+    { path = "arkhai_api_selling_arkhai_payments-0.1.1-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -369,9 +369,9 @@ dev = [
 requires-dist = [
     { name = "alkahest-py", specifier = "==1.1.2" },
     { name = "arkhai-api-client", specifier = ">=0.2.0" },
-    { name = "arkhai-api-selling", specifier = ">=0.8.0" },
+    { name = "arkhai-api-selling", specifier = ">=0.9.0" },
     { name = "arkhai-api-selling-alkahest", specifier = ">=0.3.0" },
-    { name = "arkhai-api-selling-arkhai-payments", specifier = ">=0.1.0" },
+    { name = "arkhai-api-selling-arkhai-payments", specifier = ">=0.1.1" },
     { name = "arkhai-apicredits-domain", specifier = ">=0.12.0" },
     { name = "arkhai-core", specifier = ">=0.4.0" },
     { name = "arkhai-core-storefront", specifier = ">=0.20.0" },

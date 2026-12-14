@@ -46,7 +46,7 @@ from .composition import (
 )
 
 QUOTA = "svc-quota"
-CLAIM = {"offering_mode": "api_credits", "resource_id": QUOTA, "units": 5}
+CLAIM = {"offering_mode": "api_credits", "resource_id": QUOTA, "dimensions": {"units": 5}}
 LEASE_END = datetime.fromtimestamp(START, timezone.utc) + timedelta(days=1)
 
 

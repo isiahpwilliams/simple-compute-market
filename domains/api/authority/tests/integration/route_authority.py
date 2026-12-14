@@ -77,7 +77,7 @@ class Authority:
         fulfillment = fulfillment_id(LABEL, negotiation_id)
         held = self.ledger.reserve(
             placement_key=f"{fulfillment}:acceptance",
-            claim={"offering_mode": PROFILE.offering_mode, "resource_id": resource_id, "units": units},
+            claim={"offering_mode": PROFILE.offering_mode, "resource_id": resource_id, "dimensions": {"units": units}},
             deal_ref={"escrow_uid": fulfillment, "negotiation_id": negotiation_id},
         )
         assert held is not None

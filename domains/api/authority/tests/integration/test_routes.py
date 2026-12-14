@@ -13,7 +13,7 @@ from arkhai_api_contracts import refusals
 
 from market_site.ledger import CapacityConflictError
 
-from arkhai_api_authority import RouteDefinitionsRejected, RouteRegistrationError
+from arkhai_api_authority import RouteDefinitionsRejected, RouteLedger, RouteRegistrationError
 from arkhai_api_authority.routes import parse_route_definitions
 
 from tests.integration.profiles import PROFILE
@@ -42,6 +42,14 @@ class TestRegistration:
         assert declared["attributes"] == {"api_resource": {"kind": "example.v1", "service": "weather"}}
         assert authority.addresses() == {"weather": "https://api.provider.example"}
         assert authority.routes.list_routes() == [route()]
+
+    def test_a_routes_credits_are_declared_only_as_its_credit_dimension(self, authority: Authority):
+        authority.routes.register(route())
+
+        declared = authority.declaration("weather")
+        assert (declared["capacity"], declared["available"]) == ({"units": 100}, {"units": 100})
+        assert (declared["value"], declared["available_units"]) == (None, None)
+        assert authority.rows("SELECT total_units FROM capacity_buckets") == [(None,)]
 
     def test_a_registration_the_ledger_refuses_writes_neither_record(self, authority: Authority):
         error = refused(lambda: authority.routes.register(route(pool_id="no-such-pool")))
@@ -95,7 +103,7 @@ class TestRegistration:
 
     def test_a_declaration_no_route_registered_does_not_hold_an_identity(self, authority: Authority):
         authority.ledger.register_resource(
-            resource_id="declared-only", pool_id="default", total_units=10,
+            resource_id="declared-only", pool_id="default", capacity={"units": 10},
             resource_type=PROFILE.offering_mode,
             attributes={"api_resource": {"kind": "example.v1", "service": "weather"}},
         )
@@ -121,7 +129,7 @@ class TestRegistration:
     def test_a_route_is_registered_under_an_identity_the_site_already_holds(self, authority: Authority):
         identity = "weather quota #1 (eu)?"
         authority.ledger.register_resource(
-            resource_id=identity, pool_id="default", total_units=10, resource_type="example.units",
+            resource_id=identity, pool_id="default", capacity={"units": 10}, resource_type="example.units",
         )
 
         assert authority.routes.register(route(identity))[0] == "created"
@@ -152,7 +160,7 @@ class TestADeclarationThatStatesNoService:
 
     def _declared(self, authority: Authority, resource_id: str = "weather-quota") -> None:
         authority.ledger.register_resource(
-            resource_id=resource_id, pool_id="default", total_units=100, resource_type="example.units",
+            resource_id=resource_id, pool_id="default", capacity={"units": 100}, resource_type="example.units",
             attributes={"service": "weather-api"},
         )
 
@@ -196,7 +204,7 @@ class TestADeclarationThatStatesNoService:
 
         assert authority.keys.get_key(kept["key_id"])["balance"] == 5
         assert authority.keys.get_key(other["key_id"])["balance"] == 7
-        assert authority.declaration("weather-quota")["available_units"] == 88
+        assert authority.declaration("weather-quota")["available"]["units"] == 88
 
 
 class TestADocument:
@@ -391,7 +399,7 @@ class TestTheExport:
 
     def test_a_declaration_with_no_endpoint_record_is_not_exported(self, authority: Authority):
         authority.ledger.register_resource(
-            resource_id="weather-quota", pool_id="default", total_units=100, resource_type="example.units",
+            resource_id="weather-quota", pool_id="default", capacity={"units": 100}, resource_type="example.units",
             attributes={"service": "weather-api"},
         )
         authority.routes.register(route())
@@ -469,7 +477,7 @@ class TestTheSitesCapacityDeclaration:
 
         with pytest.raises(CapacityConflictError, match="is a route"):
             authority.ledger.register_resource(
-                resource_id="weather", pool_id=OTHER_POOL, total_units=1, resource_type="example.units",
+                resource_id="weather", pool_id=OTHER_POOL, capacity={"units": 1}, resource_type="example.units",
                 attributes={"service": "other"}, enabled=False,
             )
 
@@ -482,7 +490,27 @@ class TestTheSitesCapacityDeclaration:
         authority.routes.register(route())
         for units in (10, 20):
             authority.ledger.register_resource(
-                resource_id="plain-quota", pool_id="default", total_units=units, resource_type="example.units",
+                resource_id="plain-quota", pool_id="default", capacity={"units": units}, resource_type="example.units",
             )
 
         assert authority.declaration("plain-quota")["capacity"] == {"units": 20}
+
+    def test_a_declaration_naming_only_the_legacy_scalar_declares_that_many_credits(self, authority: Authority):
+        authority.ledger.register_resource(
+            resource_id="legacy", pool_id="default", total_units=10**20, resource_type="example.units",
+        )
+
+        assert authority.declaration("legacy")["capacity"] == {"units": 10**20}
+
+    def test_a_legacy_scalar_disagreeing_with_the_declared_credits_is_refused(self, authority: Authority):
+        with pytest.raises(ValueError, match="disagrees"):
+            authority.ledger.register_resource(
+                resource_id="legacy", pool_id="default", capacity={"units": 10}, total_units=20,
+                resource_type="example.units",
+            )
+
+        assert authority.rows("SELECT * FROM capacity_buckets WHERE backing_resource_id = 'legacy'") == []
+
+    def test_a_ledger_composed_with_its_own_mirror_dimension_is_refused(self, authority: Authority):
+        with pytest.raises(TypeError, match="mirror_dimension"):
+            RouteLedger(authority.session_factory, mirror_dimension="units")

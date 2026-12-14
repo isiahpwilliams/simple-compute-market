@@ -81,7 +81,7 @@ async def test_the_storefronts_quota_registration_is_served(service: Service) ->
     """The storefront's demo seed declares its quota at startup through the
     capacity administration client; the answer is signed and verifies."""
     declared = await capacity_client(service.app).register_resource(
-        "weather-quota", total_units=100, resource_type="api.credits", pool_id="default"
+        "weather-quota", capacity={"units": 100}, resource_type="api.credits", pool_id="default"
     )
 
     assert declared["resource_id"] == "weather-quota"
@@ -386,7 +386,7 @@ async def test_a_deal_issues_spends_tops_up_and_guards_its_key(service: Service)
 
     snapshot = await capacity_client(service.app, admin=False).snapshot()
     quota = next(r for r in snapshot if r["resource_id"] == "svc-quota")
-    assert quota["available_units"] == 997
+    assert quota["available"]["units"] == 997
 
     verified = await gated.verify(key_id=issued.key_id, secret=replay.secret)
     assert verified.valid is True
@@ -427,7 +427,7 @@ async def test_a_deal_issues_spends_tops_up_and_guards_its_key(service: Service)
     assert key is not None and key["balance"] == 3
     snapshot = await capacity_client(service.app, admin=False).snapshot()
     quota = next(r for r in snapshot if r["resource_id"] == "svc-quota")
-    assert quota["available_units"] == 993
+    assert quota["available"]["units"] == 993
     assert (await seller.list_key_grants(issued.key_id))["total"] == 3
 
     detail = await seller.get_key(issued.key_id)

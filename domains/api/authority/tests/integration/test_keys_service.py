@@ -15,6 +15,7 @@ from arkhai_api_authority import (
     AuthorityRouteService,
     IssuanceError,
     KeysService,
+    RouteLedger,
     RouteRefusal,
     derive_key_id,
     initialize,
@@ -22,7 +23,7 @@ from arkhai_api_authority import (
 )
 from market_identity import Identity, IdentityScheme
 from market_resource_pools import ResourcePoolFacts
-from market_site.db import CapacityReservation
+from market_site.db import CapacityBucket, CapacityReservation
 from market_site.ledger import CapacityLedgerService, UndeclaredOfferingModeError
 
 from tests.integration.profiles import CHAIN, CONFIG, LABEL, PROFILE, config_for
@@ -97,7 +98,7 @@ def _terms(accepted_terms: dict | None, request_charge: int | None) -> dict:
     }
 
 
-def _composed(config=CONFIG, *, total_units: int = 1000) -> tuple[CapacityLedgerService, KeysService, object]:
+def _composed(config=CONFIG, *, credits: int = 1000) -> tuple[CapacityLedgerService, KeysService, object]:
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -106,10 +107,10 @@ def _composed(config=CONFIG, *, total_units: int = 1000) -> tuple[CapacityLedger
     migrate_database(engine, CHAIN)
     initialize(engine, config.profile)
     session_factory = sessionmaker(bind=engine)
-    ledger = CapacityLedgerService(session_factory, pool_facts=ResourcePoolFacts())
+    ledger = RouteLedger(session_factory, pool_facts=ResourcePoolFacts())
     ledger.register_resource(
         resource_id="svc-quota",
-        total_units=total_units,
+        capacity={"units": credits},
         resource_type="example.units",
         pool_id=config.profile.pool_id,
     )
@@ -154,7 +155,7 @@ def test_issue_new_key_grants_and_commits_quota(service, ledger):
     assert (key["owner_scheme"], key["owner_id"]) == ("eip191", BUYER["buyer_id"])
 
     # Quota consumed and committed open-ended (credits don't expire).
-    assert ledger.snapshot()[0]["available_units"] == 900
+    assert ledger.snapshot()[0]["available"]["units"] == 900
     reservation = ledger.get_reservation(result["capacity_reservation_id"])
     assert reservation["state"] == "leased"
     assert reservation["lease_end_utc"] is None
@@ -165,7 +166,7 @@ def test_issue_is_idempotent_on_negotiation_id(service, ledger):
     again = _issue(service, negotiation_id="0xe2", quantity=50, key_mode="new", **BUYER)
     assert again["already_issued"] is True
     assert again["balance"] == 50  # no double grant
-    assert ledger.snapshot()[0]["available_units"] == 950  # no double quota
+    assert ledger.snapshot()[0]["available"]["units"] == 950  # no double quota
 
     # Unused key: the retry rotates the secret so a lost response can't
     # strand the buyer. Old secret dies, new one verifies.
@@ -211,7 +212,7 @@ def test_changed_fulfillment_reuse_conflicts_before_mutation(service, ledger, ch
         _issue(service, **replay)
     assert caught.value.reason == "fulfillment_conflict"
     assert service.get_key(first["key_id"])["balance"] == 20
-    assert ledger.snapshot()[0]["available_units"] == 980
+    assert ledger.snapshot()[0]["available"]["units"] == 980
 
 
 def test_concurrent_exact_retry_commits_one_grant(service, ledger):
@@ -228,7 +229,7 @@ def test_concurrent_exact_retry_commits_one_grant(service, ledger):
         results = list(executor.map(lambda _: issue_once(), range(8)))
     assert {result["key_id"] for result in results} == {results[0]["key_id"]}
     assert service.get_key(results[0]["key_id"])["balance"] == 25
-    assert ledger.snapshot()[0]["available_units"] == 975
+    assert ledger.snapshot()[0]["available"]["units"] == 975
 
 
 def test_existing_key_top_up_rechecks_ownership(service):
@@ -302,7 +303,7 @@ def test_issue_requires_a_complete_canonical_owner(service):
 def test_issue_commits_negotiation_hold_instead_of_reserving(service, ledger):
     hold = ledger.reserve(
         placement_key="0xheld:hold",
-        claim={"offering_mode": PROFILE.offering_mode, "units": 200},
+        claim={"offering_mode": PROFILE.offering_mode, "dimensions": {"units": 200}},
         deal_ref={"negotiation_id": "0xheld"},
         ttl_seconds=900,
     )
@@ -316,14 +317,14 @@ def test_issue_commits_negotiation_hold_instead_of_reserving(service, ledger):
     )
     assert result["capacity_reservation_id"] == hold["capacity_reservation_id"]
     # The hold was committed, not duplicated by a fresh reserve.
-    assert ledger.snapshot()[0]["available_units"] == 800
+    assert ledger.snapshot()[0]["available"]["units"] == 800
     assert ledger.get_reservation(hold["capacity_reservation_id"])["state"] == "leased"
 
 
 def test_quota_hold_is_bound_to_purchase(service, ledger):
     hold = ledger.reserve(
         placement_key="neg-other:hold",
-        claim={"offering_mode": PROFILE.offering_mode, "units": 1},
+        claim={"offering_mode": PROFILE.offering_mode, "dimensions": {"units": 1}},
         deal_ref={"negotiation_id": "neg-other"},
         ttl_seconds=900,
     )
@@ -340,13 +341,13 @@ def test_quota_hold_is_bound_to_purchase(service, ledger):
     assert service.get_key(
         derive_key_id(CONFIG.key_prefix, fulfillment_id(LABEL, "neg-purchase"))
     ) is None
-    assert ledger.snapshot()[0]["available_units"] == 999
+    assert ledger.snapshot()[0]["available"]["units"] == 999
 
 
 def test_expired_hold_replaced_and_replay_does_not_commit_twice(service, ledger):
     hold = ledger.reserve(
         placement_key="neg-expired:hold",
-        claim={"offering_mode": PROFILE.offering_mode, "units": 200},
+        claim={"offering_mode": PROFILE.offering_mode, "dimensions": {"units": 200}},
         deal_ref={"negotiation_id": "neg-expired"},
         ttl_seconds=-1,
     )
@@ -370,7 +371,7 @@ def test_expired_hold_replaced_and_replay_does_not_commit_twice(service, ledger)
     )
     assert replay["request_digest"] == issued["request_digest"]
     assert replay["already_issued"] and replay["balance"] == 200
-    assert ledger.snapshot()[0]["available_units"] == 800
+    assert ledger.snapshot()[0]["available"]["units"] == 800
 
 
 def test_a_fresh_issuance_is_placed_under_its_fulfillment(service, ledger):
@@ -391,7 +392,7 @@ def test_issue_quota_exhausted_persists_nothing(service, ledger):
     missing_key_id = derive_key_id(CONFIG.key_prefix, fulfillment_id(LABEL, "0xbig"))
     assert service.get_key(missing_key_id) is None
     assert service.list_grants(missing_key_id) == []
-    assert ledger.snapshot()[0]["available_units"] == 1000
+    assert ledger.snapshot()[0]["available"]["units"] == 1000
 
 
 def test_consume_decrements_with_402_and_idempotency(service):
@@ -453,7 +454,7 @@ def test_consume_batch_keeps_order_and_isolates_failures(service):
 def test_a_top_up_onto_a_revoked_key_is_refused_without_a_grant(service, ledger):
     new = _issue(service, negotiation_id="0xr1", quantity=4, key_mode="new", **BUYER)
     service.revoke(new["key_id"])
-    before = ledger.snapshot()[0]["available_units"]
+    before = ledger.snapshot()[0]["available"]["units"]
 
     with pytest.raises(IssuanceError) as refused:
         _issue(service, negotiation_id="0xr2", quantity=2, key_mode="existing", key_id=new["key_id"], **BUYER)
@@ -461,7 +462,7 @@ def test_a_top_up_onto_a_revoked_key_is_refused_without_a_grant(service, ledger)
     assert refused.value.reason == "key_revoked"
     assert service.get_key(new["key_id"])["balance"] == 4
     assert len(service.list_grants(new["key_id"])) == 1
-    assert ledger.snapshot()[0]["available_units"] == before
+    assert ledger.snapshot()[0]["available"]["units"] == before
 
 
 def test_verify_checks_secret_and_status(service):
@@ -499,9 +500,9 @@ def test_adjust_records_grant_and_refuses_negative_balance(service):
 def test_a_balance_past_2_63_is_consumed_exactly_and_answered_as_text():
     """Balances are exact past 2^53 and past an SQLite integer's 2^63 - 1, and
     every answer writes a value beyond 2^53 - 1 as decimal text. The issuance
-    is one token at eighteen decimals, within what a quota resource's
-    integer columns hold; the balance is then raised past 2^63 by an adjustment."""
-    ledger, service, _ = _composed(total_units=2 * 10**18)
+    is one token at eighteen decimals; the balance is then raised past 2^63 by
+    an adjustment."""
+    ledger, service, _ = _composed(credits=2 * 10**18)
     routes = AuthorityRouteService(service)
     token = 10**18
     new = _issue(service, negotiation_id="0xd1", quantity=token, key_mode="new", **BUYER)
@@ -524,14 +525,67 @@ def test_a_balance_past_2_63_is_consumed_exactly_and_answered_as_text():
         "10000000000000000",
         "10000000000000000",
     ]
-    assert ledger.snapshot()[0]["available_units"] == 2 * 10**18 - token
+    assert ledger.snapshot()[0]["available"]["units"] == 2 * 10**18 - token
+
+
+def test_an_eighteen_decimal_purchase_is_issued_and_consumed():
+    """A hundred tokens at eighteen decimals, past what an SQLite integer
+    holds, are reserved, issued and consumed exactly."""
+    ledger, service, _ = _composed(credits=10**21)
+    routes = AuthorityRouteService(service)
+    new = _issue(service, negotiation_id="0xq1", quantity=10**20, key_mode="new", **BUYER)
+    assert new["balance"] == 10**20
+
+    consumed = routes.consume(new["key_id"], amount=10**16, idempotency_key="q1")
+
+    assert consumed == {"ok": True, "consumed": "10000000000000000", "balance": "99990000000000000000"}
+    assert service.get_key(new["key_id"])["balance"] == 99_990_000_000_000_000_000
+    assert ledger.snapshot()[0]["available"] == {"units": 9 * 10**20}
+
+
+def test_a_purchase_beyond_2_63_reserves_quota():
+    """The authority's own reservation and a purchase-time hold, claimed as
+    the Arkhai-payments stage claims it, each hold 10^20 credits exactly in
+    the ledger's dimensions, and neither the resource's nor the reservations'
+    scalar mirrors carry a credit."""
+    ledger, service, engine = _composed(credits=10**21)
+    reserved = _issue(service, negotiation_id="0xq2", quantity=10**20, key_mode="new", **BUYER)
+    hold = ledger.reserve(
+        placement_key="0xq3:hold",
+        claim={
+            "offering_mode": PROFILE.offering_mode,
+            "resource_id": "svc-quota",
+            "dimensions": {"units": 10**20},
+        },
+        deal_ref={"negotiation_id": "0xq3"},
+        ttl_seconds=900,
+    )
+    held = _issue(
+        service,
+        negotiation_id="0xq3",
+        quantity=10**20,
+        key_mode="new",
+        capacity_reservation_id=hold["capacity_reservation_id"],
+        **BUYER,
+    )
+
+    assert held["capacity_reservation_id"] == hold["capacity_reservation_id"]
+    for issued in (reserved, held):
+        reservation = ledger.get_reservation(issued["capacity_reservation_id"])
+        assert (reservation["state"], reservation["dimensions"]) == ("leased", {"units": 10**20})
+    row = ledger.snapshot()[0]
+    assert (row["capacity"], row["available"]) == ({"units": 10**21}, {"units": 8 * 10**20})
+    assert (row["value"], row["available_units"]) == (None, None)
+    with Session(engine) as db:
+        assert db.query(CapacityBucket.total_units).scalar() is None
+        assert {units for (units,) in db.query(CapacityReservation.units)} == {0}
 
 
 def test_a_balance_would_leave_the_uint256_domain(service, ledger):
     new = _issue(service, negotiation_id="0xm1", quantity=10, key_mode="new", **BUYER)
     key_id = new["key_id"]
     service.adjust(key_id=key_id, delta=UINT256_MAX - 15, reason="raise")
-    available = ledger.snapshot()[0]["available_units"]
+    available = ledger.snapshot()[0]["available"]["units"]
 
     with pytest.raises(ValueError, match=r"2\^256 - 1"):
         _issue(service, negotiation_id="0xm2", quantity=10, key_mode="existing", key_id=key_id, **BUYER)
@@ -545,7 +599,7 @@ def test_a_balance_would_leave_the_uint256_domain(service, ledger):
     assert "2^256 - 1" in answered.value.body["detail"]
     assert service.get_key(key_id)["balance"] == UINT256_MAX - 5
     assert [g["reason"] for g in service.list_grants(key_id)] == ["issuance", "raise"]
-    assert ledger.snapshot()[0]["available_units"] == available
+    assert ledger.snapshot()[0]["available"]["units"] == available
     # The largest balance the domain holds is admitted.
     assert service.adjust(key_id=key_id, delta=5)["balance"] == UINT256_MAX
 
@@ -583,7 +637,7 @@ def test_a_reservation_under_the_profiles_mode_is_committed_and_another_mode_ref
 
     hold = ledger.reserve(
         placement_key="neg-own-mode:hold",
-        claim={"offering_mode": "inference", "units": 5},
+        claim={"offering_mode": "inference", "dimensions": {"units": 5}},
         deal_ref={"negotiation_id": "neg-own-mode"},
         ttl_seconds=900,
     )
@@ -595,7 +649,7 @@ def test_a_reservation_under_the_profiles_mode_is_committed_and_another_mode_ref
     with pytest.raises(UndeclaredOfferingModeError):
         ledger.reserve(
             placement_key="neg-other-mode:hold",
-            claim={"offering_mode": "api_credits", "units": 5},
+            claim={"offering_mode": "api_credits", "dimensions": {"units": 5}},
             deal_ref={"negotiation_id": "neg-other-mode"},
             ttl_seconds=900,
         )
@@ -606,7 +660,7 @@ def test_a_hold_under_another_mode_conflicts_with_the_purchase():
     ledger, service, _ = _composed(config)
     hold = ledger.reserve(
         placement_key="neg-other:hold",
-        claim={"offering_mode": "inference", "units": 5},
+        claim={"offering_mode": "inference", "dimensions": {"units": 5}},
         deal_ref={"negotiation_id": "neg-other"},
         ttl_seconds=900,
     )
@@ -677,7 +731,7 @@ def test_a_terms_digest_that_does_not_match_its_payload_is_refused(service, ledg
             terms_digest="sha256:" + "1" * 64, request_charge=1,
         )
     assert exc.value.reason == "terms_digest_mismatch"
-    assert ledger.snapshot()[0]["available_units"] == 1000
+    assert ledger.snapshot()[0]["available"]["units"] == 1000
 
 
 @pytest.mark.parametrize(
@@ -700,7 +754,7 @@ def test_a_top_up_outside_the_first_grants_scope_is_refused_and_changes_nothing(
     assert exc.value.reason == "key_out_of_scope"
     assert len(service.list_grants(key["key_id"])) == 1
     assert service.get_key(key["key_id"])["balance"] == 10
-    assert ledger.snapshot()[0]["available_units"] == 990
+    assert ledger.snapshot()[0]["available"]["units"] == 990
 
 
 def test_a_top_up_inside_the_scope_is_granted(service):

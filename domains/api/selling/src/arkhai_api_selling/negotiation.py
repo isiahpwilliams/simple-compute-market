@@ -64,6 +64,7 @@ from market_policy.scalar_policies import (
 from market_policy.seller_round import SellerRoundResult
 
 from arkhai_api.purchase import provision_key_id, provision_key_mode, provision_quantity
+from arkhai_api_selling.capacity import available_credits
 from arkhai_api_selling.contributions import SellingContributions
 from arkhai_api_selling.persistence import write_credit_terms
 from arkhai_api_selling.pricing import (
@@ -256,10 +257,10 @@ def make_quota_guard(contributions: SellingContributions) -> NegotiationMiddlewa
         for row in snapshot.get("resources") or []:
             if resource_id and str(row.get("resource_id")) != str(resource_id):
                 continue
-            available = row.get("available_units")
+            available = available_credits(row)
             if available is None:
                 continue
-            if int(available) >= quantity:
+            if available >= quantity:
                 return None, context
         return _reject(
             f"{QUOTA_EXHAUSTED}: requested {quantity} token(s), "

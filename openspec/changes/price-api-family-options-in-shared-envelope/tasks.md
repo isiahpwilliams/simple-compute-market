@@ -1621,9 +1621,102 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
       `test_keys_service.py` ("A purchase beyond 2^63 reserves quota"), a case over a
       database built as 11.1 built it ("A released authority's quota rows are read"),
       and `domains/api/selling-arkhai-payments/tests/` for the hold.
+
+      Implemented, not checked: the change returned to design from this
+      task (the section's notes, "Returned to design"). In the wider scope the owner took (section 11's notes), the
+      vocabulary names the credit dimension once, `arkhai_api.purchase.CREDIT_DIMENSION`
+      (`units`). `RouteLedger` composes the site ledger with the mirror
+      `unmirrored`, which no route declares and no claim names, so both service
+      roots' ledgers (they compose `RouteLedger`) mirror no credits; a caller
+      passing its own `mirror_dimension` is refused as a duplicate argument.
+      `RouteLedger.register_resource`, the method the site's capacity route
+      writes through, counts the legacy scalar `total_units` as credits:
+      alone it declares that many, which would otherwise declare the
+      undeclared mirror, and beside a `capacity` it must agree with the
+      credits that names, as the kit refuses a scalar disagreeing with its
+      mirror.
+      The route registry declares and reads a route's capacity under the
+      credit dimension. `KeysService._commit_quota` claims
+      `{"dimensions": {units: quantity}}` and matches a hold by the credits its
+      `dimensions` hold; the Arkhai-payments stage's hold claims the same way.
+      The selling library reads availability from a snapshot row's `available`
+      (`capacity.available_credits`, `credit_availability`): the quota guard,
+      the listing-source check, `QuotaCapacity.availability(factory)` (which
+      both storefront containers now give the derivation), the derivation's
+      capacity-event reconciler (from the event's projections, not the kit's
+      scalar `availability`) and the failure policy's reopen (from the
+      runtime's projections). Outside the notes' list: those last two read the
+      kit's `available_units` too. A fourth reader is left: the
+      `most_available` placement ranks sites by `available_units`
+      (`core_storefront.aggregation`), so an API-family storefront so
+      configured ranks every site 0 and keeps configuration order; admission
+      is unaffected and the default placement reads no availability. Recorded
+      as unowned in `openspec/changes/README.md`. The refusal "no quota resource can cover N
+      units" keeps its wording, which the API-credits compatibility record pins.
+      Library integration (the authority, real `RouteLedger` and key service
+      over migrated SQLite): `test_keys_service.py` composes `RouteLedger` as
+      the roots do; "An eighteen-decimal purchase is issued and consumed"
+      (section 10's handoff: issue 10^20 against 10^21 credits, consume 10^16,
+      `"99990000000000000000"`, 9 × 10^20 left) and "A purchase beyond 2^63
+      reserves quota" (the authority's own reservation and a purchase-time hold
+      written in the stage's claim shape, each holding `{"units": 10^20}`, the
+      resource's `capacity` and `available` exact, `value`/`available_units`
+      absent, `total_units` NULL and every reservation's `units` 0);
+      `test_routes.py` "a route's credits are declared only as its credit
+      dimension", and in `TestTheSitesCapacityDeclaration` a legacy-scalar
+      declaration declaring `{"units": 10^20}`, one disagreeing with its
+      `capacity` refused with nothing written, and a `RouteLedger` given its
+      own `mirror_dimension` refused, each through the ledger, not the HTTP
+      route. The hold in the key-service case is a copy of
+      the stage's claim: the payments package does not depend on the
+      authority, so no test runs the stage's own claim against a real ledger,
+      and the two are kept in step by the one `CREDIT_DIMENSION` they both
+      import. The API-credits service's `test_migrations.py`
+      `TestTheReleasedQuotaRows` "an authority reads them from their capacity
+      and dimensions" (library integration, the root's `build_capacity_ledger`
+      and a key service composed as the root's `init()` composes it, over
+      11.1's released database: capacity 1000, 650
+      available, each reservation's dimensions unchanged, and the released
+      hold committed by an issuance of its 50 credits). Unit: the payments
+      stage's `test_stage.py` (a 10^20 hold claimed as the credit dimension,
+      over a capacity-runtime double), the selling library's `test_capacity.py`
+      (a row's credits read exactly, the availability keyed by site and
+      resource), `test_failure_policy.py` (the reopen given the projections'
+      credits). At section 11.1's commit (`test-before --at b98c04994`) the two
+      key-service cases fail (`OverflowError` writing the mirror), the route
+      case and the stage case on their assertions; `test_capacity.py` fails as
+      it is collected (the new names). Moved with it, about thirty test files:
+      registrations by `total_units` now declare `capacity={"units": n}`,
+      claims by `units` now `dimensions`, assertions read `available["units"]`,
+      and the authority doubles of the selling library and both storefronts
+      report `capacity`/`available` maps and answer `projections()`, as the
+      authority does. None answers the kit runtime's scalar `availability()`,
+      which reads `available_units` and which no API-family root calls now:
+      the storefronts' doubles stand in for the runtime `QuotaCapacity.availability`
+      reads projections from, and the selling library's derivation reads its
+      availability from the double's projections as `QuotaCapacity` does. `arkhai-api-selling-arkhai-payments` takes 0.1.1
+      (`arkhai-api>=0.4.0`); the selling library raises `arkhai-api>=0.4.0`;
+      the API-credits storefront raises `arkhai-api-selling>=0.9.0` and
+      `arkhai-api-selling-arkhai-payments>=0.1.1`, since an authority that
+      mirrors no credits needs both readers.
 - [ ] 11.3 Verification point: `make -C domains/api test` and `make -C
       domains/apicredits test`. End-to-end: `e2e_credits_deal` and
       `e2e_credits_payment_deal` (quota reserved and released per purchase).
+
+      Run, not checked (returned to design): the vocabulary 127 passed; on the rebuilt wheels, the authority
+      300, selling 387, selling-arkhai-payments 10; `make -C domains/apicredits
+      test` whole (domain 27, service 164, storefront 305, buyer 74, sample
+      app 13) and, since both inference roots compose `RouteLedger` and the
+      selling library, `make -C domains/inference test` whole (domain 215,
+      service 62, storefront 131, buyer 29, gateway 40). End-to-end, not run
+      here: `e2e_credits_deal`, `e2e_credits_payment_deal` and
+      `e2e_inference_deal` exercise the composition, their routes declared
+      through route documents under the credit dimension, but assert nothing
+      on the quota itself. What they would catch is a listing withdrawn as
+      unavailable or a purchase refused at the quota guard; a broken
+      purchase-time hold would not fail the payment lane, since the stage
+      logs a failed hold and the issuance reserves afresh. The library
+      integration cases above are the quota's evidence.
 
 Notes (section 11, after 11.1): 11.1 is proven and committed on its own: the
 API-credits service's `test_migrations.py` (`_released_quota`,
@@ -1662,6 +1755,63 @@ registers `capacity={"units": n}` instead, and assertions on `available_units`
 read `available["units"]`. The selling library (0.9.0) and the inference (0.3.0)
 and API-credits (0.25.1) storefronts are already bumped in this change, so this
 needs no further version bump.
+
+Returned to design (section 11, during 11.2's check): the released API-credits
+storefront cannot sell against an authority composed as D10 composes it, which
+the design's Context owes it. `proposal.md` ("Compatibility") and `design.md`
+(Context) say API credits' released storefront reads the new responses; D10
+says "with an undeclared mirror, `available_units` reads nothing for a credit
+resource" and moves only this change's readers. The `marketplace-v0.4.0`
+API-credits storefront reads only `available_units`: its quota guard (the
+module `arkhai_apicredits.negotiation.policies`, the row skipped when it is
+absent) refuses every purchase as quota exhausted, its listing-source check
+(`apicredits_storefront.listing_source_check`) reports every listing
+unavailable, and its purchase-time hold
+(`apicredits_storefront.settlement_stages`) claims a bare `{"units": n}`, which the kit
+translates to the mirror, `unmirrored`, that no resource declares, so no hold
+is placed. The operator handbook's upgrade order, the service before its
+storefront, opens exactly that window. Found by the section's second
+fresh-context check; read from each module as the `marketplace-v0.4.0` tag holds it.
+Nothing in the suites shows it: no test runs a released storefront against
+the new authority.
+
+The design makes no decision that resolves it, so this section stops. Two ways
+back, for the design session:
+
+- Keep D10's composition and serve the released storefront from `RouteLedger`,
+  with `kit/site` unchanged: its `snapshot()` (what the site's snapshot route
+  calls) adds each credit row's `available_units` from `available["units"]`,
+  a JSON integer within 2^53 − 1 and decimal text beyond (D8/D9), which the
+  released readers' `int()` reads; and its `reserve()`/`probe()` translate a
+  claim naming `units` and no `dimensions` to `{"dimensions": {"units": n}}`.
+  `SnapshotResponse` types rows as free mappings, so the route carries either
+  form. D10 then says the snapshot keeps reporting `available_units` for a
+  credit resource, as a JSON field and not the `INTEGER` mirror. Recommended:
+  it keeps the promise the proposal makes at a small, local cost, and a
+  compatibility test can run the released storefront's readers against it.
+- Or record that the released storefront is not owed this authority (before
+  1.0.0, `docs/guidance/repository/package-versions.md`), amend the proposal's
+  "Compatibility" and the design's Context, and say in the operator handbook
+  that the service and its storefront upgrade together.
+
+What stands, committed as work in progress with 11.2 and 11.3 unchecked:
+everything 11.2's note describes, every suite named in 11.3's note passing on
+the rebuilt wheels (authority 300 after the check's fixes; `make -C
+domains/apicredits test` and `make -C domains/inference test` whole), and
+`change-workflow run pre-commit` failing only where this host always fails
+(`validate-local`'s `test-bare-metal-iac`, Linux `/proc` tests on macOS, and the
+skills check's missing link for the `engineering-guidance-intake` skill), with
+`check-packaging`, `make check-repository`, the strict OpenSpec validation and
+every other default check passing. The fresh-context checks' other findings
+are fixed: the doubles answer no scalar `availability()`; four module
+docstrings were widened; `register_resource` refuses a `total_units`
+disagreeing with its `capacity`, its tests moved to `test_routes.py`; 11.2 and
+11.3's evidence claims were narrowed to what the tests exercise; and the
+`most_available` placement's ranking by `available_units`, with
+`core_storefront/aggregation.py`'s comment calling the scalar claim "the shape
+apicredits still sends", is recorded as unowned in `openspec/changes/README.md`.
+Once the design settles it, the work left is the chosen resolution with its
+tests, 11.2 and 11.3 checked, then sections 12–14, none started.
 
 ## 12. The gate ports carry values exactly
 

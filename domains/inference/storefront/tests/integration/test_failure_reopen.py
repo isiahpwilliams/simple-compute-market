@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock
 from arkhai_api_client import AuthorityError
 from arkhai_api_selling.migrations import migrate_storefront_database
 from arkhai_api_selling.quota_listing import QuotaPool, prepare_route_listing_binding
+from market_capacity_publication import CapacityProjection
 from market_identity import Ed25519Signer
 from market_resource_pools_contracts import ResolvedPool
 from market_resource_pools_contracts.backing import BACKED
@@ -63,7 +64,14 @@ async def test_a_refused_issuance_reopens_listings_through_the_derivation_on_the
     released = {(card["capacity_site_id"], card["resource_id"]): 40}
     capacity = SimpleNamespace(
         release=AsyncMock(return_value={"capacity_reservation_id": HOLD, "resource_id": card["resource_id"]}),
-        availability=AsyncMock(return_value=released),
+        projections=AsyncMock(
+            return_value=(
+                CapacityProjection(
+                    card["capacity_site_id"],
+                    ({"resource_id": card["resource_id"], "available": {"units": 40}},),
+                ),
+            )
+        ),
     )
     reopen = AsyncMock(return_value=["L-1"])
     monkeypatch.setattr(container.QUOTA_CAPACITY, "runtime", lambda _factory: capacity)

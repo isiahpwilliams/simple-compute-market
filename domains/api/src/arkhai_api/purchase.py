@@ -18,6 +18,11 @@ from arkhai_api.amounts import PositiveAmount, read_amount
 
 PROVISION_TERMS_VERSION = 1
 
+#: The quota dimension credits are counted in: a route declares its capacity,
+#: a reservation holds a purchase's quantity, and a snapshot reports what is
+#: left, each under this name in the site ledger's exact dimension maps.
+CREDIT_DIMENSION = "units"
+
 
 class KeyIntent(BaseModel):
     model_config = ConfigDict(extra="forbid")

@@ -1,7 +1,7 @@
 """A neutral domain that derives its listings from routes, its authority doubled, and a storefront over real persistence.
 
-The authority double answers the site projections and the availability an
-api-family authority serves, built from the site client's contract fixtures. A
+The authority double answers the site projections an api-family authority
+serves, built from the site client's contract fixtures. A
 change a test makes to it reaches the storefront only when a cycle polls, as in
 production.
 """
@@ -19,7 +19,12 @@ from unittest.mock import MagicMock
 from core_storefront.aggregation import AggregateCapacityClient
 from core_storefront.multi_registry_client import RegistryListings
 from core_storefront.publication_runner import PublicationPayload
-from market_capacity_publication import SiteDerivationLog, SiteProjectionState
+from market_capacity_publication import (
+    CapacityProjection,
+    CapacityReconcileContext,
+    SiteDerivationLog,
+    SiteProjectionState,
+)
 from market_core import ImmutableCodecCapability
 from market_resource_pools_contracts import ResolvedPool
 from market_resource_pools_contracts.backing import BACKED
@@ -30,6 +35,7 @@ from market_site_client.fixtures.resource_pools import (
 )
 from pydantic import BaseModel, ConfigDict, Field
 
+from arkhai_api_selling.capacity import credit_availability
 from arkhai_api_selling.contributions import (
     IssuanceSubject,
     RoutePublication,
@@ -200,12 +206,29 @@ class Authority:
         if self.error is not None:
             raise self.error
         return [
-            {"resource_id": route_id, "available_units": units}
+            {"resource_id": route_id, "available": {"units": units}}
             for route_id, units in self.units.items()
         ]
 
-    async def availability(self) -> dict[tuple[str, str], int]:
-        return {(SITE, row["resource_id"]): row["available_units"] for row in await self.snapshot()}
+    async def projections(self) -> tuple[CapacityProjection, ...]:
+        return (CapacityProjection(SITE, tuple(await self.snapshot())),)
+
+
+async def _credit_availability(authority: Authority) -> dict[tuple[str, str], int]:
+    """The derivation's availability, read from the authority's projections as the quota capacity reads it."""
+    return credit_availability(await authority.projections())
+
+
+def capacity_event(availability: Mapping[tuple[str, str], int]) -> CapacityReconcileContext:
+    """A capacity event whose projections report ``availability``'s credits, as the authority reports them."""
+    sites: dict[str, list[dict[str, Any]]] = {}
+    for (site_id, resource_id), credits in availability.items():
+        sites.setdefault(site_id, []).append({"resource_id": resource_id, "available": {"units": credits}})
+    return CapacityReconcileContext(
+        projections=tuple(CapacityProjection(site, tuple(rows)) for site, rows in sites.items()),
+        availability={},
+        delta=None,
+    )
 
 
 class _Capacity:
@@ -319,7 +342,7 @@ class Storefront:
             site_ids=lambda: (SITE,),
             offers=lambda: read_offers(self.offers, ROUTED.route_publication),
             settlement_terms=self._settlement_terms,
-            availability=authority.availability,
+            availability=lambda: _credit_availability(authority),
             seller_principal=lambda: CLAIMANT,
             storefront_url=lambda: STOREFRONT_URL,
             stage_event=MagicMock(),

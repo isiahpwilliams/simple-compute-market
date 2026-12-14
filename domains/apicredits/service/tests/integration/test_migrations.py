@@ -1,4 +1,5 @@
-"""The API-credit service's migration chain, its command, and its startup check.
+"""The API-credit service's migration chain, its command, its startup check, and
+its authority's reading of the rows the chain carries.
 
 The chain begins at the service's baselines, which reproduce the schema the
 marketplace v0.3.0 release's service built (``tests/fixtures/v0_3_0_floor``)
@@ -31,7 +32,9 @@ import pytest
 from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import Session
 
+from arkhai_api.issuance import KeyDisposition, issuance_request
 from market_authenticated_requests import REPLAY_TABLE, REPLAY_TABLE_MIGRATION_ID
+from market_identity import Identity, IdentityScheme
 from market_resource_pools import DEFAULT_POOL_ID, ResourcePool, ResourcePoolFacts
 from market_resource_pools.db import Base as PoolsBase
 from market_schema_migrations import (
@@ -59,7 +62,7 @@ from arkhai_api_authority.migrations import EXACT_AMOUNTS
 from arkhai_api_authority.models import ApiKey, Base, ConsumptionEvent, CreditGrant, GrantTerms
 
 from apicredits_service import migrate as migrate_command
-from apicredits_service.config import authority_config
+from apicredits_service.config import ISSUANCE_LABEL, authority_config
 from apicredits_service.container import build_capacity_ledger, initialise_database
 from apicredits_service.migrate import CHAIN, FLOOR_IDS
 
@@ -490,6 +493,56 @@ class TestTheReleasedQuotaRows:
             ("f-committed", "leased", {"units": 300}, 300),
             ("f-held", "reserved", {"units": 50}, 50),
         ]
+
+    def test_an_authority_reads_them_from_their_capacity_and_dimensions(self, tmp_path):
+        """The root's ledger, which mirrors no credits, reads the bucket's
+        capacity and each reservation's held credits unchanged, and its key
+        service commits the released hold by the credits it holds."""
+        path = _released_quota(tmp_path / "credits.db")
+        engine = _engine(path)
+        try:
+            initialise_database(engine)
+            session_factory = create_session_factory(engine)
+            ledger = build_capacity_ledger(session_factory)
+            keys = KeysService(session_factory=session_factory, capacity_ledger=ledger, config=authority_config)
+            [row] = ledger.snapshot()
+            held = {
+                escrow: ledger.get_reservation_by_escrow(escrow)
+                for escrow in ("f-committed", "f-held")
+            }
+            owner = Identity(scheme=IdentityScheme.EIP191, identifier="0xabcd000000000000000000000000000000000001")
+            request = issuance_request(
+                ISSUANCE_LABEL,
+                negotiation_id="n-f-held",
+                owner=owner,
+                service="svc",
+                resource_id="svc-quota",
+                quantity=50,
+                key=KeyDisposition(mode="new"),
+            )
+            issued = keys.issue(
+                fulfillment_id=request.fulfillment_id,
+                negotiation_id="n-f-held",
+                owner_scheme=owner.scheme.value,
+                owner_id=owner.identifier,
+                service="svc",
+                resource_id="svc-quota",
+                quantity=50,
+                key_mode="new",
+                request_digest=request.request_digest,
+                capacity_reservation_id=held["f-held"]["capacity_reservation_id"],
+            )
+            committed = ledger.get_reservation(held["f-held"]["capacity_reservation_id"])
+        finally:
+            engine.dispose()
+
+        assert (row["capacity"], row["available"]) == ({"units": 1000}, {"units": 650})
+        assert {escrow: r["dimensions"] for escrow, r in held.items()} == {
+            "f-committed": {"units": 300},
+            "f-held": {"units": 50},
+        }
+        assert issued["capacity_reservation_id"] == committed["capacity_reservation_id"]
+        assert (committed["state"], committed["dimensions"]) == ("leased", {"units": 50})
 
 
 class TestTheReleaseDatabase:

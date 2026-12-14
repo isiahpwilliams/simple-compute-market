@@ -52,7 +52,7 @@ async def app(tmp_path: Path, monkeypatch):
     try:
         await _capacity_admin(app).register_resource(
             QUOTA,
-            total_units=10_000_000,
+            capacity={"units": 10_000_000},
             resource_type="inference",
             attributes={"service": SERVED_MODEL},
             pool_id="default",

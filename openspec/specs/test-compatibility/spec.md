@@ -1590,7 +1590,7 @@ The inference domain MUST have an end-to-end scenario, built on the shared
 domain-neutral helpers, that proves one complete deal against running services:
 discovery by model on the inference registry, negotiation of a new key,
 settlement on the development chain, delivery of a key and a materialization
-carrying the listing's rate card, a successful model request, refusal of an
+carrying the selected option's price, a successful model request, refusal of an
 unlisted model without charge, exhaustion, a top-up of the existing key, and a
 streamed response. The scenario MUST run against a deterministic model server so
 its assertions are exact.

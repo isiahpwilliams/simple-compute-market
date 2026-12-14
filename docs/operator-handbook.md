@@ -2005,6 +2005,30 @@ The export ([Route definitions](#route-definitions)) holds registered routes
 only, so it cannot write this first document; it can capture the routes once
 they are registered.
 
+#### The authority's exact-amount migration
+
+The upgrade's migrate command rebuilds the credits service's amount columns —
+each key's balance, each grant's quantity and result balance, each
+consumption's amount, and each grant's pinned request charge — from `INTEGER`
+to decimal text (`20261213_001_exact_amounts`), carrying every row's value
+unchanged, so a balance past 2^63 − 1 can be stored. Every api-family authority
+runs it, the inference service too, by its migrate command before the new image
+starts. The rebuild is not additive: an image without it refuses the migrated
+database as ahead, so the upgrade is rolled back only by restoring the backup
+step 1 takes, never by starting the earlier image on the migrated database. The
+service's quota rows are not rebuilt, and no compute site migrates.
+
+Amounts within 2^53 − 1 travel as JSON integers, as an earlier storefront and
+middleware read them; a larger one travels as decimal text.
+
+The site ledger each authority and compute site composes refuses a declared
+capacity or claimed amount beyond its bound — an integer part of more than 78
+digits, or more than 18 fractional digits — naming the bound. A resource an
+earlier version stored beyond it is offered, admitted against and assigned by
+nothing, and logged as `capacity declaration … stores a capacity or holds an
+amount beyond …`; re-declare its capacity within the bound, or release the hold
+the log names, and it is offered again.
+
 ### What the upgrade from v0.3.0 changes
 
 - **RFQs on the registry.** The registry chart's 0.4.0 and the umbrella chart's 0.8.0

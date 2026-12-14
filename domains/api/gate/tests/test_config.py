@@ -55,3 +55,28 @@ def test_the_key_scope_is_read_under_the_prefix_and_unset_by_default(monkeypatch
     monkeypatch.setenv("T_SCOPE_RESOURCE_ID", "quota")
     config = GateConfig.from_env("T_", authority_label="a")
     assert (config.scope_service, config.scope_resource_id) == ("svc", "quota")
+
+
+def test_the_settle_attempts_and_their_pause_are_read_under_the_prefix(monkeypatch):
+    for name in ("SETTLE_ATTEMPTS", "SETTLE_RETRY_SECONDS"):
+        monkeypatch.delenv("T_" + name, raising=False)
+    unset = GateConfig.from_env("T_", authority_label="a")
+    assert (unset.settle_attempts, unset.settle_retry_seconds) == (3, 1.0)
+    monkeypatch.setenv("T_SETTLE_ATTEMPTS", "5")
+    monkeypatch.setenv("T_SETTLE_RETRY_SECONDS", "0.5")
+    config = GateConfig.from_env("T_", authority_label="a")
+    assert (config.settle_attempts, config.settle_retry_seconds) == (5, 0.5)
+
+
+@pytest.mark.parametrize(
+    ("attempts", "retry", "budget"),
+    [(3, 1.5, 3 * 10.0 + 2 * 1.5), (1, 1.5, 10.0), (0, 1.5, 10.0), (3, -1.0, 3 * 10.0)],
+    ids=["three-attempts", "one-attempt", "no-attempts-is-one", "a-negative-pause-is-none"],
+)
+def test_the_settle_budget_is_every_attempt_s_timeout_and_the_pauses_between_them(attempts, retry, budget):
+    config = GateConfig(
+        service_url="http://authority", authority_label="a",
+        settle_attempts=attempts, request_timeout_seconds=10.0, settle_retry_seconds=retry,
+    )
+
+    assert config.settle_budget_seconds == budget

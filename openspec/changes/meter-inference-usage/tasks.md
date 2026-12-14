@@ -616,22 +616,327 @@ metered conformance trace pins reserve and settle". Touches
 `arkhai-api-gate`, a minor bump), `domains/api/gate-ports/conformance/metered.json`
 and `domains/api/gate-ports/conformance/README.md`.
 
-- [ ] 5.1 Add `reserve(verified, request_id, bound)` and `settle(request_id, usage)` to
+- [x] 5.1 Add `reserve(verified, request_id, bound)` and `settle(request_id, usage)` to
       the gate, the bound and the usage opaque JSON, settle retried a bounded number of
       times under one request identity, and the local route spelling (D6). Verify with
       `domains/api/gate/tests/test_gate.py` (unit): "A metered request is admitted and
       settled", "A settle answer is lost"; and
       `domains/api/gate/tests/test_contract_parity.py` (unit) for the new routes.
-- [ ] 5.2 Write the metered trace beside `session.json`: a bound held and settled for
+      `TokenGate.reserve` answers a `Reservation` or a `GateDecision` denial.
+      `TokenGate.settle` answers a `SettleResult`, and `TokenGate.release`
+      forgets a reservation unsettled. `TokensClient.reserve` and `settle` are
+      below them, and `Reservation`, `ReserveResult` and `SettleResult` are
+      exported. The client spells locally:
+      - the routes `RESERVE_PATH` and `SETTLE_PATH`;
+      - their operations;
+      - the refusals `REQUEST_MISMATCH` and `REQUEST_SETTLED`.
+
+      The client names the metered identity `metered_request_id`, because its
+      `request_id` already names the signed request that an exact retry
+      repeats. `GateConfig.settle_attempts` (`SETTLE_ATTEMPTS`, default 3)
+      bounds the attempts. Each attempt gets at most `request_timeout_seconds`
+      in all, and the next is sent `settle_retry_seconds`
+      (`SETTLE_RETRY_SECONDS`, default 1.0) later. `settle_budget_seconds` is
+      the longest a settle can take. `TokenGate` takes a `sleep` seam for the
+      pause.
+
+      The design left these choices open, and this section made them:
+      - The gate maps a request identity to its key from reserve until settle
+        or release, since the settle names the request alone. An identity that
+        another key holds is refused `502 request_mismatch` without asking the
+        authority. A refused repeat reserve keeps a concurrent one's hold.
+      - The `Reservation` carries `held`, `balance`, `available` and
+        `hold_seconds`; the meter's deadline (D3, task 7.4) comes from it.
+      - `release` sends nothing and leaves the hold to lapse. The meter uses it
+        for a request it does not serve, such as a `hold_seconds` within its
+        settle margin (D5). Without it the map would keep every unsettled
+        reservation.
+      - A settle's attempts repeat one signed request. An attempt that
+        outlasts its timeout is abandoned and counts as unanswered, as do
+        `credits_unavailable` and `unauthenticated_service`.
+      - The reservation is forgotten when the settle ends, answered or not. A
+        second settle raises `KeyError`.
+      - A reserve refused for credit is `402` and carries `balance`,
+        `available` and `required` beside the purchase pointer. It does not mark
+        the key exhausted, since the refusal depends on the bound. A key held
+        exhausted for a consume is still asked.
+      - A refusal of the key is recorded as a consume's refusal is.
+      - A refusal of the call is `502`, as a consume's is. That covers
+        `request_mismatch`, `request_settled` and an answer that cannot be
+        verified.
+      - The status decides whether a call was refused. Any `4xx` naming no
+        reason is a refusal, `call_refused`, not a missing answer. Examples are
+        the authority's `422` for an unreadable bound or usage, and the `404`
+        of an authority that composes no metering. Such a reserve is `502`,
+        and such a settle is not sent again.
+      - A `408` and a `429` are no answer, so a settle is sent again after
+        either: something on the path answered for the authority.
+      - An unanswered reserve is `503 credits_unavailable`.
+      - An admitted answer missing an amount cannot be read. The client does
+        not read a missing amount as 0.
+      - Once the gate is closed, a reserve is refused, but a settle is still
+        sent.
+
+      `charge` keeps its behaviour. Its re-verification and state check are
+      now `_current` and `_held_state`, which reserve shares.
+
+      In `test_gate.py` (unit), most metered tests run the real `TokensClient`
+      over `httpx.MockTransport`. The authority there answers each reserve and
+      settle as the test programs it, and makes no decision of its own. Those
+      tests show the gate's half of each scenario:
+      - `test_a_metered_request_is_reserved_then_settled_with_its_bound_and_usage_unchanged`
+        covers the gate's half of "A metered request is admitted and
+        settled". The gate reserves, then settles. The bound and the usage
+        reach the authority unchanged, and nothing is consumed.
+      - `test_a_lost_settle_answer_is_sent_again_unchanged_and_the_authority_s_repeat_answer_returned`
+        covers the gate's half of "A settle answer is lost".
+      - The rest cover:
+        - four attempts against a configuration of four, with three pauses
+          through the `sleep` seam;
+        - an attempt abandoned at its timeout, with no real wait (a zero
+          timeout expires at the attempt's first wait);
+        - a named and a reasonless refusal, neither sent again;
+        - the `402` body, after which a charge is still put to the authority
+          (which refuses it `metered_key`, as the real authority does for a
+          metered key) rather than refused as exhausted;
+        - a revoked key;
+        - a call refused `502`;
+        - an identity held on another key;
+        - a release;
+        - an unanswered reserve;
+        - a closed gate.
+
+      Three tests run on recording clients, not on HTTP:
+      - one request ID and the scope on every attempt, unsigned;
+      - the abandoned attempt;
+      - a refused repeat reserve racing a held one.
+
+      What the authority itself does is section 3's, in
+      `domains/api/authority/tests/integration/test_metering.py`:
+      - holding, pricing and debiting a request once, among its tests
+        `test_a_settle_is_repeated`;
+      - a lapsed hold.
+
+      `test_client.py` (unit) has:
+      - a signed reserve and settle, each with its key as the resource;
+      - a gate whose lost settle answer is resent as the same signed request:
+        same request ID, and the first attempt's origin under a later clock,
+        against the authority double that verifies every signature;
+      - unreadable reserve and settle answers read as `credits_unavailable`
+        (`5xx`, `408`, `429`, not an object, a non-boolean `ok`, a refusal
+        answered `200`, a missing or mistyped field);
+      - a `4xx` naming no reason read as `call_refused`, even when its body
+        says `ok`;
+      - a refusal carrying only the amounts it states readably.
+
+      The signed retry test sits here because the signing authority double is
+      here.
+
+      `test_config.py` (unit) has:
+      - `SETTLE_ATTEMPTS` and `SETTLE_RETRY_SECONDS` read under the prefix;
+      - the budget's arithmetic, with no attempts counted as one and a
+        negative pause as none.
+
+      Nothing shows that a real settle finishes within its budget. The budget
+      follows from the per-attempt timeout and the pause, each tested on its
+      own.
+
+      `test_contract_parity.py` (unit) checks:
+      - the two routes against their declarations;
+      - the refusal names;
+      - the result fields against `ReserveOutcome` with `ReserveRefusal`, and
+        against `SettleOutcome`;
+      - every body the client and the gate send against `ReserveRequest` and
+        `SettleRequest`, unscoped and scoped.
+
+      The parity double answers each call as the test programs it, by request
+      identity. No model is declared for a settle's refusal. The test builds the body
+      `_metered_refusal` writes as a `ReserveRefusal` with no allowance.
+
+      Results: the gate suite, 223 passed. `change-workflow run test-before` at
+      the round base fails `test_gate.py` and `test_contract_parity.py` at
+      collection, on the imports of what this section adds (`ReserveResult`,
+      `RESERVE_OPERATION`). That shows less than a failing assertion would.
+- [x] 5.2 Write the metered trace beside `session.json`: a bound held and settled for
       less, a bound refused for insufficient allowance, a settle repeated under one
       request identity, a hold left to lapse; document its steps in the conformance
       README's "What a step asserts" (D6). Verify with
       `domains/api/gate/tests/test_metered_conformance.py` (unit), and that
       `session.json` is unchanged ("A port without metered operations replays the
       session trace").
-- [ ] 5.3 Verification point: `make -C domains test-api` for the gate (unit).
+      Each `metered.json` step is a `reserve`, a `settle` or a `release`. The
+      scripted service answers reserves and settles by request identity. An
+      entry `{"lost": true}` drops the answer after the request is recorded.
+      Each step asserts:
+      - its decision, its reservation's amounts and period, or its settle
+        result;
+      - its verify, reserve and settle calls;
+      - `sent`, the exact bodies it sent.
+
+      The trace covers:
+      - a bound held and settled for less;
+      - a bound refused `402`, stating `balance`, `available` and `required`;
+      - a lost settle answer, sent again under the same identity and answered
+        as a duplicate;
+      - a settle refused `request_mismatch` and not sent again;
+      - a hold left to lapse;
+      - a settle never answered, sent `settle_attempts` (2) times, with
+        `settle_retry_seconds` 0 so the replay does not wait.
+
+      The plan's task left out the `request_mismatch` case, but the spec
+      requires it. The gate's own repeats of a settle are exact, so the trace
+      scripts the case as a service that already holds the identity's report
+      with other usage.
+
+      In the trace, a lapse is the gate's part only: the request is released
+      with nothing sent. The scripted service then answers the next reserve as
+      if the earlier holds had lapsed, and the gate admits it on that answer.
+      The authority's own lapse of a hold is section 3's
+      (`test_metering.py`, `test_a_hold_is_never_settled`).
+
+      The README gives:
+      - the trace's place beside `session.json`;
+      - "A metered step" under "What a step asserts";
+      - the scripted `reserve` and `settle` lists.
+
+      In the runner, `run_metered_session` replays the trace, and
+      `_ScriptedService` answers reserve and settle.
+      `test_metered_conformance.py` (unit) replays the trace and passes. Each
+      of these changed expectations fails its step:
+      - an allowance;
+      - a required amount;
+      - a hold period;
+      - the settle calls of a lost answer;
+      - the settle calls of an unanswered settle;
+      - the settle calls of a release;
+      - a duplicate flag;
+      - a sent bound.
+
+      It also checks that `session.json` carries no metered service list or
+      step.
+
+      `git diff 65d7e2505 -- domains/api/gate-ports/conformance/session.json` is
+      empty. The TypeScript and Rust runners load `session.json` by name, so
+      `metered.json` reaches neither. Their suites pass under `test-api`:
+      TypeScript 51 tests, and Rust including `tests/conformance.rs`. At the
+      round base, `test-before` fails `test_metered_conformance.py` at
+      collection, because the base's runner has no `run_metered_session`.
+- [x] 5.3 Verification point: `make -C domains test-api` for the gate (unit).
       End-to-end: `e2e_credits_deal`, whose gate is unchanged in what it calls; no
       lane runs the metered operations until section 9.
+      The gate's wheel was rebuilt (`make -C domains dist-api-gate`) after the
+      last fix, and every suite below ran against the gate as this commit
+      holds it.
+
+      `make -C domains test-api` passed every suite:
+      - vocabulary 129, contracts 161, client 68, authority 373, selling 401;
+      - the selling and buying kits 50, 10, 101, 36 and 10;
+      - gate 223, gateway 50;
+      - the TypeScript gate's 51;
+      - the Rust gate's tests, its conformance replay among them.
+
+      The projects depending on the gate passed against its wheel:
+      - `make -C domains test-inference`: domain 244, service 84, storefront
+        139, buyer 29, gateway 40;
+      - `make -C domains test-apicredits`: 27, 172, 313, 75, 13.
+
+      `change-workflow run pre-commit` passed the relock, `make
+      check-packaging` and `make check-repository`. `make test` stopped at the
+      bare-metal infrastructure-as-code suite, which needs Linux kernel
+      interfaces this Mac lacks, before the suites above, which ran directly.
+      The skills check failed as it did before this change.
+
+      End-to-end: `e2e_credits_deal` runs this gate's verify, consume and
+      consume-batch, so it covers only `charge`'s refactor, not reserve or
+      settle. This session did not run it; validation does. No lane reserves
+      or settles until section 9.
+
+      No version bump: `arkhai-api-gate` has been 0.3.0 since the dependency
+      merge, one step above the landing branch's 0.2.0, and `make
+      check-version-bumps` passes. If the pricing change lands on that branch
+      first at 0.3.0, the merge onto it takes this change's own step (0.4.0),
+      because this section adds to the gate's public interface. Nothing is
+      owed by validation.
+
+      Handoff for sections 7 and 9: the metering service, through the gate,
+      calls:
+      1. `verify`;
+      2. `reserve(verified, request_id, bound)`, before serving, which answers
+         a `Reservation` or a denial;
+      3. `settle(request_id, usage)` once served, or `release(request_id)` if
+         not served.
+
+      What it needs to know:
+      - A request identity must be unique within one gate.
+      - Every reservation must be settled or released, or the gate keeps it.
+      - Take the deadline's instant before calling `gate.reserve`, which may
+        verify again first. The deadline is that instant plus
+        `Reservation.hold_seconds`, less a settle margin of at least
+        `GateConfig.settle_budget_seconds`.
+      - An unreserved identity's settle raises `KeyError`.
+      - Settle or release a request only after its reserve has answered.
+      - Shield `gate.settle` from the cancellation of the request it settles,
+        a client's disconnect among them (D5). A cancelled settle is abandoned,
+        and its identity is forgotten.
+      - An authority that meters nothing refuses its reserve
+        `502 call_refused`.
+
+      Handoff for 13.9 and 13.10: two documents need the metered trace and
+      routes at promotion:
+      - `docs/guidance/repository/contract-conformance.md` names only
+        `session.json`;
+      - the api-family companion's "The gate" names only the verify and
+        consume routes.
+
+      13.9 lists the companion, but not the guidance file, and 13.10 says the
+      plan adds no guidance edit. The plan needs that file's edit named before
+      closeout, as triage's or planning's.
+
+      Fresh-context check of this section, three times. Fixed after the first check:
+      - stale comments in `client.py` and `gate.py`;
+      - the `reserve` docstring's claims;
+      - the reserve's answer, now the `Reservation`;
+      - the missing `release`, without which a reservation leaked;
+      - a refused repeat reserve dropping a concurrent hold;
+      - the untested client parsing;
+      - `settle_attempts` tested only at its default;
+      - the overstated notes;
+      - `gate._metered` assertions, now made through `settle`.
+
+      Fixed after the second check:
+      - a reasonless `4xx` read as no answer, now `call_refused`;
+      - no overall deadline on a settle attempt;
+      - no pause between attempts, and no stated budget;
+      - an admitted answer missing an amount read as 0;
+      - a test authority that made the authority's decisions, now answering
+        as programmed;
+      - the `_states[...].exhausted` assertion, now a consume still asked;
+      - test names and notes overstating the evidence;
+      - suite counts taken before the fixes.
+
+      Fixed after the third check:
+      - a `4xx` body saying `ok` read as admitted;
+      - `408` and `429` read as refusals;
+      - the parity double pricing a bound itself;
+      - a test authority accepting a consume a metered key is refused;
+      - a timeout test waiting real time;
+      - the test module's docstring;
+      - a negative pause shrinking the budget;
+      - the stale `_KEY_REFUSALS` comment;
+      - a misnamed conformance test;
+      - the budget test's placement;
+      - the parity test checking only the last body per route;
+      - the handoffs on cancellation, ordering and the closeout plan.
+
+      Declined:
+      - Moving the signed retry test into `test_gate.py`, because the signing
+        authority double lives in `test_client.py`.
+      - `MagicMock` for the new doubles: the file's existing doubles are
+        hand-written classes, and these extend them.
+      - Splitting the gate's flat `tests/` into `unit/` and `integration/`.
+        That predates this change.
+      - Carrying the reserve's send instant in the `Reservation`. Taking it
+        before `gate.reserve` is safe, and the handoff says to.
 
 ## 6. The OpenAI parsing in the domain package
 

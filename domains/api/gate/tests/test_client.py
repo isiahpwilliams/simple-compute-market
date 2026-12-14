@@ -1,6 +1,7 @@
 """TokensClient: the idempotency key every consumption carries, its signed
-calls to the authority under the version 3 profile, and the exact retry a
-call under a request ID it already signed makes.
+calls to the authority under the version 3 profile, the exact retry a call
+under a request ID it already signed makes, and how a metered request's
+reserve and settle answers are read.
 
 The authority is a double behind ``httpx.MockTransport``: it verifies each
 request with ``kit/identity``'s ``verify_market_request`` and signs its answer
@@ -31,10 +32,18 @@ from arkhai_api_gate.client import (
     BATCH_RESOURCE,
     CONSUME_BATCH_OPERATION,
     CONSUME_OPERATION,
+    CALL_REFUSED,
+    CREDITS_UNAVAILABLE,
+    RESERVE_OPERATION,
+    SETTLE_OPERATION,
     UNAUTHENTICATED_SERVICE,
     VERIFY_OPERATION,
+    ReserveResult,
+    SettleResult,
     TokensClient,
 )
+from arkhai_api_gate.config import GateConfig
+from arkhai_api_gate.gate import Reservation, TokenGate
 from arkhai_api_gate.signing import GATED_APP_ROLE, REMEMBERED_REQUESTS, AuthoritySigning, SignedCall
 
 START = 1_800_000_000
@@ -358,3 +367,139 @@ async def test_a_balance_that_is_not_an_amount_is_unavailable(balance: Any) -> N
     result = await _signed_client(authority).verify(key_id="key-1", secret="key-1.secret")
 
     assert result.valid is False and result.balance == 0
+
+
+# A metered request's reserve and settle
+
+HELD = {"ok": True, "held": 10, "balance": 100, "available": 90, "hold_seconds": 60}
+SETTLED = {"ok": True, "charge": 4, "debited": 4, "balance": 96, "position": 1}
+
+
+async def test_a_signed_reserve_and_settle_state_their_key_and_read_the_signed_answers() -> None:
+    authority = Authority({RESERVE_OPERATION: (200, HELD), SETTLE_OPERATION: (200, SETTLED)})
+    client = _signed_client(authority)
+
+    held = await client.reserve(key_id="key-1", metered_request_id="req-1", bound={"units": 10})
+    settled = await client.settle(key_id="key-1", metered_request_id="req-1", usage={"units": 4})
+
+    assert [(request.operation, request.resource) for request in authority.requests] == [
+        (RESERVE_OPERATION, "key-1"), (SETTLE_OPERATION, "key-1"),
+    ]
+    assert authority.bodies == [
+        {"request_id": "req-1", "bound": {"units": 10}}, {"request_id": "req-1", "usage": {"units": 4}},
+    ]
+    assert held == ReserveResult(ok=True, balance=100, held=10, available=90, hold_seconds=60)
+    assert settled == SettleResult(ok=True, balance=96, charge=4, debited=4, position=1)
+
+
+async def test_a_gate_sends_a_settle_whose_answer_was_lost_again_as_the_same_signed_request(
+    held_time: InjectedTime,
+) -> None:
+    authority = Authority({
+        VERIFY_OPERATION: (200, {"valid": True, "status": "active", "balance": 100}),
+        RESERVE_OPERATION: (200, HELD),
+        SETTLE_OPERATION: (200, {**SETTLED, "duplicate": True}),
+    })
+    lost = [True]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        answer = authority.handle(request)
+        if request.url.path.endswith("/settle") and lost:
+            lost.pop()
+            held_time.set(START + 5)
+            raise httpx.ReadTimeout("the settle's answer was lost")
+        return answer
+
+    client = TokensClient(
+        service_url="http://authority",
+        http=httpx.AsyncClient(transport=httpx.MockTransport(handle)),
+        signing=AuthoritySigning(
+            signer=GATED_APP, expected_authorities=TrustedIdentitySet(identities=(AUTHORITY.identity,)), authority_label="authority"
+        ),
+    )
+    gate = TokenGate(
+        GateConfig(service_url="http://authority", authority_label="authority", settle_retry_seconds=0.0), client,
+    )
+    reservation = await gate.reserve(await gate.verify("Bearer key-1.s"), "req-1", {"units": 10})
+    assert isinstance(reservation, Reservation)
+
+    settled = await gate.settle("req-1", {"units": 4})
+
+    first, second = (request for request in authority.requests if request.operation == SETTLE_OPERATION)
+    assert first.request_id == second.request_id
+    # The repeat is signed with the first attempt's origin, as an exact retry is.
+    assert (first.origin, second.origin) == (START, START)
+    assert (settled.ok, settled.duplicate) == (True, True)
+
+
+def _answering(status: int, body: Any) -> TokensClient:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json=body)
+
+    return TokensClient(service_url="http://authority", http=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+
+
+UNREADABLE = [
+    (503, {"error": "insufficient_credits", "balance": 1}),
+    (200, [HELD]),
+    (200, {**HELD, "ok": "true"}),
+    (200, {"error": "insufficient_credits", "balance": 1}),
+    (408, {"error": "request_timeout"}),
+    (429, {"error": "rate_limited"}),
+]
+UNREADABLE_IDS = ["5xx", "not-an-object", "string-ok", "a-refusal-answered-200", "408", "429"]
+
+
+@pytest.mark.parametrize(("status", "body"), [
+    *UNREADABLE,
+    (200, {**HELD, "hold_seconds": True}),
+    (200, {**HELD, "hold_seconds": -1}),
+    (200, {**HELD, "held": "1.5"}),
+    (200, {key: value for key, value in HELD.items() if key != "hold_seconds"}),
+    (200, {key: value for key, value in HELD.items() if key != "available"}),
+], ids=[*UNREADABLE_IDS, "boolean-duration", "negative-duration", "fractional-held", "no-duration", "no-available"])
+async def test_a_reserve_without_a_readable_answer_is_unavailable(status: int, body: Any) -> None:
+    result = await _answering(status, body).reserve(key_id="key-1", metered_request_id="req-1", bound={})
+
+    assert result == ReserveResult(ok=False, balance=None, reason=CREDITS_UNAVAILABLE)
+
+
+@pytest.mark.parametrize(("status", "body"), [
+    *UNREADABLE,
+    (200, {**SETTLED, "position": 0}),
+    (200, {**SETTLED, "position": True}),
+    (200, {**SETTLED, "debited": 2.5}),
+    (200, {**SETTLED, "duplicate": "false"}),
+    (200, {key: value for key, value in SETTLED.items() if key != "debited"}),
+], ids=[*UNREADABLE_IDS, "position-zero", "boolean-position", "fractional-debit", "string-duplicate", "no-debit"])
+async def test_a_settle_without_a_readable_answer_is_unavailable(status: int, body: Any) -> None:
+    result = await _answering(status, body).settle(key_id="key-1", metered_request_id="req-1", usage={})
+
+    assert result == SettleResult(ok=False, balance=None, reason=CREDITS_UNAVAILABLE)
+
+
+@pytest.mark.parametrize(("status", "body"), [
+    (404, {"detail": "this authority meters nothing"}),
+    (422, {"detail": "the bound is not readable"}),
+    (409, {"error": "", "balance": 1}),
+    (400, "not an object"),
+    (409, {**HELD, **SETTLED}),
+], ids=["404-detail", "422-detail", "empty-reason", "not-an-object", "a-refusal-saying-ok"])
+async def test_a_refusal_naming_no_reason_is_a_refused_call_not_an_unanswered_one(status: int, body: Any) -> None:
+    client = _answering(status, body)
+
+    reserved = await client.reserve(key_id="key-1", metered_request_id="req-1", bound={})
+    settled = await client.settle(key_id="key-1", metered_request_id="req-1", usage={})
+
+    assert (reserved.ok, reserved.reason) == (False, CALL_REFUSED)
+    assert (settled.ok, settled.reason) == (False, CALL_REFUSED)
+
+
+async def test_a_reserve_refusal_carries_each_amount_only_where_it_states_one() -> None:
+    refusal = {"error": "insufficient_credits", "balance": 5, "available": 2.5, "required": "9007199254740993"}
+
+    result = await _answering(402, refusal).reserve(key_id="key-1", metered_request_id="req-1", bound={})
+
+    assert result == ReserveResult(
+        ok=False, balance=5, available=None, required=9007199254740993, reason="insufficient_credits",
+    )

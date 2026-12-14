@@ -1,7 +1,7 @@
 """The gate's local spelling of the routes it calls equals the contracts' declarations.
 
 The gate depends on httpx alone, so it cannot read `arkhai_api_contracts`; it
-spells the three routes it calls itself. Each test names the route whose
+spells the routes it calls itself. Each test names the route whose
 spelling drifted. Request bodies are captured from the real client and gate,
 and response bodies are built from the contracts' models, so a field either
 side renames fails here rather than at a deployment.
@@ -23,7 +23,7 @@ from arkhai_api_contracts import models, refusals
 from arkhai_api_contracts.routes import SERVICE_ROLE, route
 from arkhai_api_gate import client, signing
 from arkhai_api_gate.config import GateConfig
-from arkhai_api_gate.gate import TokenGate
+from arkhai_api_gate.gate import Reservation, TokenGate
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
@@ -31,6 +31,8 @@ GATE_ROUTES = (
     ("verify", client.VERIFY_OPERATION, client.VERIFY_PATH, "key_id"),
     ("consume", client.CONSUME_OPERATION, client.CONSUME_PATH, "key_id"),
     ("consume-batch", client.CONSUME_BATCH_OPERATION, client.CONSUME_BATCH_PATH, None),
+    ("reserve", client.RESERVE_OPERATION, client.RESERVE_PATH, "key_id"),
+    ("settle", client.SETTLE_OPERATION, client.SETTLE_PATH, "key_id"),
 )
 
 
@@ -62,6 +64,10 @@ def test_the_refusal_reasons_are_the_declared_ones():
         client.INSUFFICIENT_CREDITS,
         client.KEY_OUT_OF_SCOPE,
     ) == refusals.CONSUME_REFUSALS, "[consume] refusal reasons"
+    assert (client.REQUEST_MISMATCH, client.REQUEST_SETTLED) == (
+        refusals.REQUEST_MISMATCH,
+        refusals.REQUEST_SETTLED,
+    ), "[reserve/settle] refusal reasons"
 
 
 def test_the_parsed_results_carry_the_declared_response_fields():
@@ -71,31 +77,48 @@ def test_the_parsed_results_carry_the_declared_response_fields():
     assert {f.name for f in dataclasses.fields(client.ConsumeResult)} == set(
         models.ConsumeOutcome.model_fields
     ), "[consume] response fields"
+    # A metered result carries its outcome's fields and its refusal's, the
+    # refusal's ``error`` read as ``reason`` as a consume's is.
+    assert {f.name for f in dataclasses.fields(client.ReserveResult)} == (
+        set(models.ReserveOutcome.model_fields) | set(models.ReserveRefusal.model_fields) - {"error"} | {"reason"}
+    ), "[reserve] response fields"
+    assert {f.name for f in dataclasses.fields(client.SettleResult)} == (
+        set(models.SettleOutcome.model_fields) | {"reason"}
+    ), "[settle] response fields"
 
 
 class _Authority:
-    """Answers with bodies built from the contracts' models and records what was sent."""
+    """Answers with bodies built from the contracts' models and records every body sent, by route."""
 
     def __init__(self) -> None:
-        self.sent: dict[str, dict] = {}
+        self.sent: dict[str, list[dict]] = {}
         self.methods: dict[str, str] = {}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         name = request.url.path.rsplit("/", 1)[-1]
         self.methods[name] = request.method
+        self.sent.setdefault(name, []).append(body)
         if name == "verify":
-            self.sent["verify"] = body
             answer = models.VerifyResponse(valid=True, status="active", balance=9)
+        elif name == "reserve":
+            if body["request_id"] == "req-over":
+                refusal = models.ReserveRefusal(error=refusals.INSUFFICIENT_CREDITS, balance=9, available=5, required=6)
+                return httpx.Response(402, json=refusal.model_dump())
+            answer = models.ReserveOutcome(ok=True, held=4, balance=9, available=5, hold_seconds=60)
+        elif name == "settle":
+            if body["request_id"] == "req-mismatch":
+                # A refused settle is answered as a reserve refusal stating no allowance.
+                refusal = models.ReserveRefusal(error=refusals.REQUEST_MISMATCH, balance=6)
+                return httpx.Response(409, json=refusal.model_dump())
+            answer = models.SettleOutcome(ok=True, charge=4, debited=3, balance=6, position=2, duplicate=True)
         elif name == "consume-batch":
-            self.sent["consume-batch"] = body
             items = [
                 models.ConsumeOutcome(ok=True, consumed=1, balance=7).model_dump(),
                 models.ConsumeOutcome(ok=False, balance=0, reason=refusals.KEY_REVOKED).model_dump(),
             ]
             answer = models.ConsumeBatchResponse(results=items)
         else:
-            self.sent["consume"] = body
             if body["amount"] > 5:
                 refusal = models.ConsumeRefusal(error=refusals.INSUFFICIENT_CREDITS, balance=2)
                 return httpx.Response(402, json=refusal.model_dump())
@@ -129,22 +152,34 @@ async def test_requests_are_the_declared_bodies_and_responses_parse_from_the_dec
                 {"key_id": "ak_z", "amount": 1, "idempotency_key": "idem-4"},
             ]
         )
+        held_too_much = await tokens.reserve(key_id="ak_x", metered_request_id="req-over", bound={"units": 6})
+        held = await gate.reserve(await gate.verify("Bearer ak_m.s"), "req-1", {"units": 4})
+        settled = await gate.settle("req-1", {"units": 4})
+        mismatched = await tokens.settle(key_id="ak_x", metered_request_id="req-mismatch", usage={"units": 1})
 
     for name, _operation, _path, _resource in GATE_ROUTES:
         assert authority.methods[name] == route(_operation)["method"], f"[{name}] method sent"
 
-    # An unscoped client sends every required field and no optional one it was not given.
-    for name, model in (("verify", models.VerifyRequest), ("consume", models.ConsumeRequest)):
-        assert model.model_validate(authority.sent[name])
+    # An unscoped client and gate send every required field and no optional
+    # one they were not given, in every body.
+    for name, model in (
+        ("verify", models.VerifyRequest),
+        ("consume", models.ConsumeRequest),
+        ("reserve", models.ReserveRequest),
+        ("settle", models.SettleRequest),
+    ):
         required = {field for field, info in model.model_fields.items() if info.is_required()}
-        assert required <= set(authority.sent[name]) <= set(model.model_fields), f"[{name}] request fields"
-    assert not {"service", "resource_id"} & set(authority.sent["verify"]), "[verify] unscoped body"
-    assert not {"service", "resource_id"} & set(authority.sent["consume"]), "[consume] unscoped body"
-    batch = models.ConsumeBatchRequest.model_validate(authority.sent["consume-batch"])
-    assert set(authority.sent["consume-batch"]) == set(models.ConsumeBatchRequest.model_fields), (
+        for sent in authority.sent[name]:
+            assert model.model_validate(sent)
+            assert required <= set(sent) <= set(model.model_fields), f"[{name}] request fields"
+            assert not {"service", "resource_id"} & set(sent), f"[{name}] unscoped body"
+    assert [len(authority.sent[name]) for name in ("reserve", "settle")] == [2, 2], "the client's and the gate's"
+    last_batch = authority.sent["consume-batch"][-1]
+    batch = models.ConsumeBatchRequest.model_validate(last_batch)
+    assert set(last_batch) == set(models.ConsumeBatchRequest.model_fields), (
         "[consume-batch] request fields"
     )
-    assert [set(item) for item in authority.sent["consume-batch"]["items"]] == [
+    assert [set(item) for item in last_batch["items"]] == [
         set(models.ConsumeBatchItem.model_fields) - {"service", "resource_id"}
     ] * len(batch.items), "[consume-batch] unscoped item fields"
 
@@ -155,6 +190,12 @@ async def test_requests_are_the_declared_bodies_and_responses_parse_from_the_dec
         client.ConsumeResult(ok=True, balance=7, consumed=1),
         client.ConsumeResult(ok=False, balance=0, reason=refusals.KEY_REVOKED),
     ]
+    assert held_too_much == client.ReserveResult(
+        ok=False, balance=9, available=5, required=6, reason=refusals.INSUFFICIENT_CREDITS
+    )
+    assert held == Reservation(key_id="ak_m", request_id="req-1", held=4, balance=9, available=5, hold_seconds=60)
+    assert settled == client.SettleResult(ok=True, balance=6, charge=4, debited=3, position=2, duplicate=True)
+    assert mismatched == client.SettleResult(ok=False, balance=6, reason=refusals.REQUEST_MISMATCH)
 
 
 def test_the_runtime_dependencies_are_httpx_and_the_time_source_alone():
@@ -167,6 +208,37 @@ def test_the_runtime_dependencies_are_httpx_and_the_time_source_alone():
     assert {extra: names(reqs) for extra, reqs in project["optional-dependencies"].items()} == {
         "signed": {"arkhai-kit-identity"}
     }
+
+
+async def test_a_scoped_gate_sends_its_scope_on_reserve_and_settle():
+    sent: dict[str, dict] = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        name = request.url.path.rsplit("/", 1)[-1]
+        sent[name] = json.loads(request.content)
+        answers = {
+            "verify": models.VerifyResponse(valid=True, status="active", balance=9),
+            "reserve": models.ReserveOutcome(ok=True, held=4, balance=9, available=5, hold_seconds=60),
+            "settle": models.SettleOutcome(ok=True, charge=4, debited=4, balance=5, position=1),
+        }
+        return httpx.Response(200, json=answers[name].model_dump())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        gate = TokenGate(
+            GateConfig(
+                service_url="http://authority",
+                authority_label="test-authority",
+                scope_service="svc",
+                scope_resource_id="quota",
+            ),
+            client.TokensClient(service_url="http://authority", http=http),
+        )
+        assert isinstance(await gate.reserve(await gate.verify("Bearer ak_m.s"), "req-1", {"units": 4}), Reservation)
+        assert (await gate.settle("req-1", {"units": 4})).ok
+
+    for name, model in (("reserve", models.ReserveRequest), ("settle", models.SettleRequest)):
+        assert model.model_validate(sent[name])
+        assert (sent[name]["service"], sent[name]["resource_id"]) == ("svc", "quota"), f"[{name}] scope"
 
 
 async def test_a_scoped_client_sends_its_scope_and_parses_a_pinned_keys_terms():

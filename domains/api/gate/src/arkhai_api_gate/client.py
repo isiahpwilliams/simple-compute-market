@@ -1,6 +1,7 @@
 """Async client for the authority's gate-facing surface.
 
-Thin wrapper over ``verify`` / ``consume`` / ``consume-batch``. All
+Thin wrapper over ``verify`` / ``consume`` / ``consume-batch`` and a
+metered request's ``reserve`` / ``settle``. All
 verification and accounting authority lives in the authority; this only
 shapes requests and classifies responses into the small result vocab
 the gate dispatches on. ``httpx`` is injectable so tests drive it with
@@ -32,6 +33,13 @@ KEY_OUT_OF_SCOPE = "key_out_of_scope"
 #: The family authority's refusals of a key or of its credit.
 REFUSALS = frozenset({KEY_NOT_FOUND, KEY_REVOKED, INSUFFICIENT_CREDITS, KEY_OUT_OF_SCOPE})
 
+#: A reserve or settle repeated under a request identity the key already holds
+#: or has settled, with another bound, usage or scope: nothing was written.
+REQUEST_MISMATCH = "request_mismatch"
+#: A reserve under a request identity the key has already settled, or a settle
+#: whose report the authority's retention has pruned.
+REQUEST_SETTLED = "request_settled"
+
 #: Denial reported when the authority answered but could not be established
 #: as the authority. Distinct from `insufficient_credits`: the key may be
 #: perfectly good and something on the path is answering for the authority.
@@ -41,9 +49,19 @@ UNAUTHENTICATED_SERVICE = "unauthenticated_service"
 #: it settled them is unknown.
 BATCH_UNAVAILABLE = "batch_unavailable"
 
-#: Reported for a consume the authority did not answer with a result or a
-#: refusal — a ``4xx`` naming its reason; whether it was applied is unknown.
+#: Reported for a consume, reserve or settle the authority did not answer with
+#: a result or a refusal — a ``4xx`` naming its reason; whether it was applied
+#: is unknown.
 CREDITS_UNAVAILABLE = "credits_unavailable"
+
+#: Reported for a reserve or settle the authority refused, a ``4xx``, without
+#: naming a reason: a bound or usage it cannot read, or an authority metering
+#: nothing. The call was not applied.
+CALL_REFUSED = "call_refused"
+
+# The 4xx statuses that answer nothing of a metered call: a request timeout
+# and a rate limit, which something on the path may answer for the authority.
+_NOT_ANSWERED = frozenset({408, 429})
 
 #: The path and signed operation of each route this client calls, spelled
 #: locally so the gate depends on httpx alone. The authority signs over its
@@ -54,9 +72,13 @@ CREDITS_UNAVAILABLE = "credits_unavailable"
 VERIFY_PATH = "/api/v1/keys/{key_id}/verify"
 CONSUME_PATH = "/api/v1/keys/{key_id}/consume"
 CONSUME_BATCH_PATH = "/api/v1/keys/consume-batch"
+RESERVE_PATH = "/api/v1/keys/{key_id}/reserve"
+SETTLE_PATH = "/api/v1/keys/{key_id}/settle"
 VERIFY_OPERATION = "credits_key_verify"
 CONSUME_OPERATION = "credits_key_consume"
 CONSUME_BATCH_OPERATION = "credits_key_consume_batch"
+RESERVE_OPERATION = "credits_key_reserve"
+SETTLE_OPERATION = "credits_key_settle"
 BATCH_RESOURCE = None
 
 #: Re-exported beside the operation table it pairs with: the role is what
@@ -121,18 +143,38 @@ def _whole(data: dict[str, Any], name: str) -> int:
 
 
 def _refusal_balance(data: dict[str, Any]) -> int | None:
-    """The balance a refusal states, or ``None`` where it states no amount.
+    """The balance a refusal states, or ``None`` where it states no amount."""
+    return _stated(data, "balance")
 
-    An omitted or unreadable balance states nothing, so it is carried as absent
-    rather than read as ``0``, which would state a balance the authority never
+
+def _stated(data: dict[str, Any], name: str) -> int | None:
+    """The amount ``name`` a refusal states, or ``None`` where it states none.
+
+    An omitted or unreadable amount states nothing, so it is carried as absent
+    rather than read as ``0``, which would state an amount the authority never
     gave; the refusal itself still stands, settled by its reason.
     """
-    if data.get("balance") is None:
+    if data.get(name) is None:
         return None
     try:
-        return _whole(data, "balance")
+        return _whole(data, name)
     except ValueError:
         return None
+
+
+def _stated_whole(data: dict[str, Any], name: str) -> int:
+    """An amount an admitted answer must state; a missing one is unreadable, not ``0``."""
+    if data.get(name) is None:
+        raise ValueError(f"{name} is missing")
+    return _whole(data, name)
+
+
+def _count(data: dict[str, Any], name: str, *, least: int) -> int:
+    """A non-amount integer of an answer -- a duration, a position -- at least ``least``."""
+    value = data.get(name)
+    if isinstance(value, bool) or not isinstance(value, int) or value < least:
+        raise ValueError(f"{name} is not an integer of at least {least}")
+    return value
 
 
 def _text(data: dict[str, Any], name: str) -> str | None:
@@ -164,6 +206,44 @@ class ConsumeResult:
     reason: str | None = None  # set when ok is False
 
 
+@dataclass(frozen=True)
+class ReserveResult:
+    """A hold the authority placed for one metered request, or its refusal.
+
+    ``available`` is the key's balance less every live hold, after this one
+    when it was placed; a refusal for credit states it beside ``required``, the
+    amount the bound prices at. ``hold_seconds`` is how long the hold stands
+    from the answer. An amount a refusal did not state is ``None``.
+    """
+
+    ok: bool
+    balance: int | None
+    held: int = 0
+    available: int | None = None
+    required: int | None = None
+    hold_seconds: int = 0
+    reason: str | None = None  # set when ok is False
+
+
+@dataclass(frozen=True)
+class SettleResult:
+    """A settled metered request, or its refusal.
+
+    ``charge`` is what the usage prices at and ``debited`` what the key paid,
+    less where its allowance could not cover the charge; ``position`` is the
+    usage report's. A repeat of a settled request is answered from what the
+    authority recorded, ``duplicate`` set.
+    """
+
+    ok: bool
+    balance: int | None
+    charge: int = 0
+    debited: int = 0
+    position: int = 0
+    duplicate: bool = False
+    reason: str | None = None  # set when ok is False
+
+
 class TokensClient:
     """Calls the authority for one gated app.
 
@@ -183,7 +263,9 @@ class TokensClient:
     Each call takes an optional ``request_id``: an exact retry passes the ID
     of the signed request it repeats, with the same arguments -- for a
     consumption, the same idempotency key -- and is signed with that
-    request's origin. Without signing the ID is ignored.
+    request's origin. Without signing the ID is ignored. A metered request's
+    own identity on its key, which its reserve and settle carry in their
+    bodies, is ``metered_request_id``.
     """
 
     def __init__(
@@ -385,6 +467,112 @@ class TokensClient:
             except ValueError:
                 out.append(ConsumeResult(ok=False, balance=None, reason=BATCH_UNAVAILABLE))
         return out
+
+    async def reserve(
+        self,
+        *,
+        key_id: str,
+        metered_request_id: str,
+        bound: dict[str, Any],
+        service: str | None = None,
+        resource_id: str | None = None,
+        request_id: str | None = None,
+    ) -> ReserveResult:
+        """Hold what ``bound`` prices at on ``key_id`` for one metered request.
+
+        ``bound`` is sent as given: the authority prices it with its domain's
+        derivation, so the gate reads nothing of it. A repeat under the same
+        metered request identity is answered from the hold it placed.
+        """
+        body: dict[str, Any] = {"request_id": metered_request_id, "bound": bound}
+        body.update(scope_fields(service, resource_id))
+        call = self._sign(body, operation=RESERVE_OPERATION, resource=key_id, request_id=request_id)
+        try:
+            answer = await self._answer(RESERVE_PATH.format(key_id=key_id), body, call)
+            if answer is None:
+                return ReserveResult(ok=False, balance=None, reason=CREDITS_UNAVAILABLE)
+            admitted, data = answer
+            if admitted:
+                return ReserveResult(
+                    ok=True,
+                    balance=_stated_whole(data, "balance"),
+                    held=_stated_whole(data, "held"),
+                    available=_stated_whole(data, "available"),
+                    hold_seconds=_count(data, "hold_seconds", least=0),
+                )
+            return ReserveResult(
+                ok=False,
+                balance=_refusal_balance(data),
+                available=_stated(data, "available"),
+                required=_stated(data, "required"),
+                reason=data["error"],
+            )
+        except ResponseAuthenticationError:
+            return ReserveResult(ok=False, balance=None, reason=UNAUTHENTICATED_SERVICE)
+        except (httpx.TransportError, ValueError):
+            return ReserveResult(ok=False, balance=None, reason=CREDITS_UNAVAILABLE)
+
+    async def settle(
+        self,
+        *,
+        key_id: str,
+        metered_request_id: str,
+        usage: dict[str, Any],
+        service: str | None = None,
+        resource_id: str | None = None,
+        request_id: str | None = None,
+    ) -> SettleResult:
+        """Settle one metered request's measured ``usage`` on ``key_id``.
+
+        ``usage`` is sent as given, as a reserve's bound is. A repeat under the
+        same metered request identity and usage is answered from the report
+        the authority recorded, so it debits the key once.
+        """
+        body: dict[str, Any] = {"request_id": metered_request_id, "usage": usage}
+        body.update(scope_fields(service, resource_id))
+        call = self._sign(body, operation=SETTLE_OPERATION, resource=key_id, request_id=request_id)
+        try:
+            answer = await self._answer(SETTLE_PATH.format(key_id=key_id), body, call)
+            if answer is None:
+                return SettleResult(ok=False, balance=None, reason=CREDITS_UNAVAILABLE)
+            admitted, data = answer
+            if admitted:
+                return SettleResult(
+                    ok=True,
+                    balance=_stated_whole(data, "balance"),
+                    charge=_stated_whole(data, "charge"),
+                    debited=_stated_whole(data, "debited"),
+                    position=_count(data, "position", least=1),
+                    duplicate=_flag(data, "duplicate"),
+                )
+            return SettleResult(ok=False, balance=_refusal_balance(data), reason=data["error"])
+        except ResponseAuthenticationError:
+            return SettleResult(ok=False, balance=None, reason=UNAUTHENTICATED_SERVICE)
+        except (httpx.TransportError, ValueError):
+            return SettleResult(ok=False, balance=None, reason=CREDITS_UNAVAILABLE)
+
+    async def _answer(
+        self, path: str, body: dict[str, Any], call: SignedCall | None,
+    ) -> tuple[bool, dict[str, Any]] | None:
+        """The authority's answer to a metered call: ``(True, result)`` for a
+        ``200`` admitting it, or ``(False, refusal)`` for a ``4xx``, its reason
+        under ``error`` -- `CALL_REFUSED` where it names none. ``None`` for any
+        other answer, which says nothing of whether the call was applied, a
+        ``408`` or ``429`` among them: a timeout or a limit on the path, which
+        a repeat may pass."""
+        resp = await self._post(path, body, call)
+        if 400 <= resp.status_code < 500 and resp.status_code not in _NOT_ANSWERED:
+            try:
+                data = resp.json() if resp.content else {}
+            except ValueError:
+                data = {}
+            data = data if isinstance(data, dict) else {}
+            reason = data.get("error")
+            return False, (data if isinstance(reason, str) and reason else {**data, "error": CALL_REFUSED})
+        data = resp.json() if resp.content else {}
+        if resp.status_code == 200 and isinstance(data, dict) and data.get("ok") is True:
+            return True, data
+        return None
 
 
 def _new_idempotency_key() -> str:

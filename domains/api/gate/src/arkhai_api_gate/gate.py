@@ -7,7 +7,10 @@ background flush loop; an adapter only translates a request's
 ``Authorization`` header into ``authorize(...)`` and a ``GateDecision``
 back into an HTTP response. ``authorize`` is ``verify`` then ``charge``; a
 composition that must check a verified key before charging it calls the two
-itself.
+itself. A composition metering its requests' usage calls ``verify``, then
+``reserve`` before serving a request and ``settle`` once it has measured what
+the request used, or ``release`` for a request it did not serve; the bound
+and the usage are its domain's, opaque here.
 
 Decision vocabulary (status + machine-readable body) is identical
 across languages — it is the behavioral contract the conformance
@@ -25,7 +28,7 @@ import hmac
 import itertools
 import time
 import uuid
-from collections.abc import Callable, Collection, Container, Iterable, Iterator
+from collections.abc import Awaitable, Callable, Collection, Container, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -39,8 +42,10 @@ from .client import (
     KEY_OUT_OF_SCOPE,
     KEY_REVOKED,
     REFUSALS,
+    REQUEST_MISMATCH,
     UNAUTHENTICATED_SERVICE,
     ConsumeResult,
+    SettleResult,
     TokensClient,
     VerifyResult,
     VerifyUnavailable,
@@ -50,12 +55,17 @@ from .client import (
 from .config import GateConfig
 
 # An authority refusal of the key itself, by the verification status it is
-# denied as from then on; any other refusal is of the key's credit.
+# denied as from then on; any other refusal of a consume is of the key's
+# credit, and of a reserve, of its bound or of the call.
 _KEY_REFUSALS: dict[str, str | None] = {
     KEY_REVOKED: "revoked",
     KEY_OUT_OF_SCOPE: KEY_OUT_OF_SCOPE,
     KEY_NOT_FOUND: None,
 }
+
+# The outcomes of a call the authority did not answer, or whose answer could
+# not be established as the authority's: whether it was applied is unknown.
+_UNANSWERED = frozenset({CREDITS_UNAVAILABLE, UNAUTHENTICATED_SERVICE})
 
 # Error codes in the gate's own deny bodies — clients dispatch on these.
 MISSING_API_KEY = "missing_api_key"
@@ -107,6 +117,35 @@ class VerifiedKey:
     secret_fingerprint: bytes = field(default=b"", repr=False, compare=False)
     verified_ticket: int = field(default=0, repr=False, compare=False)
     _secret: str = field(default="", repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class Reservation:
+    """A hold the authority placed for one metered request.
+
+    ``held`` is the amount the bound priced at, ``balance`` the key's balance,
+    ``available`` its free allowance after the hold, and ``hold_seconds`` how
+    long the hold stands from the authority's answer, a duration, so a caller
+    needs no clock agreement with the authority to derive its own deadline.
+    """
+
+    key_id: str
+    request_id: str
+    held: int
+    balance: int
+    available: int
+    hold_seconds: int
+
+
+@dataclass
+class _Metered:
+    """A request identity's reservation at this gate, until it is settled or released."""
+
+    key_id: str
+    # Reserves under the identity awaiting their answer, and whether any was
+    # held; the reservation is dropped once none awaits and none was held.
+    reserving: int = 0
+    held: bool = False
 
 
 @dataclass
@@ -174,28 +213,36 @@ class TokenGate:
         client: TokensClient,
         *,
         clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
     ) -> None:
         self._cfg = config
         self._client = client
         self._clock = clock
+        # Waits between a settle's attempts.
+        self._sleep = sleep
         # Orders verifications by when they start; a clock cannot, since
         # two reads may return the same value.
         self._tickets = itertools.count(1)
         self._states: dict[str, _KeyState] = {}
         self._lock = asyncio.Lock()
-        # Held across each call to the authority whose answer reports the
-        # key's balance, so answers arrive in the order the authority applied
-        # them. Taken before ``_lock``, never while holding it.
+        # Held across each verify and consume of the key, whose answers move
+        # the balance estimate, so they arrive in the order the authority
+        # applied them; a reserve's or settle's balance moves no estimate, so
+        # neither takes it. Taken before ``_lock``, never while holding it.
         self._key_locks: dict[str, asyncio.Lock] = {}
         self._admissions = itertools.count()
         self._flush_task: asyncio.Task[None] | None = None
         self._closing = False
         self._closed = False
         self._close_lock = asyncio.Lock()
-        # Flushes and synchronous charges in progress, which ``aclose`` waits for.
+        # Flushes, synchronous charges, reserves and settles in progress,
+        # which ``aclose`` waits for.
         self._calls = 0
         self._idle = asyncio.Event()
         self._idle.set()
+        # Each metered request's reservation by its request identity, until it
+        # is settled or released: the settle names the request alone.
+        self._metered: dict[str, _Metered] = {}
 
     # -- lifecycle ----------------------------------------------------
 
@@ -323,6 +370,15 @@ class TokenGate:
             if verified.request_charge is not None
             else self._cfg.amount_per_request
         )
+        current = await self._current(verified)
+        if isinstance(current, GateDecision):
+            return current
+        return await self._charge(current, amount, idempotency_key)
+
+    async def _current(self, verified: VerifiedKey) -> GateDecision | VerifiedKey:
+        """``verified``, verified again with its secret where the gate's
+        verification of it has expired or is older than the handle's; the
+        denial where that verification refuses it."""
         async with self._lock:
             state = self._states.get(verified.key_id)
             stale = (
@@ -341,7 +397,7 @@ class TokenGate:
             if not verify.valid:
                 return self._verify_denial(verify, verified.key_id)
             verified = dataclasses.replace(verified, verified_ticket=ticket)
-        return await self._charge(verified, amount, idempotency_key)
+        return verified
 
     def _vouches(self, state: _KeyState, verified: VerifiedKey) -> bool:
         # An expired verification, or one older than the handle's, does not
@@ -444,21 +500,9 @@ class TokenGate:
         batching = self._cfg.flush_interval_seconds > 0
 
         async with self._lock:
-            if self._closed:
-                return self._closed_denial(key_id)
-            state = self._states.get(key_id)
-            # The handle may be stale: another request can have refreshed the
-            # state while this one awaited between verify and charge. A newer
-            # valid verification of the same secret still admits it.
-            if state is None or not hmac.compare_digest(
-                state.secret_fingerprint, verified.secret_fingerprint,
-            ):
-                return GateDecision(
-                    allowed=False, status=401, key_id=key_id,
-                    body={"error": INVALID_API_KEY},
-                )
-            if not state.verify.valid:
-                return self._verify_denial(state.verify, key_id)
+            state = self._held_state(verified)
+            if isinstance(state, GateDecision):
+                return state
             if (
                 state.exhausted
                 and self._clock() < state.exhausted_at + self._cfg.exhausted_recheck_seconds
@@ -562,6 +606,162 @@ class TokenGate:
         # refusal stated, if any, is current; a refusal inside the recheck
         # window asks no one and states none.
         return self._deny(402, INSUFFICIENT_CREDITS, key_id, balance=result.balance)
+
+    # -- metered requests ---------------------------------------------
+
+    async def reserve(
+        self, verified: VerifiedKey, request_id: str, bound: dict[str, Any],
+    ) -> GateDecision | Reservation:
+        """Hold what ``bound`` prices at on a verified key before its request is served.
+
+        ``request_id`` is the request's identity, unique within this gate,
+        since its settle names it alone; ``bound`` is the most the request can
+        use, in its domain's units, which the authority prices over the key's
+        pinned terms. Before the authority is asked, a key this gate has not
+        verified for the secret, or whose verification has since been
+        refused, is denied as ``charge`` denies it; a key held exhausted for a
+        consume is still asked, since whether a bound fits is the bound's.
+
+        Admitted, the answer is the ``Reservation``, and the request is then
+        served and settled, or released unserved. A refusal for credit is
+        ``402``, stating the key's ``balance``, its free allowance,
+        ``available``, and what the bound requires, ``required``, beside the
+        purchase pointer; a refusal of the key is denied as a consume's is. A
+        refusal of the call itself is ``502`` naming it: an identity this gate
+        holds for another key, refused without asking; an identity the
+        authority holds with another bound or has settled; a bound it cannot
+        read, or an authority metering nothing, ``call_refused``; an answer
+        that cannot be verified. A reserve the authority did not answer is ``503``:
+        a hold it placed unseen lapses, or answers a repeat under the same
+        identity.
+        """
+        current = await self._current(verified)
+        if isinstance(current, GateDecision):
+            return current
+        key_id = current.key_id
+        async with self._lock:
+            state = self._held_state(current)
+            if isinstance(state, GateDecision):
+                return state
+            metered = self._metered.get(request_id)
+            if metered is not None and metered.key_id != key_id:
+                return GateDecision(
+                    allowed=False, status=502, key_id=key_id,
+                    body={"error": REQUEST_MISMATCH},
+                )
+            if metered is None:
+                metered = self._metered[request_id] = _Metered(key_id)
+            metered.reserving += 1
+        try:
+            with self._authority_call():
+                result = await self._client.reserve(
+                    key_id=key_id,
+                    metered_request_id=request_id,
+                    bound=bound,
+                    service=self._cfg.scope_service,
+                    resource_id=self._cfg.scope_resource_id,
+                )
+            metered.held = metered.held or result.ok
+        finally:
+            # Unheld once no reserve under the identity awaits its answer, so a
+            # refused repeat never drops a concurrent one's hold. Synchronous,
+            # so it needs no lock.
+            metered.reserving -= 1
+            if not metered.reserving and not metered.held and self._metered.get(request_id) is metered:
+                del self._metered[request_id]
+        if result.ok:
+            return Reservation(
+                key_id=key_id,
+                request_id=request_id,
+                held=result.held,
+                # The client reads an admitted answer only where it states both.
+                balance=result.balance or 0,
+                available=result.available or 0,
+                hold_seconds=result.hold_seconds,
+            )
+        async with self._lock:
+            state = self._states.get(key_id)
+            if state is not None and result.reason in _KEY_REFUSALS:
+                self._refuse(state, result.reason)
+        if result.reason in (KEY_REVOKED, KEY_OUT_OF_SCOPE):
+            return self._deny(403, result.reason, key_id)
+        if result.reason == KEY_NOT_FOUND:
+            return GateDecision(
+                allowed=False, status=401, key_id=key_id,
+                body={"error": INVALID_API_KEY},
+            )
+        if result.reason == INSUFFICIENT_CREDITS:
+            # The refusal is of this bound, not of the key's credit, so the
+            # key is not held exhausted: a smaller bound may still be held.
+            return self._deny(
+                402, INSUFFICIENT_CREDITS, key_id, balance=result.balance,
+                available=result.available, required=result.required,
+            )
+        if result.reason == CREDITS_UNAVAILABLE:
+            return GateDecision(
+                allowed=False, status=503, key_id=key_id,
+                body={"error": CREDITS_UNAVAILABLE},
+            )
+        return GateDecision(
+            allowed=False, status=502, key_id=key_id, body={"error": result.reason},
+        )
+
+    async def settle(self, request_id: str, usage: dict[str, Any]) -> SettleResult:
+        """Settle a reserved request's measured ``usage``, in its domain's units.
+
+        A settle the authority does not answer within
+        ``request_timeout_seconds`` is sent again ``settle_retry_seconds``
+        later, the same signed request under the same request identity, up to
+        ``settle_attempts`` times in all: had the lost answer's settle been
+        applied, the authority answers the repeat from the report it
+        recorded, so the key is debited once. A settle takes at most the
+        configuration's ``settle_budget_seconds``. The result is the last
+        answer, or ``credits_unavailable`` when none came; such a request
+        stays unsettled, and its charge is the provider's loss once its hold
+        lapses. The reservation is forgotten here either way, so a request is
+        settled once; a settle cancelled midway is abandoned with it, so a
+        composition shields the settle from the cancellation of the request
+        it settles. A request is settled, or released, once its reserve has
+        answered. A settle is sent whether or not the gate is closing, since
+        the request was served.
+
+        Raises ``KeyError`` for a request this gate holds no reservation of.
+        """
+        async with self._lock:
+            key_id = self._metered.pop(request_id).key_id
+        signed_request_id = uuid.uuid4().hex
+        with self._authority_call():
+            for attempt in range(max(self._cfg.settle_attempts, 1)):
+                if attempt:
+                    await self._sleep(max(self._cfg.settle_retry_seconds, 0.0))
+                try:
+                    # The whole attempt, however its reads are paced, so the
+                    # budget bounds the settle.
+                    async with asyncio.timeout(self._cfg.request_timeout_seconds):
+                        result = await self._client.settle(
+                            key_id=key_id,
+                            metered_request_id=request_id,
+                            usage=usage,
+                            service=self._cfg.scope_service,
+                            resource_id=self._cfg.scope_resource_id,
+                            request_id=signed_request_id,
+                        )
+                except TimeoutError:
+                    result = SettleResult(ok=False, balance=None, reason=CREDITS_UNAVAILABLE)
+                if result.reason not in _UNANSWERED:
+                    break
+        return result
+
+    def release(self, request_id: str) -> None:
+        """Forget a reservation without settling it, for a request not served.
+
+        Nothing is sent: the authority's hold lapses at its deadline and then
+        counts against nothing. A reservation is held here until it is
+        settled or released, so a composition releases every request it
+        reserved and did not serve. Releasing a request held by no
+        reservation does nothing.
+        """
+        self._metered.pop(request_id, None)
 
     # -- batched flush ------------------------------------------------
 
@@ -755,6 +955,25 @@ class TokenGate:
             **scope_fields(self._cfg.scope_service, self._cfg.scope_resource_id),
         }
 
+    def _held_state(self, verified: VerifiedKey) -> GateDecision | _KeyState:
+        """The state admitting ``verified``, or the denial; called holding ``_lock``."""
+        if self._closed:
+            return self._closed_denial(verified.key_id)
+        state = self._states.get(verified.key_id)
+        # The handle may be stale: another request can have refreshed the
+        # state while this one awaited after its verification. A newer valid
+        # verification of the same secret still admits it.
+        if state is None or not hmac.compare_digest(
+            state.secret_fingerprint, verified.secret_fingerprint,
+        ):
+            return GateDecision(
+                allowed=False, status=401, key_id=verified.key_id,
+                body={"error": INVALID_API_KEY},
+            )
+        if not state.verify.valid:
+            return self._verify_denial(state.verify, verified.key_id)
+        return state
+
     def _verify_denial(self, verify: VerifyResult, key_id: str) -> GateDecision:
         if isinstance(verify, VerifyUnavailable):
             return GateDecision(
@@ -776,15 +995,24 @@ class TokenGate:
         )
 
     def _deny(
-        self, status: int, error: str, key_id: str, *, balance: int | None = None,
+        self,
+        status: int,
+        error: str,
+        key_id: str,
+        *,
+        balance: int | None = None,
+        available: int | None = None,
+        required: int | None = None,
     ) -> GateDecision:
-        """A denial carrying the purchase pointer, and ``balance`` when one is
-        given; an omitted balance states nothing about the key's credit."""
+        """A denial carrying the purchase pointer, and each of ``balance``,
+        ``available`` and ``required`` that is given; an omitted amount states
+        nothing about the key's credit."""
         body: dict[str, Any] = {"error": error}
-        if balance is not None:
-            # Written as the family writes an amount, so a balance beyond
-            # 2^53 reaches a JSON reader exactly.
-            body["balance"] = wire_amount(balance)
+        for name, amount in (("balance", balance), ("available", available), ("required", required)):
+            if amount is not None:
+                # Written as the family writes an amount, so one beyond 2^53
+                # reaches a JSON reader exactly.
+                body[name] = wire_amount(amount)
         pointer = self._cfg.purchase.as_body()
         if pointer:
             body["purchase"] = pointer

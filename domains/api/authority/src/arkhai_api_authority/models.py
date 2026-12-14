@@ -105,14 +105,20 @@ class CreditGrant(Base):
 
 
 class GrantTerms(Base):
-    """The accepted terms a grant was issued under; a key pins its first grant's row."""
+    """The accepted terms a grant was issued under; a key pins its first grant's row.
+
+    ``request_charge`` is null for a grant pinning terms and no per-request
+    charge: on an authority composing metering its key is debited at settle,
+    priced over the terms; on one that meters nothing it is charged the amount
+    each consume sends, as an unpinned key is.
+    """
 
     __tablename__ = "grant_terms"
 
     grant_id = Column(Integer, ForeignKey("credit_grants.id"), primary_key=True)
     accepted_terms = Column(Text, nullable=False)
     terms_digest = Column(String, nullable=False)
-    request_charge = Column(ExactInteger, nullable=False)
+    request_charge = Column(ExactInteger, nullable=True)
 
 
 class ConsumptionEvent(Base):

@@ -11,7 +11,8 @@
     "20261206_002_grant_addresses",
     "authenticated_requests_0001_replay_table",
     "20261213_001_exact_amounts",
-    "20261214_001_metering"
+    "20261214_001_metering",
+    "20261214_002_optional_request_charge"
   ],
   "tables": {
     "api_keys": {
@@ -1018,7 +1019,7 @@
         {
           "default": null,
           "name": "request_charge",
-          "not_null": true,
+          "not_null": false,
           "primary_key": 0,
           "type": "TEXT"
         }
@@ -1031,7 +1032,7 @@
         }
       ],
       "indexes": [],
-      "sql": "CREATE TABLE \"grant_terms\" (\n            grant_id INTEGER NOT NULL,\n            accepted_terms TEXT NOT NULL,\n            terms_digest VARCHAR NOT NULL,\n            request_charge TEXT NOT NULL,\n            PRIMARY KEY (grant_id),\n            FOREIGN KEY(grant_id) REFERENCES credit_grants (id)\n        )",
+      "sql": "CREATE TABLE \"grant_terms\" (\n        grant_id INTEGER NOT NULL,\n        accepted_terms TEXT NOT NULL,\n        terms_digest VARCHAR NOT NULL,\n        request_charge TEXT,\n        PRIMARY KEY (grant_id),\n        FOREIGN KEY(grant_id) REFERENCES credit_grants (id)\n    )",
       "triggers": []
     },
     "resource_pools": {

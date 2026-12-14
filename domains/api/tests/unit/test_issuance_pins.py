@@ -296,7 +296,24 @@ def test_terms_are_set_together_and_their_digest_matches_the_payload():
     with pytest.raises(ValidationError, match="does not match accepted_terms"):
         _with_terms(**_terms(terms_digest="sha256:" + "0" * 64))
     with pytest.raises(ValidationError, match="set together"):
-        _with_terms(**_terms(request_charge=None))
+        _with_terms(**_terms(terms_digest=None))
+    with pytest.raises(ValidationError, match="set together"):
+        _with_terms(**_terms(accepted_terms=None))
+    with pytest.raises(ValidationError, match="only beside accepted_terms"):
+        _with_terms(request_charge=1)
+
+
+def test_terms_pinning_no_charge_digest_the_digest_alone_and_omit_the_charge():
+    request = _with_terms(**_terms(request_charge=None))
+    wire = request.model_dump(mode="json")
+
+    assert "request_charge" not in wire
+    assert wire["terms_digest"] == accepted_terms_digest(ACCEPTED_TERMS)
+    assert request.request_digest not in {
+        _with_terms().request_digest,
+        _with_terms(**_terms()).request_digest,
+    }
+    assert issuance_request_model(INFERENCE).model_validate(wire) == request
 
 
 def test_the_request_charge_is_an_amount_of_at_least_one_in_the_uint256_domain():

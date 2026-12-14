@@ -44,7 +44,14 @@ from arkhai_api_authority import (
     require_migrated,
 )
 from arkhai_api_authority import migrate as migrate_command
-from arkhai_api_authority.migrations import EXACT_AMOUNTS, GRANT_ADDRESSES, GRANT_TERMS, METERING, ROUTES
+from arkhai_api_authority.migrations import (
+    EXACT_AMOUNTS,
+    GRANT_ADDRESSES,
+    GRANT_TERMS,
+    METERING,
+    OPTIONAL_REQUEST_CHARGE,
+    ROUTES,
+)
 from arkhai_api_authority.models import ApiKey, Base, CreditGrant
 
 from tests.integration.profiles import CHAIN, COMMAND
@@ -122,7 +129,7 @@ def _behind(path: Path) -> Path:
 
 
 class TestTheChain:
-    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_rebuild_and_metering(
+    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_amounts_metering_and_the_optional_charge(
         self,
     ):
         assert CHAIN.migrations == (
@@ -134,6 +141,7 @@ class TestTheChain:
             SQLALCHEMY_REPLAY_TABLE_MIGRATION,
             EXACT_AMOUNTS,
             METERING,
+            OPTIONAL_REQUEST_CHARGE,
         )
 
     def test_each_root_names_its_own_service_and_command(self):
@@ -535,4 +543,77 @@ class TestTheMeteringTables:
             engine.dispose()
 
         assert METERING.id in str(startup.value)
+        assert path.read_bytes() == before
+
+
+class TestTheOptionalRequestCharge:
+    """A grant's request charge becomes optional, every stored charge unchanged."""
+
+    CHARGE = 2**63 - 1
+    DIGEST = "sha256:" + "a" * 64
+
+    def _with_pinned_terms(self, path: Path) -> Path:
+        _before(path, OPTIONAL_REQUEST_CHARGE)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            "VALUES ('k1', 'hash', 'active', '5', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, fulfillment_id, negotiation_id, quantity, reason, granted_at) "
+            "VALUES (1, 'k1', 'f1', 'n1', '5', 'issuance', '2026-01-01 00:00:00')",
+            "INSERT INTO grant_terms (grant_id, accepted_terms, terms_digest, request_charge) "
+            f"VALUES (1, '{{}}', '{self.DIGEST}', '{self.CHARGE}')",
+        )
+        return path
+
+    def test_a_database_holding_pinned_terms_keeps_their_charges(self, tmp_path):
+        path = _migrated(self._with_pinned_terms(tmp_path / "authority.db"))
+
+        connection = sqlite3.connect(path)
+        try:
+            rows = connection.execute(
+                "SELECT grant_id, accepted_terms, terms_digest, request_charge, typeof(request_charge) "
+                "FROM grant_terms"
+            ).fetchall()
+        finally:
+            connection.close()
+        assert rows == [(1, "{}", self.DIGEST, str(self.CHARGE), "text")]
+        assert check_database(_engine(path), CHAIN).compatible
+        assert OPTIONAL_REQUEST_CHARGE.id in _recorded(path)
+
+    def test_terms_with_no_charge_are_stored_afterwards(self, tmp_path):
+        path = _migrated(self._with_pinned_terms(tmp_path / "authority.db"))
+        _execute(
+            path,
+            "INSERT INTO credit_grants (id, key_id, fulfillment_id, negotiation_id, quantity, reason, granted_at) "
+            "VALUES (2, 'k1', 'f2', 'n2', '5', 'issuance', '2026-01-01 00:00:00')",
+            f"INSERT INTO grant_terms (grant_id, accepted_terms, terms_digest) VALUES (2, '{{}}', '{self.DIGEST}')",
+        )
+
+        connection = sqlite3.connect(path)
+        try:
+            charges = connection.execute("SELECT grant_id, request_charge FROM grant_terms ORDER BY grant_id").fetchall()
+        finally:
+            connection.close()
+        assert charges == [(1, str(self.CHARGE)), (2, None)]
+
+    def test_an_image_without_it_refuses_the_database_as_ahead(self, tmp_path):
+        path = _migrated(tmp_path / "authority.db")
+        before = path.read_bytes()
+        earlier = Chain(
+            service=CHAIN.service,
+            command=CHAIN.command,
+            baselines=CHAIN.baselines,
+            migrations=CHAIN.migrations[: CHAIN.migrations.index(OPTIONAL_REQUEST_CHARGE)],
+            floor=CHAIN.floor,
+        )
+
+        engine = _engine(path)
+        try:
+            assert check_database(engine, earlier).state is CheckState.AHEAD
+            with pytest.raises(IncompatibleDatabase) as startup:
+                require_migrated(engine, earlier)
+        finally:
+            engine.dispose()
+
+        assert OPTIONAL_REQUEST_CHARGE.id in str(startup.value)
         assert path.read_bytes() == before

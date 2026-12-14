@@ -6,7 +6,8 @@ authority's keys, grants and consumption, and the site ledger it hosts as its
 quota ledger. The site ledger's later migrations follow, then its repair of a
 bucket's host index, then the authority's own, then the admission core's
 replay table, then the rebuild that stores every amount as decimal text, then
-the metering tables. The baselines reproduce the
+the metering tables, then the rebuild making a grant's request charge
+optional. The baselines reproduce the
 database the marketplace v0.3.0 release's API-credit service built at startup,
 but for that index, which the site ledger's baseline names and that release,
 building the ledger from its models, left out; the repair creates it on an
@@ -254,6 +255,23 @@ _METERING_DDL = (
 )
 
 
+# ``grant_terms`` with its request charge optional: a grant may pin its
+# accepted terms and no per-request charge, as a metering domain's grant does.
+# SQLite drops no NOT NULL
+# in place, so the table is rebuilt under a staging name and renamed over the
+# old one, each row copied unchanged.
+_OPTIONAL_REQUEST_CHARGE_DDL = """
+    CREATE TABLE grant_terms__optional_charge (
+        grant_id INTEGER NOT NULL,
+        accepted_terms TEXT NOT NULL,
+        terms_digest VARCHAR NOT NULL,
+        request_charge TEXT,
+        PRIMARY KEY (grant_id),
+        FOREIGN KEY(grant_id) REFERENCES credit_grants (id)
+    )
+"""
+
+
 def _create_authority_baseline(connection: Connection) -> None:
     for statement in _AUTHORITY_BASELINE_DDL:
         connection.exec_driver_sql(statement)
@@ -280,6 +298,17 @@ def _create_metering(connection: Connection) -> None:
     """Create ``usage_holds`` and ``usage_reports``, empty; a key with no usage hold holds nothing."""
     for statement in _METERING_DDL:
         connection.exec_driver_sql(statement)
+
+
+def _make_request_charge_optional(connection: Connection) -> None:
+    """Rebuild ``grant_terms`` with ``request_charge`` nullable, every row unchanged."""
+    connection.exec_driver_sql(_OPTIONAL_REQUEST_CHARGE_DDL)
+    connection.exec_driver_sql(
+        "INSERT INTO grant_terms__optional_charge "
+        "SELECT grant_id, accepted_terms, terms_digest, request_charge FROM grant_terms"
+    )
+    connection.exec_driver_sql("DROP TABLE grant_terms")
+    connection.exec_driver_sql("ALTER TABLE grant_terms__optional_charge RENAME TO grant_terms")
 
 
 def _store_amounts_exactly(connection: Connection) -> None:
@@ -325,6 +354,14 @@ versions share a database" and "Migrations fail forward", under
 METERING: Migration[Connection] = Migration("20261214_001_metering", _create_metering)
 """The usage holds and usage reports a metering domain's admission keeps, additive."""
 
+OPTIONAL_REQUEST_CHARGE: Migration[Connection] = Migration(
+    "20261214_002_optional_request_charge", _make_request_charge_optional
+)
+"""``grant_terms`` rebuilt with ``request_charge`` nullable, so a grant pins terms
+without a charge; every row is copied unchanged, so every pinned charge stays as
+it was. Like the amounts rebuild, it runs on a database no other version of the
+service has open."""
+
 
 def authority_chain(*, service: str, command: str, floor: Floor) -> Chain[Connection]:
     """The chain for one service root; refusals name ``service`` and ``command``.
@@ -344,6 +381,7 @@ def authority_chain(*, service: str, command: str, floor: Floor) -> Chain[Connec
             SQLALCHEMY_REPLAY_TABLE_MIGRATION,
             EXACT_AMOUNTS,
             METERING,
+            OPTIONAL_REQUEST_CHARGE,
         ),
         floor=floor,
     )

@@ -345,7 +345,7 @@ accepted terms" at the authority (`verify` returns no charge). Touches
 `domains/api/authority/src/arkhai_api_authority/` (`models.py`, `migrations.py`,
 `keys_service.py`; package `arkhai-api-authority`).
 
-- [ ] 3a.1 Store a grant's accepted terms and digest with no request charge (D11,
+- [x] 3a.1 Store a grant's accepted terms and digest with no request charge (D11,
       D15): `grant_terms.request_charge` admits none, by a migration appended to the
       chain after `20261214_001_metering` that changes no stored row, so an
       API-credits database keeps every pinned charge it holds; issuance with terms
@@ -355,18 +355,108 @@ accepted terms" at the authority (`verify` returns no charge). Touches
       integration): the chain ends in the migration, a database holding pinned
       terms keeps their charges, and a database migrated with it is refused as
       ahead by a chain without it.
-- [ ] 3a.2 `verify` answers a key whose first grant pins terms and no charge with
+      `20261214_002_optional_request_charge` (`OPTIONAL_REQUEST_CHARGE`)
+      rebuilds `grant_terms` under a staging name with `request_charge TEXT`
+      nullable and renames it over the old table, each row copied as it is,
+      since SQLite drops no `NOT NULL` in place; the model's column is
+      nullable. Library integration (`TestTheOptionalRequestCharge`, its
+      database built by the chain up to the migration, as the metering case
+      is): a pinned charge of 2^63 - 1 reads back unchanged as text, terms with
+      a null charge are stored afterwards, and a chain without the migration
+      refuses the database as ahead; the chain's order test ends in it. All
+      pass. The floor's upgrade path through it is the API-credit service's
+      `test_every_value_reads_back_unchanged`
+      (`domains/apicredits/service/tests/integration/test_migrations.py`,
+      library integration): a database built from the v0.3.0 floor's
+      `ddl.sql`, a charge stored, migrated through the rest of the chain,
+      keeps the charge and ends with a fresh database's snapshot, so the
+      column is nullable there too. Against `HEAD` before this section (`test-before --at HEAD`) the
+      file fails at collection, `OPTIONAL_REQUEST_CHARGE` absent.
+      `docs/development/DEPLOYMENT_AND_CONFIG.md` names the chain's new last
+      migration and lists it among those an adopted database applies.
+      Outside the plan: the family vocabulary's `IssuanceRequest`
+      (`domains/api/src/arkhai_api/issuance.py`, `arkhai-api`) refused terms
+      without a charge ("accepted_terms, terms_digest, and request_charge are
+      set together"), and the authority validates every issuance through it,
+      so the section could not admit one by the authority alone. It now holds
+      the terms and their digest together and refuses a charge pinned without
+      terms; an absent charge is omitted from the request and its digest's
+      payload, as `_request_digest` omits every absent pin. Unit
+      (`domains/api/tests/unit/test_issuance_pins.py`): the pairings refused,
+      and a request pinning terms and no charge serialising no charge,
+      digesting apart from both the unpinned and the charged request, and
+      round-tripping through the label's model; 129 passed. Against `HEAD` the
+      two cases fail. `arkhai-api` stands at 0.4.0, already one step above the
+      landing branch's 0.3.0, so no bump.
+- [x] 3a.2 `verify` answers a key whose first grant pins terms and no charge with
       its accepted terms and digest and no `request_charge`; `consume` charges such
       a key the amount sent on an authority composing no metering, and refuses it
       `metered_key` on one that meters (D11, D3). Verify with
       `domains/api/authority/tests/integration/test_keys_service.py` (library
       integration): an issue with terms and no charge, its replay, a differing
       replay refused, its `verify`, and both consumes.
-- [ ] 3a.3 Verification point: `make -C domains test-api` for the authority (library
+      `KeysService` reads a grant's pin as `(terms_digest, request_charge)`
+      through one helper (`_pinned`), so issuance's replay and the top-up's
+      scope compare an absent charge as they compare a present one, and
+      `_pinned_terms` omits the charge `verify` and `list_grants` answer where
+      the terms pin none. `consume` judges a key by its pinned charge alone, so
+      a key pinning terms and no charge is consumed as an unpinned key is.
+      Library integration (the key service over a chain-migrated in-memory
+      database): the issue stores the terms and digest with no charge and
+      `verify` answers them without one; its replay is answered, a replay
+      pinning a charge and a charged grant replayed without one each refused
+      `fulfillment_conflict` with nothing written; a top-up pinning none is
+      granted and one pinning a charge refused `key_out_of_scope`; with no
+      metering it is charged the amount sent, singly and batched, a repeat at
+      another amount a duplicate; with metering composed (a `MagicMock` of the
+      usage contribution, never called) a consume and a batched item are
+      refused `metered_key`, the balance unchanged and no usage recorded. All
+      pass; against `HEAD` the five cases fail, the old issuance raising on
+      the absent charge.
+- [x] 3a.3 Verification point: `make -C domains test-api` for the authority (library
       integration) and `make -C domains test-apicredits`, whose recorded schema
       baseline (`domains/apicredits/service/tests/fixtures/baseline/schema.json`)
       follows the migration. End-to-end: `e2e_credits_deal`, whose keys pin a
       charge as before; nothing issues a key without one until section 8.
+      `make -C domains test-api`: every package passes (vocabulary 129,
+      contracts 161, client 68, authority 373, selling 401, gate 159, the
+      rest and the middlewares unchanged). `make -C domains test-apicredits`:
+      every suite passes (the service's 172 among them), its schema baseline
+      rewritten with `--write` from a chain-migrated database: the new
+      migration's ID and `request_charge` nullable. End-to-end confirmed:
+      `e2e_credits_deal` alone; its storefront pins a charge on every grant.
+      Handoff for section 8: the signed issuance evidence
+      (`IssuanceEvidenceBodyV1` in `domains/api/src/arkhai_api/evidence.py`)
+      still refuses a `terms_digest` without a `request_charge` ("terms_digest
+      and request_charge are set together"), so the projection's issuance
+      with no charge is refused at the evidence the storefront signs until
+      that validator follows the request's; section 8 names only the
+      storefront's files. For 13.9: `openspec/specs/api-family/architecture.md`,
+      "Current limits", says a grant with no terms row is unpinned and its key
+      charged the offering's default, and now also needs a grant pinning terms
+      and no charge, which its api-family list does not name.
+      Outside the plan, in the deltas: the api-family requirement "The
+      issuance subject may carry accepted terms" said the authority records
+      "all three" and `verify` returns terms, digest and charge, which the
+      code no longer holds for a grant pinning no charge, so
+      `specs/api-family/spec.md` modifies it: the terms and digest travel
+      together, a charge only beside them, `verify` returns a charge only
+      where one is pinned, with the scenarios "Terms are pinned with no
+      charge" and "A charge is pinned without terms"; the strict validation
+      passes. Its evidence clause — the digest enters the signed evidence
+      without a charge — is section 8's, as above.
+      Fresh-context check: fixed the spec delta above, the migration's
+      docstring (it said no row was written, where the rebuild copies each),
+      the model docstring's and a test comment's claim that a key pinning no
+      charge is always debited at settle (only where its authority meters),
+      the chain-order test's name, the upgrade-path citation in 3a.1 and the
+      digest claim's wording. Declined: none.
+      The functional pre-commit stopped at `make check-packaging`, which
+      fails at `HEAD` already: section 4's work-in-progress commit made the
+      inference service import `arkhai-kit-identity`, which its
+      `runtime-dependencies` table still declares as unimported; section 4
+      corrects that declaration, so the suites the hook would run next ran
+      directly above. Every other check passes but the skills check, as before.
 
 ## 4. The inference service's metering settings and usage contribution
 

@@ -1,5 +1,82 @@
 ## MODIFIED Requirements
 
+### Requirement: The issuance subject may carry accepted terms
+
+The family issuance subject MAY carry the accepted terms as canonical JSON and
+their digest, which travel together, and beside them a per-request charge,
+which the domain's projection reads from the accepted listing and the
+settlement option the accepted Agreement selected, both of which the delivery
+carries to it; a subject carrying terms MAY pin no charge, as a domain whose
+keys are debited at settle pins none, and a charge MUST NOT be pinned without
+terms. A delivery from stored
+evidence that records no selected option, as a released storefront stored it,
+MUST still issue, except for a domain whose projection pins the option, which
+MUST refuse it before anything is issued; the charge is an integer of at least one in the
+uint256 domain, carried in canonical forms as "Quantities and balances are exact
+beyond 2^53" states. When present, the digest and the charge MUST enter the issuance request
+digest and the signed evidence, the authority MUST verify the
+digest against the payload and record the terms, their digest and any charge in a table of its own beside
+the grant, leaving the grant table's columns unchanged, and `verify` MUST
+return the key's pinned terms and digest, and its charge where one is pinned; what is absent MUST be
+omitted rather than serialised as null, so digests, evidence, and `verify`
+are byte-identical to their form before the fields existed.
+
+#### Scenario: API credits issues without terms
+
+- **WHEN** an API-credits issuance request, which sets neither value, is
+  digested and its key verified
+- **THEN** the digest, the evidence, and the verify response match the
+  recorded pins byte for byte
+
+#### Scenario: A released storefront's stored evidence is delivered
+
+- **WHEN** an API-credits delivery reads settlement evidence stored by
+  `marketplace-v0.4.0`'s storefront, which records no selected option
+- **THEN** it issues, and its issuance request matches the recorded pins byte
+  for byte
+
+#### Scenario: Terms are pinned with no charge
+
+- **WHEN** an issuance request carries accepted terms and their digest and no
+  per-request charge
+- **THEN** the authority records the terms and digest with no charge, `verify`
+  returns them with no `request_charge`, and the request's digest carries the
+  terms digest alone
+
+#### Scenario: A charge is pinned without terms
+
+- **WHEN** an issuance request carries a per-request charge and no accepted
+  terms
+- **THEN** the request is refused before anything is issued
+
+#### Scenario: The migrate command creates the terms table
+
+- **WHEN** an authority's migrate command runs against a database its chain
+  built before the terms table's migration was appended
+- **THEN** the appended migration creates the terms table and is recorded, the
+  grant table's columns are unchanged, and existing grants read as unpinned
+
+#### Scenario: The application start only checks
+
+- **WHEN** an authority application starts against a database that lacks the
+  terms table's migration
+- **THEN** it issues no DDL and refuses the database as behind, naming its
+  migrate command and the pending migration
+
+#### Scenario: An image without the terms migration meets a migrated database
+
+- **WHEN** an authority image whose chain lacks the terms table's migration is
+  started, or its migrate command run, against a database recording it
+- **THEN** the database is refused as ahead, naming the unknown migration, and
+  nothing is applied
+
+#### Scenario: Metering reads the accepted terms
+
+- **WHEN** a later consumer prices a request against a grant issued with
+  accepted terms
+- **THEN** the authority supplies the grant's full accepted terms, verified
+  against their digest, without consulting the storefront
+
 ### Requirement: A key is scoped to its first grant
 
 The authority MUST bind a key to the service, resource, and accepted terms

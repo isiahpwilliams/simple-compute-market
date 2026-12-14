@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import create_engine
@@ -16,8 +18,10 @@ from arkhai_api_authority import (
     AuthorityRouteService,
     IssuanceError,
     KeysService,
+    Metering,
     RouteLedger,
     RouteRefusal,
+    UsageContribution,
     derive_key_id,
     initialize,
     migrate_database,
@@ -1017,3 +1021,81 @@ def test_a_batch_judges_each_item_in_the_consume_order(service):
         {"ok": False, "reason": "charge_mismatch", "balance": 9},
         {"ok": True, "consumed": 0, "duplicate": True, "balance": 8},
     ]
+
+
+# Terms pinning no request charge, as a metering domain's grant pins them: where
+# the authority meters, such a key is debited by settle alone; where it meters
+# nothing, it is consumed as an unpinned key is.
+
+PRICED = {"attestation": None, "price": {"usage": [{"unit": "prompt_tokens", "rate": "1"}]}}
+
+
+def _unpriced_key(service, negotiation_id="0xt1", **overrides):
+    fields = {"accepted_terms": PRICED, "request_charge": None, **overrides}
+    return _issue(service, negotiation_id=negotiation_id, quantity=10, key_mode="new", **BUYER, **fields)
+
+
+def test_an_issuance_with_terms_and_no_charge_stores_the_terms_alone(service):
+    key = _unpriced_key(service)
+
+    grant = service.list_grants(key["key_id"])[0]
+    assert (grant["accepted_terms"], grant["terms_digest"]) == (PRICED, accepted_terms_digest(PRICED))
+    assert "request_charge" not in grant
+    assert service.verify(key_id=key["key_id"], secret=_secret_of(key)) == {
+        "valid": True, "status": "active", "balance": 10,
+        "accepted_terms": PRICED, "terms_digest": accepted_terms_digest(PRICED),
+    }
+
+
+def test_a_replay_of_terms_with_no_charge_is_answered_and_one_with_a_charge_conflicts(service, ledger):
+    key = _unpriced_key(service)
+
+    assert _unpriced_key(service)["already_issued"] is True
+    with pytest.raises(IssuanceError) as exc:
+        _unpriced_key(service, request_charge=1)
+    assert exc.value.reason == "fulfillment_conflict"
+    pinned = _pinned_key(service, negotiation_id="0xt2", accepted_terms=PRICED)
+    with pytest.raises(IssuanceError) as exc:
+        _unpriced_key(service, negotiation_id="0xt2")
+    assert exc.value.reason == "fulfillment_conflict"
+    assert [len(service.list_grants(k["key_id"])) for k in (key, pinned)] == [1, 1]
+    assert ledger.snapshot()[0]["available"]["units"] == 980
+
+
+def test_a_key_pinning_no_charge_admits_only_top_ups_pinning_none(service):
+    key = _unpriced_key(service)
+    top_up = {"quantity": 5, "key_mode": "existing", "key_id": key["key_id"], **BUYER, "accepted_terms": PRICED}
+
+    assert _issue(service, negotiation_id="0xt3", **top_up)["balance"] == 15
+    with pytest.raises(IssuanceError) as exc:
+        _issue(service, negotiation_id="0xt4", **top_up, request_charge=1)
+    assert exc.value.reason == "key_out_of_scope"
+
+
+def test_a_key_pinning_no_charge_is_charged_the_amount_sent_where_nothing_is_metered(service):
+    key = _unpriced_key(service)
+
+    assert service.consume(key_id=key["key_id"], amount=3, idempotency_key="t1") == {
+        "ok": True, "consumed": 3, "balance": 7,
+    }
+    assert service.consume(key_id=key["key_id"], amount=5, idempotency_key="t1") == {
+        "ok": True, "consumed": 0, "duplicate": True, "balance": 7,
+    }
+    assert service.consume_batch([{"key_id": key["key_id"], "amount": 2, "idempotency_key": "t2"}]) == [
+        {"ok": True, "consumed": 2, "balance": 5},
+    ]
+
+
+def test_a_key_pinning_no_charge_is_refused_metered_key_where_its_domain_meters():
+    usage = MagicMock(spec=UsageContribution)
+    _, service, _ = _composed(replace(CONFIG, metering=Metering(usage=usage, hold_seconds=600)))
+    key = _unpriced_key(service)
+
+    assert service.consume(key_id=key["key_id"], amount=1, idempotency_key="t1") == {
+        "ok": False, "reason": "metered_key", "balance": 10,
+    }
+    assert service.consume_batch([{"key_id": key["key_id"], "amount": 1, "idempotency_key": "t2"}]) == [
+        {"ok": False, "reason": "metered_key", "balance": 10},
+    ]
+    assert service.list_usage(key["key_id"]) == []
+    assert usage.mock_calls == []

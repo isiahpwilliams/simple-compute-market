@@ -116,9 +116,12 @@ class IssuanceRequest(_IssuanceContract):
 
     @model_validator(mode="after")
     def validate_accepted_terms(self) -> Self:
-        present = [getattr(self, name) is not None for name in ACCEPTED_TERMS_FIELDS]
-        if any(present) and not all(present):
-            raise ValueError("accepted_terms, terms_digest, and request_charge are set together")
+        # A grant may pin its terms and no per-request charge, its charges then
+        # derived from the terms; a charge pinned without terms prices nothing.
+        if (self.accepted_terms is None) != (self.terms_digest is None):
+            raise ValueError("accepted_terms and terms_digest are set together")
+        if self.request_charge is not None and self.accepted_terms is None:
+            raise ValueError("request_charge is pinned only beside accepted_terms")
         if self.accepted_terms is not None and self.terms_digest != accepted_terms_digest(
             self.accepted_terms
         ):

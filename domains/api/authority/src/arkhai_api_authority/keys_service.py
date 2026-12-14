@@ -255,8 +255,20 @@ def _canonical_text(value: Mapping[str, Any], *, what: str) -> str:
         raise ValueError(f"the {what} is not a canonical JSON object: {exc}") from exc
 
 
+def _pinned_charge(row: GrantTerms | None) -> int | None:
+    """The per-request charge a terms row pins; none for no row, or terms pinning none."""
+    if row is None or row.request_charge is None:
+        return None
+    return int(row.request_charge)
+
+
+def _pinned(row: GrantTerms | None) -> tuple[str | None, int | None]:
+    """The terms digest and request charge a grant pins, by which a replay or top-up is compared."""
+    return (None if row is None else row.terms_digest, _pinned_charge(row))
+
+
 def _pinned_terms(row: GrantTerms | None) -> dict[str, Any]:
-    """A terms row as the wire carries it, empty when unpinned.
+    """A terms row as the wire carries it, empty when unpinned, with no charge when it pins none.
 
     A payload that does not match its digest is a corrupt store, so the read fails.
     """
@@ -265,11 +277,11 @@ def _pinned_terms(row: GrantTerms | None) -> dict[str, Any]:
     accepted_terms = json.loads(row.accepted_terms)
     if accepted_terms_digest(accepted_terms) != row.terms_digest:
         raise RuntimeError(f"grant {row.grant_id} terms do not match their digest")
-    return {
-        "accepted_terms": accepted_terms,
-        "terms_digest": row.terms_digest,
-        "request_charge": int(row.request_charge),
-    }
+    terms: dict[str, Any] = {"accepted_terms": accepted_terms, "terms_digest": row.terms_digest}
+    charge = _pinned_charge(row)
+    if charge is not None:
+        terms["request_charge"] = charge
+    return terms
 
 
 class KeysService:
@@ -409,10 +421,7 @@ class KeysService:
                 # One balance is spent on what every grant bought, at one charge,
                 # so a top-up must match the first grant's scope and terms.
                 first, first_terms = _first_grant(db, key.key_id)
-                first_pinned = (
-                    None if first_terms is None else first_terms.terms_digest,
-                    None if first_terms is None else int(first_terms.request_charge),
-                )
+                first_pinned = _pinned(first_terms)
                 if first is None:
                     raise IssuanceError(
                         KEY_OUT_OF_SCOPE, f"key {key.key_id!r} has no issuance grant to scope it"
@@ -494,7 +503,7 @@ class KeysService:
                             grant_id=grant.id,
                             accepted_terms=canonical_json(terms).decode("utf-8"),
                             terms_digest=terms_digest,
-                            request_charge=int(request_charge),
+                            request_charge=None if request_charge is None else int(request_charge),
                         )
                     )
                 db.commit()
@@ -543,10 +552,7 @@ class KeysService:
         pinned: tuple[str | None, int | None],
         prior_terms: GrantTerms | None,
     ) -> None:
-        stored_pinned = (
-            None if prior_terms is None else prior_terms.terms_digest,
-            None if prior_terms is None else int(prior_terms.request_charge),
-        )
+        stored_pinned = _pinned(prior_terms)
         expected = (
             negotiation_id,
             owner.scheme.value,
@@ -853,8 +859,9 @@ class KeysService:
         ``idempotency_key``, at the recorded amount or on a key whose first
         grant pins no charge, answered as a duplicate; a revoked key; an
         ``amount`` other than a pinned key's request charge, a repeat at
-        another amount included, ``charge_mismatch``; the balance. An unpinned
-        key is charged the amount sent:
+        another amount included, ``charge_mismatch``; the balance. A key
+        whose first grant pins no charge — no terms, or terms alone — is
+        charged the amount sent:
 
         - ``{"ok": True, "consumed": N, "balance": B}``
         - ``{"ok": True, "consumed": 0, "balance": B, "duplicate": True}``
@@ -874,6 +881,7 @@ class KeysService:
                 return {"ok": False, "reason": KEY_OUT_OF_SCOPE, "balance": 0}
             if self._metering is not None:
                 return {"ok": False, "reason": METERED_KEY, "balance": int(key.balance or 0)}
+            charge = _pinned_charge(first_terms)
             seen = (
                 db.query(ConsumptionEvent)
                 .filter(
@@ -882,7 +890,7 @@ class KeysService:
                 )
                 .first()
             )
-            if seen is not None and (first_terms is None or int(seen.amount) == amount):
+            if seen is not None and (charge is None or int(seen.amount) == amount):
                 return {
                     "ok": True,
                     "consumed": 0,
@@ -895,9 +903,7 @@ class KeysService:
                     "reason": KEY_REVOKED,
                     "balance": int(key.balance or 0),
                 }
-            if first_terms is not None and (
-                seen is not None or amount != int(first_terms.request_charge)
-            ):
+            if charge is not None and (seen is not None or amount != charge):
                 return {
                     "ok": False,
                     "reason": CHARGE_MISMATCH,
@@ -946,7 +952,8 @@ class KeysService:
         """Check a presented bearer secret. Constant-time hash compare;
         ``valid`` only for an active key with a matching secret.
 
-        A valid key carries its pinned terms, omitted when unpinned. A named
+        A valid key carries its pinned terms, omitted when unpinned, and its
+        request charge, omitted where its terms pin none. A named
         ``service`` or ``resource_id`` its first grant does not match answers
         ``key_out_of_scope``, with no balance and no terms.
         """

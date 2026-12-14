@@ -20,13 +20,16 @@ Delivers this change's deltas rebased onto the specifications the two dependenci
 leave (D12, and the design's "Notes for planning", "Before implementation").
 Touches `openspec/changes/meter-inference-usage/specs/` only.
 
-- [ ] 1.1 Confirm both dependencies are in this branch (the orchestrator's merge,
+- [x] 1.1 Confirm both dependencies are in this branch (the orchestrator's merge,
       made before the session starts): `git merge-base --is-ancestor` holds for each
       dependency branch's head, and `openspec/specs/api-family/spec.md` carries the
       report change's "A buyer reads its own keys through its storefront" and the
       pricing change's "Quantities and balances are exact beyond 2^53". If either is
       missing, stop: the section cannot start.
-- [ ] 1.2 Rebase the deltas (D11, D12): re-copy every MODIFIED requirement of the
+      Holds: `fork/feat/report-api-family-balances-to-buyers` (`310f59a87`) and
+      `fork/feat/price-api-family-options-in-shared-envelope` (`d8f690656`) are
+      ancestors of `HEAD` (`65d7e2505`); both requirements are in the spec.
+- [x] 1.2 Rebase the deltas (D11, D12): re-copy every MODIFIED requirement of the
       `inference`, `api-family`, `test-compatibility` and `deployment-state` deltas
       from the specification as the dependencies leave it, keeping this change's
       edits; fold the added inference requirement "An inference grant pins no
@@ -41,9 +44,38 @@ Touches `openspec/changes/meter-inference-usage/specs/` only.
       requirement with the `ledger` rule in place of this delta's separate
       requirement, if the report change's wording makes that the narrower edit.
       Verify with `change-workflow openspec validate meter-inference-usage --strict`.
-- [ ] 1.3 Verification point: `change-workflow openspec validate meter-inference-usage
+      Done; the strict validation passes. `test-compatibility`, `deployment-state`
+      and `market-composition` needed nothing: the dependencies left their
+      modified requirements as this delta's base had them. In `inference`, the
+      record and evidence requirements are re-copied over the pricing change's
+      exact derivation (its "Fractional rates are rounded once" kept), the charge
+      scenario of "The metering service admits…" reads the ceiling of the whole sum
+      (2.068 → 3), and the removed flat-charge requirement is named as the pricing
+      change left it. The projection requirement is modified in place of the
+      separate added one, and keeps, beside the folded scenario, the removed
+      gateway requirement's "A buyer tops up from another model's listing", which
+      is the projection's scope and still holds. In `api-family`, the key read
+      is modified rather than a second requirement added, since the report
+      change's "unchanged" would otherwise contradict the `ledger`; "A key is
+      scoped to its first grant" places `metered_key` after an unknown or
+      out-of-scope key's refusal and before anything else, with a batch scenario.
+      Its scenario "A key is presented at another offering's gateway" is reworded
+      to the meter but keeps its title: the validator refuses a MODIFIED block
+      that drops a scenario name, so 13.12 retitles it in the permanent spec after
+      the archive. After the fresh-context check: the unpinned-key rule and its
+      scenario are limited to a domain that meters nothing; `metered_key`'s order
+      is stated once, in "A key is scoped to its first grant", the reserve-and-
+      settle requirement referring to it; the reserve, settle and ledger amounts
+      are carried as "Quantities and balances are exact beyond 2^53" carries a
+      balance (D3's wire forms); the evidence's debit keeps its MUST; the removed
+      gateway requirement's Migration names where its scope rules went.
+- [x] 1.3 Verification point: `change-workflow openspec validate meter-inference-usage
       --strict` and `change-workflow run pre-commit meter-inference-usage`.
       End-to-end: none; the section changes specifications only.
+      The strict validation passes. The pre-commit passes every check but the
+      skills check, which fails on `.codex/skills/engineering-guidance-intake`'s
+      missing link, as it did before this section (the dependency merge's run
+      recorded it); the path is outside this change.
 
 ## 2. The inference vocabulary: `unmeasured`, the debit in evidence, the usage contribution
 
@@ -354,8 +386,8 @@ package `arkhai-api-selling`) and `domains/inference/storefront/src/inference_st
 ## 11. A buyer's key read states the ledger
 
 Delivers the key read's optional `ledger` and the buyer's command printing it (D9);
-implements api-family "A buyer's key read states the ledger of a metered key" (as
-section 1 places it). Touches the key read's model in
+implements api-family "A buyer reads its own keys through its storefront" (its
+`ledger`, as section 1 places it). Touches the key read's model in
 `domains/api/contracts/src/arkhai_api_contracts/models.py`, its route service in
 `domains/api/selling/src/arkhai_api_selling/route_services.py`, and the `keys`
 command in `domains/api/buying/` (packages `arkhai-api-contracts`,
@@ -441,7 +473,9 @@ edit returns the change to implementation.
         behind the deployment's ingress, in the response path, the storefront off it
         — D1, D2); "Authority boundaries" (the api-family row's grant allowances and
         metered usage reports, a row making the storefront the authority for its
-        commercial ledger, and usage beyond a grant the provider's loss — D13, D17).
+        commercial ledger, and usage beyond a grant the provider's loss — D13, D17);
+        "One name per concept" (a key's hold at the authority, beside the capacity
+        and payout holds it must not be confused with — D3).
       - `openspec/specs/inference/architecture.md`: "Role composition over the family
         kit" (four roles with the meter; its routes, gates and settings — D1, D2,
         D14), "Usage, charge, and evidence" (the bound, streams, disconnects, the
@@ -475,4 +509,6 @@ edit returns the change to implementation.
       openspec validate meter-inference-usage --strict`.
 - [ ] 13.12 **Archival.** `change-workflow openspec archive meter-inference-usage -y`,
       merging the deltas; then read each permanent `spec.md` it touched against the
-      shipped code and fix text behind it there.
+      shipped code and fix text behind it there, and retitle api-family's scenario
+      "A key is presented at another offering's gateway" (under "A key is scoped
+      to its first grant") to the meter, which no delta can rename.

@@ -7,29 +7,39 @@ identity, prompt, completion, and cached-prompt token counts, a count of image
 units, and an outcome of `completed`, `cancelled`, `failed`, or `unmeasured`.
 Its prompt token count MUST exclude the cached prompt tokens it counts
 separately. The charge for a record MUST be derived only from that record and
-the price the grant pins: the ceiling of the sum of each token count
-multiplied by its per-million rate, plus the image units multiplied by the
-per-unit image rate, plus the flat request charge, for `completed` and
-`cancelled` outcomes; and zero for `failed` and `unmeasured`. A cached-prompt
-or image rate the price does not name MUST be read as zero. Two independent
-implementations given the same record and price MUST derive the same integer
-charge.
+the usage rates of the price the grant pins: for `completed` and `cancelled`
+outcomes, the ceiling, to a whole base unit, of the exact sum of each token
+count multiplied by its per-million rate and divided by one million, plus the
+image units multiplied by the image rate, plus the request rate; and zero for
+`failed` and `unmeasured`. The sum MUST be computed on the rates' exact decimal
+values, never through binary floating point or a fixed-precision context, and
+rounded once. A rate the price does not state MUST be read as zero. Two
+independent implementations given the same record and price MUST derive the
+same integer charge.
 
 #### Scenario: Cached prompt tokens are priced at their own rate
 
 - **WHEN** a completed record carries 1,000,000 prompt tokens and 1,000,000
-  cached prompt tokens against a price of 500 credits per million prompt tokens
-  and a request charge of zero
-- **THEN** its charge is 500 credits where the price names no cached rate, and
-  600 where it names 100 credits per million cached prompt tokens
+  cached prompt tokens against a price of 500 base units per million prompt
+  tokens and a request rate of zero
+- **THEN** its charge is 500 where the price states no cached rate, and 600
+  where it states 100 per million cached prompt tokens
 
 #### Scenario: Streamed response is cancelled midway
 
 - **WHEN** a client stops a streamed request after 400 completion tokens were
-  produced against a price of 200 credits per million completion tokens with a
-  request floor of 1
-- **THEN** the record's outcome is `cancelled` and its charge is 2 credits: the
-  ceiling of 0.08, which is one, plus the request charge of one
+  produced against a price of 200 base units per million completion tokens with
+  a request rate of 1
+- **THEN** the record's outcome is `cancelled` and its charge is 2: the ceiling
+  of 1.08
+
+#### Scenario: Fractional rates are rounded once
+
+- **WHEN** a completed record carries 100,000 prompt tokens and 100,000
+  completion tokens against `USD/2` rates of `"7.5"` and `"7.5"` per million and a
+  request rate of `"0.5"`
+- **THEN** its charge is 2 cents, the sum 0.75 + 0.75 + 0.5 rounded once, not
+  the 3 that rounding each part would give
 
 #### Scenario: Upstream fails to answer
 
@@ -40,16 +50,16 @@ charge.
 #### Scenario: The model server reports no usage
 
 - **WHEN** a record's outcome is `unmeasured`
-- **THEN** its charge is zero, including the request charge
+- **THEN** its charge is zero, including the request rate
 
 ### Requirement: Usage evidence is secret-free
 
-Inference usage evidence MUST carry the usage record, the pinned rate card, the
-derived charge, the amount the authority debited for it, which MUST be at most
-the derived charge, the request identity, and the grant and fulfillment
-identities, and MUST NOT carry the bearer secret, the prompt, the completion,
-or any response payload. Its format MUST admit no free-form field: an
-attestation it carries is a reference — a `kind`, a `schema_version`, and a
+Inference usage evidence MUST carry the usage record, the pinned price, the
+derived charge, the amount the authority debited for it, which MUST be a whole
+number of base units at most the derived charge, the request identity, and the grant and
+fulfillment identities, and MUST NOT carry the bearer secret, the prompt, the
+completion, or any response payload. Its format MUST admit no free-form field:
+an attestation it carries is a reference — a `kind`, a `schema_version`, and a
 `sha256` digest of the proof, which is held elsewhere — never an opaque
 payload. Verification MUST bind evidence to the grant and the request the
 consumer expects; the grant and request identities together name one usage
@@ -80,6 +90,56 @@ record.
 - **WHEN** a usage evidence body states an amount debited greater than its
   derived charge
 - **THEN** the body is refused
+
+### Requirement: The issuance projection names the served model and pins the accepted terms
+
+The inference storefront's issuance projection MUST digest the accepted
+listing's `served_model_name` as the service identity and its `resource_id`
+as the resource, MUST fill the subject's accepted terms with the canonical
+JSON of the selected option's `price` and the accepted listing's `attestation`,
+and their digest, MUST pin no per-request charge on the subject, and MUST NOT
+name an address, so a grant is bound to the model name the meter admits and to
+the price and attestation the buyer accepted, and a key's charges are derived
+from its pinned price at settle alone: an option whose request rate is zero
+issues. The connection payload's base URL is the address the inference
+authority resolves from the route at issuance. The storefront MUST refuse
+settlement evidence that names no selected option before anything is issued, so
+no inference key pins no price.
+
+#### Scenario: Two listings of one model are purchased
+
+- **WHEN** a buyer purchases from two sellers whose cards share a `model_id`
+  but serve under different names
+- **THEN** the two grants' digested service identities differ, and each
+  credential's base URL is the address its own seller's route registers
+
+#### Scenario: Two options of one listing are purchased
+
+- **WHEN** two buyers purchase from one listing, one selecting an option whose
+  request rate is 1 and the other one whose request rate is 3
+- **THEN** the projection, given the option each Agreement selected, pins each
+  grant to its own option's price
+
+#### Scenario: A token-priced option with no request rate is bought
+
+- **WHEN** a buyer buys an option whose price states token rates and a request
+  rate of zero
+- **THEN** the key is issued with the option's price pinned and no
+  per-request charge, and `verify` returns none
+
+#### Scenario: A buyer tops up from another model's listing
+
+- **WHEN** a buyer holding a key issued for one served model purchases onto it
+  from the same seller's listing for another
+- **THEN** the storefront's issuance is refused by the authority, the buyer
+  plugin reports the key's scope, and the first model's balance is unchanged
+
+#### Scenario: Settlement evidence names no selected option
+
+- **WHEN** the storefront fulfils from settlement evidence whose delivery names
+  no selected option
+- **THEN** it refuses the evidence, and no issuance is requested of the
+  authority
 
 ### Requirement: Inference roles are composed from independent distributions
 
@@ -243,10 +303,10 @@ response consumed.
 #### Scenario: A metered request is charged what it consumed
 
 - **WHEN** an admitted request's response reports 1,203 prompt and 311
-  completion tokens against a price of 500 and 1,500 credits per million and a
-  request charge of one
-- **THEN** the key's balance falls by exactly 3 credits, the ceiling of
-  1.068, which is two, plus one, and its hold is released
+  completion tokens against a price of 500 and 1,500 base units per million and a
+  request rate of one
+- **THEN** the key's balance falls by exactly 3, the ceiling of
+  2.068, and its hold is released
 
 ### Requirement: One meter serves the routes its configuration names
 
@@ -294,20 +354,6 @@ caller can reach a key except through the route it was bought for.
   inference key, singly or in a batch, without naming a service and resource
 - **THEN** the authority refuses it as `scope_required` and the key's balance
   is unchanged
-
-### Requirement: An inference grant pins no per-request charge
-
-The inference issuance projection MUST pin the selected option's price and no
-per-request charge on the issuance subject, so an option whose request rate is
-zero issues, and a key's charges are derived from its pinned price at settle
-alone.
-
-#### Scenario: A token-priced option with no request rate is bought
-
-- **WHEN** a buyer buys an option whose price states token rates and a request
-  rate of zero
-- **THEN** the key is issued with the option's price pinned and no
-  per-request charge, and `verify` returns none
 
 ### Requirement: The pre-flight bound is computed without a tokenizer
 
@@ -496,7 +542,7 @@ non-zero image rate, naming it, since the meter counts no image units.
 
 ## REMOVED Requirements
 
-### Requirement: Only request-priced rate cards are publishable without metered consumption
+### Requirement: Only request-priced options are publishable without metered consumption
 
 **Reason**: Consumption is metered: a listing publishes with token rates, and
 the meter charges each request what it consumed.
@@ -511,7 +557,10 @@ against the grant before the model server.
 
 **Migration**: "The metering service admits a request against its grant
 before the model server" and "One meter serves the routes its configuration
-names".
+names"; the authority's refusal of an unscoped call is "The inference authority
+refuses an unscoped call", and a top-up from another model's listing is a
+scenario of "The issuance projection names the served model and pins the
+accepted terms".
 
 ### Requirement: The gateway and buyer carry verification seams for a later proof
 

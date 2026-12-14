@@ -1,3 +1,164 @@
+## MODIFIED Requirements
+
+### Requirement: A key is scoped to its first grant
+
+The authority MUST bind a key to the service, resource, and accepted terms
+digest of the grant that created it and MUST refuse an existing-key issuance
+whose service, resource, or terms differ, naming the refusal, so a key's one
+balance is only ever spent on what every one of its grants bought, at the
+charge each was bought at. `verify`, `consume`, and each batched consume item
+MAY carry the caller's expected service and resource; when present, the
+authority MUST refuse a key whose first grant's scope differs, uncharged, with
+a named status, and when absent it MUST NOT refuse the call or item by scope. A
+gate with a configured scope MUST send it on every one of these calls, and
+MUST NOT admit a charge on a verification the authority has since refused. The
+authority MUST refuse, uncharged and naming the refusal `charge_mismatch`, a
+`consume` or a batched consume item whose amount differs from the request
+charge pinned on the key's first grant; a key of a domain that meters nothing
+whose first grant pins none MUST be charged the amount sent. The authority MUST answer a consume whose
+idempotency key is already recorded for its key as a duplicate, charging
+nothing, when its amount is the amount recorded under it or its key's first
+grant pins none, after refusing an unknown or out-of-scope key and before judging the
+key's status. It MUST apply the `charge_mismatch` refusal after the refusals
+of the key itself — unknown, out of scope, or revoked — and before weighing
+the balance, to a repeat at another amount under a recorded idempotency key
+as to any other consume, and the refusal MUST carry the key's balance. On a key
+of a domain whose authority composes a usage contribution, the authority MUST
+refuse a `consume` and each batched consume item, uncharged and naming the
+refusal `metered_key`, after refusing an unknown or out-of-scope key and before
+anything else, so a metered key is debited by settle alone.
+
+#### Scenario: A key is topped up from another listing
+
+- **WHEN** a buyer who holds a key issued for one listing purchases onto that
+  key from a listing with a different service or resource
+- **THEN** issuance is refused naming the key's scope, no grant is recorded,
+  and the key's balance is unchanged
+
+#### Scenario: A key is presented at another offering's gateway
+
+- **WHEN** a funded key issued for one service and resource is presented to a
+  meter for a route naming another, under the same authority
+- **THEN** the authority refuses the verification by scope, the meter answers
+  `403`, the model server receives nothing, and the key's balance is
+  unchanged
+
+#### Scenario: A pinned key is charged another amount
+
+- **WHEN** a trusted caller consumes two credits from a key whose first grant
+  pins a request charge of one
+- **THEN** the authority answers `409 charge_mismatch` carrying the key's
+  balance, which is unchanged
+
+#### Scenario: A revoked pinned key is charged another amount
+
+- **WHEN** a trusted caller consumes two credits from a revoked key whose
+  first grant pins a request charge of one
+- **THEN** the authority refuses it as revoked, not as a mismatch
+
+#### Scenario: A request is repeated at another amount
+
+- **WHEN** a trusted caller repeats an applied consume under the same
+  idempotency key at an amount other than the key's pinned charge
+- **THEN** the authority refuses it as `charge_mismatch`, not as a duplicate
+
+#### Scenario: A pinned key's consume is retried after its key was revoked
+
+- **WHEN** a consume at a key's pinned charge applies, its acknowledgement is
+  lost, the key is then revoked, and the consume's exact retry arrives
+- **THEN** the authority answers it as a duplicate, charging nothing, rather
+  than refusing it as revoked
+
+#### Scenario: A batch carries one mismatched item
+
+- **WHEN** a batched consume carries an item whose amount differs from its
+  key's pinned charge among items that match theirs
+- **THEN** that item's outcome is the refusal `charge_mismatch` in its place,
+  and every other item is applied
+
+#### Scenario: An unpinned key is charged the amount sent
+
+- **WHEN** a trusted caller consumes any amount within its balance from a key
+  of a domain that meters nothing whose first grant pins no charge
+- **THEN** the amount sent is debited
+
+#### Scenario: A batch carries an item on a metered key
+
+- **WHEN** a batched consume reaches an authority composing a usage
+  contribution, each item naming a known key in its scope
+- **THEN** each item's outcome is the refusal `metered_key`, and no key's
+  allowance changes
+
+### Requirement: A buyer reads its own keys through its storefront
+
+Every api-family storefront MUST serve `GET /api/v1/keys`, under the operation
+`buyer_keys_list`, to any principal whose signature verifies, as the buyer
+role, running an exact retry again, and MUST answer it with the authority's
+owner read for the signer's canonical principal, unchanged but for a `ledger`
+it adds to each key of a domain that meters usage: the key's purchased amount,
+the amount charged — the sum of the amounts the authority reported it debited —
+and the amount remaining, from the storefront's commercial ledger, each an
+integer in the uint256 domain carried as "Quantities and balances are exact
+beyond 2^53" carries a balance. The authority's `balance` MUST pass through
+unchanged, and a key of a domain that meters nothing MUST carry no `ledger`.
+The storefront MUST NOT keep any part of the authority's answer. It MUST
+refuse the read `503 key_authority_unavailable` when the authority gives no readable answer —
+none, a `5xx`, or one that does not parse or cannot be authenticated as the
+authority's — and `502 key_authority_refused`, naming the authority's error,
+when the authority refuses the storefront's call; neither refusal carries any
+key. The operation's name and path MUST be declared once, where both the
+selling and the buying library read them.
+
+#### Scenario: A buyer reads its balance after a purchase
+
+- **WHEN** a buyer that has bought credits reads its keys from the storefront
+- **THEN** it is answered its key with the balance the authority holds, its
+  scope and the current address of its route
+
+#### Scenario: A buyer reads its balance after use and after a top-up
+
+- **WHEN** a buyer's key is charged for a request, then topped up, and the
+  buyer reads its keys after each
+- **THEN** each answer carries the balance the authority held at that read
+
+#### Scenario: A route's address changed after delivery
+
+- **WHEN** the operator registers a new address for a key's route after the
+  key was delivered and the buyer reads its keys
+- **THEN** the key is answered with the new address, while the delivery's
+  record keeps the address issued
+
+#### Scenario: Another principal reads
+
+- **WHEN** a principal that owns none of a buyer's keys reads its keys from the
+  same storefront
+- **THEN** it is answered none of the buyer's keys
+
+#### Scenario: The authority cannot be reached
+
+- **WHEN** a buyer reads its keys while the storefront's authority gives no
+  answer
+- **THEN** the storefront answers `503 key_authority_unavailable` carrying no
+  key
+
+#### Scenario: The authority refuses the storefront
+
+- **WHEN** the authority refuses the storefront's owner read
+- **THEN** the storefront answers `502 key_authority_refused` naming the
+  authority's error and carrying no key
+
+#### Scenario: A buyer reads a metered key
+
+- **WHEN** a buyer reads its keys after a request charged 762 credits on a key
+  bought for 2,000,000
+- **THEN** the key reports a `ledger` of 2,000,000 purchased, 762 charged and
+  1,999,238 remaining, beside the authority's `balance`
+
+#### Scenario: A buyer reads an API-credits key
+
+- **WHEN** a buyer reads an API-credits key
+- **THEN** the key reports the authority's `balance` and no `ledger`
+
 ## ADDED Requirements
 
 ### Requirement: A key's grant is a spending allowance enforced at admission
@@ -43,10 +204,14 @@ nothing written.
 
 A hold MUST lapse at a deadline the authority records from its own clock plus
 its configured hold period, after which it no longer counts against the
-allowance and is deleted when the key is next reserved or settled. On a key of
-such a domain the authority MUST refuse `consume` and each batched consume
-item `metered_key`, uncharged. An authority composing no usage contribution
-MUST serve neither reserve nor settle.
+allowance and is deleted when the key is next reserved or settled. Every
+amount a reserve or settle answers or the authority stores for them — the
+balance, `available`, the amount held or required, the charge and the amount
+debited — MUST be an integer in the uint256 domain, carried as "Quantities and
+balances are exact beyond 2^53" carries a balance. A key of such a domain is
+debited by settle alone, its `consume` refused as "A key is scoped to its first
+grant" orders the `metered_key` refusal. An authority composing no usage
+contribution MUST serve neither reserve nor settle.
 
 #### Scenario: Concurrent requests cannot overrun the allowance
 
@@ -214,27 +379,6 @@ every entry.
 
 - **WHEN** the storefront reads again a report it has recorded
 - **THEN** the ledger records nothing more
-
-### Requirement: A buyer's key read states the ledger of a metered key
-
-The storefront's key read MUST state, for a key of a domain that meters usage,
-a `ledger` of the key's purchased amount, the amount charged — the sum of the
-amounts the authority reported it debited — and the amount remaining, from the
-storefront's commercial ledger, beside the authority's `balance`, which it
-MUST pass through unchanged. A key of a domain that meters
-nothing MUST carry no `ledger`.
-
-#### Scenario: A buyer reads a metered key
-
-- **WHEN** a buyer reads its keys after a request charged 762 credits on a key
-  bought for 2,000,000
-- **THEN** the key reports a `ledger` of 2,000,000 purchased, 762 charged and
-  1,999,238 remaining, beside the authority's `balance`
-
-#### Scenario: A buyer reads an API-credits key
-
-- **WHEN** a buyer reads an API-credits key
-- **THEN** the key reports the authority's `balance` and no `ledger`
 
 ## REMOVED Requirements
 

@@ -529,7 +529,7 @@ def register(
             config=config,
             constraints=constraints,
             provision=provision,
-            unit_count=float(quantity),
+            unit_count=int(quantity),
             build_escrow_proposal=build_proposal_for_match,
             encode_escrow_proposal=escrow.encode_proposal,
             max_negotiation_rounds=max_rounds,

@@ -322,7 +322,7 @@ class AlkahestBuySession:
 
         hook = make_escrow_settle_hook(
             config=run.config,
-            unit_count=float(run.quantity),
+            unit_count=int(run.quantity),
             duration_seconds=0,
             build_escrow_terms=make_buyer_payment_escrow_terms_fn(
                 chain_name=chain.name, addr_config_path=address_config

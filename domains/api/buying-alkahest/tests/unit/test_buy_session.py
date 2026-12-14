@@ -179,6 +179,24 @@ def test_settlement_builds_its_adapters_on_the_accepted_chain(monkeypatch):
     assert built == {"create": "base"}
 
 
+def test_settlement_scales_by_the_quantity_as_an_integer(monkeypatch):
+    hooked = {}
+    monkeypatch.setattr(alkahest_stage, "make_create_escrow_fn", lambda **_kw: None)
+
+    def make_escrow_settle_hook(**kwargs):
+        hooked["unit_count"] = kwargs["unit_count"]
+        return lambda negotiation, on_event: "settled"
+
+    monkeypatch.setattr(alkahest_stage, "make_escrow_settle_hook", make_escrow_settle_hook)
+    session = _session((ADDRESS, KEY))
+    outcome = SimpleNamespace(accepted_escrow_proposal=_proposal(), settlement_plan={"x": 1})
+    run = BuyRun(config=None, quantity=10**20 + 1, poll_interval=0, settlement_timeout=0, interactive=False)
+
+    assert session.settle(SimpleNamespace(outcome=outcome), lambda *_a: None, run) == "settled"
+    assert hooked["unit_count"] == 10**20 + 1
+    assert isinstance(hooked["unit_count"], int)
+
+
 def test_an_unavailable_session_leaves_prices_and_refuses_to_settle():
     session = _session((None, None), chains={})
     assert session.scale_explicit_prices(2, 3, [{"_selected_buyer_proposal": _proposal()}]) == (2, 3)

@@ -519,9 +519,12 @@ project of its own:
   delivered key: an unlisted model is refused uncharged, the key is consumed to
   a 402, a second purchase tops it up, a completion is streamed, a key bought
   under another listing is refused at this gateway, and after an hour of lane
-  time the last credit is charged once. The stub answers with a digest of the
-  prompt, so the scenario asserts exact responses. The inference service applies
-  the lane's route-definitions document, `domains/inference/routes.inference.lane.yaml`,
+  time the last request is charged once. The lane's offer charges each request
+  to its model 10^16 base units, beyond 2^53, and the key is bought for one
+  credit more than four requests, so the scenario asserts the purchased balance
+  and the balance a top-up reports, each odd past 2^53, to the unit. The stub
+  answers with a digest of the prompt, so the scenario asserts exact responses.
+  The inference service applies the lane's route-definitions document, `domains/inference/routes.inference.lane.yaml`,
   mounted by `compose.inference-lane.yml` over the development stack's: two
   routes with their own served names, both at the gateway's address. The
   storefront's lane configuration states a configured offer for each, so both listings are derived from

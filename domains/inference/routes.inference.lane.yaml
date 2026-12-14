@@ -11,8 +11,9 @@
 routes:
   - route_id: stub-instruct-quota
     pool_id: default
-    # A large cap: an exhausted listing leaves discovery.
-    capacity: {units: 100000000}
+    # A large cap, beyond 2^53 credits: an exhausted listing leaves discovery,
+    # and the lane's deal buys and is charged beyond 2^53 against it.
+    capacity: {units: 1000000000000000000}
     enabled: true
     endpoint: {base_url: "http://inference-gateway:8090/v1"}
     resource:

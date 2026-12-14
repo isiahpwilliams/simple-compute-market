@@ -2090,11 +2090,50 @@ the JSON-safe range is configured". Touches `domains/api/buying/src/arkhai_api_b
 (`buy.py`, `negotiate.py`), `domains/api/buying-alkahest/src/arkhai_api_buying_alkahest/stage.py`,
 the inference lane's storefront configuration and `e2e_inference_deal`.
 
-- [ ] 14.1 The buying library and its Alkahest stage pass the quantity as an integer,
+- [x] 14.1 The buying library and its Alkahest stage pass the quantity as an integer,
       never through `float`, and resume states read as before. Verify with
       `domains/api/buying/tests/unit/` and `domains/api/buying-alkahest/tests/unit/`
       cases ("A buyer scales a price by a large quantity").
-- [ ] 14.2 The inference lane prices a request beyond 2^53 base units (a request rate
+
+      Done. `buy` gives the negotiation hook `unit_count=int(quantity)`,
+      `negotiate` gives a fresh negotiation `int(quantity)` and scales a
+      resumed run's per-credit bounds by the quantity with core's
+      `scaled_base_units` (exact, inside the command's existing
+      `RuntimeError` handling), where it multiplied floats; the Alkahest
+      stage gives its settle hook `unit_count=int(run.quantity)`. A resume
+      reads the quantity from its recorded provision terms as before, and
+      the existing resume case (`test_payment_cli_resume_uses_recorded_selection_without_fresh_admission`)
+      passes unchanged. A resumed run's scaled bounds decide the policy's
+      answers to the seller's later counters — under `bisection` the
+      counter it sends — and no case drives a resume beyond 2^53: under
+      the default `listed_price` policy, which the CLI tests run, a resume
+      replays its pending action and the bounds decide nothing a test can
+      observe, and the tests' fixture does not configure `bisection`
+      (`buyer.toml`'s `[negotiation] policy`). `buy`'s `int(quantity)` has
+      no case of its own either: its hook is built inside the registered
+      command, reachable only by patching the names the module imported.
+      The two commands are closures registered on a composed CLI, which
+      only a domain's buyer composes, so the negotiation case lives with
+      the API-credits buyer's CLI tests rather than in
+      `domains/api/buying/tests/unit/`, whose library has no registry,
+      listing or seller doubles: application integration,
+      `domains/apicredits/buyer/tests/test_negotiate_cli.py` (the buyer's
+      command line driven in process, the seller a signed transport
+      double, as the file's other cases are) "a quantity beyond 2^53 opens
+      at its exact amount" (10^20 + 1 credits at one base unit open at
+      `"100000000000000000001"`). Unit,
+      `domains/api/buying-alkahest/tests/unit/test_buy_session.py`
+      "settlement scales by the quantity as an integer" (the settle hook
+      receives the integer 10^20 + 1); it replaces the settle path's
+      adapter factories on the module, as the file's settle case does,
+      since `settle` builds them with no seam the stage injects. At the
+      round's base (`test-before`, the API-credits buyer's with
+      `TEST_BEFORE_DIST=dist-domains` so the buying wheels are the base's)
+      both fail on their assertions: the opening reads
+      `"100000000000000000000"` and the hook `1e+20`. The buying library is
+      0.5.0 and its Alkahest package 0.3.0 in this change already; no
+      further bump.
+- [x] 14.2 The inference lane prices a request beyond 2^53 base units (a request rate
       of `10000000000000000` in `storefront.inference.lane.toml`) and
       `e2e_inference_deal` buys a quantity beyond 2^53, asserting the delivered
       balance and each charge exactly. First confirm the lane's buyer holds enough of
@@ -2102,10 +2141,65 @@ the inference lane's storefront configuration and `e2e_inference_deal`.
       prove the purchase at application integration in
       `domains/inference/storefront/tests/integration/test_materialization_delivery.py`
       instead (D17).
-- [ ] 14.3 Verification point: `make -C domains/api test`, `make -C
+
+      Done, end to end; the fallback was not needed. The lane's buyer
+      (Anvil account #1) is funded 1,000 × 10^18 base units of the lane
+      token by `dev-env/generate_state.py` (`FUNDING`), and the scenario
+      spends about 7 × 10^16 of them. The lane's `stub-instruct` offer
+      charges a request `10000000000000000`; the other route's offer keeps
+      1, so its steps are unchanged. The stub route's quota in the lane's
+      `routes.inference.lane.yaml`, `units: 100000000`, becomes 10^18, beyond
+      2^53 and within 2^63 − 1, enough for every purchase; the full stack's
+      `routes.inference.yaml` keeps 10^8, and
+      `test_domain_stack_configuration.py`, which holds the lane's first route
+      equal to the stack's, now sets the quota aside and holds the lane's
+      beyond 2^53. `e2e_inference_deal` buys 4 × 10^16 + 1 credits
+      (`QUANTITY`), asserts the delivered balance exactly and the option's
+      request charge as 10^16, answers four requests and then a 402, and its
+      top-up of 3 × 10^16 must report a balance of exactly 3 × 10^16 + 1.
+      The charge, 10^16, is exact in a double; what a double cannot hold are
+      the odd balances, the bought 4 × 10^16 + 1 and the topped-up
+      3 × 10^16 + 1, so those are the scenario's evidence of exactness.
+      Not run here: the lane runs under a fixed Compose project name and host ports that other changes in flight
+      on this host share. It collects (`--collect-only`). The lane profile
+      test (`e2e-tests/tests/unit/test_lane_time_profiles.py`) now holds the
+      lane's first offer to the stack's but for that one request rate; it and
+      `test_domain_stack_configuration.py` pass (58). `TESTING.md`'s account
+      of the scenario says what it asserts.
+- [x] 14.3 Verification point: `make -C domains/api test`, `make -C
       domains/inference test`. End-to-end: `e2e_inference_deal` (an 18-decimal-token
       purchase and charges beyond 2^53, settled through Alkahest), `e2e_credits_deal`
       and `e2e_credits_payment_deal`.
+
+      Done, on a wheelhouse rebuilt from this branch: `make -C domains/api
+      test` (127), `make -C domains/api/buying test` (77), `make -C
+      domains/api/buying-alkahest test` (36), `make -C domains/apicredits/buyer
+      test` (76) and `make -C domains/inference test` whole (domain 215,
+      service 62, storefront 131, buyer 29, gateway 40), all passing. `make -C
+      e2e-tests test-unit` passes but for what this macOS host cannot run:
+      `test_vm_guest_isolation.py` fails to collect (a Linux socket
+      attribute), and the two lane-hold cases that collect it in a
+      subprocess fail with it. End-to-end, as planned, none run here:
+      `e2e_inference_deal` as 14.2 reworks it, and `e2e_credits_deal` and
+      `e2e_credits_payment_deal`, whose buyers pass the quantity as an
+      integer now.
+
+Notes (section 14, handoff): only the lane sells beyond 2^53; the full
+stack's routes keep their quota and its storefront a request rate of 1.
+The fresh-context check's findings: fixed, the resume claim (corrected in
+14.1), the CLI case's level (application integration), the scenario's and
+`TESTING.md`'s exactness claims (the odd balances, not the charge), and a
+false comment on the full stack's quota (the stack's quota restored, the
+stack test setting the quota aside); a `buy` case that patched the
+imported `make_negotiate_hook` and `run_buy` was dropped. Declined: moving
+the negotiation case into `domains/api/buying/tests/unit/`, which has no
+registry, listing or seller doubles to drive the command; and a settle-hook
+seam for the Alkahest stage, whose existing settle case patches the same
+module names — a seam is a refactor of the stage beyond this section. The inference lane is the
+first to sell amounts past 2^53 end to end, so its first run is the first
+evidence that the gateway's charges, the authority's balances and the buyer's
+records hold them through a deployed stack; validation's local and pipeline
+lanes run it.
 
 ## 15. Closeout
 

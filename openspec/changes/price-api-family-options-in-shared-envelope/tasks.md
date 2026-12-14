@@ -1393,6 +1393,18 @@ rollback reading through the public `rollback_issuance` with a transport
 double, since the file's other cases bind its private call builders the same
 way and the reading is a pure function.
 
+Notes (section 9, the triage of implementation review 38): 38 F3, the
+client-to-API contract beyond 2^53 had no application-integration case, the
+level `test-levels.md` gives it. Added to the API-credits service's
+composed-service harness, `test_signed_authority.py`, rather than the
+stand-in harness the review named, whose handlers are stand-ins: "amounts
+beyond 2^53 cross the signed boundary exactly" drives the real
+`AuthorityClient` and `TokensClient` against the composed service, an
+issuance of 10^20, a consume and a batched consume of 10^19 and an adjustment
+of -10^19, each admitted and read exactly, the key's balance answered as
+text and the quota left exactly. It passes at the round's head too: it is
+coverage of a contract sections 8-10 built, not a fix of it.
+
 ## 10. The authority: exact storage, guard and responses
 
 Delivers the authority's storage and arithmetic (D3, D8, D10); implements api-family
@@ -1612,11 +1624,13 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
       reservation committed then is keyed `gpu_count` and has not been
       charged against its resource since 0.3.0. Renaming the mirror changes
       nothing for such a row, which carries its `dimensions`; and the site
-      ledger's `Decimal` arithmetic rounds a dimension past 10^28.
+      ledger's `Decimal` arithmetic rounds a dimension past 10^28 (fixed in
+      the round's triage, 38 F1; see the note at the section's end).
 - [x] 11.2 The authority's quota composition names a mirror dimension it never
       declares, so its buckets carry no `total_units` and its reservations no mirrored
       units; the authority and the Arkhai-payments stage's purchase-time hold claim and
-      read credits through `dimensions` and `capacity`; `kit/site` is unchanged (D10).
+      read credits through `dimensions` and `capacity`; `kit/site`'s schema is
+      unchanged (D10; 38 F1's fix later made its arithmetic exact).
       Verify with `domains/api/authority/tests/integration/test_routes.py` and
       `test_keys_service.py` ("A purchase beyond 2^63 reserves quota"), a case over a
       database built as 11.1 built it ("A released authority's quota rows are read"),
@@ -1891,6 +1905,34 @@ refusal stays among the route cases, the ledger's integration tests, where the
 composition lives; and `test_stage.py` keeps its hand-written runtime double,
 the file's convention and a seam the stage takes. `design.md`'s promotion
 record still reads "Filled at closeout", which is closeout's.
+
+Notes (section 11, the triage of implementation review 38): two fixes, each
+outside the plan as the section built it, and proven as the note at section
+14's end records.
+- 38 F1: the site ledger's dimension sums and differences ran in the default
+  decimal context, 28 significant digits, so a quota past 10^28 credits was
+  rounded when a reservation was subtracted from it, against the requirement
+  that credits are carried without rounding. `kit/site` now computes them, and
+  the projection digest's normalization, in `market_site.exact`'s 80-digit
+  context, which traps `Inexact`, and a declared capacity or claimed amount
+  spanning more than 80 digits is refused where it is read;
+  `arkhai-kit-site` is 0.15.1, the authority's and both API services' floors
+  are raised to it, and its fourteen dependents' locks moved to it. D10 records the decision; the unowned row in
+  `openspec/changes/README.md` is retired. Library integration (`kit/site`):
+  `test_ledger.py` "a dimension past 28 digits is held and judged exactly"
+  and "an amount spanning more than 80 digits is refused";
+  unit: `test_projections.py` "canonical digest tells amounts past 28 digits
+  apart"; library integration (authority): `test_keys_service.py` "a quota
+  past 28 digits is left exactly".
+- 38 F2: the purchase-time hold and the issuance built their credit claim
+  separately, sharing only `CREDIT_DIMENSION`, and a hold the ledger refused
+  is logged, not raised. Both now build it through the vocabulary's
+  `arkhai_api.purchase.credit_claim`, and the authority's "a purchase beyond
+  2^63 reserves quota" builds its hold through it, so the claim the stage
+  makes is the one proven against the real ledger. Unit:
+  `domains/api/tests/unit/test_purchase.py` "a purchase claims its credits
+  only as the credit dimension"; `test_stage.py` asserts the stage's claim
+  equals it. `arkhai-api` is 0.4.0 in this change, so no further bump.
 
 ## 12. The gate ports carry values exactly
 
@@ -2200,6 +2242,59 @@ first to sell amounts past 2^53 end to end, so its first run is the first
 evidence that the gateway's charges, the authority's balances and the buyer's
 records hold them through a deployed stack; validation's local and pipeline
 lanes run it.
+
+Notes (the triage of implementation review 38, against `33fe2c128`): the
+round's fixes are 38 F1 and F2 (section 11's note), F3 (section 9's note), and
+two that concern no section:
+- 38 F4: the inference storefront declared `arkhai-api>=0.3.0` and
+  `arkhai-api-client>=0.2.0`, and the API-credits storefront
+  `arkhai-api-client>=0.2.0`, below the releases whose exact amounts their
+  issuance digests and signs; held only through `arkhai-api-selling`'s floors.
+  Raised to `arkhai-api>=0.4.0` and `arkhai-api-client>=0.3.0`, the
+  API-credits storefront's test-only `arkhai-api` floor left as it is, and
+  both relocked. Both storefronts are already bumped in this change.
+- 38 F5: the `local` waiver (workflow log seq 31) held "while the change
+  touches nothing under domains/bare_metal", but the change bumps the
+  bare-metal storefront and buyer, moves their exact pins and relocks four
+  bare-metal projects; this triage's relock moves the storefront's and the
+  provisioning adapter's locks again, to `arkhai-kit-site` 0.15.1. On the
+  owner's word the condition is restated as "touches domains/bare_metal only
+  through dependency pins, versions and locks", with the bare-metal
+  storefront and buyer suites run at the fix's head and recorded here.
+
+Evidence, each suite through its `make test` against the rebuilt wheelhouse:
+`kit/site` 482 passed (library integration and unit); `domains/api` 128 passed
+(unit); the authority 304 passed (library integration); the Arkhai-payments
+stage 10 passed (unit); the API-credits service 165 passed and storefront 305
+passed (application integration); the inference service 62 passed and
+storefront 131 passed; the bare-metal storefront 788 passed and buyer 88
+passed. `change-workflow run test-before` at `33fe2c128`: `kit/site`'s ledger
+and projection cases fail there (the remainder read as
+999999999900000000000000000000, and one digest for 10^30 and 10^30 + 7), and so
+does the authority's quota case, once `.dist`'s 0.15.1 wheel was set aside for
+the run, since the base's floor admitted it; the credit-claim unit case fails
+to import there. The API-credits service's signed-boundary case passes there,
+as section 9's note says.
+
+The fresh-context check of the fixes' diff against `33fe2c128` found, all
+fixed: a declared capacity past 80 digits, which nothing bounded, would raise
+`Inexact` in every later snapshot rather than be refused (now refused where it
+is read, with a case); `design.md` calling such a result refused where it
+raised; D10's new F2 sentence breaking the "So do the readers" sentence after
+it (moved after it); "fifteen" dependents' locks where fourteen moved; and an
+overlong docstring line. It found the rest compliant: every `kit/site`
+dimension sum, difference and normalization goes through the exact context,
+fractional compute dimensions compute as before, `credit_claim` equals both
+callers' earlier claims, and no package whose contents changed is left
+unbumped against the change's base. After its fixes `kit/site` 482 passed, the
+authority 304 and the API-credits service 165.
+
+`change-workflow run pre-commit` ended with the host's known failures only:
+`validate-local` at `test-bare-metal-iac` (the Linux-only bare-metal
+provisioning suites, the `local` waiver's reason) and the skills check at the
+engineering-guidance-intake Codex link; `after-functional-change` and
+`check-packaging` passed, `openspec validate --strict` found the change valid,
+and `make check-repository` passed every check.
 
 ## 15. Closeout
 

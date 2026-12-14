@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 from arkhai_api.issuance import KeyDisposition, accepted_terms_digest, fulfillment_id, issuance_request
 from arkhai_api.amounts import UINT256_MAX
+from arkhai_api.purchase import credit_claim
 from arkhai_api_authority import (
     AuthorityRouteService,
     IssuanceError,
@@ -564,20 +565,35 @@ def test_an_eighteen_decimal_purchase_is_issued_and_consumed():
     assert ledger.snapshot()[0]["available"] == {"units": 9 * 10**20}
 
 
+def test_a_quota_past_28_digits_is_left_exactly():
+    """A route's quota past 10^28 credits is reserved against exactly: 10^30 + 7
+    less a 10^20 purchase leaves its last digit, and a purchase of the exact
+    remainder fits while one credit more is refused."""
+    capacity = 10**30 + 7
+    ledger, service, _ = _composed(credits=capacity)
+    _issue(service, negotiation_id="0xd1", quantity=10**20, key_mode="new", **BUYER)
+    remainder = capacity - 10**20
+    assert ledger.snapshot()[0]["available"] == {"units": remainder}
+
+    with pytest.raises(IssuanceError) as refused:
+        _issue(service, negotiation_id="0xd2", quantity=remainder + 1, key_mode="new", **BUYER)
+    assert refused.value.reason == "quota_exhausted"
+    _issue(service, negotiation_id="0xd3", quantity=remainder, key_mode="new", **BUYER)
+    assert ledger.snapshot()[0]["available"] == {"units": 0}
+
+
 def test_a_purchase_beyond_2_63_reserves_quota():
-    """The authority's own reservation and a purchase-time hold, claimed as
-    the Arkhai-payments stage claims it, each hold 10^20 credits exactly in
-    the ledger's dimensions, and neither the resource's nor the reservations'
-    scalar mirrors carry a credit."""
+    """The authority's own reservation and a purchase-time hold, claimed
+    through ``credit_claim`` as the Arkhai-payments stage claims it, each hold
+    10^20 credits exactly in the ledger's dimensions, and neither the
+    resource's nor the reservations' scalar mirrors carry a credit."""
     ledger, service, engine = _composed(credits=10**21)
     reserved = _issue(service, negotiation_id="0xq2", quantity=10**20, key_mode="new", **BUYER)
     hold = ledger.reserve(
         placement_key="0xq3:hold",
-        claim={
-            "offering_mode": PROFILE.offering_mode,
-            "resource_id": "svc-quota",
-            "dimensions": {"units": 10**20},
-        },
+        claim=credit_claim(
+            offering_mode=PROFILE.offering_mode, resource_id="svc-quota", quantity=10**20
+        ),
         deal_ref={"negotiation_id": "0xq3"},
         ttl_seconds=900,
     )

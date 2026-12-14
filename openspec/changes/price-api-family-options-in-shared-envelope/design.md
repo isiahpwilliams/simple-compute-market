@@ -456,7 +456,19 @@ The quota ledger keeps its schema. `kit/site`'s `capacity_buckets.total_units` a
 `capacity_reservations.units` are service-maintained mirrors of one dimension the
 composition root names; the `capacity`/`dimensions` JSON is the ledger's source of
 truth, and its values serialize as Python integers, exact at any magnitude
-(`kit/site/src/market_site/ledger.py`). The api-family authority's quota
+(`kit/site/src/market_site/ledger.py`). The ledger computes with them exactly too:
+its dimension sums and differences, and the projection digest's normalization, run
+in an 80-digit decimal context that traps `Inexact`
+(`kit/site/src/market_site/exact.py`), where the default context's 28 significant
+digits would round a dimension past 10^28, ten billion tokens at eighteen decimals,
+when a reservation is subtracted from it. A declared capacity or claimed amount
+spanning more than 80 digits is refused where it is read, and a result the context
+still cannot carry raises rather than rounds. This makes `kit/site` a patch release, 0.15.1, which
+only makes the compute sites' arithmetic more exact; nothing migrates. Rejected:
+narrowing the exactness requirement to 28 significant digits (a ceiling inside the
+denomination the change serves); computing a credit resource's availability in
+`RouteLedger` with Python integers (a second copy of the kit's arithmetic). (38 F1)
+The api-family authority's quota
 composition holds credits only as a dimension: it names a mirror dimension it never
 declares, so its buckets carry no `total_units` and its reservations no mirrored
 units, and it, and the Arkhai-payments stage's purchase-time hold
@@ -469,7 +481,9 @@ listing-source check (`quota_listing.py`), and the listing derivation's
 availability that both storefront roots take from `kit/capacity-publication`'s
 `CapacityRuntime.availability()`. Each reads the credit dimension from a
 snapshot row's `available` instead, through the selling library, and the kit
-is unchanged. This follows from credits being held as a dimension; with an
+is unchanged. The authority and the purchase-time hold build their claim through one
+vocabulary function, `arkhai_api.purchase.credit_claim`, so the hold the issuance
+commits cannot diverge from the claim the issuance makes. (38 F2) This follows from credits being held as a dimension; with an
 undeclared mirror, `available_units` reads nothing for a credit resource. A row whose `dimensions` or `capacity` is null is read through the mirror
 (`ledger.py`, the fallbacks to `{mirror: units}`), so the plan proves from the
 released schema's fixture that every released authority's quota rows carry them

@@ -11,7 +11,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from arkhai_api.purchase import CREDIT_DIMENSION, provision_quantity
+from arkhai_api.purchase import credit_claim, provision_quantity
 from arkhai_api_selling.capacity import QuotaCapacity
 from arkhai_api_selling.contributions import SellingContributions
 from arkhai_api_selling.issuance import SettlementRefusal, SettleResult
@@ -180,13 +180,14 @@ class ArkhaiPaymentsSellerStage:
             binding = await listing_binding(repository, acceptance.listing_id)
             if binding is None:
                 raise RuntimeError(f"{self._contributions.refusal_noun} listing has no durable binding")
-            # Credits are held as the authority's credit dimension, exact at
-            # any quantity; the issuance that commits the hold matches it there.
-            claim: dict[str, Any] = {
-                "offering_mode": self._contributions.offering_mode,
-                "dimensions": {CREDIT_DIMENSION: int(quantity)},
-                "resource_id": binding.source_id,
-            }
+            # Credits are held in the claim the authority's issuance makes,
+            # as its credit dimension, exact at any quantity, so the issuance
+            # that commits the hold matches it there.
+            claim = credit_claim(
+                offering_mode=self._contributions.offering_mode,
+                resource_id=binding.source_id,
+                quantity=int(quantity),
+            )
             capacity = self._capacity.runtime(lambda: repository)
 
             async def reserve() -> Any:

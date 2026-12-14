@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from arkhai_api.labels import IssuanceLabel
+from arkhai_api.purchase import credit_claim
 from arkhai_api_selling.contributions import ConsumptionRule, IssuanceSubject, SellingContributions
 from arkhai_api_selling.issuance import SettlementRefusal
 from market_arkhai_payments import ARKHAI_PAYMENTS_MECHANISM, ArkhaiPaymentsConfig
@@ -178,8 +179,9 @@ class _Repository:
 
 
 async def test_a_purchase_beyond_2_63_is_held_as_the_credit_dimension():
-    """The hold claims a purchase's credits in the ledger's dimensions, which
-    carry them exactly, and names no scalar ``units`` the ledger would mirror."""
+    """The hold claims a purchase's credits as the authority's issuance does,
+    through ``credit_claim``, in the ledger's dimensions, which carry them
+    exactly, naming no scalar ``units`` the ledger would mirror."""
     holds, repository = _Holds(), _Repository()
     acceptance = SimpleNamespace(
         negotiation_id="neg-1",
@@ -189,8 +191,6 @@ async def test_a_purchase_beyond_2_63_is_held_as_the_credit_dimension():
 
     await _stage(capacity=holds, hold_ttl_seconds=lambda: 300).place_hold(repository, acceptance)
 
-    assert holds.claims == [
-        {"offering_mode": "example", "dimensions": {"units": 10**20}, "resource_id": "svc-quota"}
-    ]
+    assert holds.claims == [credit_claim(offering_mode="example", resource_id="svc-quota", quantity=10**20)]
     ((hold,),) = [repository.holds]
     assert (hold["capacity_reservation_id"], hold["payload"]["dimensions"]) == ("hold-1", {"units": 10**20})

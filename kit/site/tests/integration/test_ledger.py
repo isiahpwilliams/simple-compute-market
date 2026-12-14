@@ -1585,6 +1585,52 @@ def test_dimension_claim_fits_and_holds_every_dimension(
     assert reserved["available_gpu_count"] == 6
 
 
+def test_a_dimension_past_28_digits_is_held_and_judged_exactly(
+    ledger: CapacityLedgerService,
+):
+    """A dimension's availability is its capacity less what is held, computed
+    exactly at any magnitude: 10^30 + 7 less 10^20 leaves its last digit, and
+    the remainder fits a claim for exactly that much and not one unit more."""
+    capacity = 10**30 + 7
+    ledger.register_resource(host_id="kvm3",
+        resource_id="compute-kvm3-001",
+        total_units=1,
+        resource_subtype="h200",
+        attributes={"gpu_model": "H200", "region": "us-west"},
+        capacity={"gpu_count": 1, "tokens": capacity},
+        pool_id="default",
+    )
+    reserved = ledger.reserve(placement_key="placement-big-1", claim={"offering_mode": "vm", "dimensions": {"tokens": 10**20}}, deal_ref={"escrow_uid": "0xbig1"},)
+    assert reserved is not None
+    remainder = capacity - 10**20
+    assert reserved["available"]["tokens"] == remainder
+    row = next(row for row in ledger.snapshot() if row["resource_id"] == "compute-kvm3-001")
+    assert row["available"]["tokens"] == remainder
+
+    assert ledger.probe(claim={"offering_mode": "vm", "dimensions": {"tokens": remainder + 1}}) is None
+    rest = ledger.reserve(placement_key="placement-big-2", claim={"offering_mode": "vm", "dimensions": {"tokens": remainder}}, deal_ref={"escrow_uid": "0xbig2"},)
+    assert rest is not None and rest["available"]["tokens"] == 0
+
+
+def test_an_amount_spanning_more_than_80_digits_is_refused(
+    ledger: CapacityLedgerService,
+):
+    """A declared capacity or a claimed amount the exact context cannot carry is
+    refused where it is read, rather than failing the site's later reads."""
+    with pytest.raises(ValueError, match="80 digits"):
+        ledger.register_resource(host_id="kvm4",
+            resource_id="compute-kvm4-001",
+            total_units=1,
+            resource_subtype="h200",
+            attributes={"gpu_model": "H200", "region": "us-west"},
+            capacity={"gpu_count": 1, "tokens": 2**300},
+            pool_id="default",
+        )
+    assert all(row["resource_id"] != "compute-kvm4-001" for row in ledger.snapshot())
+    with pytest.raises(ValueError, match="80 digits"):
+        ledger.probe(claim={"offering_mode": "vm", "dimensions": {"tokens": 2**300}})
+
+
 def test_dimension_claim_rejected_when_secondary_dimension_does_not_fit(
     multidim: CapacityLedgerService,
 ):

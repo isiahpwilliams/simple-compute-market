@@ -20,6 +20,8 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from .exact import EXACT_DIMENSIONS, carried
+
 NonEmptyText = Annotated[str, StringConstraints(min_length=1)]
 
 
@@ -39,6 +41,11 @@ def _declared_amount(value: Any) -> Decimal:
         raise PydanticCustomError(
             "invalid_amount", "must be a non-negative number, got {value}",
             {"value": repr(value)},
+        )
+    if not carried(amount):
+        raise PydanticCustomError(
+            "invalid_amount", "must span at most {digits} digits, got {value}",
+            {"digits": EXACT_DIMENSIONS.prec, "value": repr(value)},
         )
     return amount
 

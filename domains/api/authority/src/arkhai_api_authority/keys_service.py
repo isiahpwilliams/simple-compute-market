@@ -17,7 +17,7 @@ from datetime import timezone
 from typing import Any, Mapping, Optional, Sequence
 
 from arkhai_api.amounts import UINT256_MAX
-from arkhai_api.purchase import CREDIT_DIMENSION
+from arkhai_api.purchase import CREDIT_DIMENSION, credit_claim
 from arkhai_api.issuance import (
     ADDRESSED_RESULT_VERSION,
     RESULT_VERSION,
@@ -708,12 +708,13 @@ class KeysService:
 
         # Credits are claimed as a dimension, which the ledger holds exactly;
         # its scalar mirror is an INTEGER column, and the ledger a root
-        # composes mirrors a dimension no route declares.
-        claim: dict[str, Any] = {
-            "offering_mode": self._profile.offering_mode,
-            "resource_id": resource_id,
-            "dimensions": {CREDIT_DIMENSION: quantity},
-        }
+        # composes mirrors a dimension no route declares. A purchase-time
+        # hold this issuance commits was claimed in the same shape.
+        claim = credit_claim(
+            offering_mode=self._profile.offering_mode,
+            resource_id=resource_id,
+            quantity=quantity,
+        )
         # The quota ledger's correlation field is named escrow_uid; its value
         # here is the neutral fulfillment ID, not a settlement reference. The
         # issuance is the fulfillment's one placement, so a retry of it is

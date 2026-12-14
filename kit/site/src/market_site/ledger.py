@@ -56,6 +56,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .declarations import CapacityDeclaration
 from .deliverable_hosts import DeliverableHosts, declaration_has_usable_host
+from .exact import EXACT_DIMENSIONS, carried, minus, plus
 from .events import (
     CapacityReleasedDetails,
     EventRecorder,
@@ -328,6 +329,10 @@ def _to_decimal(value: Any, *, label: str) -> Decimal:
         raise ValueError(f"{label} must be a finite number, got {value!r}")
     if amount <= 0:
         raise ValueError(f"{label} must be > 0, got {amount}")
+    if not carried(amount):
+        raise ValueError(
+            f"{label} spans more than {EXACT_DIMENSIONS.prec} digits, got {value!r}"
+        )
     return amount
 
 
@@ -390,6 +395,10 @@ def _to_decimal_nonneg(value: Any, *, label: str) -> Decimal:
         raise ValueError(f"{label} must be a finite number, got {value!r}")
     if amount < 0:
         raise ValueError(f"{label} must be >= 0, got {amount}")
+    if not carried(amount):
+        raise ValueError(
+            f"{label} spans more than {EXACT_DIMENSIONS.prec} digits, got {value!r}"
+        )
     return amount
 
 
@@ -1011,8 +1020,7 @@ class CapacityLedgerService:
         self._write_declaration(bucket, declaration)
         new_capacity = dict(declaration.capacity)
         delta = {
-            key: new_capacity.get(key, Decimal(0))
-            - old_capacity.get(key, Decimal(0))
+            key: minus(new_capacity.get(key, Decimal(0)), old_capacity.get(key, Decimal(0)))
             for key in set(new_capacity) | set(old_capacity)
         }
         kind = (
@@ -1379,7 +1387,7 @@ class CapacityLedgerService:
             )
             db.commit()
             available_after = {
-                key: available.get(key, Decimal(0)) - requested.get(key, Decimal(0))
+                key: minus(available.get(key, Decimal(0)), requested.get(key, Decimal(0)))
                 for key in set(available) | set(requested)
             }
             payload = self._match_payload(resource, available_after, requested)
@@ -1491,7 +1499,7 @@ class CapacityLedgerService:
         held = self._held_dimensions(db, settlement_resource_id)
         capacity = _resource_capacity(destination, self._mirror_dimension)
         insufficient = any(
-            capacity.get(dim, Decimal(0)) - held.get(dim, Decimal(0)) < amount
+            minus(capacity.get(dim, Decimal(0)), held.get(dim, Decimal(0))) < amount
             for dim, amount in reservation_dims.items()
         )
         if insufficient:
@@ -1641,12 +1649,12 @@ class CapacityLedgerService:
                 db, resource.backing_resource_id, now, instant_end
             )
             available = {
-                key: capacity.get(key, Decimal(0)) - held.get(key, Decimal(0))
+                key: minus(capacity.get(key, Decimal(0)), held.get(key, Decimal(0)))
                 for key in capacity
             }
             if resource.backing_resource_id == own_backing_resource_id:
                 for key, amount in own_dimensions.items():
-                    available[key] = available.get(key, Decimal(0)) + amount
+                    available[key] = plus(available.get(key, Decimal(0)), amount)
             views.append(_resource_feasibility_view(resource, available, self._mirror_dimension))
         return views
 
@@ -2070,7 +2078,7 @@ class CapacityLedgerService:
             )
             db.commit()
             available_after = {
-                key: available.get(key, Decimal(0)) - requested.get(key, Decimal(0))
+                key: minus(available.get(key, Decimal(0)), requested.get(key, Decimal(0)))
                 for key in set(available) | set(requested)
             }
             payload = self._match_payload(resource, available_after, requested)
@@ -2651,7 +2659,7 @@ class CapacityLedgerService:
 
         def _accumulate(row: CapacityReservation) -> None:
             for key, amount in _reservation_dimensions(row, self._mirror_dimension).items():
-                totals[key] = totals.get(key, Decimal(0)) + amount
+                totals[key] = plus(totals.get(key, Decimal(0)), amount)
 
         if lease_start is None and lease_end is None:
             for row in rows:
@@ -2760,7 +2768,7 @@ class CapacityLedgerService:
                 db, resource.backing_resource_id, lease_start, lease_end
             )
             available = {
-                key: capacity.get(key, Decimal(0)) - held.get(key, Decimal(0))
+                key: minus(capacity.get(key, Decimal(0)), held.get(key, Decimal(0)))
                 for key in capacity
             }
             if not resource_satisfies_requirement(
@@ -2853,7 +2861,7 @@ class CapacityLedgerService:
         else:
             available_map = {
                 key: max(
-                    capacity.get(key, Decimal(0)) - held.get(key, Decimal(0)),
+                    minus(capacity.get(key, Decimal(0)), held.get(key, Decimal(0))),
                     Decimal(0),
                 )
                 for key in capacity

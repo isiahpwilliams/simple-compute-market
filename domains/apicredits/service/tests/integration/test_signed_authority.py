@@ -23,6 +23,7 @@ from pathlib import Path
 import httpx
 import injected_time
 import pytest
+from arkhai_api.amounts import read_amount
 from arkhai_api.issuance import fulfillment_id
 from arkhai_api_authority import IncompatibleDatabase
 from arkhai_api_client import AuthorityAuthenticationError, AuthorityError
@@ -433,6 +434,35 @@ async def test_a_deal_issues_spends_tops_up_and_guards_its_key(service: Service)
     detail = await seller.get_key(issued.key_id)
     assert detail is not None and detail["owner_scheme"] == "eip191"
     assert "secret" not in detail and "secret_hash" not in detail
+
+
+async def test_amounts_beyond_2_53_cross_the_signed_boundary_exactly(service: Service) -> None:
+    """A signed request beyond the canonical integer domain, through the
+    canonical clients: the storefront's client signs an issuance of 10^20
+    credits and an adjustment of -10^19, the gate signs a consume and a batched
+    consume of 10^19, each carrying its amount as decimal-digit text, and the
+    composed service admits each and reads and answers every value exactly."""
+    await seed_quota(service.app, units=10**21)
+    seller, gated = seller_client(service.app), gated_client(service.app)
+
+    issued = await seller.submit_issuance(credit_request("neg-big1", 10**20))
+    assert issued.balance == 10**20
+
+    spent = await gated.consume(key_id=issued.key_id, amount=10**19, idempotency_key="big-1")
+    assert (spent.ok, spent.consumed, spent.balance) == (True, 10**19, 9 * 10**19), spent
+    (batched,) = await gated.consume_batch(
+        [{"key_id": issued.key_id, "amount": 10**19, "idempotency_key": "big-2"}]
+    )
+    assert (batched.ok, batched.balance) == (True, 8 * 10**19), batched
+
+    adjusted = await seller.adjust_key_balance(issued.key_id, delta=-(10**19), reason="rollback:big")
+    assert read_amount(adjusted["balance"]) == 7 * 10**19
+    key = await seller.get_key(issued.key_id)
+    assert key is not None and key["balance"] == "70000000000000000000"
+
+    snapshot = await capacity_client(service.app, admin=False).snapshot()
+    quota = next(r for r in snapshot if r["resource_id"] == "svc-quota")
+    assert quota["available"]["units"] == 10**21 - 10**20
 
 
 async def test_batch_consumption_and_the_key_administration_surface(service: Service) -> None:

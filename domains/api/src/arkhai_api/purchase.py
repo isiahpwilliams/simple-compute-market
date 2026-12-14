@@ -24,6 +24,21 @@ PROVISION_TERMS_VERSION = 1
 CREDIT_DIMENSION = "units"
 
 
+def credit_claim(*, offering_mode: str, resource_id: str, quantity: int) -> dict[str, Any]:
+    """The quota claim for a purchase of ``quantity`` credits on ``resource_id``.
+
+    The one shape a purchase's credits are claimed in, by the authority's
+    issuance and by a storefront's purchase-time hold that the issuance commits:
+    the credits under ``CREDIT_DIMENSION`` in the claim's ``dimensions``, which
+    the site ledger holds exactly, and no scalar ``units`` for it to mirror.
+    """
+    return {
+        "offering_mode": offering_mode,
+        "resource_id": resource_id,
+        "dimensions": {CREDIT_DIMENSION: int(quantity)},
+    }
+
+
 class KeyIntent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

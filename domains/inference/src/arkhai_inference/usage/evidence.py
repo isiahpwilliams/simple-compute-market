@@ -49,7 +49,15 @@ class AttestationRef(_EvidenceContract):
 
 
 class InferenceUsageEvidenceBodyV1(_EvidenceContract):
-    """Public usage fact signed by the authority or storefront that metered it."""
+    """Public usage fact signed by the authority that metered it.
+
+    ``charge`` is what the record costs under the pinned price; ``debited`` is
+    what the authority took from the key's allowance for it, at most the
+    charge, and less only where the allowance could not cover it, the
+    difference being the provider's loss. The debit is signed because no reader
+    can derive it from the record and the price: it depends on the key's other
+    holds and top-ups, which only the authority sees.
+    """
 
     protocol: Literal["arkhai.inference.usage-evidence.v1"] = EVIDENCE_PROTOCOL
     schema_version: Literal["1"] = "1"
@@ -58,6 +66,7 @@ class InferenceUsageEvidenceBodyV1(_EvidenceContract):
     record: InferenceUsageRecord
     price: SettlementPrice
     charge: Uint256Amount
+    debited: Uint256Amount
     grant_id: str = Field(min_length=1, max_length=512)
     fulfillment_id: str = Field(min_length=1, max_length=512)
     issuer: Identity
@@ -74,6 +83,8 @@ class InferenceUsageEvidenceBodyV1(_EvidenceContract):
         validate_price(self.price)
         if self.charge != derive_charge(self.record, self.price):
             raise ValueError("charge does not match the record under the pinned price")
+        if self.debited > self.charge:
+            raise ValueError("debited exceeds the charge")
         return self
 
 

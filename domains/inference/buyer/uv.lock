@@ -151,7 +151,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-buying"
-version = "0.6.0"
+version = "0.5.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -170,7 +170,7 @@ dependencies = [
     { name = "typer" },
 ]
 wheels = [
-    { path = "arkhai_api_buying-0.6.0-py3-none-any.whl" },
+    { path = "arkhai_api_buying-0.5.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -195,7 +195,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-contracts"
-version = "0.8.0"
+version = "0.7.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -204,7 +204,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_api_contracts-0.8.0-py3-none-any.whl" },
+    { path = "arkhai_api_contracts-0.7.0-py3-none-any.whl" },
 ]
 
 [[package]]

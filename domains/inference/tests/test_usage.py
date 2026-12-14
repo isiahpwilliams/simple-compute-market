@@ -71,6 +71,13 @@ def test_exact_million_boundaries_round_up(prompt, completion, expected):
     assert derive_charge(_record(prompt_tokens=prompt, completion_tokens=completion), _price()) == expected
 
 
+def test_unmeasured_request_costs_nothing_not_even_the_request_rate():
+    # The model server answered but reported no usage: the provider's loss.
+    price = _price(request=5)
+    record = _record(prompt_tokens=10, completion_tokens=10, outcome="unmeasured")
+    assert derive_charge(record, price) == 0
+
+
 def test_zero_usage_costs_only_the_request_charge():
     assert derive_charge(_record(), _price()) == 0
     assert derive_charge(_record(), _price(request=3)) == 3
@@ -104,7 +111,7 @@ def test_large_values_stay_exact_integers():
 
 @pytest.mark.parametrize(
     "field,value",
-    [("prompt_tokens", -1), ("prompt_tokens", 1.5), ("prompt_tokens", True), ("outcome", "timeout"), ("request_id", " "), ("extra", 1)],
+    [("prompt_tokens", -1), ("prompt_tokens", 1.5), ("prompt_tokens", True), ("outcome", "timeout"), ("outcome", "unknown"), ("request_id", " "), ("extra", 1)],
 )
 def test_record_rejects_bad_values(field, value):
     with pytest.raises(ValidationError):
@@ -115,3 +122,4 @@ def test_derive_charge_refuses_a_total_beyond_uint256():
     record = InferenceUsageRecord(model_id="m", key_id="k", request_id="r", prompt_tokens=2_000_000, completion_tokens=0, outcome="completed")
     with pytest.raises(ValueError, match="uint256"):
         derive_charge(record, _price(million_prompt_tokens=2**256 - 1))
+

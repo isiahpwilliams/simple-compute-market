@@ -85,21 +85,63 @@ inference "Usage record and deterministic charge derivation" and "Usage evidence
 secret-free". Touches `domains/inference/src/arkhai_inference/usage/` (package
 `arkhai-inference-domain`).
 
-- [ ] 2.1 Add `unmeasured` to the usage record's outcomes, charged zero like `failed`
+- [x] 2.1 Add `unmeasured` to the usage record's outcomes, charged zero like `failed`
       (D5, D11); verify with `domains/inference/tests/test_usage.py` (unit): "Upstream
       fails to answer", "The model server reports no usage" and the existing charge
       scenarios against the pinned price.
-- [ ] 2.2 Add `debited` to `InferenceUsageEvidenceBodyV1`, its validator requiring a
+      `UNCHARGED_OUTCOMES` names both; `derive_charge` reads it. Unit: passes,
+      the unmeasured case charging nothing against a request rate of 5.
+- [x] 2.2 Add `debited` to `InferenceUsageEvidenceBodyV1`, its validator requiring a
       whole base-unit amount at most `charge` (D7); verify with
       `domains/inference/tests/test_usage_evidence.py` (unit): "Evidence states a
       debit above its charge", and the canary scenarios unchanged.
-- [ ] 2.3 Add the inference usage contribution's functions: validate a bound and a
+      `debited` is a required `Uint256Amount`, written as decimal text as
+      `charge` is. Unit: passes — a debit above the charge, a non-whole, null
+      or absent debit refused; a debit below the charge signs, decodes and
+      verifies; the canary cases unchanged. Against the round's base the file
+      fails 25 of 34 (`test-before`), its fixture's `debited` refused there.
+- [x] 2.3 Add the inference usage contribution's functions: validate a bound and a
       measured usage, price a bound with the prompt tokens at the higher of the
       prompt and cached-prompt rates (D4), and derive a record's charge over the
       pinned price (D11). Verify in `domains/inference/tests/test_usage.py` (unit)
       over a fixed price, including an image part's bound and a zero request rate.
-- [ ] 2.4 Verification point: `make -C domains test-inference` for the domain package
+      `arkhai_inference.usage.metering` (tests in
+      `domains/inference/tests/test_usage_metering.py`, beside `test_usage.py`):
+      `price_bound`, `price_usage` and
+      `signed_usage_report`, each over a grant's accepted terms (`pinned_price`
+      refuses terms pinning no price), the bound and the usage validated as
+      `UsageBound` and `MeasuredUsage` (strict whole counts, no extra field), a
+      malformed one raising `ValueError`; both, and the record, share
+      `UsageCounts`. `exact_charge` is the one exact ceiling both the record's
+      derivation and the bound's pricing use. The
+      report signs the record with the given `Signer`, its `model_id` the one
+      the authority passes — the grant's service, the served model name, since
+      the authority holds no card. Unit: passes, including a bound at a whole
+      context (8,192 prompt tokens, as the meter bounds a chat request with an
+      image part, section 6), a zero request rate, and the charge arithmetic of
+      "A metered request is charged what it consumed" (2.068 → 3); the image
+      part's bound itself is the meter's estimate, section 6.
+- [x] 2.4 Verification point: `make -C domains test-inference` for the domain package
       (unit). End-to-end: none; nothing composes these until section 4.
+      `make -C domains/inference test-domain`: 244 passed (the domain package
+      alone; the rest of `test-inference` is the service, storefront, buyer
+      and gateway service, which this section does not touch). No version bump:
+      `arkhai-inference-domain` is 0.4.0, one step from the landing branch's
+      0.3.0 since the dependency merge, and `make check-version-bumps` passes;
+      should the pricing change land on that branch first at 0.4.0, the merge
+      onto it takes this change's own step (0.5.0), since this section changes
+      the evidence's contract.
+      Outside the plan: the dependency merge left every lock pinning the api
+      family's packages one version above what the tree builds
+      (`arkhai-api-contracts==0.8.0` against 0.7.0, and so on), relocked while
+      the versions stood higher, so `make check-packaging` failed at `HEAD`.
+      `make lock` against freshly built wheels repins them; `make
+      check-packaging` passes, and the relocked files are in this commit.
+      `change-workflow run pre-commit`: the packaging check and every
+      repository check pass. The full `make test` stops at the bare-metal
+      infrastructure-as-code suite, which needs Linux kernel interfaces this
+      Mac lacks, before reaching the api and inference suites, which run
+      directly here; the skills check fails as before this change.
 
 ## 3. The authority: reserve, settle, holds, signed reports and the `metered_key` refusal
 

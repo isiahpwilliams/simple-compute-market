@@ -18,6 +18,7 @@ from arkhai_inference.usage.evidence import (
     usage_evidence_digest,
     verify_inference_usage_evidence,
 )
+from arkhai_inference.usage.models import UNCHARGED_OUTCOMES
 
 _SECRET = "ak_1.SECRET-BEARER-MATERIAL"
 _PROMPT = "PROMPT-TEXT-MUST-NOT-LEAK"
@@ -44,7 +45,8 @@ def _issue(*, bearer_secret, prompt, completion, prompt_tokens=1_000_000, comple
             "outcome": outcome,
         },
         "price": _PRICE,
-        "charge": 3500 if outcome != "failed" else 0,
+        "charge": 0 if outcome in UNCHARGED_OUTCOMES else 3500,
+        "debited": 0 if outcome in UNCHARGED_OUTCOMES else 3500,
         "grant_id": "inference-fulfillment.v1:" + "a" * 64,
         "fulfillment_id": "inference-fulfillment.v1:" + "a" * 64,
         "recorded_at_unix": _NOW,
@@ -98,6 +100,47 @@ def test_body_rejects_a_charge_that_does_not_match_the_price():
         InferenceUsageEvidenceBodyV1.model_validate(
             _issue(bearer_secret=_SECRET, prompt=_PROMPT, completion=_COMPLETION, issuer=signer.identity, charge=1)
         )
+
+
+def test_body_rejects_a_debit_above_its_charge():
+    signer = Ed25519Signer(bytes(range(32)))
+    with pytest.raises(ValidationError, match="debited exceeds the charge"):
+        InferenceUsageEvidenceBodyV1.model_validate(
+            _issue(bearer_secret=_SECRET, prompt=_PROMPT, completion=_COMPLETION, issuer=signer.identity, debited=3501)
+        )
+
+
+def test_a_debit_below_its_charge_signs_and_verifies():
+    # The authority debits less only where the key's allowance could not cover
+    # the charge; the evidence states both, and the shortfall is the provider's loss.
+    signer, body = _fixture(debited=3000)
+    evidence = sign_inference_usage_evidence(body, signer)
+    decoded = decode_signed_usage_evidence(canonical_signed_usage_evidence(evidence))
+    assert (decoded.body.charge, decoded.body.debited) == (3500, 3000)
+    assert '"debited":"3000"' in canonical_signed_usage_evidence(evidence)
+    assert _verify(decoded, signer, body) == body
+
+
+def test_body_rejects_evidence_stating_no_debit():
+    signer = Ed25519Signer(bytes(range(32)))
+    fields = _issue(bearer_secret=_SECRET, prompt=_PROMPT, completion=_COMPLETION, issuer=signer.identity)
+    del fields["debited"]
+    with pytest.raises(ValidationError, match="debited"):
+        InferenceUsageEvidenceBodyV1.model_validate(fields)
+
+
+@pytest.mark.parametrize("debited", [-1, "1.5", 1.5, True, None])
+def test_body_rejects_a_debit_that_is_not_a_whole_amount(debited):
+    signer = Ed25519Signer(bytes(range(32)))
+    with pytest.raises(ValidationError):
+        InferenceUsageEvidenceBodyV1.model_validate(
+            _issue(bearer_secret=_SECRET, prompt=_PROMPT, completion=_COMPLETION, issuer=signer.identity, debited=debited)
+        )
+
+
+def test_unmeasured_request_evidence_carries_zero_charge_and_debit():
+    _, body = _fixture(outcome="unmeasured")
+    assert (body.charge, body.debited) == (0, 0)
 
 
 def test_tampered_charge_fails_to_decode():
@@ -195,7 +238,7 @@ def test_evidence_on_an_eighteen_decimal_price_signs_and_round_trips():
     # charge travel as decimal text, so the body stays canonical and signable.
     rate = str(10**21)
     price = {**_PRICE, "usage": [{"per": "million_prompt_tokens", "value": rate}, {**_USAGE[1], "value": "0"}]}
-    signer, body = _fixture(price=price, prompt_tokens=1_000_000, completion_tokens=0, charge=10**21)
+    signer, body = _fixture(price=price, prompt_tokens=1_000_000, completion_tokens=0, charge=10**21, debited=10**21)
     evidence = sign_inference_usage_evidence(body, signer)
     encoded = canonical_signed_usage_evidence(evidence)
     assert f'"charge":"{rate}"' in encoded

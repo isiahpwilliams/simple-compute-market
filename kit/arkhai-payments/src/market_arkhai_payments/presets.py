@@ -116,7 +116,7 @@ class PaymentsRatePresetHelper:
         minor = clause_rate_minor_units(request.clause.rate, request.clause.per, params.asset)
         price = SettlementPrice(asset=params.asset, rates=[
             RateValue(field="amount", per=request.clause.per, value=minor),
-        ])
+        ], usage=request.clause.usage)
         lifecycle = encode_terms(request.lifecycle)
         return SettlementOption(
             option_id=derive_settlement_option_id(price=price, settlement=settlement, lifecycle=lifecycle),

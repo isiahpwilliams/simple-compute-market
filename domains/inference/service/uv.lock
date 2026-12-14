@@ -35,19 +35,19 @@ wheels = [
 
 [[package]]
 name = "arkhai-api"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-kit-identity" },
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_api-0.3.0-py3-none-any.whl" },
+    { path = "arkhai_api-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-authority"
-version = "0.5.0"
+version = "0.6.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -65,12 +65,12 @@ dependencies = [
     { name = "sqlalchemy" },
 ]
 wheels = [
-    { path = "arkhai_api_authority-0.5.0-py3-none-any.whl" },
+    { path = "arkhai_api_authority-0.6.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-client"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api-contracts" },
@@ -79,12 +79,12 @@ dependencies = [
     { name = "httpx" },
 ]
 wheels = [
-    { path = "arkhai_api_client-0.3.0-py3-none-any.whl" },
+    { path = "arkhai_api_client-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-contracts"
-version = "0.7.0"
+version = "0.8.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -93,19 +93,19 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_api_contracts-0.7.0-py3-none-any.whl" },
+    { path = "arkhai_api_contracts-0.8.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-gate"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-injected-time" },
     { name = "httpx" },
 ]
 wheels = [
-    { path = "arkhai_api_gate-0.3.0-py3-none-any.whl" },
+    { path = "arkhai_api_gate-0.4.0-py3-none-any.whl" },
 ]
 
 [package.optional-dependencies]
@@ -115,13 +115,13 @@ signed = [
 
 [[package]]
 name = "arkhai-core"
-version = "0.8.0"
+version = "0.9.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_core-0.8.0-py3-none-any.whl" },
+    { path = "arkhai_core-0.9.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -139,7 +139,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-inference-domain"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -149,7 +149,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_inference_domain-0.3.0-py3-none-any.whl" },
+    { path = "arkhai_inference_domain-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -197,7 +197,7 @@ requires-dist = [
     { name = "arkhai-kit-resource-pools", specifier = ">=0.11.0" },
     { name = "arkhai-kit-resource-pools-contracts", specifier = ">=0.2.0" },
     { name = "arkhai-kit-schema-migrations", specifier = ">=0.2.0" },
-    { name = "arkhai-kit-site", specifier = ">=0.15.0" },
+    { name = "arkhai-kit-site", specifier = ">=0.16.0" },
     { name = "dynaconf", specifier = ">=3.0.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "pydantic", specifier = ">=2.7" },
@@ -207,9 +207,9 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "arkhai-api", specifier = ">=0.2.0" },
+    { name = "arkhai-api", specifier = ">=0.4.0" },
     { name = "arkhai-api-client", specifier = ">=0.3.0" },
-    { name = "arkhai-api-gate", extras = ["signed"], specifier = ">=0.2.0" },
+    { name = "arkhai-api-gate", extras = ["signed"], specifier = ">=0.3.0" },
     { name = "arkhai-kit-site-client" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pytest", specifier = ">=8.3.4,<9.0.0" },
@@ -331,7 +331,7 @@ sqlalchemy = [
 
 [[package]]
 name = "arkhai-kit-site"
-version = "0.15.0"
+version = "0.16.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-eventing" },
@@ -345,7 +345,7 @@ dependencies = [
     { name = "sqlalchemy" },
 ]
 wheels = [
-    { path = "arkhai_kit_site-0.15.0-py3-none-any.whl" },
+    { path = "arkhai_kit_site-0.16.0-py3-none-any.whl" },
 ]
 
 [[package]]

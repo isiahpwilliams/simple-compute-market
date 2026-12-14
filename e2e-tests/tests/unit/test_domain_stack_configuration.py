@@ -524,6 +524,10 @@ def test_the_inference_lane_registers_a_second_model_at_the_gateway():
     stack = yaml.safe_load((_REPO_ROOT / "domains/inference/routes.inference.yaml").read_text())["routes"]
     lane = yaml.safe_load((_REPO_ROOT / "domains/inference/routes.inference.lane.yaml").read_text())["routes"]
 
+    # The lane's quota is its own, large enough to sell beyond 2^53 credits.
+    lane_capacity = lane[0].pop("capacity")
+    assert lane_capacity["units"] > 2**53
+    stack[0].pop("capacity")
     assert lane[: len(stack)] == stack
     served = {route["resource"]["served_model_name"]: route for route in lane}
     assert set(served) == {"stub-instruct", "other-instruct"}

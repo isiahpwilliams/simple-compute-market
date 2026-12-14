@@ -1,5 +1,6 @@
 //! The client's reading of a consume refusal's balance: carried when the
-//! service states a whole number, absent otherwise, through the real
+//! service states an amount, as a JSON integer or as decimal-digit text,
+//! absent otherwise, through the real
 //! `TokensClient` over HTTP, on both the single and the batched consume.
 
 use arkhai_apicredits_middleware::client::{ConsumeItem, TokensApi};
@@ -23,15 +24,17 @@ async fn answering(status: u16, body: Value) -> String {
 }
 
 #[tokio::test]
-async fn a_refusal_carries_its_balance_only_when_it_states_a_whole_number() {
+async fn a_refusal_carries_its_balance_only_when_it_states_an_amount() {
     let cases = [
         (json!({ "balance": 3 }), Some(3)),
         (json!({ "balance": 0 }), Some(0)),
         (json!({}), None),
         (json!({ "balance": null }), None),
-        (json!({ "balance": "3" }), None),
+        (json!({ "balance": "3" }), Some(3)),
+        (json!({ "balance": "9007199254740993" }), Some(9_007_199_254_740_993)),
+        (json!({ "balance": "x" }), None),
         (json!({ "balance": 2.5 }), None),
-        (json!({ "balance": 3.0 }), Some(3)),
+        (json!({ "balance": 3.0 }), None),
         (json!({ "balance": true }), None),
         (json!({ "balance": -1 }), None),
     ];

@@ -26,19 +26,19 @@ wheels = [
 
 [[package]]
 name = "arkhai-api"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-kit-identity" },
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_api-0.3.0-py3-none-any.whl" },
+    { path = "arkhai_api-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-contracts"
-version = "0.7.0"
+version = "0.8.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -47,7 +47,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_api_contracts-0.7.0-py3-none-any.whl" },
+    { path = "arkhai_api_contracts-0.8.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -82,7 +82,7 @@ provides-extras = ["signed"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "arkhai-api-contracts", specifier = ">=0.5.0" },
+    { name = "arkhai-api-contracts", specifier = ">=0.7.0" },
     { name = "arkhai-kit-identity" },
     { name = "pytest", specifier = ">=8.0.0" },
     { name = "pytest-asyncio", specifier = ">=0.23.0" },
@@ -90,13 +90,13 @@ dev = [
 
 [[package]]
 name = "arkhai-core"
-version = "0.8.0"
+version = "0.9.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_core-0.8.0-py3-none-any.whl" },
+    { path = "arkhai_core-0.9.0-py3-none-any.whl" },
 ]
 
 [[package]]

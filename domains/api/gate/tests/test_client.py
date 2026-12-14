@@ -60,6 +60,7 @@ class Authority:
         self._signer = signer
         self.requests: list[Any] = []
         self.bodies: list[Any] = []
+        self.contents: list[bytes] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         content = request.read()
@@ -68,6 +69,7 @@ class Authority:
         stated = verified.request
         assert stated is not None and stated.addressed_to(AUTHORITY.identity)
         self.requests.append(stated)
+        self.contents.append(content)
         self.bodies.append(json.loads(content) if content else None)
         status, payload = self._answers[stated.operation]
         body = json.dumps(payload).encode()
@@ -169,15 +171,20 @@ async def test_a_signed_refusal_is_read_as_the_authoritys_decision() -> None:
         ({"balance": 0}, 0),
         ({}, None),
         ({"balance": None}, None),
-        ({"balance": "3"}, None),
-        ({"balance": 3.0}, 3),
+        ({"balance": "3"}, 3),
+        ({"balance": "9007199254740993"}, 2**53 + 1),
+        ({"balance": "x"}, None),
+        ({"balance": 3.0}, None),
         ({"balance": 2.5}, None),
         ({"balance": True}, None),
         ({"balance": -1}, None),
     ],
-    ids=["whole", "zero", "absent", "null", "text", "zero-fraction", "fraction", "boolean", "negative"],
+    ids=[
+        "whole", "zero", "absent", "null", "text", "text-beyond-2^53", "unreadable-text",
+        "zero-fraction", "fraction", "boolean", "negative",
+    ],
 )
-async def test_a_refusal_carries_its_balance_only_when_it_states_a_whole_number(
+async def test_a_refusal_carries_its_balance_only_when_it_states_an_amount(
     refusal: dict[str, Any], balance: int | None,
 ) -> None:
     authority = Authority({
@@ -304,3 +311,50 @@ def test_the_oldest_signed_request_is_forgotten_beyond_the_bound(held_time: Inje
     forgotten = sign("verify-0", "another")
 
     assert (_origin(remembered), _origin(forgotten)) == (START, START + 60)
+
+
+# Amounts beyond the canonical integer domain
+
+
+async def test_a_signed_request_beyond_the_canonical_integer_domain() -> None:
+    large = 10**19
+    authority = Authority(
+        {
+            CONSUME_OPERATION: (200, {"ok": True, "consumed": str(large), "balance": "9007199254740993"}),
+            CONSUME_BATCH_OPERATION: (200, {"results": [{"ok": True, "consumed": str(large), "balance": "1"}]}),
+            VERIFY_OPERATION: (
+                200,
+                {"valid": True, "status": "active", "balance": "9007199254740993", "request_charge": str(10**16)},
+            ),
+        }
+    )
+    client = _signed_client(authority)
+
+    consumed = await client.consume(key_id="key-1", amount=large, idempotency_key="i")
+    (batched,) = await client.consume_batch([{"key_id": "key-1", "amount": large}])
+    verified = await client.verify(key_id="key-1", secret="key-1.secret")
+
+    # Each body is signed, and the authority double verified it, with the amount as text.
+    assert authority.bodies[0] == {"amount": "10000000000000000000", "idempotency_key": "i"}
+    assert authority.bodies[1]["items"][0]["amount"] == "10000000000000000000"
+    assert (consumed.ok, consumed.consumed, consumed.balance) == (True, large, 2**53 + 1)
+    assert (batched.ok, batched.consumed) == (True, large)
+    assert (verified.balance, verified.request_charge) == (2**53 + 1, 10**16)
+
+
+async def test_a_body_within_range_signs_byte_identically() -> None:
+    authority = Authority({CONSUME_OPERATION: (200, {"ok": True, "consumed": 2, "balance": 3})})
+
+    await _signed_client(authority).consume(key_id="key-1", amount=2, idempotency_key="i")
+
+    # The bytes sent and signed: within 2^53 - 1 the amount is a JSON integer.
+    assert authority.contents == [b'{"amount":2,"idempotency_key":"i"}']
+
+
+@pytest.mark.parametrize("balance", [True, 1.5, "1.5", "-1", "1e3", " 1", 2**256])
+async def test_a_balance_that_is_not_an_amount_is_unavailable(balance: Any) -> None:
+    authority = Authority({VERIFY_OPERATION: (200, {"valid": True, "status": "active", "balance": balance})})
+
+    result = await _signed_client(authority).verify(key_id="key-1", secret="key-1.secret")
+
+    assert result.valid is False and result.balance == 0

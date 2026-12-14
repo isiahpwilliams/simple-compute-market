@@ -812,11 +812,15 @@ def alkahest_option_builder(
     if not config.enabled or not readiness.ready:
         raise ValueError("Alkahest settlement is not ready for publication")
     raw_clause = resources.get("publication_clause")
+    # A clause's usage rates price consumption in base units of its asset; they
+    # enter each option's price, and so its option ID, and no escrow field.
+    usage: list[dict[str, str]] = []
     if raw_clause is not None:
         clause = SettlementPublicationClause.model_validate(raw_clause)
         if clause.mechanism != ALKAHEST_MECHANISM_ID:
             raise ValueError("publication clause does not select Alkahest")
         escrow_wires = [_alkahest_escrow_from_clause(config, clause, resources)]
+        usage = [entry.model_dump(mode="json") for entry in clause.usage]
     else:
         accepted = resources.get("accepted_escrows")
         if not isinstance(accepted, (list, tuple)) or not accepted:
@@ -865,8 +869,11 @@ def alkahest_option_builder(
                 rate["value"] = str(rate["value"])
             rates.append(rate)
         params = {"accepted_escrow": {**escrow, "demand": condition}}
+        # The identity payload is core's ``derive_settlement_option_id`` payload,
+        # built by hand: ``usage`` is present only when stated, as core omits an
+        # empty list, so both derive one ID for one option.
         identity_payload = {
-            "price": {"asset": str(asset), "rates": rates},
+            "price": {"asset": str(asset), "rates": rates, **({"usage": usage} if usage else {})},
             "settlement": {"schema": ALKAHEST_MECHANISM_ID, **(params or {})},
         }
         encoded = json.dumps(

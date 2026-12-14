@@ -35,7 +35,6 @@ from arkhai_api_selling.route_services import (
     SystemRoutes,
 )
 from arkhai_api_selling.system import SystemService
-from arkhai_api_selling_alkahest.publication import OFFER_ESCROW_SETTINGS
 from arkhai_api_selling_alkahest.stage import AlkahestSellerStage
 from arkhai_inference.label import INFERENCE_LABEL
 from arkhai_inference.listings import INFERENCE_KIND, INFERENCE_OFFERING_MODE
@@ -54,7 +53,7 @@ from inference_storefront.issuance import issuance_projection
 from inference_storefront.materialization import public_result_extension
 from inference_storefront.migrate import TABLE_PREFIX
 from inference_storefront.model_card import SERVED_FACTS, route_model_card
-from inference_storefront.rate_card_guard import request_priced_guard
+from inference_storefront.option_guard import RequestPricedTerms
 from inference_storefront.utils import config
 
 if TYPE_CHECKING:
@@ -83,16 +82,14 @@ SELLING_CONTRIBUTIONS = SellingContributions(
     listing_schema=InferenceListing,
     issuance_projection=issuance_projection,
     consumption_rule=ConsumptionRule.FIXED_PER_REQUEST,
-    publication_guards=(request_priced_guard,),
     public_result_extension=public_result_extension,
+    pins_selected_option=True,
     refusal_noun="inference",
     route_publication=RoutePublication(
         view_kind=INFERENCE_ROUTE_KIND,
         identity_field="served_model_name",
         served_facts=SERVED_FACTS,
-        listing_resource=lambda view, terms, source: route_model_card(
-            view, terms, source, escrow_settings=OFFER_ESCROW_SETTINGS
-        ),
+        listing_resource=route_model_card,
     ),
 )
 
@@ -214,17 +211,17 @@ LISTING_DERIVATION = ListingDerivation(
     projections=_site_projections,
     site_ids=QUOTA_CAPACITY.configured_site_ids,
     offers=_offers,
-    settlement_terms=OfferSettlementTerms(
-        composition=lambda: resolved_settlement_composition,
-        seller_principal=lambda: config.resolve_identity_config().principal,
-        settlement_defaults=config.settlement_publication_defaults,
-        escrow_mechanism=ALKAHEST_STAGE.mechanism,
-        offer_escrows=ALKAHEST_STAGE.offer_accepted_escrows,
-        release_conditions=lambda escrows, *, readiness: ALKAHEST_STAGE.release_conditions(
-            resolved_settlement_composition, escrows, readiness=readiness
-        ),
+    # No escrow mechanism: an inference listing prices only through its
+    # settlement options, whose usage rates an accepted escrow has no price to
+    # state, so the escrow wire a clause compiles is dropped with its demand.
+    settlement_terms=RequestPricedTerms(
+        OfferSettlementTerms(
+            composition=lambda: resolved_settlement_composition,
+            seller_principal=lambda: config.resolve_identity_config().principal,
+            settlement_defaults=config.settlement_publication_defaults,
+        )
     ),
-    availability=lambda: QUOTA_CAPACITY.runtime(lambda: resolved_sqlite_client).availability(),
+    availability=lambda: QUOTA_CAPACITY.availability(lambda: resolved_sqlite_client),
     seller_principal=lambda: config.resolve_identity_config().principal,
     storefront_url=lambda: config.BASE_URL_OVERRIDE,
     stage_event=stage_event,

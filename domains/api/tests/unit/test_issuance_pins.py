@@ -1,5 +1,6 @@
 """The recorded issuance pins replayed through the vocabulary: the API-credits cases under `api-credits`, the pinned-terms case under `inference`."""
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,6 @@ from arkhai_api.evidence import (
 )
 from arkhai_api.issuance import (
     ACCEPTED_TERMS_FIELDS,
-    MAX_REQUEST_CHARGE,
     KeyDisposition,
     accepted_terms_digest,
     fulfillment_id,
@@ -247,7 +247,7 @@ def test_evidence_decodes_only_under_its_label():
 ACCEPTED_TERMS = {"attestation": None, "rate_card": {"asset": "USD/6", "request_credits": 1}}
 
 
-def _with_terms(label: IssuanceLabel = INFERENCE, **terms: Any):
+def _with_terms(label: IssuanceLabel = INFERENCE, *, quantity: int | str | None = None, **terms: Any):
     inputs = CASES[0]["inputs"]
     return issuance_request(
         label,
@@ -255,7 +255,7 @@ def _with_terms(label: IssuanceLabel = INFERENCE, **terms: Any):
         owner=Identity.model_validate(inputs["owner"]),
         service=inputs["service"],
         resource_id=inputs["resource_id"],
-        quantity=inputs["quantity"],
+        quantity=inputs["quantity"] if quantity is None else quantity,
         key=KeyDisposition.model_validate(inputs["key"]),
         **terms,
     )
@@ -299,15 +299,78 @@ def test_terms_are_set_together_and_their_digest_matches_the_payload():
         _with_terms(**_terms(request_charge=None))
 
 
-def test_the_request_charge_is_bounded_by_the_canonical_integer_domain():
-    assert _with_terms(**_terms(request_charge=MAX_REQUEST_CHARGE)).request_charge == 2**53 - 1
-    for charge in (0, 2**53):
-        with pytest.raises(ValidationError, match="request_charge|less than or equal|greater than"):
+def test_the_request_charge_is_an_amount_of_at_least_one_in_the_uint256_domain():
+    assert _with_terms(**_terms(request_charge=2**256 - 1)).request_charge == 2**256 - 1
+    for charge in (0, 2**256, True, 1.0):
+        with pytest.raises(ValidationError, match="request_charge|amount"):
             _with_terms(**_terms(request_charge=charge))
 
 
 def test_a_wire_request_outside_the_charge_domain_is_refused_by_the_model():
     wire = _with_terms(**_terms()).model_dump(mode="json")
-    for charge in (0, 2**53):
+    for charge in (0, 2**256, "1.5", "-1", "1e3", " 1"):
         with pytest.raises(ValidationError, match="request_charge"):
             issuance_request_model(INFERENCE).model_validate({**wire, "request_charge": charge})
+
+
+# Amounts beyond the canonical integer domain
+
+LARGE = 10**20
+
+
+def test_a_quantity_beyond_the_canonical_integer_domain_is_digested():
+    request = _with_terms(quantity=LARGE, **_terms(request_charge=10**16))
+    wire = request.model_dump(mode="json")
+    # The canonical rule: a JSON integer within 2^53 - 1, decimal-digit text beyond.
+    assert (wire["quantity"], wire["request_charge"]) == ("100000000000000000000", "10000000000000000")
+    assert (request.quantity, request.request_charge) == (LARGE, 10**16)
+    # The wire form reads back to the same request, its digest recomputed over it.
+    read = issuance_request_model(INFERENCE).model_validate_json(canonical_json(wire))
+    assert read == request
+    assert issuance_request_digest(INFERENCE, read) == request.request_digest
+    # Either form of the quantity digests alike.
+    assert _with_terms(quantity=str(LARGE), **_terms(request_charge=10**16)) == request
+    # Within the domain the quantity stays an integer, so its digest is the recorded one.
+    assert _with_terms(API_CREDITS, quantity=str(CASES[0]["inputs"]["quantity"])).request_digest == (
+        CASES[0]["expected"]["request_digest"]
+    )
+
+
+def test_evidence_beyond_the_canonical_integer_domain_signs_and_decodes():
+    request = _with_terms(quantity=LARGE, **_terms(request_charge=2**60))
+    inputs = CASES[0]["inputs"]
+    owner = Identity.model_validate(inputs["owner"])
+    body = IssuanceEvidenceBodyV1(
+        domain=INFERENCE.name,
+        condition_anchor=inputs["condition_anchor"],
+        obligation_ref=inputs["obligation_ref"],
+        fulfillment_id=request.fulfillment_id,
+        grant_id=request.fulfillment_id,
+        service=inputs["service"],
+        resource_id=inputs["resource_id"],
+        quantity=LARGE,
+        key_mode="new",
+        key_id=inputs["key_id"],
+        owner=owner,
+        buyer=owner,
+        claimant=Identity.model_validate(inputs["claimant"]),
+        issuer=ISSUER.identity,
+        committed_at_unix=inputs["committed_at_unix"],
+        request_digest=request.request_digest,
+        terms_digest=request.terms_digest,
+        request_charge=2**60,
+    )
+    encoded = canonical_signed_issuance_evidence(sign_issuance_evidence(INFERENCE, body, ISSUER))
+    signed_body = json.loads(encoded)["body"]
+    assert (signed_body["quantity"], signed_body["request_charge"]) == (str(LARGE), str(2**60))
+    assert decode_signed_issuance_evidence(INFERENCE, encoded).body == body
+
+
+def test_accepted_terms_holding_a_large_integer_digest_as_their_canonical_form():
+    terms = {"attestation": None, "limit": LARGE, "nested": [{"small": 3, "flag": True}]}
+    canonical = {"attestation": None, "limit": str(LARGE), "nested": [{"small": 3, "flag": True}]}
+    assert accepted_terms_digest(terms) == accepted_terms_digest(canonical)
+    request = _with_terms(**_terms(accepted_terms=terms, terms_digest=accepted_terms_digest(terms)))
+    assert request.accepted_terms == canonical
+    # Terms whose integers lie within the domain are carried and digested unchanged.
+    assert accepted_terms_digest(ACCEPTED_TERMS) == "sha256:" + hashlib.sha256(canonical_json(ACCEPTED_TERMS)).hexdigest()

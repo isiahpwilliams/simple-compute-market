@@ -14,6 +14,7 @@ from __future__ import annotations
 from arkhai_api.issuance import accepted_terms_digest
 from arkhai_inference.listings import InferenceModelCard, accepted_terms
 from arkhai_inference.schema import InferenceMaterialization
+from market_core.schemas import SettlementOption
 from storefront_client.settlement_routes import SETTLE
 
 from tests.integration.deal_parties import (
@@ -39,9 +40,9 @@ async def test_the_key_is_issued_on_the_accepted_terms_after_the_seller_reprices
         assert opened["action"] == "accept"
 
         # The seller reprices through its offer: the next derivation pass
-        # rewrites the accepted listing's card at the new rate, so only the
-        # acceptance record still holds 3.
-        repriced = await offered_listing(parties, 9)
+        # republishes the listing's option at the new request rate, so only
+        # the Agreement still holds 3.
+        repriced = await offered_listing(parties, "9")
 
         await parties.buyer.authenticated_request(
             "POST",
@@ -60,14 +61,18 @@ async def test_the_key_is_issued_on_the_accepted_terms_after_the_seller_reprices
         status = await parties.buyer.get_settle_status(ESCROW_UID)
 
     assert (settled.ready, settled.status) == (True, "ready")
-    assert repriced.listing_resource["rate_card"]["request_credits"] == "9"
+    (accepted_option,) = accepted_listing.extra["settlement_options"]
+    (repriced_option,) = repriced.extra["settlement_options"]
+    assert {"per": "request", "value": "9"} in repriced_option["price"]["usage"]
+    assert repriced_option["option_id"] != accepted_option["option_id"]
     assert repriced.listing_id == accepted_listing.listing_id
     # Verified against the plan committed at acceptance, which the reprice
     # does not touch.
     (verified,) = chain.verified_against
     assert verified["obligations"]
     (body,) = authority.requests
-    terms = accepted_terms(InferenceModelCard.model_validate(accepted_listing.listing_resource))
+    selected = SettlementOption.model_validate(accepted_option)
+    terms = accepted_terms(InferenceModelCard.model_validate(accepted_listing.listing_resource), selected)
     assert body["accepted_terms"] == terms
     assert body["terms_digest"] == accepted_terms_digest(terms)
     assert body["request_charge"] == 3
@@ -77,5 +82,5 @@ async def test_the_key_is_issued_on_the_accepted_terms_after_the_seller_reprices
     materialization = InferenceMaterialization.model_validate(
         status.tenant_credentials["materialization"]
     )
-    assert materialization.rate_card.request_credits == 3
+    assert materialization.settlement_option == selected
     assert materialization.listing_resource.model_dump(mode="json") == accepted_listing.listing_resource

@@ -21,7 +21,10 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 
-use crate::client::{ConsumeItem, TokensApi, VerifyResult, INSUFFICIENT_CREDITS, KEY_NOT_FOUND, KEY_REVOKED};
+use crate::client::{
+    wire_amount, ConsumeItem, TokensApi, VerifyResult, INSUFFICIENT_CREDITS, KEY_NOT_FOUND,
+    KEY_REVOKED,
+};
 use crate::config::GateConfig;
 
 // Error codes in the gate's own deny bodies — clients dispatch on these.
@@ -63,7 +66,7 @@ impl GateDecision {
 struct KeyState {
     verify: VerifyResult,
     verify_expires: Instant,
-    estimated_balance: i64,
+    estimated_balance: u128,
     secret_fingerprint: [u8; 32],
     verified_ticket: u64,
     pending: Vec<ConsumeItem>,
@@ -293,7 +296,9 @@ impl<C: TokensApi + 'static> TokenGate<C> {
                 // Refused without asking the service, so no balance is stated.
                 return self.deny(402, INSUFFICIENT_CREDITS, key_id);
             }
-            let estimated_after = state.estimated_balance - amount;
+            // A charge beyond the estimate leaves nothing, which is within
+            // any threshold, so it goes synchronous.
+            let estimated_after = state.estimated_balance.saturating_sub(amount);
             let go_sync = !batching || estimated_after <= self.cfg.low_balance_threshold;
             if !go_sync {
                 // Optimistic batched charge: let the request through now,
@@ -365,8 +370,14 @@ impl<C: TokensApi + 'static> TokenGate<C> {
 
         let results = self.client.consume_batch(&items).await;
         let mut states = self.states.lock().unwrap();
-        for (owner, result) in owners.iter().zip(results.iter()) {
+        let mut results = results.into_iter();
+        for (owner, item) in owners.iter().zip(items) {
             let Some(state) = states.get_mut(owner) else {
+                continue;
+            };
+            // An item the answer left out is unanswered, and requeued as one.
+            let Some(result) = results.next() else {
+                state.pending.push(item);
                 continue;
             };
             if result.ok {
@@ -374,15 +385,10 @@ impl<C: TokensApi + 'static> TokenGate<C> {
                     state.estimated_balance = balance;
                 }
             } else if result.reason.as_deref() == Some("batch_unavailable") {
-                // Transport hiccup — requeue so the charge isn't lost.
-                state.pending.push(ConsumeItem {
-                    key_id: owner.clone(),
-                    amount: self.cfg.amount_per_request,
-                    idempotency_key: format!(
-                        "idem-{}",
-                        self.idem_counter.fetch_add(1, Ordering::Relaxed)
-                    ),
-                });
+                // The service may have applied a charge whose answer was lost
+                // or unreadable, so it is requeued unchanged: its idempotency
+                // key keeps the resend from debiting twice.
+                state.pending.push(item);
             } else {
                 if let Some(balance) = result.balance {
                     state.estimated_balance = balance;
@@ -405,12 +411,14 @@ impl<C: TokensApi + 'static> TokenGate<C> {
         status: u16,
         error: &str,
         key_id: &str,
-        balance: Option<i64>,
+        balance: Option<u128>,
     ) -> GateDecision {
         let mut body: Map<String, Value> = Map::new();
         body.insert("error".to_string(), Value::String(error.to_string()));
         if let Some(balance) = balance {
-            body.insert("balance".to_string(), Value::from(balance));
+            // Written as the family writes an amount, so a balance beyond
+            // 2^53 reaches a JSON reader exactly.
+            body.insert("balance".to_string(), wire_amount(balance));
         }
         let pointer = self.cfg.purchase.as_body();
         if !pointer.is_empty() {
@@ -435,14 +443,14 @@ mod tests {
     /// Records calls and returns canned results — for batch-vs-sync
     /// asserts (mirrors the Python `FakeClient`).
     struct FakeClient {
-        balance: StdMutex<i64>,
+        balance: StdMutex<u128>,
         verify_calls: StdMutex<usize>,
-        consume_calls: StdMutex<Vec<(String, i64)>>,
+        consume_calls: StdMutex<Vec<(String, u128)>>,
         batch_calls: StdMutex<Vec<Vec<ConsumeItem>>>,
     }
 
     impl FakeClient {
-        fn new(balance: i64) -> Self {
+        fn new(balance: u128) -> Self {
             Self {
                 balance: StdMutex::new(balance),
                 verify_calls: StdMutex::new(0),
@@ -465,7 +473,7 @@ mod tests {
         async fn consume(
             &self,
             key_id: &str,
-            amount: i64,
+            amount: u128,
             _idempotency_key: Option<&str>,
         ) -> ConsumeResult {
             self.consume_calls
@@ -473,7 +481,7 @@ mod tests {
                 .unwrap()
                 .push((key_id.to_string(), amount));
             let mut bal = self.balance.lock().unwrap();
-            *bal = (*bal - amount).max(0);
+            *bal = bal.saturating_sub(amount);
             ConsumeResult {
                 ok: true,
                 balance: Some(*bal),
@@ -488,7 +496,7 @@ mod tests {
             let mut out = Vec::new();
             let mut bal = self.balance.lock().unwrap();
             for item in items {
-                *bal = (*bal - item.amount).max(0);
+                *bal = bal.saturating_sub(item.amount);
                 out.push(ConsumeResult {
                     ok: true,
                     balance: Some(*bal),
@@ -501,7 +509,7 @@ mod tests {
         }
     }
 
-    fn cfg(flush_interval_seconds: f64, low_balance_threshold: i64) -> GateConfig {
+    fn cfg(flush_interval_seconds: f64, low_balance_threshold: u128) -> GateConfig {
         GateConfig {
             service_url: "http://svc".to_string(),
             amount_per_request: 1,
@@ -565,12 +573,12 @@ mod tests {
     /// stating `balance` as the service's refusal states the key's.
     struct RefusingClient {
         reason: &'static str,
-        balance: Option<i64>,
+        balance: Option<u128>,
         consume_calls: StdMutex<usize>,
     }
 
     impl RefusingClient {
-        fn new(reason: &'static str, balance: Option<i64>) -> Self {
+        fn new(reason: &'static str, balance: Option<u128>) -> Self {
             Self {
                 reason,
                 balance,
@@ -588,7 +596,7 @@ mod tests {
             }
         }
 
-        async fn consume(&self, _key_id: &str, _amount: i64, _idem: Option<&str>) -> ConsumeResult {
+        async fn consume(&self, _key_id: &str, _amount: u128, _idem: Option<&str>) -> ConsumeResult {
             *self.consume_calls.lock().unwrap() += 1;
             ConsumeResult {
                 ok: false,
@@ -670,6 +678,119 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_refusal_beyond_2_53_states_its_balance_as_text() {
+        let beyond = u128::from(u64::MAX) + 1;
+        let gate = TokenGate::new(charging_three(), RefusingClient::new(INSUFFICIENT_CREDITS, Some(beyond)));
+
+        let decision = gate.authorize(Some("Bearer ak_live.s"), None).await;
+
+        assert_eq!(decision.status, 402);
+        assert_eq!(
+            decision.body.as_ref().and_then(|b| b.get("balance")),
+            Some(&json!("18446744073709551616"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_balance_beyond_2_64_is_estimated_exactly() {
+        // 2^64 + 1 less one charge is 2^64, above a threshold of 2^64 - 1, so
+        // the charge is batched.
+        let client = FakeClient::new(u128::from(u64::MAX) + 2);
+        let gate = TokenGate::new(cfg(60.0, u128::from(u64::MAX)), client);
+
+        assert!(gate.authorize(Some("Bearer ak_live.s"), None).await.allowed);
+
+        assert!(gate.client.consume_calls.lock().unwrap().is_empty());
+        gate.flush().await;
+        let batches = gate.client.batch_calls.lock().unwrap();
+        assert_eq!(batches[0].iter().map(|item| item.amount).collect::<Vec<_>>(), vec![1]);
+    }
+
+    #[tokio::test]
+    async fn a_batched_charge_left_unanswered_is_resent_under_its_own_idempotency_key() {
+        // The first flush is applied but its answer cannot be read; the
+        // resend carries the same key, so the service recognises it and
+        // debits once.
+        struct UnansweredOnce {
+            inner: FakeClient,
+            answered: StdMutex<bool>,
+        }
+        impl TokensApi for UnansweredOnce {
+            async fn verify(&self, key_id: &str, secret: &str) -> VerifyResult {
+                self.inner.verify(key_id, secret).await
+            }
+            async fn consume(&self, key_id: &str, amount: u128, idem: Option<&str>) -> ConsumeResult {
+                self.inner.consume(key_id, amount, idem).await
+            }
+            async fn consume_batch(&self, items: &[ConsumeItem]) -> Vec<ConsumeResult> {
+                let results = self.inner.consume_batch(items).await;
+                if std::mem::replace(&mut *self.answered.lock().unwrap(), true) {
+                    return results;
+                }
+                items
+                    .iter()
+                    .map(|_| ConsumeResult {
+                        ok: false,
+                        balance: None,
+                        consumed: 0,
+                        duplicate: false,
+                        reason: Some("batch_unavailable".to_string()),
+                    })
+                    .collect()
+            }
+        }
+        let client = UnansweredOnce { inner: FakeClient::new(10), answered: StdMutex::new(false) };
+        let gate = TokenGate::new(cfg(60.0, 1), client);
+
+        assert!(gate.authorize(Some("Bearer ak_live.s"), None).await.allowed);
+        gate.flush().await;
+        gate.flush().await;
+
+        let batches = gate.client.inner.batch_calls.lock().unwrap();
+        let keys = |batch: &Vec<ConsumeItem>| -> Vec<String> {
+            batch.iter().map(|item| item.idempotency_key.clone()).collect()
+        };
+        assert_eq!(batches.len(), 2);
+        assert_eq!(keys(&batches[1]), keys(&batches[0]));
+    }
+
+    #[tokio::test]
+    async fn a_batched_charge_the_answer_leaves_out_is_requeued() {
+        struct ShortAnswerOnce {
+            inner: FakeClient,
+            answered: StdMutex<bool>,
+        }
+        impl TokensApi for ShortAnswerOnce {
+            async fn verify(&self, key_id: &str, secret: &str) -> VerifyResult {
+                self.inner.verify(key_id, secret).await
+            }
+            async fn consume(&self, key_id: &str, amount: u128, idem: Option<&str>) -> ConsumeResult {
+                self.inner.consume(key_id, amount, idem).await
+            }
+            async fn consume_batch(&self, items: &[ConsumeItem]) -> Vec<ConsumeResult> {
+                if std::mem::replace(&mut *self.answered.lock().unwrap(), true) {
+                    return self.inner.consume_batch(items).await;
+                }
+                self.inner.batch_calls.lock().unwrap().push(items.to_vec());
+                Vec::new()
+            }
+        }
+        let client = ShortAnswerOnce { inner: FakeClient::new(10), answered: StdMutex::new(false) };
+        let gate = TokenGate::new(cfg(60.0, 1), client);
+
+        assert!(gate.authorize(Some("Bearer ak_live.s"), None).await.allowed);
+        gate.flush().await;
+        gate.flush().await;
+
+        let batches = gate.client.inner.batch_calls.lock().unwrap();
+        let keys = |batch: &Vec<ConsumeItem>| -> Vec<String> {
+            batch.iter().map(|item| item.idempotency_key.clone()).collect()
+        };
+        assert_eq!(batches.len(), 2);
+        assert_eq!(keys(&batches[1]), keys(&batches[0]));
+    }
+
     /// Holds the first verification of one secret, answering it valid,
     /// until the test releases it.
     struct HeldVerificationClient {
@@ -698,7 +819,7 @@ mod tests {
             }
         }
 
-        async fn consume(&self, _key_id: &str, amount: i64, _idem: Option<&str>) -> ConsumeResult {
+        async fn consume(&self, _key_id: &str, amount: u128, _idem: Option<&str>) -> ConsumeResult {
             ConsumeResult {
                 ok: true,
                 balance: Some(9),

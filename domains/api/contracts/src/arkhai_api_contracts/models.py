@@ -14,13 +14,13 @@ from pydantic import (
     Field,
     SerializerFunctionWrapHandler,
     StrictBool,
-    StrictInt,
     StringConstraints,
     create_model,
     field_validator,
     model_serializer,
 )
 
+from arkhai_api.amounts import Amount, PositiveAmount, SignedAmount, read_amount
 from arkhai_api.issuance import (
     ACCEPTED_TERMS_FIELDS,
     ADDRESS_FIELDS,
@@ -74,6 +74,7 @@ __all__ = [
     "issuance_request_model",
     "issuance_response_model",
     "issuance_result_model",
+    "read_amount",
 ]
 
 
@@ -87,10 +88,10 @@ class IssuanceResponse(BaseModel):
     owner: Identity
     service: str
     resource_id: str
-    quantity: int
+    quantity: PositiveAmount
     key_mode: Literal["new", "existing"]
     key_id: str
-    balance: int
+    balance: Amount
     request_digest: str
     committed_at_unix: int
     capacity_reservation_id: str | None = None
@@ -125,7 +126,7 @@ class ConsumeRequest(BaseModel):
     """One consumption. Its idempotency key is required: the service recognises
     a repeat of the consumption by it and charges it once."""
 
-    amount: int = Field(ge=1)
+    amount: PositiveAmount
     idempotency_key: str = Field(min_length=1, max_length=255)
     service: str | None = Field(default=None, min_length=1, max_length=255)
     resource_id: str | None = Field(default=None, min_length=1, max_length=255)
@@ -138,7 +139,7 @@ class ConsumeRequest(BaseModel):
 
 class ConsumeBatchItem(BaseModel):
     key_id: str = Field(min_length=1)
-    amount: int = Field(ge=1)
+    amount: PositiveAmount
     idempotency_key: str = Field(min_length=1, max_length=255)
     service: str | None = Field(default=None, min_length=1, max_length=255)
     resource_id: str | None = Field(default=None, min_length=1, max_length=255)
@@ -162,8 +163,8 @@ class ConsumeOutcome(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ok: bool
-    balance: int
-    consumed: int = 0
+    balance: Amount
+    consumed: Amount = 0
     duplicate: bool = False
     reason: str | None = None
 
@@ -178,7 +179,7 @@ class ConsumeRefusal(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     error: str
-    balance: int
+    balance: Amount
 
 
 class VerifyRequest(BaseModel):
@@ -198,7 +199,7 @@ class VerifyResponse(BaseModel):
 
     valid: bool
     status: str | None
-    balance: int
+    balance: Amount
     accepted_terms: dict[str, Any] | None = None
     terms_digest: str | None = Field(default=None, pattern=DIGEST_PATTERN)
     request_charge: RequestCharge | None = None
@@ -209,7 +210,7 @@ class VerifyResponse(BaseModel):
 
 
 class AdjustRequest(BaseModel):
-    delta: int
+    delta: SignedAmount
     reason: str | None = None
 
 
@@ -248,7 +249,7 @@ class KeyUsage(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    amount: int
+    amount: Amount
     occurred_at: str
 
 
@@ -265,7 +266,7 @@ class OwnerKey(BaseModel):
 
     key_id: str
     status: str
-    balance: int
+    balance: Amount
     scope: KeyScope | None
     route: KeyRoute | None
     recent_usage: list[KeyUsage]
@@ -320,7 +321,7 @@ class RouteCapacity(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    units: StrictInt = Field(ge=0)
+    units: Amount
 
 
 class RouteEndpoint(BaseModel):

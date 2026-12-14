@@ -45,6 +45,7 @@ from .client import (
     VerifyResult,
     VerifyUnavailable,
     scope_fields,
+    wire_amount,
 )
 from .config import GateConfig
 
@@ -781,7 +782,9 @@ class TokenGate:
         given; an omitted balance states nothing about the key's credit."""
         body: dict[str, Any] = {"error": error}
         if balance is not None:
-            body["balance"] = balance
+            # Written as the family writes an amount, so a balance beyond
+            # 2^53 reaches a JSON reader exactly.
+            body["balance"] = wire_amount(balance)
         pointer = self._cfg.purchase.as_body()
         if pointer:
             body["purchase"] = pointer

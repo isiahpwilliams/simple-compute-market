@@ -247,12 +247,12 @@ def capacity_admin(app, signer=OPERATOR_SIGNER, role: str = "admin") -> SiteCapa
 async def test_a_seller_declares_no_capacity(app) -> None:
     with pytest.raises(SiteCapacityAdminClientError) as refused:
         await capacity_admin(app, STOREFRONT_SIGNER, "seller").register_resource(
-            "llama", total_units=1, resource_type="inference", pool_id="default"
+            "llama", capacity={"units": 1}, resource_type="inference", pool_id="default"
         )
 
     assert getattr(refused.value, "status_code", None) == 403
     assert await capacity_admin(app).list_resources() == []
-    await capacity_admin(app).register_resource("llama", total_units=1, resource_type="inference", pool_id="default")
+    await capacity_admin(app).register_resource("llama", capacity={"units": 1}, resource_type="inference", pool_id="default")
 
 
 async def test_the_sites_capacity_declaration_is_refused_for_a_route(app) -> None:
@@ -260,7 +260,7 @@ async def test_the_sites_capacity_declaration_is_refused_for_a_route(app) -> Non
     capacity = capacity_admin(app)
 
     with pytest.raises(SiteCapacityAdminClientError) as refused:
-        await capacity.register_resource("llama", total_units=1, resource_type="inference", pool_id="default")
+        await capacity.register_resource("llama", capacity={"units": 1}, resource_type="inference", pool_id="default")
 
     assert getattr(refused.value, "status_code", None) == 409
     assert await client(app, STOREFRONT_SIGNER, "seller").list_routes() == [

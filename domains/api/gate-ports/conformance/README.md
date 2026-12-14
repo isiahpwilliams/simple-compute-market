@@ -28,7 +28,7 @@ checks:
   that request's charge carried, or `null` for a body that must carry
   none — a refusal the gate made without calling the service, as for a key
   already known to be exhausted, or one whose service refusal stated no
-  whole number. A runner tells an absent `expect.balance` from a stated
+  amount the api family writes. A runner tells an absent `expect.balance` from a stated
   `null` and checks every stated one, so a gate that drops the balance, or
   invents one, fails the step.
 - `verify_calls` / `consume_calls` — how many calls to the tokens
@@ -51,6 +51,13 @@ service returns validity in the body); `consume` responses carry their
 own `status` (200 on success, 402 on `insufficient_credits`). The gate
 runs with `flush_interval_seconds = 0`, so every charge is a
 synchronous consume and the call trace is deterministic.
+
+An amount in a response — a balance, a consumed amount — is written as the
+api family writes it: a JSON integer within 2^53 − 1 and decimal-digit text
+beyond. `ak_large` answers a balance of `"9007199254740993"`, so every
+harness's real client reads the text form. That the gate then holds the
+balance exactly, rather than as `9007199254740992`, is not visible in a
+synchronous decision; each implementation's own tests pin it.
 
 ## Implementing a harness
 

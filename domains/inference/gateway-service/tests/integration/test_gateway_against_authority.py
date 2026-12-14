@@ -26,7 +26,7 @@ from market_site_client.client import SiteCapacityAdminClient
 
 from inference_gateway_service.config import AUTHORITY_LABEL
 from inference_gateway_service.main import GatewayService, create_app
-from tests.cards import QUOTA, REGISTRY_URL, SERVED_MODEL, STOREFRONT_URL, Storefront, card, listing, settings
+from tests.cards import QUOTA, REGISTRY_URL, SERVED_MODEL, STOREFRONT_URL, Storefront, card, listing, option, settings
 from tests.integration.authority import (
     AUTHORITY,
     GATEWAY_SIGNER,
@@ -53,7 +53,7 @@ async def authority(tmp_path: Path, monkeypatch):
         )
         for quota, model in ((QUOTA, SERVED_MODEL), (OTHER_QUOTA, OTHER_MODEL)):
             await admin.register_resource(
-                quota, total_units=10_000_000, resource_type="inference",
+                quota, capacity={"units": 10_000_000}, resource_type="inference",
                 attributes={"service": model}, pool_id="default",
             )
         yield app
@@ -93,9 +93,11 @@ async def _issue(
     app: Any, *, quantity: int, request_credits: int = 3,
     service: str = SERVED_MODEL, resource_id: str = QUOTA, negotiation_id: str = "neg-1",
 ):
-    terms = accepted_terms(InferenceModelCard.model_validate(card(
-        served_model_name=service, resource_id=resource_id, rate_card={"request_credits": request_credits},
-    )))
+    # The terms a grant pins: the selected option's price with the card's attestation.
+    terms = accepted_terms(
+        InferenceModelCard.model_validate(card(served_model_name=service, resource_id=resource_id)),
+        option(request_credits),
+    )
     storefront = AuthorityClient(
         AUTHORITY_URL, label=INFERENCE_LABEL, transport=httpx.ASGITransport(app=app),
         signer=STOREFRONT_SIGNER, expected_authorities=_trusted(),
@@ -225,19 +227,18 @@ async def test_an_exhausted_key_is_402_pointing_at_the_storefront_and_registry(a
     assert len(upstream.forwarded) == 1
 
 
-async def test_a_republished_default_charge_leaves_an_existing_key_s_charge(authority):
-    issued = await _issue(authority, quantity=100, request_credits=3)
+async def test_a_listing_s_options_charge_different_request_rates(authority):
+    # The fronted listing's options charge 1 and 3 per request; a key is issued
+    # under each, its grant pinning that option's terms and request charge.
+    cheaper = await _issue(authority, quantity=100, request_credits=1, negotiation_id="neg-1")
+    dearer = await _issue(authority, quantity=100, request_credits=3, negotiation_id="neg-2")
     upstream = Upstream()
-    gateway = _gateway(
-        httpx.ASGITransport(app=authority), httpx.MockTransport(upstream.handle),
-        rate_card={"request_credits": 5},
-    )
 
-    async with _running(gateway) as client:
-        response = await client.post("/v1/chat/completions", **_completion(issued.secret))
+    async with _running(_gateway(httpx.ASGITransport(app=authority), httpx.MockTransport(upstream.handle))) as client:
+        for issued in (cheaper, dearer):
+            assert (await client.post("/v1/chat/completions", **_completion(issued.secret))).status_code == 200
 
-    assert response.status_code == 200
-    assert await _balance(authority, issued) == 97
+    assert (await _balance(authority, cheaper), await _balance(authority, dearer)) == (99, 97)
 
 
 async def test_the_gateway_is_not_ready_until_its_listing_is_published(authority):

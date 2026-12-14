@@ -1,4 +1,4 @@
-"""The delivery's public materialization: the accepted card and the rate card the key was sold at."""
+"""The delivery's public materialization: the accepted card and the option the key was sold under."""
 
 from __future__ import annotations
 
@@ -18,13 +18,15 @@ def public_result_extension(
 ) -> dict[str, Any]:
     """The accepted listing's materialization, under ``PUBLIC_RESULT_KEY``.
 
-    The listing is the one recorded at acceptance, so a republication at another
-    rate does not change what the buyer is shown.
+    The listing is the one recorded at acceptance and the option the one its
+    Agreement selected, so a republication at another price does not change
+    what the buyer is shown. Without the option there is no price to show, and
+    the materialization is refused.
     """
     card = InferenceModelCard.model_validate(coerce_resource_dict(listing_resource))
     materialization = InferenceMaterialization(
         listing_resource=card,
-        rate_card=card.rate_card,
+        settlement_option=delivery.settlement_option,
         escrow_uid=delivery.settlement_ref,
         quantity=result.quantity,
         key_mode=result.key_mode,

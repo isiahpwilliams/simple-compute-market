@@ -729,8 +729,18 @@
         "description": "One consumption of a key: its amount and when it was recorded, in ISO 8601.\n\nA consumption's idempotency key is the gated application's, and is never answered.",
         "properties": {
           "amount": {
-            "title": "Amount",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
           },
           "occurred_at": {
             "title": "Occurred At",
@@ -1517,8 +1527,18 @@
         "description": "One key an owner holds: its balance, its scope, its route, and its recent consumptions.\n\n``scope`` is null where the grant that created the key records no service\nor no resource; ``route`` is null where the scope is, or its resource has\nno endpoint record or no declaration. ``recent_usage`` holds the key's\nnewest consumptions, newest first.",
         "properties": {
           "balance": {
-            "title": "Balance",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Balance"
           },
           "key_id": {
             "title": "Key Id",

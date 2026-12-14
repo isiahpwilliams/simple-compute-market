@@ -58,7 +58,7 @@ from market_capacity_publication import (
 from market_core import MarketDomainContract
 from market_identity import Identity
 
-from arkhai_api_selling.capacity import Reconcile, SQLiteClientFactory
+from arkhai_api_selling.capacity import Reconcile, SQLiteClientFactory, credit_availability
 from arkhai_api_selling.carryover import (
     CarryOverReport,
     EarlierListing,
@@ -106,7 +106,7 @@ Raises ``NoSettlementOption`` where the candidate could publish none.
 """
 
 Availability = Callable[[], Awaitable[Mapping[tuple[str, str], int]]]
-"""Reads each quota resource's available units from the authority, keyed by site and resource."""
+"""Reads each quota resource's available credits from the authority, keyed by site and resource."""
 
 #: The site holds no generation of its projection, so nothing is known of its routes.
 SITE_PROJECTION_UNKNOWN = "site_projection_unknown"
@@ -300,10 +300,13 @@ class ListingDerivation:
         return await self.run(db)
 
     def reconciler(self, sqlite_client_factory: SQLiteClientFactory) -> Reconcile:
-        """The pass each capacity event, or a resync, runs: one cycle on the event's availability."""
+        """The pass each capacity event, or a resync, runs: one cycle on the credits the event's projections report."""
 
         async def reconcile(context: Any) -> None:
-            await self.run(sqlite_client_factory(), availability=dict(context.availability))
+            await self.run(
+                sqlite_client_factory(),
+                availability=credit_availability(context.projections),
+            )
 
         return reconcile
 

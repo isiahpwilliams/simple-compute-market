@@ -5,8 +5,15 @@ from __future__ import annotations
 from typing import Any
 
 from arkhai_inference.routes import INFERENCE_ROUTE_KIND
+from market_core.schemas import derive_settlement_option_id
 
 ASSET = "0x" + "01" * 20
+#: A second token on the development chain, for an offer stating two tokens.
+OTHER_ASSET = "0x" + "02" * 20
+#: The chain the tests' Alkahest clauses compile on, and the decimals the
+#: token cache states for ``ASSET`` there.
+CHAIN_ID = 31337
+DECIMALS = 18
 
 #: The fields a route's view serves, as the inference authority projects them.
 _SERVED = (
@@ -22,12 +29,74 @@ _SERVED = (
 )
 
 
-def rate_card(request_credits: int = 3) -> dict[str, Any]:
+def usage(request: str = "3", **rates: str) -> list[dict[str, str]]:
+    """A request-priced option's usage rates, with any of ``rates`` in place of zero."""
+    values = {"million_prompt_tokens": "0", "million_completion_tokens": "0", "request": request, **rates}
+    return [{"per": per, "value": value} for per, value in values.items()]
+
+
+def clause(request: str = "3", *, asset: str = ASSET, **rates: str) -> dict[str, Any]:
+    """One Alkahest settlement clause: one base unit of ``asset`` per credit, with its usage rates."""
     return {
-        "asset": ASSET,
-        "prompt_credits_per_million": 0,
-        "completion_credits_per_million": 0,
-        "request_credits": request_credits,
+        "mechanism": "alkahest.v1",
+        "asset": asset,
+        "rate": "0." + "0" * (DECIMALS - 1) + "1",
+        "per": "credit",
+        "usage": usage(request, **rates),
+        "mechanism_input": {"chain": "anvil", "escrow_kind": "erc20_escrow_obligation_default"},
+    }
+
+
+def option(request: str = "3", *, asset: str = ASSET, **rates: str) -> dict[str, Any]:
+    """A settlement option as a listing publishes it, priced as ``clause`` prices it."""
+    price = {
+        "asset": asset,
+        "rates": [{"field": "amount", "per": "credit", "value": "1"}],
+        "usage": usage(request, **rates),
+    }
+    settlement = {"schema": "alkahest.v1", "chain": "anvil"}
+    return {
+        "option_id": derive_settlement_option_id(price=price, settlement=settlement),
+        "price": price,
+        "settlement": settlement,
+    }
+
+
+#: Placeholder escrow contract and recipient arbiter addresses for an option
+#: built without compiling a clause; no chain holds them.
+ESCROW_ADDRESS = "0x" + "85" * 20
+RECIPIENT_ARBITER = "0x" + "c6" * 20
+
+
+def escrow_option(
+    request: str = "3",
+    *,
+    asset: str = ASSET,
+    chain: str = "anvil",
+    escrow_address: str = ESCROW_ADDRESS,
+    recipient: str = "0x" + "33" * 20,
+    arbiter: str = RECIPIENT_ARBITER,
+) -> dict[str, Any]:
+    """An Alkahest option as a clause compiles it: its escrow, under its release condition."""
+    price = {
+        "asset": asset,
+        "rates": [{"field": "amount", "per": "credit", "value": "1"}],
+        "usage": usage(request),
+    }
+    settlement = {
+        "schema": "alkahest.v1",
+        "accepted_escrow": {
+            "chain_name": chain,
+            "escrow_address": escrow_address,
+            "literal_fields": {"token": asset},
+            "rates": [{"field": "amount", "per": "credit", "value": "1"}],
+            "demand": {"chain_name": chain, "arbiter": arbiter, "demand_data": {"recipient": recipient}},
+        },
+    }
+    return {
+        "option_id": derive_settlement_option_id(price=price, settlement=settlement),
+        "price": price,
+        "settlement": settlement,
     }
 
 
@@ -43,7 +112,6 @@ def model_card(**fields: Any) -> dict[str, Any]:
         "architecture": {"modality": "text->text"},
         "supported_parameters": ["max_tokens", "stream"],
         "api_style": "openai.v1",
-        "rate_card": rate_card(),
     }
     card.update(fields)
     return card

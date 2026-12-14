@@ -5,6 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from market_capacity_publication import CapacityProjection
+
 from arkhai_api_selling.failure_policy import DEFAULT_FAILURE_ACTIONS, build_failure_policy
 
 
@@ -53,7 +55,11 @@ def _context():
 async def test_release_then_event_releases_the_held_reservation_and_reopens_what_returned():
     capacity = SimpleNamespace(
         release=AsyncMock(return_value={"capacity_reservation_id": "alloc-1", "resource_id": "quota-a"}),
-        availability=AsyncMock(return_value={("quota", "quota-a"): 9}),
+        projections=AsyncMock(
+            return_value=(
+                CapacityProjection("quota", ({"resource_id": "quota-a", "available": {"units": 9}},)),
+            )
+        ),
     )
     reopen = AsyncMock(return_value=["L-1"])
     events = []
@@ -68,6 +74,7 @@ async def test_release_then_event_releases_the_held_reservation_and_reopens_what
     assert "deal_ref" not in release
     assert release["failure_reason"] == "quota_exhausted"
     reopen.assert_awaited_once()
+    assert reopen.await_args.args[1] == {("quota", "quota-a"): 9}
     assert result.actions[0]["reopened_listing_ids"] == ["L-1"]
     # Each action reads the context it was applied with, not another action's edits.
     ((stage, event, fields),) = events
@@ -77,7 +84,7 @@ async def test_release_then_event_releases_the_held_reservation_and_reopens_what
 async def test_a_failure_holding_no_reservation_asks_the_site_to_release_nothing():
     """The site releases only a reservation it is named, so recovery for a deal
     that holds none sends no release and reopens nothing."""
-    capacity = SimpleNamespace(release=AsyncMock(), availability=AsyncMock())
+    capacity = SimpleNamespace(release=AsyncMock(), projections=AsyncMock())
     reopen = AsyncMock()
 
     result = await _policy(actions=("release_capacity",), capacity=capacity, reopen=reopen).apply(

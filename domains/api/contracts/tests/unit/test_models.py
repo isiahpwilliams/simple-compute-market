@@ -135,7 +135,7 @@ def test_set_scope_and_terms_are_carried():
     assert response.model_dump(mode="json") == {"valid": True, "status": "active", "balance": 3, **pinned}
 
 
-@pytest.mark.parametrize("charge", [0, 2**53])
+@pytest.mark.parametrize("charge", [0, 2**256, True, 1.0, "1.5", "-1"])
 def test_a_verified_charge_outside_the_ledger_domain_is_refused(charge):
     with pytest.raises(ValidationError):
         models.VerifyResponse.model_validate({"valid": True, "status": "active", "balance": 3, "request_charge": charge})
@@ -221,7 +221,8 @@ def test_an_address_the_rule_refuses(base_url):
     "overrides",
     [
         {"capacity": {"units": -1}},
-        {"capacity": {"units": "5"}},
+        {"capacity": {"units": "5.0"}},
+        {"capacity": {"units": True}},
         {"capacity": {"units": 5, "requests_per_minute": 60}},
         {"enabled": "true"},
         {"pool_id": ""},
@@ -231,6 +232,15 @@ def test_an_address_the_rule_refuses(base_url):
 def test_a_malformed_route_document_is_refused(overrides):
     with pytest.raises(ValidationError):
         models.RouteDocument.model_validate(_route_document(**overrides))
+
+
+def test_a_route_capacity_beyond_the_json_safe_range_is_carried_exactly():
+    route = models.RouteDocument.model_validate(_route_document(capacity={"units": str(10**21)}))
+    assert route.capacity.units == 10**21
+    assert route.model_dump(mode="json")["capacity"] == {"units": "1000000000000000000000"}
+    assert models.RouteDocument.model_validate(_route_document()).model_dump(mode="json")["capacity"]["units"] == (
+        _route_document()["capacity"]["units"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -280,6 +290,16 @@ def test_an_owners_keys_are_read_as_answered():
     assert models.OwnerKeysResponse.model_validate_json(answered.model_dump_json()) == answered
 
 
+def test_an_owners_balance_and_usage_beyond_2_53_are_read_exactly_and_written_as_text():
+    usage = {"amount": "9007199254740993", "occurred_at": "2026-12-12T15:02:11+00:00"}
+    key = {**OWNER_KEYS["keys"][0], "balance": "100000000000000000000", "recent_usage": [usage]}
+
+    read = models.OwnerKey.model_validate(key)
+
+    assert (read.balance, read.recent_usage[0].amount) == (10**20, 2**53 + 1)
+    assert read.model_dump(mode="json") == key
+
+
 def test_a_key_with_no_scope_states_no_scope_and_no_route():
     unscoped = {**OWNER_KEYS["keys"][1], "scope": None, "route": None}
 
@@ -300,12 +320,12 @@ def test_a_consumption_carrying_its_idempotency_key_is_refused():
     "change",
     [
         {"grants": []},
-        {"balance": "1999240"},
+        {"balance": "1999240.5"},
         {"balance": True},
         {"route": {"base_url": "https://llm2.provider.example/v1", "enabled": "true"}},
         {"scope": {"service": "llama-3.1-8b-instruct"}},
     ],
-    ids=["unknown-field", "balance-as-text", "balance-as-boolean", "enabled-as-text", "partial-scope"],
+    ids=["unknown-field", "balance-as-fractional-text", "balance-as-boolean", "enabled-as-text", "partial-scope"],
 )
 def test_a_key_the_model_does_not_declare_is_refused(change):
     with pytest.raises(ValidationError):
@@ -319,3 +339,48 @@ def test_a_key_states_every_field_even_when_null(field):
 
     with pytest.raises(ValidationError, match=field):
         models.OwnerKey.model_validate(key)
+
+
+# Exact amounts: a JSON integer within 2^53 - 1, decimal-digit text beyond, either read
+
+LARGE = 10**20
+
+
+@pytest.mark.parametrize("value", [True, 1.0, 1.5, "1.5", "-5", "1e3", " 5"])
+def test_a_quantity_is_not_an_exact_integer(value):
+    for model, body in (
+        (models.ConsumeRequest, {"amount": value, "idempotency_key": "i"}),
+        (models.ConsumeBatchItem, {"key_id": "k", "amount": value, "idempotency_key": "i"}),
+        (models.VerifyResponse, {"valid": True, "status": "active", "balance": value}),
+        (models.ConsumeOutcome, {"ok": True, "balance": value}),
+        (models.ConsumeRefusal, {"error": "insufficient_credits", "balance": value}),
+    ):
+        with pytest.raises(ValidationError):
+            model.model_validate(body)
+
+
+def test_a_quantity_beyond_the_json_safe_range_is_purchased():
+    consume = models.ConsumeRequest.model_validate({"amount": str(LARGE), "idempotency_key": "i"})
+    assert consume.amount == LARGE
+    assert consume.model_dump(mode="json")["amount"] == "100000000000000000000"
+    # Within the range both forms are one amount, written as a JSON integer.
+    assert models.ConsumeRequest.model_validate({"amount": "5", "idempotency_key": "i"}) == models.ConsumeRequest(
+        amount=5, idempotency_key="i"
+    )
+    assert models.ConsumeRequest(amount=5, idempotency_key="i").model_dump(mode="json")["amount"] == 5
+    verify = models.VerifyResponse.model_validate(
+        {"valid": True, "status": "active", "balance": "9007199254740993", "request_charge": str(10**16)}
+    )
+    assert (verify.balance, verify.request_charge) == (2**53 + 1, 10**16)
+    assert verify.model_dump(mode="json") == {
+        "valid": True, "status": "active", "balance": "9007199254740993", "request_charge": "10000000000000000",
+    }
+
+
+def test_an_adjustment_carries_its_sign_exactly():
+    assert models.AdjustRequest.model_validate({"delta": "-" + str(LARGE)}).delta == -LARGE
+    assert models.AdjustRequest(delta=-LARGE).model_dump(mode="json")["delta"] == "-100000000000000000000"
+    assert models.AdjustRequest(delta=-5).model_dump(mode="json")["delta"] == -5
+    for refused in ("+5", "- 5", 1.5, True):
+        with pytest.raises(ValidationError):
+            models.AdjustRequest.model_validate({"delta": refused})

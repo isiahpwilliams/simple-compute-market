@@ -61,11 +61,11 @@ def test_a_declaration_no_route_registered_is_projected_as_the_site_projects_it(
     authority.routes.register(route())
     attributes = {"service": "weather-api", "api_resource": {"kind": "example.v1", "service": "other"}}
     authority.ledger.register_resource(
-        resource_id="declared-only", pool_id="default", total_units=10,
+        resource_id="declared-only", pool_id="default", capacity={"units": 10},
         resource_type=PROFILE.offering_mode, attributes=attributes,
     )
     authority.ledger.register_resource(
-        resource_id="declared-off", pool_id="default", total_units=10,
+        resource_id="declared-off", pool_id="default", capacity={"units": 10},
         resource_type=PROFILE.offering_mode, enabled=False,
     )
 

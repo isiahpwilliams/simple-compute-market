@@ -5,15 +5,14 @@ from __future__ import annotations
 import pytest
 from arkhai_api_selling.contributions import RouteSource
 from arkhai_api_selling.offers import OFFER_STATES_SERVED_FACT, read_offers
-from arkhai_api_selling_alkahest.publication import OFFER_ESCROW_SETTINGS
 from arkhai_inference.listings import InferenceModelCard
 
 from inference_storefront.container import SELLING_CONTRIBUTIONS
 from inference_storefront.model_card import route_model_card
-from tests.cards import rate_card, route_view
+from tests.cards import route_view
 
 SOURCE = RouteSource(site_id="tokens", pool_id="default", resource_id="svc-quota", offering_mode="inference")
-TERMS = {"display_name": "Stub Instruct", "rate_card": rate_card(3)}
+TERMS = {"display_name": "Stub Instruct"}
 
 
 def _card(view=None, terms=None) -> dict:
@@ -21,7 +20,6 @@ def _card(view=None, terms=None) -> dict:
         route_view() if view is None else view,
         TERMS if terms is None else terms,
         SOURCE,
-        escrow_settings=OFFER_ESCROW_SETTINGS,
     )
 
 
@@ -39,7 +37,6 @@ def test_the_route_serves_the_facts_and_the_offer_states_the_terms() -> None:
         "openai.v1",
     )
     assert card.display_name == "Stub Instruct"
-    assert card.rate_card.request_credits == 3
 
 
 def test_the_card_states_no_address() -> None:
@@ -54,10 +51,18 @@ def test_a_served_fact_in_the_terms_yields_to_the_routes() -> None:
     assert card["context_length"] == route_view()["context_length"]
 
 
-def test_the_escrow_settings_stay_out_of_the_card() -> None:
-    card = _card(terms={**TERMS, "token": "0x" + "01" * 20, "chain": "anvil", "price_per_token": "1"})
-
-    assert not OFFER_ESCROW_SETTINGS & card.keys()
+@pytest.mark.parametrize(
+    "terms",
+    [
+        {"rate_card": {"asset": "0x" + "01" * 20, "request_credits": 1}},
+        {"token": "0x" + "01" * 20, "chain": "anvil"},
+    ],
+    ids=["rate-card", "escrow-token"],
+)
+def test_a_price_stated_beside_the_clauses_is_refused(terms) -> None:
+    # An offer prices only through its settlement clauses.
+    with pytest.raises(ValueError, match=next(iter(terms))):
+        _card(terms={**TERMS, **terms})
 
 
 def test_a_view_that_is_not_a_route_is_refused() -> None:

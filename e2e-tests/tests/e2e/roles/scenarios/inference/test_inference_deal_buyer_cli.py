@@ -4,7 +4,12 @@
     → an unlisted model is refused uncharged → consume to 402
     → buy again into the existing key → call again → stream a completion
     → a key bought under another listing is refused at this gateway
-    → an hour of lane time later the last credit is charged once
+    → an hour of lane time later the last request is charged once
+
+Each request to the lane's model is charged 10^16 base units, beyond 2^53, and
+its key is bought, charged and topped up through balances an odd unit past
+that range, which a double cannot hold: the scenario asserts each such balance
+to the unit.
 
 The topology (the inference lane): a registry speaking the ``inference``
 schema, the inference service, the gateway in front of the deterministic model
@@ -25,6 +30,7 @@ from typing import Any
 
 import httpx
 import pytest
+from arkhai_inference.listings import request_charge
 from arkhai_inference.schema import InferenceMaterialization
 
 from tests.e2e.roles.buyer_cli import BuyerCli
@@ -41,12 +47,28 @@ log = logging.getLogger(__name__)
 
 pytestmark = pytest.mark.e2e_inference_deal
 
-MODEL_QUERY = 'model_id="arkhai/stub-instruct"'
+#: The development chain's MockERC20, the token the lane's offers settle in
+#: (``storefront.inference.lane.toml``).
+LANE_TOKEN = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+#: The model, and an option in the lane's token whose token rates are zero:
+#: the inference schema's version-3 filters, met within one option.
+MODEL_QUERY = (
+    f'model_id="arkhai/stub-instruct" option_asset in [{LANE_TOKEN}] '
+    "prompt_rate<=0 completion_rate<=0"
+)
 OTHER_MODEL = "other-instruct"
 PROMPT = "hello"
-# One request credit per request (the offer's request_credits), so a key
-# bought for QUANTITY credits answers QUANTITY requests.
-QUANTITY = 4
+#: The lane's offer charges each request 10^16 credits (its request rate in
+#: ``storefront.inference.lane.toml``, at one base unit per credit), beyond 2^53.
+REQUEST_CHARGE = 10**16
+#: A key bought for QUANTITY credits answers REQUESTS requests and keeps one
+#: credit, so its balance is odd past 2^53: arithmetic through a double would
+#: lose that unit, which the balance a later top-up reports would show.
+REQUESTS = 4
+QUANTITY = REQUESTS * REQUEST_CHARGE + 1
+#: Three requests' credits: one for the top-up's own step, one for the stream,
+#: one for the hour's advance.
+TOPUP_REQUESTS = 3
 
 
 def _stub_reply(prompt: str) -> str:
@@ -162,6 +184,8 @@ def test_inference_full_deal(
     route_address = lane_setting("INFERENCE.GATEWAY_URL").rstrip("/") + "/v1"
     assert base_url.rstrip("/") == route_address
     assert creds.get("service_name") == served_model, creds
+    # Issued exactly: QUANTITY lies past 2^53, where a float drops the last unit.
+    assert int(creds["balance"]) == QUANTITY, creds
     inference_deal_state.complete(
         DealStage.DELIVERY,
         fulfillment_ref=str(lifecycle[-1]["fulfillment_uid"]),
@@ -169,13 +193,18 @@ def test_inference_full_deal(
     )
     log.info("[inference] issued key %s, base_url %s", key_id, base_url)
 
-    # --- c. The public result materializes the listing it was sold under -----
+    # --- c. The public result materializes the option it was sold under ------
     # Delivery results stay behind the buyer's private result boundary, so the
-    # materialization is read from the saved delivery, not the run log.
+    # materialization is read from the saved delivery, not the run log. The
+    # listing publishes options only, so the buyer bought through its option's
+    # escrow, and the option carries the price the key is charged at.
     assert "materialization" in creds, f"the saved delivery holds no materialization: {sorted(creds)}"
     materialization = InferenceMaterialization.model_validate(creds["materialization"])
     assert materialization.listing_resource.served_model_name == served_model
-    assert materialization.rate_card.request_credits == 1
+    option = materialization.settlement_option
+    assert (materialization.mechanism, option.settlement_schema) == ("alkahest.v1", "alkahest.v1")
+    assert option.price is not None and option.price.asset.lower() == LANE_TOKEN
+    assert request_charge(option.price) == REQUEST_CHARGE
     assert materialization.key_id == key_id
 
     # --- d. The model answers through the gateway ----------------------------
@@ -184,8 +213,8 @@ def test_inference_full_deal(
     # --- e. An unlisted model is refused before anything is charged ----------
     unlisted = _chat(base_url, secret, model="not-a-listed-model")
     assert unlisted.status_code == 404, unlisted.text
-    # The uncharged proof: every remaining credit still buys a request.
-    for _ in range(QUANTITY - 1):
+    # The uncharged proof: every remaining request's credits still buy one.
+    for _ in range(REQUESTS - 1):
         assert _reply(_chat(base_url, secret, model=served_model)) == _stub_reply(PROMPT)
 
     # --- g. The key is consumed to 402, pointing back at the listing ---------
@@ -201,8 +230,11 @@ def test_inference_full_deal(
     inference_deal_state.assert_complete()
 
     # --- h. A top-up into the same key is admitted after the verify TTL ------
-    # Three credits: one for this step, one for the stream, one for the advance.
-    topup = _buy(inference_buyer_cli, "--key-id", key_id, quantity=3)
+    topup = _buy(inference_buyer_cli, "--key-id", key_id, quantity=TOPUP_REQUESTS * REQUEST_CHARGE)
+    topped = topup.wait_for_event("credentials_delivered", timeout=10.0)
+    # Each of the REQUESTS charges took exactly REQUEST_CHARGE: the one credit
+    # left over is still there beside the top-up.
+    assert (topped["key_id"], int(topped["balance"])) == (key_id, TOPUP_REQUESTS * REQUEST_CHARGE + 1), topped
     topup.wait_for_event("run_ended", predicate=lambda e: e.get("status") == "ready", timeout=10.0)
     deadline = time.monotonic() + 20.0
     last: httpx.Response | None = None
@@ -280,6 +312,7 @@ def test_inference_full_deal(
     assert (delivered["key_id"], delivered["balance"]) == (other_creds["key_id"], 3), delivered
 
     # --- j. An hour of lane time later, a request is still charged once ------
+    # The last of the top-up's requests; the one credit left buys none.
     # Past the signing skew, so the gateway's signed calls are admitted only
     # because it and the service both moved. A blocked skip on a wall-time run.
     if lane_time is None:

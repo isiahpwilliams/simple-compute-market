@@ -16,6 +16,8 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Mapping, Optional, Sequence
 
+from arkhai_api.amounts import UINT256_MAX
+from arkhai_api.purchase import CREDIT_DIMENSION, credit_claim
 from arkhai_api.issuance import (
     ADDRESSED_RESULT_VERSION,
     RESULT_VERSION,
@@ -124,6 +126,21 @@ def stored_service_identity(route_resource: type[RouteResource], block: Any) -> 
         return route_resource.model_validate(block).service_identity
     except ValidationError:
         return None
+
+
+def _within_domain(balance: int) -> int:
+    """``balance``, or a refusal naming the bound when it leaves the uint256 domain."""
+    if balance > UINT256_MAX:
+        raise ValueError("the resulting balance would exceed 2^256 - 1, the uint256 domain")
+    return balance
+
+
+def _held_credits(reservation: Mapping[str, Any]) -> int | None:
+    """The credits a reservation holds, read from its dimensions, or None where it holds none."""
+    held = (reservation.get("dimensions") or {}).get(CREDIT_DIMENSION)
+    if held is None or held != int(held):
+        return None
+    return int(held)
 
 
 def _hash_secret(secret: str) -> str:
@@ -407,6 +424,7 @@ class KeysService:
                     secret = _new_secret(key.key_id)
                     key.secret_hash = _hash_secret(secret)
 
+            new_balance = _within_domain(int(key.balance or 0) + int(quantity))
             committed_reservation = self._commit_quota(
                 fulfillment_id=fulfillment_id,
                 negotiation_id=negotiation_id,
@@ -414,7 +432,6 @@ class KeysService:
                 capacity_reservation_id=capacity_reservation_id,
                 resource_id=resource_id,
             )
-            new_balance = int(key.balance or 0) + int(quantity)
             grant = CreditGrant(
                 key_id=key.key_id,
                 fulfillment_id=fulfillment_id,
@@ -698,7 +715,7 @@ class KeysService:
             )
             if (
                 reservation["offering_mode"] != self._profile.offering_mode
-                or int(reservation["units"]) != quantity
+                or _held_credits(reservation) != quantity
                 or backing_resource != resource_id
                 or reservation["deal_ref"].get("negotiation_id") != negotiation_id
             ):
@@ -714,11 +731,15 @@ class KeysService:
             if committed is not None:
                 return str(committed["capacity_reservation_id"])
 
-        claim: dict[str, Any] = {
-            "offering_mode": self._profile.offering_mode,
-            "resource_id": resource_id,
-            "units": quantity,
-        }
+        # Credits are claimed as a dimension, which the ledger holds exactly;
+        # its scalar mirror is an INTEGER column, and the ledger a root
+        # composes mirrors a dimension no route declares. A purchase-time
+        # hold this issuance commits was claimed in the same shape.
+        claim = credit_claim(
+            offering_mode=self._profile.offering_mode,
+            resource_id=resource_id,
+            quantity=quantity,
+        )
         # The quota ledger's correlation field is named escrow_uid; its value
         # here is the neutral fulfillment ID, not a settlement reference. The
         # issuance is the fulfillment's one placement, so a retry of it is
@@ -1038,6 +1059,7 @@ class KeysService:
                 raise ValueError(
                     f"adjustment {delta} would take balance {balance} below zero"
                 )
+            _within_domain(balance + delta)
             db.add(
                 CreditGrant(
                     key_id=key_id,

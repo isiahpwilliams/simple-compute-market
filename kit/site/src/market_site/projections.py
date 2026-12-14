@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Callable, Iterable, Mapping
 
+from .exact import normalized
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,13 +39,13 @@ def _canonical(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_canonical(item) for item in value]
     if isinstance(value, Decimal):
-        return format(value.normalize(), "f")
+        return format(normalized(value), "f")
     if isinstance(value, bool) or value is None or isinstance(value, str):
         return value
     if isinstance(value, int):
         return value
     if isinstance(value, float):
-        return format(Decimal(str(value)).normalize(), "f")
+        return format(normalized(Decimal(str(value))), "f")
     return str(value)
 
 

@@ -130,6 +130,11 @@ class BuyerSettlementComposition:
     def validate_acceptance(self, outcome: Any) -> None:
         self.stage(outcome.agreement).validate_acceptance(outcome)
 
+    def negotiation_listing(self, listing: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The listing the escrow stage's path reads for ``listing``; the listing itself where the stage reads it as it is."""
+        read = getattr(self._escrow_stage, "negotiation_listing", None)
+        return listing if read is None else read(listing)
+
     def accepted_listing_record(self, match: Mapping[str, Any], proposal: Any) -> dict[str, Any]:
         """What the entry the buyer's proposal selects records about its listing.
 

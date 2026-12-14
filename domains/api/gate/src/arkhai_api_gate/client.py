@@ -9,6 +9,7 @@ a ``MockTransport`` instead of a live authority.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -90,30 +91,48 @@ def _flag(data: dict[str, Any], name: str, *, required: bool = False) -> bool:
     return value
 
 
+#: The api family's rule for an amount -- a balance, a consumed amount, a
+#: request charge -- spelled locally, as the routes are, and held equal to the
+#: family's by `tests/test_contract_parity.py`: a JSON integer while
+#: it lies within RFC 8785's integer domain and decimal-digit text beyond it,
+#: so a canonical body signs at any magnitude and no reader parsing numbers as
+#: floats loses digits. Either form is read; nothing else is coerced.
+_CANONICAL_INTEGER_MAX = 2**53 - 1
+_UINT256_MAX = 2**256 - 1
+_DIGITS = re.compile(r"[0-9]{1,78}")
+
+
+def wire_amount(value: int) -> int | str:
+    """``value`` as the authority reads it: an integer at magnitude within 2^53 - 1, text beyond."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("an amount is an integer")
+    return value if abs(value) <= _CANONICAL_INTEGER_MAX else str(value)
+
+
 def _whole(data: dict[str, Any], name: str) -> int:
     value = data.get(name)
     if value is None:
         return 0
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{name} is not an integer")
+    if isinstance(value, str) and _DIGITS.fullmatch(value):
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _UINT256_MAX:
+        raise ValueError(f"{name} is not an amount")
     return value
 
 
 def _refusal_balance(data: dict[str, Any]) -> int | None:
-    """The balance a refusal states, or ``None`` where it states no whole number.
+    """The balance a refusal states, or ``None`` where it states no amount.
 
-    An omitted or malformed balance states nothing, so it is carried as absent
+    An omitted or unreadable balance states nothing, so it is carried as absent
     rather than read as ``0``, which would state a balance the authority never
-    gave; the refusal itself still stands, settled by its reason. A number
-    written with a zero fraction, ``3.0``, is whole, as every gate port reads
-    it: a JavaScript port cannot tell it from ``3``.
+    gave; the refusal itself still stands, settled by its reason.
     """
-    value = data.get("balance")
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if data.get("balance") is None:
         return None
-    return value
+    try:
+        return _whole(data, "balance")
+    except ValueError:
+        return None
 
 
 def _text(data: dict[str, Any], name: str) -> str | None:
@@ -136,7 +155,7 @@ def scope_fields(service: str | None, resource_id: str | None) -> dict[str, str]
 @dataclass(frozen=True)
 class ConsumeResult:
     """A consumption's result, or its refusal; ``balance`` is ``None`` when a
-    refusal stated no whole number, or when there was no readable answer."""
+    refusal stated no amount, or when there was no readable answer."""
 
     ok: bool
     balance: int | None
@@ -277,7 +296,7 @@ class TokensClient:
         the caller gives none.
         """
         body: dict[str, Any] = {
-            "amount": int(amount),
+            "amount": wire_amount(amount),
             "idempotency_key": idempotency_key or _new_idempotency_key(),
         }
         body.update(scope_fields(service, resource_id))
@@ -316,7 +335,11 @@ class TokensClient:
         An item without an idempotency key is given one.
         """
         items = [
-            item if item.get("idempotency_key") else {**item, "idempotency_key": _new_idempotency_key()}
+            {
+                **item,
+                **({"amount": wire_amount(item["amount"])} if "amount" in item else {}),
+                "idempotency_key": item.get("idempotency_key") or _new_idempotency_key(),
+            }
             for item in items
         ]
         body = {"items": items}

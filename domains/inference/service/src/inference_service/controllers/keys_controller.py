@@ -17,6 +17,7 @@ from arkhai_api_contracts.models import (
     ConsumeRequest,
     GrantListResponse,
     KeyListResponse,
+    OwnerKeysResponse,
     UsageListResponse,
     VerifyRequest,
     issuance_request_model,
@@ -152,6 +153,22 @@ def make_keys_router(get_service: Callable[[], AuthorityRouteService]) -> APIRou
         service: AuthorityRouteService = Depends(get_service),
     ) -> KeyListResponse:
         return KeyListResponse(**service.list_keys(status=status, owner_id=owner_id))
+
+    @router.get(
+        "/owners/{owner}/keys",
+        response_model=OwnerKeysResponse,
+        summary="Every key an owner holds, with its balance, scope, route and recent usage",
+    )
+    def list_owner_keys(
+        owner: str,
+        service: AuthorityRouteService = Depends(get_service),
+    ) -> OwnerKeysResponse:
+        """``owner`` is the principal as the identity profile writes it,
+        ``<scheme>:<identifier>``; any other is refused 400."""
+        try:
+            return OwnerKeysResponse(**service.list_owner_keys(owner))
+        except RouteRefusal as refusal:
+            return _refused(refusal)
 
     @router.get(
         "/keys/{key_id}",

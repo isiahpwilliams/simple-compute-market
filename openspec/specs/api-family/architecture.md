@@ -63,7 +63,7 @@ for tidiness. The family is named among the repository's family kits in
 
 | Distribution | Holds | Installed by | Exists because |
 |---|---|---|---|
-| `domains/api/contracts` | the authority's wire models, its route declarations as plain data, and the negotiation and delivery carriers each domain binds | every side: the authority, the storefront, and the buyer through its domain's codecs | the route-contract pattern, and the carriers below |
+| `domains/api/contracts` | the authority's wire models, its route declarations as plain data, the negotiation and delivery carriers each domain binds, and the storefront routes both sides share with the buyer's key-listing model, `OwnerKeysResponse` | every side: the authority, the storefront, and the buyer through its domain's codecs and its `keys` command | the route-contract pattern, the carriers below, and the buyer key route's one declaration |
 | `domains/api/client` | the typed authority client, signing from the declarations | the storefront, to call the authority | a thin client, so the server never depends on its own client |
 | `domains/api/authority` | the key service, the prepaid ledger, quota as capacity over the site and pool kits, the provider's routes and their publication views, migrations, route services, the admission core a service root installs, and the adapter from the declarations to the site kit's contracts | a domain's service root | dependency weight: SQLAlchemy and the site kits |
 | `domains/api/selling` | issuance and settlement composition, negotiation, listing derivation from routes and configured offers, lifecycle, route services, the storefront's route admission and persistence, and `SellingContributions` | a domain's storefront | dependency weight: the storefront runtimes |
@@ -75,8 +75,8 @@ for tidiness. The family is named among the repository's family kits in
 
 Dependencies among them point one way: `contracts` on the vocabulary, `client`
 on `contracts`, `authority` on the vocabulary and `contracts` but never
-`client`, `selling` on the vocabulary and `client`, `buying` on the vocabulary
-alone among the family's packages, each mechanism distribution on its side's
+`client`, `selling` on the vocabulary, `contracts` and `client`, `buying` on
+the vocabulary and `contracts` but never `client`, each mechanism distribution on its side's
 library and its mechanism kit, and `gateway` on `gate`.
 
 The negotiation and delivery carriers — message, terms, materialization,
@@ -185,6 +185,123 @@ VM storefront records a delivery's SSH endpoint, so the record is what was
 issued: a key outliving an address change holds the old address and still
 admits. Its own signed issuance evidence does not state the address, which is
 the authority's fact.
+
+## A buyer's key reads
+
+A key's balance, owner, scope and consumption are the authority's records, and
+every authority route that reads a key admits the seller and the operator,
+never a buyer. A buyer knows only the storefront it bought from and the
+principals its run log trusts for it, so it reads its keys there: the
+storefront signs a read to its authority with its own `seller` client and
+answers what the authority says, signed by itself. Nothing is added to a
+listing or a delivery, the read is written once in `selling` for both domains,
+and the authority stays off the buyer-facing surface. The buyer therefore
+reads the storefront's account of the authority's record, a limit stated
+below.
+
+**The owner read.** The authority serves `GET /api/v1/owners/{owner}/keys`
+(`owner_keys_list` in `AUTHORITY_ROUTES`), admitting the `seller` role and the
+operator. `owner` is the principal as the identity profile writes it,
+`<scheme>:<identifier>`, in one path segment the typed client escapes and
+signs whole as the request's resource (`AuthorityClient.list_owner_keys`): a
+request to an authority signs its operation, resource and query, never its
+path, so two segments would sign the identifier alone. The authority reads the
+owner with `principal_identity` and refuses `400 owner_invalid`, naming it, an
+owner of an unknown scheme, an identifier its scheme refuses, or a
+non-canonical form. It matches a key's stored owner scheme and identifier
+exactly, so a key with no recorded owner, which `_owner_admits` admits to any
+principal, is never listed. Nothing else is served under `/api/v1/owners`.
+
+The answer is one snapshot. `KeysService.list_owner_keys` holds
+`MUTATION_LOCK`, which a consume and a route's registration hold, then the
+route ledger's serialization, in the order a registration takes them
+(`RouteLedger.register_resource`); a route's `enabled` is the ledger's
+declaration, which the authority's own tables do not hold, so no one database
+session could give the snapshot. A consume or a registration racing the read
+is seen whole or not at all.
+
+**What each key reports.** The authority's read and the storefront's route
+answer one model, `OwnerKeysResponse` (`arkhai_api_contracts.models`). Keys are
+ordered by creation, then key id. Each carries its `key_id`, `status` and
+`balance`; its `scope`, the service and resource of the grant that created it
+— a key's scope rather than a listing's, since a top-up from any listing in it
+lands on the key — or `null` where that grant names no service or no resource;
+its `route`, the endpoint record's `base_url` and the declaration's own
+`enabled` for the scope's resource, or `null` where the scope is `null`, the
+resource has no endpoint record, or it has no declaration; and
+`recent_usage`, its twenty newest consumptions, newest first, each an amount
+and an ISO 8601 time. A withdrawn route keeps its address, so `enabled: false`
+tells a buyer its key has nowhere to be served, and a moved route answers its
+new address while the delivery's record keeps the one issued. A consumption's
+idempotency key, which the gated application chose, the grant list, and the
+accepted terms and request charge are withheld. The model and each of its
+parts refuse an unknown field, at the storefront's client and at the buyer's
+command alike, so a field added to it reaches a storefront with or before its
+authority; a buyer's command older than the field cannot parse the answer and
+shows its own record, marked not current, until it is upgraded.
+
+**The storefront route.** Both api-family storefronts serve `GET
+/api/v1/keys` under the operation `buyer_keys_list`, admitting any principal
+whose signature verifies as the buyer and never the operator as one. The
+route's method, path, operation and role are declared once, in
+`arkhai_api_contracts.storefront_routes` (`BUYER_KEYS_LIST`), where `selling`
+and `buying` both read them, as the storefront client's settlement routes are
+shared, and apart from `AUTHORITY_ROUTES`, since it is no authority route; its
+two refusal codes sit beside it, so a buyer matches them without importing
+`selling`. Its admission is a row of `selling`'s `ROUTES`, the buyer with no
+target, since the signer is the owner. The route service, `KeyRoutes` in
+`arkhai_api_selling.route_services`, reads the owner read for the verified
+signer's canonical principal through the authority client issuance uses and
+returns it unchanged, keeping nothing of it. The authority decides which keys a
+principal owns, and the storefront holds no balance
+([`market-composition`, "Marketplace roles hold no payment ledger"](../market-composition/spec.md#requirement-marketplace-roles-hold-no-payment-ledger)),
+so the route answers the authority or nothing:
+
+- `503 key_authority_unavailable`, with a hint, when the authority gives no
+  readable answer — it cannot be reached, answers a `5xx`, or answers what does
+  not authenticate or parse; only the error's kind is logged, since a
+  validation error quotes the answer;
+- `502 key_authority_refused`, naming the authority's error, when the
+  authority refuses the storefront's own call, which a buyer's retry cannot
+  change — as an authority without the owner read refuses it;
+- `503` while the storefront is not initialized, as its other routes answer.
+
+Neither refusal carries a key. The split is the gate's: `503` for a call with
+no readable answer, `502` for a refusal of the caller's own call.
+
+**The `keys` command.** The buying library registers `keys` in every domain's
+command group beside `credentials` (`market inference keys`, `market credits
+keys`; `arkhai_api_buying.keys`). It asks only the storefronts the buyer's
+delivery runs for the domain record — a storefront the buyer has no run for is
+one it holds no principals to trust and no key at — once per storefront and
+buyer principal those runs were recorded under, each read signed as that
+principal through the typed call `read_storefront_keys`. `--seller-url`
+narrows it to one recorded storefront. A run's storefront and the principals
+it trusts are read from its events as `core_buyer.deal_helpers.
+load_deal_context` reads them: the `seller_url` of the run's agreed attempt, so
+a `market buy` run that negotiated with several storefronts names only the one
+it agreed with, and the principals recorded with it, a later
+`publisher_trust_refreshed` replacing them; where several runs of one principal
+name one storefront, the run whose delivery was recorded last gives them. The
+command mirrors those rules rather than calling that reader, which always
+refreshes over the network and needs the whole deal, and calls it, unchanged,
+only to refresh.
+
+An answer verifies against those principals offline. One that does not
+authenticate is read once more after the run's signed listing refresh, which
+records `publisher_trust_refreshed` when the principals changed, so a
+storefront that rotated its signing principal since the purchase is still
+read. A storefront that cannot be read — a signed `503`, no answer, an answer
+that still does not authenticate or is not the model, a refresh that fails, an
+identity that cannot be resolved — is shown from the buyer's own delivery
+records instead: each key's last delivery, its key id, delivered address and
+balance at delivery, marked as the buyer's record and not current. Any other
+refusal is reported by its code. The command exits non-zero unless every
+storefront it asked was read, and prints no delivered secret. Its text is a
+panel per storefront and principal under the domain's noun; `--json` carries,
+per storefront and principal, the answer or the refusal and record, each
+naming its `buyer_principal`. A run log that cannot be read is skipped with a
+warning, and the others are still read.
 
 ## Negotiation, publication, and lifecycle
 
@@ -433,6 +550,26 @@ answer `502` naming the reason as a refusal of its own call, touching neither
 the key's balance nor its credit, and a batched item so refused is neither
 resent nor charged, its request having been served unpaid.
 
+A gate's `402 insufficient_credits` states `balance` — between its error and
+its purchase pointer — only when the authority refused that request's own
+charge for credit with a balance that is a whole number, a non-negative
+integer and not a boolean; `3.0` is whole in every port, since TypeScript
+cannot tell it from `3`. Each client carries a refusal's balance as absent
+otherwise, never as `0` (`_refusal_balance`, `refusalBalance`,
+`refusal_balance`), so `ConsumeResult.balance` is optional in all three
+libraries, and a balance the refusal did not state leaves the gate's estimate
+where it was. A refusal the gate makes inside its recheck window, without
+asking the authority, states none: the last balance the authority reported
+would be presented as current after a top-up it has not seen. A batched item
+refused after its request was served still produces no body. The TypeScript
+and Rust gates answer any named refusal other than a revoked or unknown key as
+`402 insufficient_credits`; they state a balance there only for the reason
+`insufficient_credits`. The conformance trace pins the field on the
+authority's refusal with a balance, on one carrying none or one that is not a
+whole number, and on the window's refusal, each step stating it as
+`expect.balance`, which every runner checks wherever a step states it
+([the conformance README](../../../domains/api/gate-ports/conformance/README.md#what-a-step-asserts)).
+
 ## The gateway
 
 `domains/api/gateway` (`arkhai_api_gateway`) is a reverse proxy in front of a
@@ -483,6 +620,19 @@ place a proof format attaches.
 - A buyer has no record by which to check that a delivered address is the
   authority's: the storefront keeps no copy of the authority's signed answer,
   and its own signed evidence does not state the address.
+- A buyer reads its keys' balances from its storefront's account of the
+  authority's answer, not from the authority, which departs from
+  [`adversarial-design.md`, "An authority speaks for its own records and nothing else"](../../../docs/guidance/engineering/adversarial-design.md#an-authority-speaks-for-its-own-records-and-nothing-else):
+  the storefront keeps no copy of the authority's signed answer and does not
+  name the authority's principal. The storefront passing the authority's
+  signed owner read through verbatim, naming its principal, would remedy it,
+  and is unowned work in
+  [`openspec/changes/README.md`](../../changes/README.md) under the inference
+  campaign.
+- A buyer that keeps no run log has no record of its keys while its
+  storefront cannot read its authority: the `keys` command's fallback is the
+  buyer's own delivery records. The run log lives under the buyer's state
+  directory, beside its private credential store.
 - A key whose route is withdrawn, or replaced under a new route identity, keeps
   its balance with nowhere to be served, and a top-up from the successor listing
   is refused as out of scope.

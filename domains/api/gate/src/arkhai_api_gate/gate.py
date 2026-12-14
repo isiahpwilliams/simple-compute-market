@@ -538,7 +538,8 @@ class TokenGate:
             async with self._lock:
                 state = self._states.get(key_id)
                 if state is not None:
-                    state.settle_balance(result.balance)
+                    if result.balance is not None:
+                        state.settle_balance(result.balance)
                     if result.ok:
                         state.exhausted = False
         if result.ok:
@@ -556,7 +557,10 @@ class TokenGate:
                 allowed=False, status=401, key_id=key_id,
                 body={"error": INVALID_API_KEY},
             )
-        return self._deny(402, INSUFFICIENT_CREDITS, key_id)
+        # The authority refused this request's own charge, so the balance its
+        # refusal stated, if any, is current; a refusal inside the recheck
+        # window asks no one and states none.
+        return self._deny(402, INSUFFICIENT_CREDITS, key_id, balance=result.balance)
 
     # -- batched flush ------------------------------------------------
 
@@ -698,14 +702,15 @@ class TokenGate:
                 continue
             state.in_flight -= item["amount"]
             if result.ok:
-                state.settle_balance(result.balance)
+                if result.balance is not None:
+                    state.settle_balance(result.balance)
                 state.exhausted = False
             elif result.reason not in REFUSALS:
                 # Refused for the gate's own call, not the key; not resent,
                 # since the authority would refuse it again.
                 continue
             else:
-                if result.reason not in _KEY_REFUSALS:
+                if result.reason not in _KEY_REFUSALS and result.balance is not None:
                     state.settle_balance(result.balance)
                 self._refuse(state, result.reason)
         unanswered.extend(entries[len(results):])
@@ -769,8 +774,14 @@ class TokenGate:
             allowed=False, status=503, key_id=key_id, body={"error": GATE_CLOSED},
         )
 
-    def _deny(self, status: int, error: str, key_id: str) -> GateDecision:
+    def _deny(
+        self, status: int, error: str, key_id: str, *, balance: int | None = None,
+    ) -> GateDecision:
+        """A denial carrying the purchase pointer, and ``balance`` when one is
+        given; an omitted balance states nothing about the key's credit."""
         body: dict[str, Any] = {"error": error}
+        if balance is not None:
+            body["balance"] = balance
         pointer = self._cfg.purchase.as_body()
         if pointer:
             body["purchase"] = pointer

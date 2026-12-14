@@ -290,6 +290,7 @@ impl<C: TokensApi + 'static> TokenGate<C> {
                 .expect("state present after verified_state");
             if state.exhausted {
                 drop(states);
+                // Refused without asking the service, so no balance is stated.
                 return self.deny(402, INSUFFICIENT_CREDITS, key_id);
             }
             let estimated_after = state.estimated_balance - amount;
@@ -309,10 +310,10 @@ impl<C: TokensApi + 'static> TokenGate<C> {
 
         // Synchronous charge — the network call, outside the lock.
         let result = self.client.consume(key_id, amount, Some(&idem)).await;
-        {
+        if let Some(balance) = result.balance {
             let mut states = self.states.lock().unwrap();
             if let Some(state) = states.get_mut(key_id) {
-                state.estimated_balance = result.balance;
+                state.estimated_balance = balance;
             }
         }
         if result.ok {
@@ -327,7 +328,14 @@ impl<C: TokensApi + 'static> TokenGate<C> {
                     state.exhausted = true;
                 }
                 drop(states);
-                self.deny(402, INSUFFICIENT_CREDITS, key_id)
+                // A refusal for credit of this request's own charge states the
+                // balance the service gave, if any, which is current. Any other
+                // refusal mapped here says nothing of the key's credit, so no
+                // balance is stated for it.
+                let balance = result
+                    .balance
+                    .filter(|_| result.reason.as_deref() == Some(INSUFFICIENT_CREDITS));
+                self.deny_with_balance(402, INSUFFICIENT_CREDITS, key_id, balance)
             }
         }
     }
@@ -362,7 +370,9 @@ impl<C: TokensApi + 'static> TokenGate<C> {
                 continue;
             };
             if result.ok {
-                state.estimated_balance = result.balance;
+                if let Some(balance) = result.balance {
+                    state.estimated_balance = balance;
+                }
             } else if result.reason.as_deref() == Some("batch_unavailable") {
                 // Transport hiccup — requeue so the charge isn't lost.
                 state.pending.push(ConsumeItem {
@@ -374,7 +384,9 @@ impl<C: TokensApi + 'static> TokenGate<C> {
                     ),
                 });
             } else {
-                state.estimated_balance = result.balance;
+                if let Some(balance) = result.balance {
+                    state.estimated_balance = balance;
+                }
                 state.exhausted = true;
             }
         }
@@ -383,8 +395,23 @@ impl<C: TokensApi + 'static> TokenGate<C> {
     // -- helpers ------------------------------------------------------
 
     fn deny(&self, status: u16, error: &str, key_id: &str) -> GateDecision {
+        self.deny_with_balance(status, error, key_id, None)
+    }
+
+    /// A denial carrying the purchase pointer, and `balance` when one is
+    /// given; an omitted balance states nothing about the key's credit.
+    fn deny_with_balance(
+        &self,
+        status: u16,
+        error: &str,
+        key_id: &str,
+        balance: Option<i64>,
+    ) -> GateDecision {
         let mut body: Map<String, Value> = Map::new();
         body.insert("error".to_string(), Value::String(error.to_string()));
+        if let Some(balance) = balance {
+            body.insert("balance".to_string(), Value::from(balance));
+        }
         let pointer = self.cfg.purchase.as_body();
         if !pointer.is_empty() {
             body.insert("purchase".to_string(), Value::Object(pointer));
@@ -449,7 +476,7 @@ mod tests {
             *bal = (*bal - amount).max(0);
             ConsumeResult {
                 ok: true,
-                balance: *bal,
+                balance: Some(*bal),
                 consumed: amount,
                 duplicate: false,
                 reason: None,
@@ -464,7 +491,7 @@ mod tests {
                 *bal = (*bal - item.amount).max(0);
                 out.push(ConsumeResult {
                     ok: true,
-                    balance: *bal,
+                    balance: Some(*bal),
                     consumed: item.amount,
                     duplicate: false,
                     reason: None,
@@ -534,6 +561,115 @@ mod tests {
         assert!(gate.client.batch_calls.lock().unwrap().is_empty());
     }
 
+    /// Holds two credits and refuses a three-credit charge with `reason`,
+    /// stating `balance` as the service's refusal states the key's.
+    struct RefusingClient {
+        reason: &'static str,
+        balance: Option<i64>,
+        consume_calls: StdMutex<usize>,
+    }
+
+    impl RefusingClient {
+        fn new(reason: &'static str, balance: Option<i64>) -> Self {
+            Self {
+                reason,
+                balance,
+                consume_calls: StdMutex::new(0),
+            }
+        }
+    }
+
+    impl TokensApi for RefusingClient {
+        async fn verify(&self, _key_id: &str, _secret: &str) -> VerifyResult {
+            VerifyResult {
+                valid: true,
+                status: Some("active".to_string()),
+                balance: 2,
+            }
+        }
+
+        async fn consume(&self, _key_id: &str, _amount: i64, _idem: Option<&str>) -> ConsumeResult {
+            *self.consume_calls.lock().unwrap() += 1;
+            ConsumeResult {
+                ok: false,
+                balance: self.balance,
+                consumed: 0,
+                duplicate: false,
+                reason: Some(self.reason.to_string()),
+            }
+        }
+
+        async fn consume_batch(&self, _items: &[ConsumeItem]) -> Vec<ConsumeResult> {
+            Vec::new()
+        }
+    }
+
+    fn charging_three() -> GateConfig {
+        GateConfig {
+            amount_per_request: 3,
+            ..cfg(0.0, 0)
+        }
+    }
+
+    #[tokio::test]
+    async fn the_services_refusal_of_the_charge_states_its_balance() {
+        let gate = TokenGate::new(charging_three(), RefusingClient::new(INSUFFICIENT_CREDITS, Some(2)));
+
+        let decision = gate.authorize(Some("Bearer ak_live.s"), None).await;
+
+        assert_eq!(decision.status, 402);
+        assert_eq!(
+            decision.body,
+            Some(json!({
+                "error": "insufficient_credits",
+                "balance": 2,
+                "purchase": { "listing_id": "lst-1" }
+            }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_stating_no_balance_is_a_402_with_none() {
+        let gate = TokenGate::new(charging_three(), RefusingClient::new(INSUFFICIENT_CREDITS, None));
+
+        let decision = gate.authorize(Some("Bearer ak_live.s"), None).await;
+
+        assert_eq!(decision.status, 402);
+        assert_eq!(
+            decision.body,
+            Some(json!({ "error": "insufficient_credits", "purchase": { "listing_id": "lst-1" } }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_of_a_key_known_to_be_exhausted_states_no_balance_and_asks_no_one() {
+        let gate = TokenGate::new(charging_three(), RefusingClient::new(INSUFFICIENT_CREDITS, Some(2)));
+        let first = gate.authorize(Some("Bearer ak_live.s"), None).await;
+        assert_eq!(first.body.as_ref().and_then(|b| b.get("balance")), Some(&json!(2)));
+
+        let decision = gate.authorize(Some("Bearer ak_live.s"), None).await;
+
+        assert_eq!(decision.status, 402);
+        assert_eq!(
+            decision.body,
+            Some(json!({ "error": "insufficient_credits", "purchase": { "listing_id": "lst-1" } }))
+        );
+        assert_eq!(*gate.client.consume_calls.lock().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn another_refusal_mapped_to_a_402_states_no_balance() {
+        let gate = TokenGate::new(charging_three(), RefusingClient::new("charge_mismatch", Some(2)));
+
+        let decision = gate.authorize(Some("Bearer ak_live.s"), None).await;
+
+        assert_eq!(decision.status, 402);
+        assert_eq!(
+            decision.body,
+            Some(json!({ "error": "insufficient_credits", "purchase": { "listing_id": "lst-1" } }))
+        );
+    }
+
     /// Holds the first verification of one secret, answering it valid,
     /// until the test releases it.
     struct HeldVerificationClient {
@@ -565,7 +701,7 @@ mod tests {
         async fn consume(&self, _key_id: &str, amount: i64, _idem: Option<&str>) -> ConsumeResult {
             ConsumeResult {
                 ok: true,
-                balance: 9,
+                balance: Some(9),
                 consumed: amount,
                 duplicate: false,
                 reason: None,

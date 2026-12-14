@@ -150,6 +150,7 @@ async def test_an_exhausted_key_is_refused_with_the_purchase_pointer() -> None:
     assert response.status_code == 402
     assert response.json() == {
         "error": "insufficient_credits",
+        "balance": 1,
         "purchase": {"service_name": SERVICE, "storefront_url": "http://storefront"},
     }
     assert authority.balance == 1

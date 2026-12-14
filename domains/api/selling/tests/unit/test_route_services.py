@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from arkhai_api_client import AuthorityAuthenticationError, AuthorityError
+from arkhai_api_contracts.models import OwnerKeysResponse
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
 from core_storefront.models.negotiation_models import (
     AdvanceRequest,
     NegotiateContinueRequest,
@@ -21,8 +26,10 @@ from market_negotiation_runtime import (
 from market_storefront_kit import TradingPause
 from pydantic import ValidationError
 
+from arkhai_api_selling.admission import ROUTES
 from arkhai_api_selling.issuance import SettlementRefusal, SettleResult
 from arkhai_api_selling.route_services import (
+    KeyRoutes,
     ListingRoutes,
     NegotiateRoutes,
     NegotiationRoutes,
@@ -725,3 +732,122 @@ async def test_system_health_and_the_administrators_status():
 
     uncomposed = SystemRoutes(repository=lambda: None, system_service=lambda: None, trading_pause=pause, loops=lambda: None)
     assert (await _refused(uncomposed.health())).status_code == 503
+
+
+# --- keys -------------------------------------------------------------------
+
+
+def _owner_keys(balance: int) -> dict:
+    return {
+        "keys": [
+            {
+                "key_id": "inf_7Qx2mL",
+                "status": "active",
+                "balance": balance,
+                "scope": {"service": "llama-3.1-8b-instruct", "resource_id": "route-llama-8b"},
+                "route": {"base_url": "https://llm2.provider.example/v1", "enabled": True},
+                "recent_usage": [{"amount": 1, "occurred_at": "2026-12-12T15:02:11+00:00"}],
+            }
+        ]
+    }
+
+
+class _Authority:
+    """The authority client's owner read: each read answers ``answer`` or raises ``failure``."""
+
+    def __init__(self, answer: dict | None = None, failure: Exception | None = None) -> None:
+        self.answer = answer
+        self.failure = failure
+        self.owners: list = []
+
+    async def list_owner_keys(self, owner):
+        self.owners.append(owner)
+        if self.failure is not None:
+            raise self.failure
+        return OwnerKeysResponse.model_validate(self.answer)
+
+
+async def test_a_buyers_read_answers_the_authoritys_keys_for_the_signer_unchanged():
+    authority = _Authority(_owner_keys(1999240))
+
+    answer = await KeyRoutes(authority=lambda: authority).list(BUYER)
+
+    assert answer.model_dump() == _owner_keys(1999240)
+    assert authority.owners == [BUYER]
+
+
+async def test_the_route_keeps_nothing_so_each_read_is_the_authoritys_at_that_read():
+    authority = _Authority(_owner_keys(10))
+    routes = KeyRoutes(authority=lambda: authority)
+
+    first = await routes.list(BUYER)
+    authority.answer = _owner_keys(7)
+    second = await routes.list(BUYER)
+    authority.failure = httpx.ConnectError("refused")
+    refused = await _refused(routes.list(BUYER))
+
+    assert (first.keys[0].balance, second.keys[0].balance) == (10, 7)
+    assert refused.status_code == 503
+    assert vars(routes) == {"_authority": routes._authority}
+
+
+def _unparsable() -> Exception:
+    try:
+        OwnerKeysResponse.model_validate({"keys": [{"key_id": "inf_7Qx2mL"}]})
+    except ValidationError as exc:
+        return exc
+    raise AssertionError("the partial key parsed")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ConnectError("connection refused"),
+        httpx.ReadTimeout("timed out"),
+        AuthorityError("internal_error", "boom", status_code=500),
+        AuthorityError("http_503", "", status_code=503),
+        AuthorityAuthenticationError("unauthenticated_service", "signature invalid", status_code=200),
+        json.JSONDecodeError("Expecting value", "<html>proxy</html>", 0),
+        _unparsable(),
+    ],
+    ids=["unreachable", "timeout", "5xx", "503", "unauthenticated", "not-json", "not-the-model"],
+)
+async def test_no_readable_answer_refuses_the_read_unavailable_and_carries_no_key(failure):
+    refused = await _refused(KeyRoutes(authority=lambda: _Authority(failure=failure)).list(BUYER))
+
+    assert refused.status_code == 503
+    assert refused.detail == {
+        "error": "key_authority_unavailable",
+        "hint": "The storefront could not read the key authority; retry later.",
+    }
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        AuthorityError("forbidden", "role not admitted", status_code=403),
+        AuthorityError("http_404", "", status_code=404),
+        AuthorityError("owner_invalid", "not a principal", status_code=400),
+    ],
+    ids=["forbidden", "no-such-route", "owner-invalid"],
+)
+async def test_an_authority_refusing_the_storefronts_call_is_a_bad_gateway_naming_its_error(failure):
+    refused = await _refused(KeyRoutes(authority=lambda: _Authority(failure=failure)).list(BUYER))
+
+    assert refused.status_code == 502
+    assert refused.detail["error"] == "key_authority_refused"
+    assert refused.detail["authority_error"] == failure.reason
+    assert "keys" not in refused.detail
+
+
+async def test_an_uninitialized_storefront_refuses_the_read():
+    refused = await _refused(KeyRoutes(authority=lambda: None).list(BUYER))
+
+    assert (refused.status_code, refused.detail) == (503, "storefront is not initialized")
+
+
+def test_the_key_reads_admission_is_the_shared_declarations_role_with_no_target():
+    declaration = ROUTES[BUYER_KEYS_LIST.operation]
+
+    assert declaration.roles == {BUYER_KEYS_LIST.role}
+    assert declaration.target is None

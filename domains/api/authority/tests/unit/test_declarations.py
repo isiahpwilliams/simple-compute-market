@@ -80,6 +80,7 @@ DESIGNED = {
     operations.KEY_USAGE_LIST: (ExactRetry.RERUN, True),
     operations.KEYS_LIST: (ExactRetry.RERUN, False),
     operations.KEY_GET: (ExactRetry.RERUN, True),
+    operations.OWNER_KEYS_LIST: (ExactRetry.RERUN, True),
     operations.SYSTEM_STATUS: (ExactRetry.RERUN, False),
     operations.ROUTE_PUT: (ExactRetry.RECORDED, True),
     operations.ROUTE_DEFINITIONS_IMPORT: (ExactRetry.RECORDED, False),

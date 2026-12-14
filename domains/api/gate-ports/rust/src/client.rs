@@ -27,10 +27,12 @@ pub struct VerifyResult {
     pub balance: i64,
 }
 
+/// A consumption's result, or its refusal; `balance` is `None` when a refusal
+/// stated no whole number or named no reason, or when there was no answer.
 #[derive(Clone, Debug)]
 pub struct ConsumeResult {
     pub ok: bool,
-    pub balance: i64,
+    pub balance: Option<i64>,
     pub consumed: i64,
     pub duplicate: bool,
     /// Set when `ok` is false.
@@ -70,6 +72,23 @@ fn as_i64(value: Option<&Value>) -> i64 {
             .unwrap_or(0),
         None => 0,
     }
+}
+
+/// The balance a refusal states, or `None` where it states no whole number.
+/// An omitted or malformed balance states nothing, so it is carried as absent
+/// rather than read as `0`, which would state a balance the service never
+/// gave; the refusal itself still stands, settled by its reason. A number
+/// written with a zero fraction, `3.0`, is whole, as every gate port reads
+/// it: a JavaScript port cannot tell it from `3`.
+fn refusal_balance(value: Option<&Value>) -> Option<i64> {
+    let value = value?;
+    let whole = value.as_u64().or_else(|| {
+        value
+            .as_f64()
+            .filter(|f| f.fract() == 0.0 && *f >= 0.0 && *f <= i64::MAX as f64)
+            .map(|f| f as u64)
+    })?;
+    i64::try_from(whole).ok()
 }
 
 fn as_string(value: Option<&Value>) -> Option<String> {
@@ -159,7 +178,7 @@ impl TokensApi for TokensClient {
         if ok {
             ConsumeResult {
                 ok: true,
-                balance: as_i64(data.get("balance")),
+                balance: Some(as_i64(data.get("balance"))),
                 consumed: as_i64(data.get("consumed")),
                 duplicate: data.get("duplicate").and_then(Value::as_bool).unwrap_or(false),
                 reason: None,
@@ -167,13 +186,14 @@ impl TokensApi for TokensClient {
         } else {
             // Refusals carry {error: reason, balance: B}; an unexpected
             // status with no error maps to insufficient_credits so the
-            // gate fails closed.
-            let reason = as_string(data.get("error"))
-                .or_else(|| as_string(data.get("reason")))
-                .unwrap_or_else(|| INSUFFICIENT_CREDITS.to_string());
+            // gate fails closed, stating no balance, since the service
+            // refused nothing it named.
+            let named = as_string(data.get("error")).or_else(|| as_string(data.get("reason")));
+            let balance = named.as_ref().and_then(|_| refusal_balance(data.get("balance")));
+            let reason = named.unwrap_or_else(|| INSUFFICIENT_CREDITS.to_string());
             ConsumeResult {
                 ok: false,
-                balance: as_i64(data.get("balance")),
+                balance,
                 consumed: 0,
                 duplicate: false,
                 reason: Some(reason),
@@ -208,7 +228,7 @@ impl TokensApi for TokensClient {
                         if r.get("ok").and_then(Value::as_bool).unwrap_or(false) {
                             ConsumeResult {
                                 ok: true,
-                                balance: as_i64(r.get("balance")),
+                                balance: Some(as_i64(r.get("balance"))),
                                 consumed: as_i64(r.get("consumed")),
                                 duplicate: r
                                     .get("duplicate")
@@ -217,14 +237,16 @@ impl TokensApi for TokensClient {
                                 reason: None,
                             }
                         } else {
+                            let named =
+                                as_string(r.get("reason")).or_else(|| as_string(r.get("error")));
                             ConsumeResult {
                                 ok: false,
-                                balance: as_i64(r.get("balance")),
+                                balance: named
+                                    .as_ref()
+                                    .and_then(|_| refusal_balance(r.get("balance"))),
                                 consumed: 0,
                                 duplicate: false,
-                                reason: as_string(r.get("reason"))
-                                    .or_else(|| as_string(r.get("error")))
-                                    .or_else(|| Some(INSUFFICIENT_CREDITS.to_string())),
+                                reason: named.or_else(|| Some(INSUFFICIENT_CREDITS.to_string())),
                             }
                         }
                     })
@@ -236,7 +258,7 @@ impl TokensApi for TokensClient {
                 .iter()
                 .map(|_| ConsumeResult {
                     ok: false,
-                    balance: 0,
+                    balance: None,
                     consumed: 0,
                     duplicate: false,
                     reason: Some("batch_unavailable".to_string()),

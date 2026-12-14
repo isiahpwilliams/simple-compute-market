@@ -227,7 +227,7 @@ async def test_the_gate_takes_its_scope_charge_and_pointer_from_the_offering(
     assert [{k: call[k] for k in scope} for call in authority.verify_calls] == [scope]
     assert [{k: call[k] for k in scope} for call in authority.consume_calls] == [scope]
     assert authority.consume_calls[0]["amount"] == DEFAULT_CHARGE
-    assert response.json() == {"error": "insufficient_credits", **PURCHASE_BODY}
+    assert response.json() == {"error": "insufficient_credits", "balance": 0, **PURCHASE_BODY}
 
 
 async def test_completions_forward_under_the_upstream_base_url(tmp_path: Path) -> None:
@@ -248,7 +248,7 @@ async def test_an_exhausted_key_is_answered_with_the_charge_denial(tmp_path: Pat
     response = await _post(_offering(tmp_path), authority, upstream, {"model": SERVICE})
 
     assert response.status_code == 402
-    assert response.json() == {"error": "insufficient_credits", **PURCHASE_BODY}
+    assert response.json() == {"error": "insufficient_credits", "balance": 0, **PURCHASE_BODY}
     assert upstream.requests == []
 
 

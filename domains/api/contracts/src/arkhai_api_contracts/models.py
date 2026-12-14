@@ -51,6 +51,11 @@ __all__ = [
     "IssuanceResult",
     "KeyDisposition",
     "KeyListResponse",
+    "KeyRoute",
+    "KeyScope",
+    "KeyUsage",
+    "OwnerKey",
+    "OwnerKeysResponse",
     "Route",
     "RouteCapacity",
     "RouteDefinitionProblem",
@@ -211,6 +216,67 @@ class AdjustRequest(BaseModel):
 class KeyListResponse(BaseModel):
     keys: list[dict[str, Any]]
     total: int
+
+
+class KeyScope(BaseModel):
+    """The service and resource of the grant that created a key, which every top-up must match."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    service: str
+    resource_id: str
+
+
+class KeyRoute(BaseModel):
+    """The route serving a key's resource now: its address, and whether its declaration is enabled.
+
+    A withdrawn route keeps its address with ``enabled`` false, so a key whose
+    route was withdrawn has nowhere to be served.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    base_url: str
+    enabled: bool
+
+
+class KeyUsage(BaseModel):
+    """One consumption of a key: its amount and when it was recorded, in ISO 8601.
+
+    A consumption's idempotency key is the gated application's, and is never answered.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    amount: int
+    occurred_at: str
+
+
+class OwnerKey(BaseModel):
+    """One key an owner holds: its balance, its scope, its route, and its recent consumptions.
+
+    ``scope`` is null where the grant that created the key records no service
+    or no resource; ``route`` is null where the scope is, or its resource has
+    no endpoint record or no declaration. ``recent_usage`` holds the key's
+    newest consumptions, newest first.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    key_id: str
+    status: str
+    balance: int
+    scope: KeyScope | None
+    route: KeyRoute | None
+    recent_usage: list[KeyUsage]
+
+
+class OwnerKeysResponse(BaseModel):
+    """Every key a principal owns, ordered by creation, then key id, read as one snapshot."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    keys: list[OwnerKey]
 
 
 class GrantListResponse(BaseModel):

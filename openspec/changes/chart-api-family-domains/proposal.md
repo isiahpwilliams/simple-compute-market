@@ -103,18 +103,27 @@ the inference chart that follows has no family charts to stand on.
   `openspec/specs/deployment-state/spec.md`;
   `docs/guidance/repository/helm-charts.md`;
   `docs/guidance/repository/service-configuration.md`;
-  `docs/development/DEPLOYMENT_AND_CONFIG.md`; the api-family storefront
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`;
+  `openspec/specs/marketplace-identity/configuration.md`'s storefront row and
+  `openspec/specs/storefront-publication/configuration.md`'s settlement
+  interval, the chart passing `config` through; the api-family storefront
   loader's missing refusals as an unowned row in `openspec/changes/README.md`.
 - D4: the authority chart's profile, credential mount and refusals, and the
   credits service's refusal of a credential without trusted principals —
-  `openspec/specs/deployment-state/spec.md`;
+  `openspec/specs/deployment-state/spec.md`, its "Service-owned migration
+  history" naming only the inference services as chartless;
   `openspec/specs/api-credits/spec.md`;
+  `openspec/specs/api-credits/architecture.md`;
+  `openspec/specs/deployment-state/architecture.md`, the pair's upgrade order
+  Compose's alone; `openspec/specs/marketplace-identity/configuration.md`'s
+  API-credits service row;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`;
   `docs/guidance/repository/migrations-at-startup.md`'s table.
 - D5: routes keyed by identity, the document mounted and its path derived,
   `units` rendered from a decimal string as a bare integer, and a route removed
   by `null` or a rollback kept — `openspec/specs/deployment-state/spec.md`;
-  `docs/development/DEPLOYMENT_AND_CONFIG.md`.
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`; the operator handbook's "Route
+  definitions".
 - D6: ClusterIP Services, no Ingress, the authority internal —
   `openspec/specs/deployment-state/spec.md`;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`.

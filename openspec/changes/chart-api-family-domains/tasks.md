@@ -1002,9 +1002,11 @@ Closeout changes documentation only; a part needing a code edit returns the chan
 implementation.
 
 - [ ] 9.1 **Comment hygiene.** `change-workflow check change-names
-      chart-api-family-domains --base origin/dev`, `change-workflow check
-      task-references chart-api-family-domains --base origin/dev`, and `make
-      check-comment-hygiene`.
+      chart-api-family-domains`, `change-workflow check task-references
+      chart-api-family-domains`, and `make check-comment-hygiene`. Both workflow
+      checks take the change's configured landing branch, as the pre-commit run
+      does; `origin/dev` resolves in no checkout of this change and is not its
+      base (19 F2).
 - [ ] 9.2 **Import placement.** Every import sections 1–8 and their review rounds
       added is module-level, or its note records why not.
 - [ ] 9.3 **Documentation compliance.** Re-check D1–D13 against the placement rules
@@ -1045,7 +1047,18 @@ implementation.
       (the pair's upgrade order is Compose's; under Helm nothing orders it, as
       `DEPLOYMENT_AND_CONFIG.md`'s "Migrations at startup" says), and give the
       operator handbook's "Route definitions" the authority chart's `routes`
-      map as the Helm way to state routes (09 F2); fill
+      map as the Helm way to state routes (09 F2); correct
+      `openspec/specs/marketplace-identity/configuration.md`'s table of where
+      each authority reads `authenticated_requests` — the API-credits service's
+      Helm values are the authority chart's `config.authenticated_requests`,
+      passed through into its profile, the storefront row adds the api-family
+      storefront chart's `config.authenticated_requests`, and the closing
+      sentence types each key only in the charts whose schemas type it, the
+      family charts passing `config` through to the service's loader — and
+      `openspec/specs/storefront-publication/configuration.md`'s settlement
+      interval paragraph, whose storefront refusal is the only guard because
+      the family storefront chart passes `config` through, not because there is
+      no chart (19 F1); fill
       `design.md`'s "Design promotion record" with each D1–D13 and its location,
       D11–D13 recorded as having none. `make check-spec-index
       CHANGE=chart-api-family-domains`.

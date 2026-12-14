@@ -425,11 +425,13 @@ its D1 is D6 here. No dependency.
 
 `deployment-state` gains "An api-family domain deploys from the umbrella chart" (D2–D4,
 D6, D8, D10) and "An api-family authority chart registers routes from its values" (D5),
-and modifies three requirements: "A deployment does not wait on a service's
+and modifies four requirements: "A deployment does not wait on a service's
 dependencies" names the family charts; "A storefront chart trusts a deployment-supplied
-CA bundle" names the api-family storefront chart (03 F5); and "Api-family stacks
+CA bundle" names the api-family storefront chart (03 F5); "Api-family stacks
 register routes by document" scopes its storefront-after-authority ordering to Compose
-stacks and lanes, naming the Helm release's contrary rule (03 F4). `api-credits` gains
+stacks and lanes, naming the Helm release's contrary rule (03 F4); and "Service-owned
+migration history" gives its chartless scenario only the inference services as its
+example, since the API-credit service has a chart (09 F2). `api-credits` gains
 "The credits service refuses a credential without trusted principals" (D4, 03 F2).
 Closeout promotes the charts to `DEPLOYMENT_AND_CONFIG.md` ("Kubernetes: ConfigMap and
 Secret mounting", "Storefront agents: pass-through configuration", which names the
@@ -438,7 +440,11 @@ and "Current limits"), `VALIDATION_RUNBOOK.md`, `TESTING.md` (D9's Helm deal),
 `docs/guidance/repository/helm-charts.md`, `chart-render-tests.md`,
 `service-configuration.md` (its "Both storefront charts" counts three),
 `published-packages.md` (seven release images, D10) and `migrations-at-startup.md`'s
-table, and D7's sentence to `ARCHITECTURE.md` (03 F10). Two unowned rows join Goal 10's campaign at closeout: the family
+table, and D7's sentence to `ARCHITECTURE.md` (03 F10). It corrects the documents
+that still call the API-credit service chartless: `api-credits/architecture.md`,
+`deployment-state/architecture.md`, the operator handbook's "Route definitions" (09
+F2), and `marketplace-identity`'s and `storefront-publication`'s `configuration.md`
+(19 F1). Two unowned rows join Goal 10's campaign at closeout: the family
 gate's environment-only configuration (D8), and the api-family storefronts' loader
 refusing no unknown or secret key in a public layer, the fix `helm.md` places in the
 loader (D3).

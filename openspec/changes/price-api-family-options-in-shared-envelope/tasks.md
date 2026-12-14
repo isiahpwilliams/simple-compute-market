@@ -2014,16 +2014,71 @@ Delivers exact scaling of per-unit prices by a quantity (D11); implements api-fa
 scenario "A buyer scales a price by a large quantity" at its core half. Touches
 `core/buyer/src/core_buyer/negotiation_client.py`.
 
-- [ ] 13.1 `scaled_base_units` and the negotiation request's `unit_count` scale an
+- [x] 13.1 `scaled_base_units` and the negotiation request's `unit_count` scale an
       integer quantity exactly, by integer or exact rational arithmetic rather than a
       default-context `Decimal` or a float; a fractional `unit_count` a compute caller
       passes keeps its present result, and a resume state that recorded one reads as
       before. Verify with unit cases in `core/buyer/tests/unit/` (a 10^20 quantity at
       one base unit per credit scales to exactly 10^20; a VM fractional count is
       unchanged).
-- [ ] 13.2 Verification point: `make -C core test`. End-to-end: the VM lane's buyer
+
+      Done. `scaled_base_units` multiplies, and `display_to_base_units` shifts,
+      exact rationals read by one helper, `exact_amount`
+      (`Fraction(Decimal(str(value)))`: building a `Decimal` from text never
+      rounds, and the value leaves it before any arithmetic), so an integer
+      quantity of any size scales exactly and a fractional count scales as its
+      decimal text says, as `Decimal(str(x))` did within its 28 digits; a
+      non-integral or negative product, or a value that is not a finite
+      decimal (`True`, `3/2`, NaN), is refused with the same exception types,
+      the non-integral messages now naming the inputs rather than printing
+      the product; infinity, which escaped as an uncaught `OverflowError`
+      before, is now refused as not numeric, like the rest. `display_to_base_units` had the same
+      28-digit rounding through `scaleb`, and is in the same file: fixed with
+      it, outside the task's letter. The VM buyer's `_exact_price` read prices
+      by the same rule in its own copy; it now imports `exact_amount`, which
+      the core buyer's public API names, so the core buyer takes 0.12.0 (new
+      public API, one minor step from the landing branch's 0.11.0; it was
+      0.11.1 in this change) and the VM buyer's lower bound on it rises to
+      0.12.0 (the VM buyer is already 0.15.1 in this change). `make lock`
+      relocked every project that takes the core buyer. The negotiation
+      request's `unit_count` is the caller's value, passed to
+      `scaled_base_units` and echoed into the outcome unchanged; a resume
+      sets it to None and reads the prior run's totals (read from the code,
+      `negotiate_with_seller`'s resume path; no test drives a resume here).
+
+      Unit (`core/buyer/tests/unit/test_uint256_wire_amounts.py`,
+      `TestScalingIsExactAtAnyMagnitude`): 10^20 at one base unit scales to
+      exactly 10^20; a 30-digit rate times 3 and a 30-digit price at 18
+      decimals keep every digit; a VM count of 2.25 at 4 scales to 9; 0.1 at
+      18 decimals is 10^17; a count of `True`, `"3/2"`, NaN or infinity and a
+      price of `"3/2"` are refused; a negative exponent shifts down exactly.
+      No test drives the negotiation request: `negotiate_with_seller` offers
+      no transport seam but its private `_authenticated_json`, so that the
+      request's opening amount is `scaled_base_units`' result is read from
+      the code. At the round's base (`test-before`)
+      the two 30-digit cases fail on their assertions (the rounded products)
+      and the NaN and infinity counts fail (refused as not whole, or
+      overflowing in `int`); the rest pass there too — the 10^20 figure is
+      within `Decimal`'s 28 digits, so it pins the scenario rather than shows
+      the defect. The existing cases pass unchanged. Library suites on the
+      rebuilt wheelhouse: `make -C domains/vms/buyer test` (349 passed) and
+      `make -C domains/vms/storefront test` (unit 1170 passed, 1 skipped;
+      integration 747 passed), which import the VM buyer's amount codec.
+- [x] 13.2 Verification point: `make -C core test`. End-to-end: the VM lane's buyer
       scenarios (`e2e-tests/tests/e2e/roles/scenarios/vms/test_buy_oneshot_buyer_cli.py`),
       which scale per-unit prices and must be unchanged.
+
+      Done: `make -C core test` whole (core 203, core buyer 366, storefront
+      265, storefront client 120 passed). End-to-end: the VM lane's buyer
+      scenarios, as planned; none ran here. Their deal is one hour, and their
+      prices scale through `display_to_base_units` at 18 decimals, which the
+      unit cases cover.
+
+Notes (section 13, handoff): the fresh-context check found the first version,
+`Fraction(str(value))`, accepting rational text (`3/2`) the old code refused and
+diverging from the VM buyer's own exact reader; both now share
+`exact_amount`. Callers pass prices as floats or base-unit integers and counts
+as floats, ints or None; none passes text.
 
 ## 14. The api-family buyer passes exact quantities, and an inference deal beyond 2^53
 

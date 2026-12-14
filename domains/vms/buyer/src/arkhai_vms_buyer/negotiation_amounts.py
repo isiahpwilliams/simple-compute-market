@@ -4,7 +4,6 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Mapping
-from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
@@ -16,7 +15,7 @@ from arkhai_vms_negotiation.amounts import (
     shape_hourly_amount,
 )
 from arkhai_vms_negotiation.policies import proposal_uses_scalar_amount
-from core_buyer.negotiation_client import NegotiationAmountCodec
+from core_buyer.negotiation_client import NegotiationAmountCodec, exact_amount
 from market_core.schemas import BillingProjection, settlement_option_schema
 
 from .pricing_record import retained_pricing_record, verify_pricing_acceptance, verify_pricing_reply
@@ -24,7 +23,7 @@ from .settlement_composition import buyer_settlement_registry
 
 
 def _exact_price(price: Any) -> Fraction:
-    value = Fraction(Decimal(str(price)))
+    value = exact_amount(price)
     if value < 0:
         raise RuntimeError("buyer price must be non-negative")
     return value

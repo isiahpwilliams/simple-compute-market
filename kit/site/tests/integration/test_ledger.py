@@ -1703,6 +1703,145 @@ def test_a_reserve_whose_sums_cannot_be_carried_writes_nothing(
     assert _tokens_available(ledger) == 5
 
 
+STORED_BEYOND_THE_BOUND = [
+    pytest.param(1e-20, id="a-float-past-18-fractional-digits"),
+    pytest.param(2**300, id="an-integer-past-78-digits"),
+]
+
+_READ_FIRST = datetime(2000, 1, 1)
+"""An ``updated_at`` before any registration's, so the stored row is read first."""
+
+
+def _store_released_capacity(ledger: CapacityLedgerService, resource_id: str, tokens) -> None:
+    """Store a capacity as a version before the bound did, which accepted any
+    finite non-negative amount and kept a non-integral one as a float; no
+    write can store one now. The row is read before every other."""
+    with ledger._session_factory() as db:
+        row = db.query(CapacityBucket).filter_by(backing_resource_id=resource_id).one()
+        row.capacity = {"gpu_count": 1, "tokens": tokens}
+        row.updated_at = _READ_FIRST
+        db.commit()
+
+
+def _store_released_hold(ledger: CapacityLedgerService, reservation_id: str, tokens) -> None:
+    """Store a held amount as a version before the bound did, which held any
+    finite positive claim; no claim can hold one now. Its resource is read
+    before every other."""
+    resource_id = ledger.get_reservation_backing_resource_id(reservation_id)
+    with ledger._session_factory() as db:
+        db.query(CapacityReservation).filter_by(
+            capacity_reservation_id=reservation_id
+        ).one().dimensions = {"tokens": tokens}
+        db.query(CapacityBucket).filter_by(
+            backing_resource_id=resource_id
+        ).one().updated_at = _READ_FIRST
+        db.commit()
+
+
+def _register_beside(ledger: CapacityLedgerService, tokens=1) -> None:
+    ledger.register_resource(host_id="kvm0",
+        resource_id="compute-kvm0-001",
+        total_units=1,
+        resource_subtype="h200",
+        attributes={"gpu_model": "H200", "region": "us-west"},
+        capacity={"gpu_count": 1, "tokens": tokens},
+        pool_id="default",
+    )
+
+
+def _assert_only_kvm4_is_read(ledger: CapacityLedgerService, caplog) -> None:
+    """The site snapshots, admits against and schedules onto its other
+    resource, and offers, admits against, schedules onto and assigns for
+    settlement nothing on `compute-kvm0-001`, reporting it each time."""
+    with caplog.at_level("WARNING", logger="market_site.ledger"):
+        assert [row["resource_id"] for row in ledger.snapshot()] == ["compute-kvm4-001"]
+        assert _tokens_available(ledger) == 5
+        claim = {"offering_mode": "vm", "dimensions": {"tokens": 1}}
+        assert ledger.probe(claim=claim)["resource_id"] == "compute-kvm4-001"
+        reserved = ledger.reserve(placement_key="placement-stored", claim=claim, deal_ref={"escrow_uid": "0xstored"},)
+        assert reserved["resource_id"] == "compute-kvm4-001"
+        reservation_id = reserved["capacity_reservation_id"]
+        with ledger._session_factory() as db:
+            candidates = ledger.iter_scheduling_candidates_in_session(
+                db, resource_kind="compute.gpu", exclude_reservation_id=reservation_id,
+            )
+        assert [view.resource_id for view in candidates] == ["compute-kvm4-001"]
+        with pytest.raises(CapacityConflictError, match="beyond"):
+            ledger.assign_settlement_resource(
+                capacity_reservation_id=reservation_id,
+                settlement_resource_id="compute-kvm0-001",
+            )
+    reported = "'compute-kvm0-001' stores a capacity or holds an amount beyond"
+    for effect in (
+        "not offered", "not admitted against", "not a scheduling candidate",
+        "not assigned for settlement",
+    ):
+        assert any(
+            reported in line and f"and is {effect};" in line
+            for line in caplog.text.splitlines()
+        ), effect
+    assert _tokens_available(ledger) == 4
+    stored_row = next(
+        row for row in ledger.list_resources() if row["resource_id"] == "compute-kvm0-001"
+    )
+    assert stored_row["available"]["tokens"] == 0
+
+
+@pytest.mark.parametrize("stored", STORED_BEYOND_THE_BOUND)
+def test_a_stored_capacity_beyond_the_bound_is_excluded_and_the_site_still_reads(
+    stored, caplog,
+):
+    """A row a released version stored beyond the bound is computed with
+    nowhere, and the operator's view reports its capacity as stored."""
+    ledger = _make_ledger()
+    _register_beside(ledger)
+    _register_tokens(ledger, 5)
+    _store_released_capacity(ledger, "compute-kvm0-001", stored)
+    _assert_only_kvm4_is_read(ledger, caplog)
+    stored_row = next(
+        row for row in ledger.list_resources() if row["resource_id"] == "compute-kvm0-001"
+    )
+    assert stored_row["capacity"]["tokens"] == stored
+
+
+def test_a_stored_hold_beyond_the_bound_is_excluded_until_released(caplog):
+    """A hold a released version stored beyond the bound leaves its resource
+    computed with nowhere, while the site reads its others; releasing the
+    hold offers the resource again."""
+    ledger = _make_ledger()
+    _register_beside(ledger, tokens=5)
+    held = ledger.reserve(placement_key="placement-released", claim={"offering_mode": "vm", "dimensions": {"tokens": 1}}, deal_ref={"escrow_uid": "0xreleased"},)
+    assert held["resource_id"] == "compute-kvm0-001"
+    _register_tokens(ledger, 5)
+    _store_released_hold(ledger, held["capacity_reservation_id"], 1e-200)
+    _assert_only_kvm4_is_read(ledger, caplog)
+    ledger.release(capacity_reservation_id=held["capacity_reservation_id"])
+    offered = {row["resource_id"]: row["available"]["tokens"] for row in ledger.snapshot()}
+    assert offered == {"compute-kvm0-001": 5, "compute-kvm4-001": 4}
+
+
+@pytest.mark.parametrize("stored", STORED_BEYOND_THE_BOUND)
+def test_redeclaring_a_stored_capacity_beyond_the_bound_repairs_it(stored):
+    """A re-declaration within the bound reads the stored row as it is, so it
+    is a change, and the row is offered again with what it now declares."""
+    ledger = _make_ledger()
+    _register_tokens(ledger, 5)
+    _store_released_capacity(ledger, "compute-kvm4-001", stored)
+    repaired = CapacityDeclaration(
+        resource_id="compute-kvm4-001",
+        pool_id="default",
+        resource_type="compute.gpu",
+        resource_subtype="h200",
+        host_id="kvm4",
+        capacity={"gpu_count": 1, "tokens": 3},
+        attributes={"gpu_model": "H200", "region": "us-west"},
+    )
+    with ledger._session_factory() as db:
+        assert ledger.declaration_change_in_session(db, repaired) == "updated"
+    _register_tokens(ledger, 3)
+    assert _tokens_available(ledger) == 3
+
+
 def test_dimension_claim_rejected_when_secondary_dimension_does_not_fit(
     multidim: CapacityLedgerService,
 ):

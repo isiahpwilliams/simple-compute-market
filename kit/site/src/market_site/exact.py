@@ -9,7 +9,9 @@ where it is read (``carried``): its integer part has at most
 digits, so it spans at most 96 digits from its most to its least significant.
 The context's 100 digits carry any sum or difference of such amounts, and the
 held totals a resource's capacity bounds, exactly. ``Inexact`` is trapped, so a
-result the context still cannot carry raises rather than rounds.
+result the context still cannot carry raises rather than rounds. A capacity a
+version before the bound stored beyond it is not computed with: the ledger
+leaves that resource out of every availability read until it is re-declared.
 """
 
 from __future__ import annotations

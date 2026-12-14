@@ -93,7 +93,9 @@ through a JSON number; and the buyer scales prices through a float.
   library; the authority's and the Arkhai-payments stage's quota claims, which
   hold credits as a ledger dimension, leaving `kit/site`'s schema unchanged;
   `kit/site`'s dimension arithmetic, exact in a 100-digit context, and the bound
-  its declared and claimed amounts are refused beyond.
+  its declared and claimed amounts are refused beyond, an incompatible change to
+  what it accepts and so a minor bump, a resource whose stored capacity or hold an
+  earlier version left beyond the bound computed with nowhere until repaired.
 - Wire: an inference listing's prices move into each option's `price.usage`;
   quantities and balances beyond 2^53-1 become decimal-digit text, values within
   it unchanged.

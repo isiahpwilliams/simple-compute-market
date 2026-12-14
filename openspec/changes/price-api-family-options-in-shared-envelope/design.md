@@ -470,9 +470,24 @@ exponent form such as `1e-90` or `1E+79` — is refused, a declaration as
 `invalid_amount` and a claim with a `ValueError` naming the bound, each 422 at the
 routes, with nothing written. A reserve also computes what it leaves before it
 writes its hold, refusing a result the context still cannot carry, so no claim
-leaves a hold that breaks the site's later snapshots. This makes `kit/site` a patch
-release, 0.15.1, which only makes the compute sites' arithmetic more exact and
-refuses amounts no composition claims; nothing migrates. A non-integral amount is
+leaves a hold that breaks the site's later snapshots. A released `kit/site` (0.14.0,
+0.15.0) accepted any finite non-negative amount, so a site upgraded from one may
+store a declared capacity, or a hold against a resource, beyond the bound: such a
+resource is offered, scheduled onto, admitted against and assigned for settlement
+by nothing, and logged, as a row recording no pool is, so it stops no read of the
+site's other resources; the operator's view reports its capacity as stored with
+nothing available. Re-declaring it within the bound reads the stored row as it is
+and repairs a capacity; releasing the hold repairs a hold. A deal already held on
+such a resource waits for that repair. Nothing migrates (49 F1). The bound
+refuses declarations and claims a released `kit/site` accepted — some of them, such
+as a dimension whose every amount is near `1e-20`, computed exactly by 0.15.0 — so
+it is an incompatible change to what the package accepts, and `kit/site` takes the
+minor bump, 0.16.0, the change's one bump, the API-family authority's and both API
+services' floors raised to it (49 F2). Rejected: refusing a stored row on read (one
+row stops every read at its site, and its re-declaration with it); an upgrade note
+telling operators to re-declare first (it rests on operators reading it, and a row
+missed stays unrepairable); a patch bump argued as a bug fix (not every amount now
+refused was mishandled). A non-integral amount is
 stored as a float at rest, as before, so the exactness is for integral amounts,
 which every credit and token dimension is. Rejected:
 narrowing the exactness requirement to 28 significant digits (a ceiling inside the

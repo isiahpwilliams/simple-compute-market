@@ -2386,6 +2386,60 @@ and `make check-repository` passed every check. After it, the authority 304,
 the API-credits service 165, the inference service 62, the bare-metal buyer 88
 and `kit/site` 499 passed again against the rebuilt 0.15.1 wheel.
 
+Notes (the triage of pre-closeout review 49, against `d16295e2c`), two fixes that
+concern no section:
+- 49 F1: `_resource_capacity` applies the bound to every stored capacity it reads,
+  so a row a released `kit/site` (0.14.0, 0.15.0) stored beyond it made every
+  snapshot and admission at the site raise, and its re-declaration too. On the
+  owner's word (relayed): such a resource is offered, scheduled onto, admitted
+  against and assigned for settlement by nothing, and logged
+  (`_log_capacity_beyond_bound`), as a pool-less row is; the operator's view
+  reports its capacity as stored (`_stored_capacity`) with nothing available; a
+  re-declaration reads the stored row without the bound, compares it as a change,
+  and repairs it, its event releasing the whole new capacity. The fresh-context
+  check found the same failure for a hold a released version stored beyond the
+  bound (a claim of `1e-200`, which 0.15.0 held, raises `Inexact` against any
+  ordinary capacity); `_stored_beyond_bound` excludes a resource for either, and
+  releasing the hold repairs it. A deal already held on such a resource waits for
+  the repair. D10, the `site-capacity` delta (two scenarios) and the proposal's
+  Impact say so.
+- 49 F2: the bound refuses declarations and claims 0.15.0 accepted, some of which
+  it computed exactly, so `arkhai-kit-site` takes the minor bump, 0.16.0 in place
+  of 0.15.1, still the change's one bump; the authority's, the API-credits
+  service's and the inference service's floors are `>=0.16.0`, and `make lock`
+  relocked the fifteen projects naming it, two bare-metal ones among them, only
+  in `arkhai-kit-site`'s version (within the `local` waiver's condition, seq 80).
+
+Evidence, each suite through its `make test` against the rebuilt wheelhouse:
+`kit/site` 504 passed (library integration and unit); the authority 304 passed
+(library integration); the API-credits service 165 passed and the inference
+service 62 passed (application integration); `kit/fulfillment` 215 passed,
+`domains/compute/delivery` 147 passed, the VM storefront 747 passed and the
+bare-metal storefront 788 passed. `change-workflow run test-before` at
+`d16295e2c`: `test_ledger.py` 5 failed, 192 passed — the two stored-capacity
+cases and the stored-hold case raise on the snapshot, and the two re-declaration
+cases raise reading the stored row.
+
+The fresh-context check of the diff against `d16295e2c` found, fixed: a stored
+hold beyond the bound still broke the site's reads (now excluded, with a case);
+the operator's view summed an excluded resource's holds before checking (now
+skipped); the admission half of the first case passed only while the stored row
+happened to sort first, its `updated_at` rewritten by the store (now set
+explicitly, and every exclusion's log line asserted); scheduling and settlement
+exclusions had no case (now asserted); D10 and the delta did not name
+scheduling (now named). It found the rest compliant: every computing read of a
+stored capacity excludes such a row first or cannot reach it; the repair's
+event is computed from zero, with no arithmetic on a stored value; the stored
+shape is the one 0.15.0 wrote; every lock names 0.16.0 and
+`check-version-bumps` passes against the landing branch.
+
+`change-workflow run pre-commit` ended with the host's known failures only:
+`validate-local` at `test-bare-metal-iac` (the Linux-only bare-metal provisioning
+suites, the `local` waiver's reason) and the skills check at the
+engineering-guidance-intake Codex link; `after-functional-change` and
+`check-packaging` passed, `openspec validate --strict` found the change valid,
+and `make check-repository` passed every check.
+
 ## 15. Closeout
 
 Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in

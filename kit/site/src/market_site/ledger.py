@@ -137,6 +137,24 @@ def _log_poolless_declaration(resource: CapacityBucket, effect: str) -> None:
     )
 
 
+def _log_capacity_beyond_bound(resource: CapacityBucket, effect: str) -> None:
+    """Report a resource whose stored capacity or held amounts lie beyond the bound.
+
+    A version of the site before the bound stored any finite non-negative
+    amount, so such a declaration or hold can exist. The resource is offered,
+    scheduled onto and admitted against by nothing, so one row the exact
+    context cannot carry stops no read of the site's other resources;
+    re-declaring it within the bound, or releasing the hold, repairs it.
+    """
+    logger.warning(
+        "capacity declaration %r stores a capacity or holds an amount beyond "
+        "%s and is %s; re-declare it within the bound or release the hold",
+        resource.backing_resource_id,
+        BOUND,
+        effect,
+    )
+
+
 class CapacityConflictError(Exception):
     """Raised when a mutation references a row in an incompatible state."""
 
@@ -438,6 +456,46 @@ def _resource_capacity(
     if resource.total_units is None:
         return {}
     return {mirror_dimension: Decimal(int(resource.total_units))}
+
+
+def _stored_capacity(
+    resource: CapacityBucket,
+    mirror_dimension: str = _DEFAULT_MIRROR_DIMENSION,
+) -> dict[str, Decimal]:
+    """A resource's declared capacity as stored, without the bound.
+
+    For reading a row as it is — to compare it with a new declaration, or to
+    report it — including one stored beyond the bound by a version before it.
+    Nothing is computed from it.
+    """
+    if resource.capacity:
+        return {
+            str(key): Decimal(str(value)) for key, value in resource.capacity.items()
+        }
+    return _resource_capacity(resource, mirror_dimension)
+
+
+def _capacity_beyond_bound(resource: CapacityBucket) -> bool:
+    """Whether a stored row declares a finite amount beyond the bound.
+
+    Only a version before the bound could store one. A value that is not a
+    finite number is left to :func:`_resource_capacity`, which refuses it.
+    """
+    return _amounts_beyond_bound(resource.capacity)
+
+
+def _amounts_beyond_bound(stored: Mapping[str, Any] | None) -> bool:
+    """Whether a stored dimension map holds a finite amount beyond the bound."""
+    for value in (stored or {}).values():
+        if isinstance(value, bool):
+            continue
+        try:
+            amount = Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError):
+            continue
+        if amount.is_finite() and not carried(amount):
+            return True
+    return False
 
 
 def _reservation_dimensions(
@@ -1008,9 +1066,12 @@ class CapacityLedgerService:
             )
         resource_id = declaration.resource_id
         bucket = self._bucket_by_backing_resource(db, resource_id)
+        # A stored row beyond the bound was offered and admitted against by
+        # nothing, so re-declaring it releases its whole new capacity.
         old_capacity = (
             _resource_capacity(bucket, self._mirror_dimension)
-            if bucket is not None else {}
+            if bucket is not None and not _capacity_beyond_bound(bucket)
+            else {}
         )
         old_enabled = bool(bucket.enabled) if bucket is not None else None
         if declaration.host_id is not None:
@@ -1090,7 +1151,7 @@ class CapacityLedgerService:
             resource_type=bucket.resource_type,
             resource_subtype=bucket.resource_subtype,
             host_id=bucket.host_id,
-            capacity=_resource_capacity(bucket, self._mirror_dimension),
+            capacity=_stored_capacity(bucket, self._mirror_dimension),
             attributes=dict(bucket.attributes or {}),
             enabled=bool(bucket.enabled),
         )
@@ -1209,6 +1270,10 @@ class CapacityLedgerService:
                 pool_id = row.pool_id
                 if not pool_id:
                     _log_poolless_declaration(row, "not offered")
+                    payload["enabled"] = False
+                    continue
+                if self._stored_beyond_bound(db, row):
+                    _log_capacity_beyond_bound(row, "not offered")
                     payload["enabled"] = False
                     continue
                 if pool_id not in pools:
@@ -1471,6 +1536,12 @@ class CapacityLedgerService:
             raise CapacityConflictError(
                 f"settlement resource {settlement_resource_id!r} records no pool"
             )
+        if self._stored_beyond_bound(db, destination):
+            _log_capacity_beyond_bound(destination, "not assigned for settlement")
+            raise CapacityConflictError(
+                f"settlement resource {settlement_resource_id!r} stores a "
+                f"capacity or holds an amount beyond {BOUND}"
+            )
         requested_mode = reservation.offering_mode
         if not requested_mode:
             raise CapacityConflictError(
@@ -1650,6 +1721,9 @@ class CapacityLedgerService:
         for resource in rows:
             if not resource.pool_id:
                 _log_poolless_declaration(resource, "not a scheduling candidate")
+                continue
+            if self._stored_beyond_bound(db, resource):
+                _log_capacity_beyond_bound(resource, "not a scheduling candidate")
                 continue
             if self._has_physical_host_conflict(
                 db,
@@ -2639,6 +2713,35 @@ class CapacityLedgerService:
         if lapsed:
             db.commit()
 
+    @staticmethod
+    def _held_reservations(
+        db: Session, bucket: CapacityBucket
+    ) -> list[CapacityReservation]:
+        """The reservations in a holding state debited against ``bucket``."""
+        return (
+            db.query(CapacityReservation)
+            .join(
+                CapacityReservationDebit,
+                CapacityReservationDebit.capacity_reservation_id
+                == CapacityReservation.capacity_reservation_id,
+            )
+            .filter(
+                CapacityReservationDebit.capacity_bucket_id
+                == bucket.capacity_bucket_id,
+                CapacityReservation.state.in_(HELD_RESERVATION_STATES),
+            )
+            .all()
+        )
+
+    def _stored_beyond_bound(self, db: Session, resource: CapacityBucket) -> bool:
+        """Whether ``resource``'s stored capacity, or an amount a reservation
+        holds against it, lies beyond the bound, as only a version before the
+        bound could store it; such a resource is computed with nowhere."""
+        return _capacity_beyond_bound(resource) or any(
+            _amounts_beyond_bound(reservation.dimensions)
+            for reservation in self._held_reservations(db, resource)
+        )
+
     def _held_dimensions(
         self,
         db: Session,
@@ -2653,20 +2756,7 @@ class CapacityLedgerService:
         bucket = self._bucket_by_backing_resource(db, resource_id)
         if bucket is None:
             return {}
-        rows = (
-            db.query(CapacityReservation)
-            .join(
-                CapacityReservationDebit,
-                CapacityReservationDebit.capacity_reservation_id
-                == CapacityReservation.capacity_reservation_id,
-            )
-            .filter(
-                CapacityReservationDebit.capacity_bucket_id
-                == bucket.capacity_bucket_id,
-                CapacityReservation.state.in_(HELD_RESERVATION_STATES),
-            )
-            .all()
-        )
+        rows = self._held_reservations(db, bucket)
         totals: dict[str, Decimal] = {}
 
         def _accumulate(row: CapacityReservation) -> None:
@@ -2736,6 +2826,9 @@ class CapacityLedgerService:
             pool_id = resource.pool_id
             if not pool_id:
                 _log_poolless_declaration(resource, "not admitted against")
+                continue
+            if self._stored_beyond_bound(db, resource):
+                _log_capacity_beyond_bound(resource, "not admitted against")
                 continue
             attrs = resource.attributes or {}
             if any(
@@ -2850,12 +2943,24 @@ class CapacityLedgerService:
 
     def _resource_payload(self, db: Session, row: CapacityBucket) -> dict[str, Any]:
         now = injected_time.now_datetime()
-        capacity = _resource_capacity(row, self._mirror_dimension)
-        held = self._held_dimensions(
-            db,
-            row.backing_resource_id,
-            now,
-            now + timedelta(microseconds=1),
+        # A resource whose stored capacity or holds lie beyond the bound
+        # reports its capacity as stored and nothing available, since nothing
+        # is computed from it.
+        beyond_bound = self._stored_beyond_bound(db, row)
+        capacity = (
+            _stored_capacity(row, self._mirror_dimension)
+            if beyond_bound
+            else _resource_capacity(row, self._mirror_dimension)
+        )
+        held = (
+            {}
+            if beyond_bound
+            else self._held_dimensions(
+                db,
+                row.backing_resource_id,
+                now,
+                now + timedelta(microseconds=1),
+            )
         )
         mirror = self._mirror_dimension
         # The scalar fields report the mirror dimension only when the
@@ -2868,7 +2973,7 @@ class CapacityLedgerService:
             now,
             now + timedelta(microseconds=1),
         )
-        if blocked:
+        if blocked or beyond_bound:
             available_map = {key: Decimal(0) for key in capacity}
         else:
             available_map = {
@@ -2879,7 +2984,7 @@ class CapacityLedgerService:
                 for key in capacity
             }
         nothing_held = not any(amount > 0 for amount in held.values())
-        if blocked:
+        if blocked or beyond_bound:
             state = "leased"
         elif mirrored:
             state = (

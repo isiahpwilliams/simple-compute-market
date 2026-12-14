@@ -339,7 +339,7 @@ class TestADocument:
             ("- route_id: a", "$", "invalid_type"),
             ("routes: []\nresources: []", "resources", "unknown_field"),
             ("routes: {}", "routes", "invalid_type"),
-            (document(entry("a")).replace("units: 100", 'units: "100"'), "routes[0].capacity.units", "invalid_type"),
+            (document(entry("a")).replace("units: 100", 'units: "1.5"'), "routes[0].capacity.units", "invalid_value"),
             (document(entry("a")).replace("    pool_id: default\n", ""), "routes[0].pool_id", "required_field"),
             (document(entry("a")) + "    address: x\n", "routes[0].address", "unknown_field"),
             (

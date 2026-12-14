@@ -134,7 +134,7 @@ def test_set_scope_and_terms_are_carried():
     assert response.model_dump(mode="json") == {"valid": True, "status": "active", "balance": 3, **pinned}
 
 
-@pytest.mark.parametrize("charge", [0, 2**53])
+@pytest.mark.parametrize("charge", [0, 2**256, True, 1.0, "1.5", "-1"])
 def test_a_verified_charge_outside_the_ledger_domain_is_refused(charge):
     with pytest.raises(ValidationError):
         models.VerifyResponse.model_validate({"valid": True, "status": "active", "balance": 3, "request_charge": charge})
@@ -220,7 +220,8 @@ def test_an_address_the_rule_refuses(base_url):
     "overrides",
     [
         {"capacity": {"units": -1}},
-        {"capacity": {"units": "5"}},
+        {"capacity": {"units": "5.0"}},
+        {"capacity": {"units": True}},
         {"capacity": {"units": 5, "requests_per_minute": 60}},
         {"enabled": "true"},
         {"pool_id": ""},
@@ -230,6 +231,15 @@ def test_an_address_the_rule_refuses(base_url):
 def test_a_malformed_route_document_is_refused(overrides):
     with pytest.raises(ValidationError):
         models.RouteDocument.model_validate(_route_document(**overrides))
+
+
+def test_a_route_capacity_beyond_the_json_safe_range_is_carried_exactly():
+    route = models.RouteDocument.model_validate(_route_document(capacity={"units": str(10**21)}))
+    assert route.capacity.units == 10**21
+    assert route.model_dump(mode="json")["capacity"] == {"units": "1000000000000000000000"}
+    assert models.RouteDocument.model_validate(_route_document()).model_dump(mode="json")["capacity"]["units"] == (
+        _route_document()["capacity"]["units"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -244,3 +254,48 @@ def test_a_route_identity_a_release_could_have_declared_is_admitted(route_id):
 def test_a_route_identity_is_one_path_segment_of_at_most_255_characters(route_id):
     with pytest.raises(ValidationError):
         models.Route.model_validate(_route_document(route_id=route_id))
+
+
+# Exact amounts: a JSON integer within 2^53 - 1, decimal-digit text beyond, either read
+
+LARGE = 10**20
+
+
+@pytest.mark.parametrize("value", [True, 1.0, 1.5, "1.5", "-5", "1e3", " 5"])
+def test_a_quantity_is_not_an_exact_integer(value):
+    for model, body in (
+        (models.ConsumeRequest, {"amount": value, "idempotency_key": "i"}),
+        (models.ConsumeBatchItem, {"key_id": "k", "amount": value, "idempotency_key": "i"}),
+        (models.VerifyResponse, {"valid": True, "status": "active", "balance": value}),
+        (models.ConsumeOutcome, {"ok": True, "balance": value}),
+        (models.ConsumeRefusal, {"error": "insufficient_credits", "balance": value}),
+    ):
+        with pytest.raises(ValidationError):
+            model.model_validate(body)
+
+
+def test_a_quantity_beyond_the_json_safe_range_is_purchased():
+    consume = models.ConsumeRequest.model_validate({"amount": str(LARGE), "idempotency_key": "i"})
+    assert consume.amount == LARGE
+    assert consume.model_dump(mode="json")["amount"] == "100000000000000000000"
+    # Within the range both forms are one amount, written as a JSON integer.
+    assert models.ConsumeRequest.model_validate({"amount": "5", "idempotency_key": "i"}) == models.ConsumeRequest(
+        amount=5, idempotency_key="i"
+    )
+    assert models.ConsumeRequest(amount=5, idempotency_key="i").model_dump(mode="json")["amount"] == 5
+    verify = models.VerifyResponse.model_validate(
+        {"valid": True, "status": "active", "balance": "9007199254740993", "request_charge": str(10**16)}
+    )
+    assert (verify.balance, verify.request_charge) == (2**53 + 1, 10**16)
+    assert verify.model_dump(mode="json") == {
+        "valid": True, "status": "active", "balance": "9007199254740993", "request_charge": "10000000000000000",
+    }
+
+
+def test_an_adjustment_carries_its_sign_exactly():
+    assert models.AdjustRequest.model_validate({"delta": "-" + str(LARGE)}).delta == -LARGE
+    assert models.AdjustRequest(delta=-LARGE).model_dump(mode="json")["delta"] == "-100000000000000000000"
+    assert models.AdjustRequest(delta=-5).model_dump(mode="json")["delta"] == -5
+    for refused in ("+5", "- 5", 1.5, True):
+        with pytest.raises(ValidationError):
+            models.AdjustRequest.model_validate({"delta": refused})

@@ -81,10 +81,23 @@ def test_only_the_two_key_shapes_are_admitted(key):
         FIRST(payload={"quantity": 1, "key": key})
 
 
-@pytest.mark.parametrize("quantity", [True, "5", 1.0, 1.5])
-def test_quantity_is_a_strict_integer(quantity):
+@pytest.mark.parametrize("quantity", [True, 1.0, 1.5, "1.5", "-5", "1e3", " 5", "", 2**256])
+def test_a_quantity_is_not_an_exact_integer(quantity):
     with pytest.raises(ValidationError):
         FIRST(payload={"quantity": quantity})
+    assert provision_quantity({"payload": {"quantity": quantity}}) is None
+
+
+def test_a_quantity_beyond_the_json_safe_range_is_purchased():
+    terms = FIRST(payload={"quantity": "100000000000000000000"})
+    assert terms.quantity == provision_quantity(terms) == 10**20
+    # Held in the canonical form: text beyond 2^53 - 1, whichever form it was given in.
+    assert FIRST.purchase(quantity=10**20).payload == terms.payload == {
+        "quantity": "100000000000000000000", "key": {"mode": "new"},
+    }
+    # Within the range both forms are one quantity, held as a JSON integer.
+    assert FIRST(payload={"quantity": 5}) == FIRST(payload={"quantity": "5"})
+    assert FIRST(payload={"quantity": "5"}).payload["quantity"] == 5
 
 
 def test_a_purchase_does_not_truncate_a_fractional_quantity():

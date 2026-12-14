@@ -9,11 +9,12 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StrictInt,
     create_model,
     field_validator,
     model_validator,
 )
+
+from arkhai_api.amounts import PositiveAmount, read_amount
 
 PROVISION_TERMS_VERSION = 1
 
@@ -40,7 +41,7 @@ class KeyIntent(BaseModel):
 class PurchasePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    quantity: StrictInt = Field(ge=1)
+    quantity: PositiveAmount
     key: KeyIntent = Field(default_factory=KeyIntent)
 
 
@@ -56,7 +57,9 @@ class ProvisionTerms(BaseModel):
     @field_validator("payload")
     @classmethod
     def _validate_payload(cls, value: dict[str, Any]) -> dict[str, Any]:
-        return PurchasePayload.model_validate(value).model_dump(exclude_none=True)
+        # Held in its canonical form, so the terms serialise, sign and digest
+        # one way whichever form of the quantity they were given.
+        return PurchasePayload.model_validate(value).model_dump(mode="json", exclude_none=True)
 
     @classmethod
     def purchase(cls, *, quantity: int, key_mode: str = "new", key_id: str | None = None) -> Self:
@@ -68,7 +71,7 @@ class ProvisionTerms(BaseModel):
     @property
     def quantity(self) -> int | None:
         raw = self.payload.get("quantity")
-        return int(raw) if raw is not None else None
+        return read_amount(raw) if raw is not None else None
 
     @property
     def key_mode(self) -> str:
@@ -108,8 +111,8 @@ def provision_payload(terms: Any) -> dict[str, Any]:
 def provision_quantity(terms: Any) -> int | None:
     raw = provision_payload(terms).get("quantity")
     try:
-        return int(raw) if raw is not None else None
-    except (TypeError, ValueError):
+        return read_amount(raw) if raw is not None else None
+    except ValueError:
         return None
 
 

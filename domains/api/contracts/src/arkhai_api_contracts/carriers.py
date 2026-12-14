@@ -10,6 +10,7 @@ from __future__ import annotations
 from functools import cache
 from typing import Any, Literal, Self
 
+from arkhai_api.amounts import PositiveAmount
 from arkhai_api.purchase import ProvisionTerms
 from market_core.schemas import SettlementSelection
 from market_identity import Identity
@@ -57,7 +58,7 @@ class Materialization(BaseModel):
 
     kind: str
     escrow_uid: str | None = None
-    quantity: int = Field(ge=1)
+    quantity: PositiveAmount
     key_mode: Literal["new", "existing"] = "new"
     key_id: str | None = None
     listing_resource: dict[str, Any] | None = None

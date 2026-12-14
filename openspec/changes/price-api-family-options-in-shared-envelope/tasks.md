@@ -1216,7 +1216,7 @@ quantity", "The issuance subject may carry accepted terms" (the charge's domain)
 `domains/api/src/arkhai_api/` (`purchase.py`, `issuance.py`, `evidence.py`) and
 `domains/api/contracts/src/arkhai_api_contracts/` (`models.py`, `carriers.py`).
 
-- [ ] 8.1 One family helper writes a uint256 value as a JSON integer within 2^53 − 1
+- [x] 8.1 One family helper writes a uint256 value as a JSON integer within 2^53 − 1
       and decimal-digit text beyond, and reads either form, refusing a boolean,
       fraction, sign, exponent or surrounding space (D8, D9). Every family model that
       carries a quantity, balance, amount, adjustment or request charge reads and
@@ -1228,14 +1228,89 @@ quantity", "The issuance subject may carry accepted terms" (the charge's domain)
       is purchased"), updating the contracts' OpenAPI baseline
       (`domains/api/contracts/tests/fixtures/baseline/openapi.json`) to the
       integer-or-text schema.
-- [ ] 8.2 The issuance request digest, the signed evidence, the provision terms and the
+
+      Done: `arkhai_api.amounts` holds the rule: `write_amount` (a JSON integer
+      at magnitude within 2^53 − 1, decimal-digit text beyond), `read_amount`
+      and `read_signed_amount`, `canonical_amounts` for a document whose
+      integers are not typed one by one, and the pydantic types `Amount`,
+      `PositiveAmount` and `SignedAmount`, which read either form and write by
+      the rule in JSON mode. An adjustment is signed (a rollback adjusts by
+      `-quantity`), so `AdjustRequest.delta` admits a leading minus, the one
+      sign the reader admits; leading zeros are decimal digits and read as their
+      value. Typed through it: `PurchasePayload.quantity` (the provision payload
+      is held in JSON mode, so it carries the canonical form), `IssuanceRequest`,
+      `IssuanceResult`, both evidence bodies, `IssuanceResponse`, `ConsumeRequest`,
+      `ConsumeBatchItem`, `ConsumeOutcome`, `ConsumeRefusal`, `VerifyResponse`,
+      `AdjustRequest`, `Materialization` and, outside the plan's list,
+      `RouteCapacity.units`: a route's capacity is the credits it may sell, and
+      section 11's scenario reserves 10^20 against a resource declaring more.
+      `MAX_REQUEST_CHARGE` is gone; a request charge is a `PositiveAmount`. The
+      published schema is `anyOf` an integer (with its minimum, no 2^256
+      maximum: a served OpenAPI document renders that bound as a float) and
+      digit text of at most 78 characters (79 signed). Unit:
+      `domains/api/tests/unit/test_amounts.py` (new), `test_purchase.py` ("A
+      quantity is not an exact integer", "A quantity beyond the JSON-safe range
+      is purchased"), contracts `test_models.py` (the same two, an adjustment's
+      sign, a route capacity beyond 2^53, the charge domain to 2^256 − 1) and
+      `test_carriers.py` (a message's and materialization's quantity); the
+      OpenAPI baseline's `IssuanceRequest`, `IssuanceResponse`,
+      `ConsumeRequest`, `ConsumeBatchItem`, `AdjustRequest` and `RouteCapacity`
+      components take the integer-or-text schema. The API-credits service's
+      served-OpenAPI compatibility record, which reads that baseline, passes
+      unchanged otherwise. Two tests outside the section moved with the
+      contract: the authority's route-document problem case now refuses
+      `units: "1.5"` (`invalid_value`), since `"100"` is a capacity.
+      `arkhai-api` takes 0.4.0 and `arkhai-api-contracts` 0.7.0, with
+      `arkhai-api>=0.4.0`.
+- [x] 8.2 The issuance request digest, the signed evidence, the provision terms and the
       accepted-terms digest's input use the rule (D9). Verify with
       `domains/api/tests/unit/test_issuance_pins.py`: every API-credits pin
       byte-identical ("A released digest is recomputed"), and a new case "A quantity
       beyond the canonical integer domain is digested".
-- [ ] 8.3 Verification point: `make -C domains/api test` for the vocabulary and
+
+      Done: `_request_digest` writes the quantity and charge by the rule, and
+      `issuance_request` reads both before digesting, so either form digests
+      alike; the evidence signs its JSON-mode dump; `accepted_terms_digest`
+      digests `canonical_amounts` of the terms and `IssuanceRequest` carries
+      its terms in that form, so the body, what the authority records, and the
+      digest agree. Unit (`test_issuance_pins.py`): every API-credits pin and
+      the inference pin byte-identical; new "A quantity beyond the canonical
+      integer domain is digested" (10^20 credits and a 10^16 charge as text,
+      the wire form reading back to the same digest, a within-range text
+      quantity giving the recorded digest), evidence beyond the domain signing
+      and decoding, and accepted terms holding a large integer. Against the
+      round's base (`change-workflow run test-before`), `test_purchase.py` fails
+      8 and `test_issuance_pins.py` 4, each on its assertions, the recorded pins
+      passing there as here.
+- [x] 8.3 Verification point: `make -C domains/api test` for the vocabulary and
       contracts packages. End-to-end: `e2e_credits_deal`, whose values are within
       range and must be unchanged.
+
+      Done: the vocabulary 127 passed, the contracts 133 (unit). The packages
+      consuming them passed on the rebuilt wheels: the authority 279, client
+      60, gate 121, selling 385, selling-alkahest 50, selling-arkhai-payments
+      9, buying 77, buying-alkahest 35, the API-credits service 158 and
+      storefront 305, the inference domain 29 and its service 40. End-to-end:
+      `e2e_credits_deal`, as planned; not run here.
+
+Notes (section 8): `change-workflow run pre-commit` ended with the host's known
+failures only: `validate-local` stops at `test-bare-metal-iac` (its Linux `/proc`
+tests on this macOS host) and the skills check at the Codex link of the
+engineering-guidance-intake skill; the one history-wording hit it found in a
+comment was reworded and `make check-repository` passed. The fresh-context check found the reader refusing a leading
+zero, which the requirement does not list (now read as its value), the route
+capacity missed (now an `Amount`), a module docstring framed as history
+(rewritten), and the schema publishing no bound (the text branch takes its
+length; the integer branch's 2^256 maximum was tried and dropped, as the served
+OpenAPI renders it as a float). It also noted that the authority's list
+responses (`KeyListResponse`, `GrantListResponse`, `UsageListResponse`) are
+untyped dictionaries, so section 10 writes their values by the rule in the
+authority's builders. Two flakes met on the way, neither touching these
+packages, both passing on rerun: the VM storefront's
+`test_watchdog_buy.py::test_a_purchase_never_delivered_times_out_in_its_clocks_time`,
+and the API-credits service's compatibility-record fixture, whose adjust and its
+exact retry are signed at the wall clock's second and are refused as changed
+content when the second turns between them.
 
 ## 9. The family client and gate: signed bodies and readers
 

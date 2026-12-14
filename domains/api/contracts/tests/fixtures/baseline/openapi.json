@@ -4,8 +4,17 @@
       "AdjustRequest": {
         "properties": {
           "delta": {
-            "title": "Delta",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "maxLength": 79,
+                "pattern": "^-?[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Delta"
           },
           "reason": {
             "anyOf": [
@@ -149,9 +158,18 @@
       "ConsumeBatchItem": {
         "properties": {
           "amount": {
-            "minimum": 1.0,
-            "title": "Amount",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
           },
           "idempotency_key": {
             "maxLength": 255,
@@ -236,9 +254,18 @@
         "description": "One consumption. Its idempotency key is required: the service recognises\na repeat of the consumption by it and charges it once.",
         "properties": {
           "amount": {
-            "minimum": 1.0,
-            "title": "Amount",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
           },
           "idempotency_key": {
             "maxLength": 255,
@@ -393,16 +420,29 @@
             "$ref": "#/components/schemas/Identity"
           },
           "quantity": {
-            "minimum": 1.0,
-            "title": "Quantity",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
           },
           "request_charge": {
             "anyOf": [
               {
-                "maximum": 9007199254740991.0,
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -425,7 +465,7 @@
             "anyOf": [
               {
                 "items": {
-                  "minimum": 1.0,
+                  "minimum": 1,
                   "type": "integer"
                 },
                 "maxItems": 16,
@@ -485,8 +525,18 @@
             "type": "boolean"
           },
           "balance": {
-            "title": "Balance",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Balance"
           },
           "base_url": {
             "anyOf": [
@@ -542,8 +592,18 @@
             "$ref": "#/components/schemas/Identity"
           },
           "quantity": {
-            "title": "Quantity",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
           },
           "request_digest": {
             "title": "Request Digest",
@@ -1050,9 +1110,18 @@
         "description": "The credits a route may sell.",
         "properties": {
           "units": {
-            "minimum": 0.0,
-            "title": "Units",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Units"
           }
         },
         "required": [

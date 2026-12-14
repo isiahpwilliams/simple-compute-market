@@ -182,12 +182,13 @@ class UsageReport(Base):
 
 
 class UsageReportRead(Base):
-    """The position a reader of the usage reports has read through.
+    """The position the storefront has read the usage reports through.
 
-    A read after a position acknowledges every report up to it, so a report
-    past its retention is pruned only once its reader has read it. The
-    authority serves its reports to one reader, its ``seller``, so one row is
-    kept, under that role's name.
+    The ``seller``'s read after a position acknowledges every report up to it,
+    and the operator's acknowledges none, so a report past its retention is
+    pruned only once the storefront has read it. The authority serves its
+    reports to one storefront, its ``seller``, so one row is kept, under that
+    role's name.
     """
 
     __tablename__ = "usage_report_reads"

@@ -854,7 +854,7 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
 - The `api` family authority's chain ends by creating the usage reports' read
   position (`20261214_003_usage_report_reads`), so the report retention prunes
   only reports the storefront has read. It is additive and stays empty until the
-  reports are first read.
+  storefront first reads the reports.
 - Compute provisioning rewrites every host's `ssh` connection stored at version 1
   to version 2 with the same public fields and ciphertext
   (`20261108_001_ssh_connections_version_2`), failing, naming every refused host

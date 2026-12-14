@@ -272,9 +272,10 @@ _OPTIONAL_REQUEST_CHARGE_DDL = """
 """
 
 
-# The position the usage reports' reader has read through, so a report past its
-# retention is pruned only once it has been read. No row until the first read,
-# so an authority whose reports are never read prunes none.
+# The position the storefront has read the usage reports through, so a report
+# past its retention is pruned only once the storefront has read it. No row
+# until the storefront first reads, so an authority whose storefront never
+# reads prunes none.
 _USAGE_REPORT_READS_DDL = """
     CREATE TABLE usage_report_reads (
         reader VARCHAR NOT NULL,

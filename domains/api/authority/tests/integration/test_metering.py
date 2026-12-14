@@ -35,6 +35,7 @@ from market_identity import Identity, IdentityScheme, canonical_json
 from market_resource_pools import ResourcePoolFacts
 from arkhai_api_authority.keys_service import MUTATION_LOCK
 from arkhai_api_authority.models import UsageHold
+from arkhai_api_contracts.routes import ADMIN_ROLE, SELLER_ROLE
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -178,7 +179,7 @@ def _settle(keys: KeysService, key_id: str, request_id: str, units: int, outcome
 
 
 def _report(keys: KeysService, position: int) -> dict:
-    page = keys.list_usage_reports(after=position - 1, limit=1)
+    page = keys.list_usage_reports(reader=SELLER_ROLE, after=position - 1, limit=1)
     assert page["reports"][0]["position"] == position
     return json.loads(page["reports"][0]["evidence"])
 
@@ -294,7 +295,7 @@ def test_a_settle_is_repeated(keys):
 
     assert again == {**first, "duplicate": True}
     assert _balance(keys, key_id) == 3
-    assert keys.list_usage_reports(after=0, limit=10)["next"] == 1
+    assert keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["next"] == 1
 
 
 @pytest.mark.parametrize(
@@ -311,7 +312,7 @@ def test_a_settle_is_repeated_with_other_usage(keys, repeat):
 
     assert refused == {"ok": False, "reason": "request_mismatch", "balance": 3}
     assert _balance(keys, key_id) == 3
-    assert keys.list_usage_reports(after=0, limit=10)["reports"][-1]["position"] == 1
+    assert keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"][-1]["position"] == 1
 
 
 def test_a_reserve_is_repeated(keys):
@@ -349,7 +350,7 @@ def test_an_exact_settle_retry_after_a_later_write_changes_nothing(keys):
 
     assert again == {**first, "balance": 4, "duplicate": True}
     assert _balance(keys, key_id) == 4
-    assert keys.list_usage_reports(after=0, limit=10)["next"] == 2
+    assert keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["next"] == 2
 
 
 def test_a_reserve_repeated_with_another_bound_or_scope_is_refused(keys):
@@ -418,7 +419,7 @@ def test_a_hold_is_never_settled(keys):
 
     assert _reserve(keys, key_id, "req-2", 3)["ok"] is True
     assert _balance(keys, key_id) == 5
-    assert keys.list_usage_reports(after=0, limit=10)["reports"] == []
+    assert keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"] == []
 
 
 def test_a_settle_arrives_after_its_hold_lapsed(keys):
@@ -608,7 +609,7 @@ def test_the_storefront_reads_reports_after_its_position(keys):
     for index in range(44):
         _settle(keys, key_id, f"req-{index}", 1)
 
-    page = keys.list_usage_reports(after=41, limit=100)
+    page = keys.list_usage_reports(reader=SELLER_ROLE, after=41, limit=100)
 
     assert [report["position"] for report in page["reports"]] == [42, 43, 44]
     assert page["next"] == 44
@@ -624,9 +625,9 @@ def test_reports_are_read_a_page_at_a_time(keys):
     for index in range(5):
         _settle(keys, key_id, f"req-{index}", 1)
 
-    first = keys.list_usage_reports(after=0, limit=2)
-    second = keys.list_usage_reports(after=first["next"], limit=2)
-    last = keys.list_usage_reports(after=5, limit=2)
+    first = keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=2)
+    second = keys.list_usage_reports(reader=SELLER_ROLE, after=first["next"], limit=2)
+    last = keys.list_usage_reports(reader=SELLER_ROLE, after=5, limit=2)
 
     assert [r["position"] for r in first["reports"]] == [1, 2]
     assert [r["position"] for r in second["reports"]] == [3, 4]
@@ -638,12 +639,12 @@ def test_a_pruned_position_is_seen_as_missing(clock):
     key_id = _key(keys, 100)
     _settle(keys, key_id, "req-old-1", 1)
     _settle(keys, key_id, "req-old-2", 1)
-    keys.list_usage_reports(after=2, limit=10)
+    keys.list_usage_reports(reader=SELLER_ROLE, after=2, limit=10)
     clock.set(T + 86_400 + 1)
 
     _settle(keys, key_id, "req-new", 1)
 
-    page = keys.list_usage_reports(after=0, limit=10)
+    page = keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)
     assert [report["position"] for report in page["reports"]] == [3]
 
 
@@ -652,12 +653,12 @@ def test_a_report_not_yet_read_is_kept_past_its_retention(clock):
     key_id = _key(keys, 100)
     for index in range(3):
         _settle(keys, key_id, f"req-old-{index}", 1)
-    keys.list_usage_reports(after=1, limit=1)
+    keys.list_usage_reports(reader=SELLER_ROLE, after=1, limit=1)
     clock.set(T + 10 * 86_400)
 
     _settle(keys, key_id, "req-new", 1)
 
-    page = keys.list_usage_reports(after=0, limit=10)
+    page = keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)
     assert [report["position"] for report in page["reports"]] == [2, 3, 4]
 
 
@@ -669,20 +670,20 @@ def test_reports_are_kept_past_their_retention_while_none_has_been_read(clock):
 
     _settle(keys, key_id, "req-new", 1)
 
-    assert [report["position"] for report in keys.list_usage_reports(after=0, limit=10)["reports"]] == [1, 2]
+    assert [report["position"] for report in keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"]] == [1, 2]
 
 
 def test_a_read_after_the_last_position_acknowledges_no_later_report(clock):
     keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
     key_id = _key(keys, 100)
     _settle(keys, key_id, "req-1", 1)
-    assert keys.list_usage_reports(after=100, limit=10) == {"reports": [], "next": 100}
+    assert keys.list_usage_reports(reader=SELLER_ROLE, after=100, limit=10) == {"reports": [], "next": 100}
     _settle(keys, key_id, "req-2", 1)
     clock.set(T + 10 * 86_400)
 
     _settle(keys, key_id, "req-3", 1)
 
-    assert [report["position"] for report in keys.list_usage_reports(after=0, limit=10)["reports"]] == [2, 3]
+    assert [report["position"] for report in keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"]] == [2, 3]
 
 
 def test_an_earlier_read_does_not_move_the_read_position_back(clock):
@@ -690,36 +691,67 @@ def test_an_earlier_read_does_not_move_the_read_position_back(clock):
     key_id = _key(keys, 100)
     _settle(keys, key_id, "req-1", 1)
     _settle(keys, key_id, "req-2", 1)
-    keys.list_usage_reports(after=2, limit=10)
-    keys.list_usage_reports(after=0, limit=10)
+    keys.list_usage_reports(reader=SELLER_ROLE, after=2, limit=10)
+    keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)
     clock.set(T + 10 * 86_400)
 
     _settle(keys, key_id, "req-3", 1)
 
-    assert [report["position"] for report in keys.list_usage_reports(after=0, limit=10)["reports"]] == [3]
+    assert [report["position"] for report in keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"]] == [3]
+
+
+def test_an_operators_read_acknowledges_no_report(clock):
+    keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
+    key_id = _key(keys, 100)
+    _settle(keys, key_id, "req-1", 1)
+    _settle(keys, key_id, "req-2", 1)
+    keys.list_usage_reports(reader=SELLER_ROLE, after=1, limit=10)
+    assert [r["position"] for r in keys.list_usage_reports(reader=ADMIN_ROLE, after=0, limit=10)["reports"]] == [1, 2]
+    keys.list_usage_reports(reader=ADMIN_ROLE, after=2, limit=10)
+    clock.set(T + 10 * 86_400)
+
+    _settle(keys, key_id, "req-3", 1)
+
+    assert [r["position"] for r in keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"]] == [2, 3]
+
+
+def test_the_route_service_acknowledges_only_the_storefronts_read(clock):
+    keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
+    routes = AuthorityRouteService(keys)
+    key_id = _key(keys, 100)
+    _settle(keys, key_id, "req-1", 1)
+    _settle(keys, key_id, "req-2", 1)
+    routes.list_usage_reports(reader=ADMIN_ROLE, after=2, limit=10)
+    clock.set(T + 10 * 86_400)
+    _settle(keys, key_id, "req-3", 1)
+    assert [r["position"] for r in routes.list_usage_reports(reader=SELLER_ROLE, after=1, limit=10)["reports"]] == [2, 3]
+
+    _settle(keys, key_id, "req-4", 1)
+
+    assert [r["position"] for r in routes.list_usage_reports(reader=ADMIN_ROLE, after=0, limit=10)["reports"]] == [2, 3, 4]
 
 
 def test_positions_continue_past_every_pruned_report(clock):
     keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
     key_id = _key(keys, 100)
     _settle(keys, key_id, "req-1", 1)
-    keys.list_usage_reports(after=1, limit=10)
+    keys.list_usage_reports(reader=SELLER_ROLE, after=1, limit=10)
     clock.set(T + 10 * 86_400)
     _settle(keys, key_id, "req-2", 1)
-    keys.list_usage_reports(after=2, limit=10)
+    keys.list_usage_reports(reader=SELLER_ROLE, after=2, limit=10)
     clock.set(T + 20 * 86_400)
 
     settled = _settle(keys, key_id, "req-3", 1)
 
     assert settled["position"] == 3
-    assert [report["position"] for report in keys.list_usage_reports(after=0, limit=10)["reports"]] == [3]
+    assert [report["position"] for report in keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"]] == [3]
 
 
 def test_a_request_whose_report_was_pruned_is_still_settled_once(clock):
     keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
     key_id = _key(keys, 100)
     _settle(keys, key_id, "req-1", 2)
-    keys.list_usage_reports(after=1, limit=10)
+    keys.list_usage_reports(reader=SELLER_ROLE, after=1, limit=10)
     clock.set(T + 2 * 86_400)
     _settle(keys, key_id, "req-2", 1)
 
@@ -738,5 +770,5 @@ def test_reports_are_kept_without_limit_by_default(keys):
 
     _settle(keys, key_id, "req-2", 1)
 
-    assert [report["position"] for report in keys.list_usage_reports(after=0, limit=10)["reports"]] == [1, 2]
+    assert [report["position"] for report in keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"]] == [1, 2]
 

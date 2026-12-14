@@ -48,6 +48,7 @@ from arkhai_api_contracts.refusals import (
     ROUTE_SERVICE_MISMATCH,
     ROUTE_UNAVAILABLE,
 )
+from arkhai_api_contracts.routes import SELLER_ROLE
 from market_site.ledger import CapacityConflictError, CapacityLedgerService
 
 from arkhai_api_authority.models import (
@@ -84,9 +85,10 @@ RECENT_USAGE = 20
 
 _SECONDS_PER_DAY = 86_400
 
-# The usage reports' one reader: the ``seller`` role, the one storefront an
-# authority sells through.
-_REPORT_READER = "seller"
+# The usage reports' one acknowledging reader: the ``seller`` role, the one
+# storefront an authority sells through. The operator, whom request
+# authentication admits on every route, reads them without acknowledging any.
+_REPORT_READER = SELLER_ROLE
 
 
 class IssuanceError(Exception):
@@ -1197,16 +1199,19 @@ class KeysService:
                 "position": position,
             }
 
-    def list_usage_reports(self, *, after: int = 0, limit: int = 100) -> dict[str, Any]:
+    def list_usage_reports(self, *, reader: str, after: int = 0, limit: int = 100) -> dict[str, Any]:
         """The reports after position ``after``, in order, at most ``limit``, and the position to read after next.
 
-        Reading after a position acknowledges every report up to it, at most
-        the last one stored, so the retention prunes it only from then on: a
-        report its reader has not read is still owed and kept. Positions are
-        dense, so a reader finding one missing knows it was pruned.
+        ``reader`` is the admitted caller's role. The ``seller``'s read after a
+        position acknowledges every report up to it, at most the last one
+        stored, so the retention prunes it only from then on: a report the
+        storefront has not read is still owed and kept. Any other caller's
+        read, the operator's, acknowledges nothing. Positions are dense, so a
+        reader finding one missing knows it was pruned.
         """
         with self._lock, self._session_factory() as db:
-            self._record_read(db, min(int(after), self._last_position(db)))
+            if reader == _REPORT_READER:
+                self._record_read(db, min(int(after), self._last_position(db)))
             rows = (
                 db.query(UsageReport)
                 .filter(UsageReport.position > int(after))
@@ -1257,7 +1262,7 @@ class KeysService:
 
     @staticmethod
     def _record_read(db: Session, through: int) -> None:
-        """Record that the reader has read every report up to ``through``; the record never moves back."""
+        """Record that the storefront has read every report up to ``through``; the record never moves back."""
         read = db.get(UsageReportRead, _REPORT_READER)
         if read is None:
             db.add(UsageReportRead(reader=_REPORT_READER, read_through=max(through, 0)))
@@ -1266,9 +1271,9 @@ class KeysService:
 
     @staticmethod
     def _prune_reports(db: Session, metering: Metering, now: int) -> None:
-        """Delete the reports older than the retention that the reader has read.
+        """Delete the reports older than the retention that the storefront has read.
 
-        A report not yet read is still owed to the reader, so it is kept
+        A report it has not read is still owed to it, so it is kept
         whatever its age. Pruning runs only as a settle stores a report
         recorded ``now``, so the last position always remains and the next one
         follows it.

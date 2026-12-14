@@ -403,10 +403,15 @@ not read is still owed to it, so the retention never prunes it, as
 requires of a row still owed: the authority records the highest position the
 `seller` has read after, at most its last report's, since a read after a
 position acknowledges every report up to it, and prunes only reports at or below
-that position and past their age (18 F2). Rejected: the age limit alone, with
+that position and past their age (18 F2). Only the `seller`'s read acknowledges:
+request authentication admits the operator on every route, so the binding
+passes the admitted caller's role to the read, and an operator inspecting the
+reports moves no position (24 F1). Rejected: the age limit alone, with
 the operator setting it above the storefront's read lag (a storefront down
 longer than the retention loses reports for good); an exception to the rule
-(the read names its position, so the authority knows what is owed).
+(the read names its position, so the authority knows what is owed); an
+acknowledgement the storefront sends apart from its read (a second wire element
+and a step in the ledger's loop, for the one reader the role already names).
 
 An authority sells through one storefront in version 1, as the stack and the
 lane compose it: its `seller` role trusts that storefront's identity and at

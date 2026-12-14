@@ -260,12 +260,14 @@ class AuthorityRouteService:
             raise _metered_refusal(outcome)
         return canonical_amounts(outcome)
 
-    def list_usage_reports(self, *, after: int, limit: int) -> dict[str, Any]:
+    def list_usage_reports(self, *, reader: str, after: int, limit: int) -> dict[str, Any]:
         """The usage reports after ``after``, a page of at most ``limit``, in order of position.
 
-        The read acknowledges every report up to ``after``, which the retention may prune from then on.
+        ``reader`` is the admitted caller's role. The ``seller``'s read
+        acknowledges every report up to ``after``, which the retention may
+        prune from then on; the operator's acknowledges nothing.
         """
-        return self._keys.list_usage_reports(after=after, limit=limit)
+        return self._keys.list_usage_reports(reader=reader, after=after, limit=limit)
 
     def list_keys(self, *, status: str | None, owner_id: str | None) -> dict[str, Any]:
         keys = self._keys.list_keys(status=status, owner_id=owner_id)

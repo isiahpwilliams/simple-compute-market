@@ -118,8 +118,8 @@ class Metering:
 
     ``hold_seconds`` is how long a usage hold stands on the authority's clock;
     ``report_retention_days`` is how long after it is recorded a usage
-    report is kept, without limit when ``None``, and never until its reader
-    has read it.
+    report is kept, without limit when ``None``, and never until the
+    storefront has read it.
     """
 
     usage: UsageContribution

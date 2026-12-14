@@ -373,10 +373,12 @@ debited, at most the charge, and MUST serve its reports to the `seller` role
 in the order of their positions after a given position, a page at a time.
 Positions MUST be dense and assigned so that no report commits behind one a
 reader has seen. The report table's retention MUST be configured, with no limit
-unless one is set, and MUST NOT prune a report the storefront has not read: a
-read after a position acknowledges every report up to it. An authority sells
-through one storefront, whose identity and its rotation identity are the
-`seller` role's, so the read serves every report to that storefront.
+unless one is set, and MUST NOT prune a report the storefront has not read:
+the storefront's read after a position acknowledges every report up to it, and
+a read by any other caller the authority admits, the operator's, acknowledges
+none. An authority sells through one storefront, whose identity and its
+rotation identity are the `seller` role's, so the read serves every report to
+that storefront.
 
 #### Scenario: The storefront reads reports after its position
 
@@ -392,6 +394,14 @@ through one storefront, whose identity and its rotation identity are the
   request settles
 - **THEN** report 41 is pruned and report 42 is kept until the storefront
   reads past it
+
+#### Scenario: An operator's read acknowledges nothing
+
+- **WHEN** the storefront has read reports after position 41, the operator
+  reads reports after position 44, and reports 41 to 44 are all older than
+  the configured retention when a later request settles
+- **THEN** report 41 is pruned and reports 42 to 44 are kept until the
+  storefront reads past them
 
 ### Requirement: The gate reserves and settles metered requests
 

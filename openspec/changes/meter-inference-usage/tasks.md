@@ -367,6 +367,43 @@ and "The authority signs each usage report and serves them by position". Touches
       gateway 50, the TypeScript and Rust gates); `make -C domains
       test-apicredits` (27, 172, 313, 75, 13) and `make -C domains
       test-inference` (244, 84, 139, 29, 40) passed against the rebuilt wheels.
+      Triage of implementation review 24, outside the plan:
+      - 24 F1: request authentication admits `admin` on every route, so the
+        read position moved on an operator's read too. `KeysService` and
+        `AuthorityRouteService.list_usage_reports` now take a required
+        `reader`, the admitted caller's role, and record the position only
+        for `seller` (`SELLER_ROLE`); the operator reads without acknowledging
+        any report. 9.2's binding passes `Admitted.request.role` and tests an
+        operator's read. D7, the delta's report requirement and its new
+        scenario "An operator's read acknowledges nothing", and the read
+        position's texts in `models.py`, `migrations.py`, `profile.py` and
+        `DEPLOYMENT_AND_CONFIG.md` say only the storefront's read
+        acknowledges. Library integration
+        (`tests/integration/test_metering.py`): an operator's read past an
+        unread report leaves it kept past its retention; the route service
+        acknowledges only the storefront's read. Against `HEAD` before the fix
+        (`test-before --at HEAD`) the file fails 23 cases with `TypeError`,
+        the two new among them: `HEAD`'s read takes no caller, which is the
+        defect.
+      - 24 F2 (no code): validation 23's coverage table claims a Helm run of
+        `e2e_inference_deal` and a settle in the credits lane; the Helm
+        attempt ran 14 scenarios, none of them inference, and no lane settles
+        until section 9. The correction is in that record's triage.
+      Evidence: `make -C domains test-api` passed every suite (vocabulary 129,
+      contracts 166, client 68, authority 381, selling 401, the kits 50, 10,
+      101, 36 and 10, gate 232, gateway 50, the TypeScript and Rust gates);
+      `make -C domains test-apicredits` (27, 172, 313, 75, 13) and `make -C
+      domains test-inference` (244, 84, 139, 29, 40) passed.
+      Fresh-context check: fixed four texts still saying any read
+      acknowledges (`UsageReportRead`'s docstring, the migration's comment,
+      the retention setting's docstring, `DEPLOYMENT_AND_CONFIG.md`), the
+      reader constant's comment, an import order, a spelling and a ragged
+      wrap in the delta. Declined: none.
+      `change-workflow run pre-commit meter-inference-usage`: after-functional-change
+      and `make check-packaging` passed; `make test` stopped at the
+      bare-metal infrastructure-as-code suite, Linux-only, before the suites
+      above, which ran directly; `openspec validate --strict` and `make
+      check-repository` passed; the skills check failed as before this change.
 
 ## 3a. The authority keeps a grant's accepted terms without a per-request charge
 
@@ -1170,7 +1207,10 @@ and the other files `git grep -i gateway` names outside `openspec/`.
       names no scope"); a consume on an inference key refused `metered_key`; a
       report that verifies with `verify_inference_usage_evidence` against the
       service's principal; a reserve and a settle whose request identity is not a
-      safe opaque reference refused `422` with nothing held (18 F4). Give reserve and settle, `rerun` routes, the
+      safe opaque reference refused `422` with nothing held (18 F4); the
+      report read's binding passing the admitted request's role as `reader`, an
+      operator's read (`admin`) leaving a report the storefront has not read
+      kept past its retention (24 F1). Give reserve and settle, `rerun` routes, the
       double-dispatch proof `docs/guidance/engineering/implementation.md`, "Route
       contracts and their HTTP binding", asks of one, in
       `domains/inference/service/tests/integration/test_double_dispatch.py`

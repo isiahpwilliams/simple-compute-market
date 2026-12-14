@@ -109,11 +109,10 @@ valid, so a domain supplies no placeholder.
 | buying `schema_id`, `command`, `noun` | `api_credits`, `credits`, `API-credit` | `inference`, `inference`, `inference` |
 | buying `rendering` | the service name, description, and OpenAPI URL | the model identity, with quantization, context length, provenance, and the request charge |
 
-The envelope kinds, the opening guard's name, and the private-credentials
-reference are spelled from the kind's stem and the table prefix, which
-reproduces the names API credits' recorded tables and envelopes carry. The
-buyer's resource filters are the registry schema's, so the buying bundle
-carries no filter vocabulary of its own.
+The envelope kinds and the opening guard's name are spelled from the kind's
+stem, and the tables and the quantity refusal code from the table prefix,
+which reproduces the names API credits' recorded tables and envelopes carry. The buyer's resource filters are the registry
+schema's, so the buying bundle carries no filter vocabulary of its own.
 
 `route_publication` (`RoutePublication` in `arkhai_api_selling.contributions`)
 names the view kind a route's served facts are published under, the field that

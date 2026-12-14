@@ -116,7 +116,7 @@ class SellingContributions:
 
     ``kind`` is ``<schema>.v1``, from whose stem the envelope kinds and the
     opening guard's name are spelled; ``table_prefix`` names the domain's
-    tables, its credentials reference, and the one refusal code that names it;
+    tables and the one refusal code that names it;
     ``refusal_noun`` is how refusal messages name what is sold.
     """
 

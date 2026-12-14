@@ -641,6 +641,20 @@ the change to implementation.
       re-delivery step and the buyer's lock, terminal answer and messages;
       `buyer-orchestration/architecture.md` names the store as the durable copy
       (D7). The design-promotion record is complete.
+      Closeout review 23 F1: two texts no delta carried still named the removed
+      carrier; the triage deleted "the private-credentials reference" from
+      the `api-family` companion's naming sentence, which now says the tables
+      and the quantity refusal code are spelled from the table prefix,
+      "private credentials"
+      from `api-credits`' "API-credit settlement evidence has independent
+      persistence", and, on the owner's direction, "its credentials
+      reference" from the `SellingContributions` docstring in
+      `domains/api/selling/src/arkhai_api_selling/contributions.py`. The
+      triage's fresh-context check found one more: the roadmap's API-credit
+      issuance paragraph named "a private credential result channel", now
+      the secret the storefront never stores, re-delivered on the buyer's
+      own read. Closeout review 23 F3: the change's index row now records
+      the versions and module `report-api-family-balances-to-buyers` shares.
 - [x] 5.10 **Guidance placement.** The change edits no guidance file; record
       that, and run `make check-guidance`.
       Done: no file under `docs/guidance/`, no root guidance and no capability
@@ -678,3 +692,13 @@ the change to implementation.
       naming another key), and `buyer-orchestration`'s "A buyer keeps the
       newest delivered secret" states that a command that cannot take the lock
       makes no settlement read. The index row links the archived directory.
+      After the closeout review, its triage amended `api-credits`' "API-credit
+      settlement evidence has independent persistence", which no delta
+      carried, to stop listing private credentials (23 F1, under 5.9); the
+      failing skills check is now an unowned row in the change index (23 F2).
+      The triage's evidence: `domains/api/selling` unit suite (unit) 232 passed;
+      `change-workflow run pre-commit` passed every check but the skills check
+      and `make validate-local`'s `make test`, which failed only in
+      `domains/bare_metal/provisioning/iac`, whose suites need a Linux host
+      (the `local` waiver, seq 19); the fresh-context check's two findings, the
+      companion sentence's naming sources and the roadmap line, were fixed.

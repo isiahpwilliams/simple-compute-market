@@ -32,7 +32,7 @@ from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import Session
 
 from market_authenticated_requests import REPLAY_TABLE, REPLAY_TABLE_MIGRATION_ID
-from market_resource_pools import DEFAULT_POOL_ID, ResourcePool
+from market_resource_pools import DEFAULT_POOL_ID, ResourcePool, ResourcePoolFacts
 from market_resource_pools.db import Base as PoolsBase
 from market_schema_migrations import (
     Chain,
@@ -44,6 +44,7 @@ from market_schema_migrations import (
 )
 from market_schema_migrations.sqlalchemy_adapter import SqlAlchemyMigrationConnection
 from market_site.db import Base as SiteBase
+from market_site.ledger import CapacityLedgerService
 from market_site.migrations import RESERVATION_ACTIVATION_DEADLINE
 
 from arkhai_api_authority import (
@@ -426,6 +427,69 @@ class TestTheExactAmounts:
                 assert db.get(ApiKey, "k1").balance == 10**20 + 1
         finally:
             engine.dispose()
+
+
+def _released_quota(path: Path) -> Path:
+    """A v0.3.0 database brought through the chain, holding quota rows as the
+    release's service wrote them: its ledger composed with the site ledger's
+    default mirror, ``units``, its storefront declaring a resource's capacity as
+    ``{"units": n}``, and its key service claiming ``{"units": quantity}``, one
+    purchase committed and one held. The site ledger's writes of a bucket's
+    ``capacity`` and ``total_units`` and a reservation's ``dimensions`` and
+    ``units`` are the release's, unchanged since; the placement key today's
+    ledger requires is cleared, as no release's reserve recorded one."""
+    path = _migrated(_floor_database(path))
+    engine = _engine(path)
+    try:
+        initialise_database(engine)
+        released = CapacityLedgerService(create_session_factory(engine), pool_facts=ResourcePoolFacts())
+        released.register_resource(
+            resource_id="svc-quota",
+            capacity={"units": 1000},
+            resource_type="api_credits",
+            pool_id=DEFAULT_POOL_ID,
+        )
+        for fulfillment, quantity in (("f-committed", 300), ("f-held", 50)):
+            held = released.reserve(
+                placement_key=f"{fulfillment}:released",
+                claim={"offering_mode": "api_credits", "resource_id": "svc-quota", "units": quantity},
+                deal_ref={"escrow_uid": fulfillment, "negotiation_id": f"n-{fulfillment}"},
+            )
+            if fulfillment == "f-committed":
+                released.commit(
+                    capacity_reservation_id=held["capacity_reservation_id"],
+                    lease_end_utc=None,
+                    idempotency_ref=fulfillment,
+                )
+    finally:
+        engine.dispose()
+    _execute(path, "UPDATE capacity_reservations SET placement_key = NULL, placement_request = NULL")
+    return path
+
+
+class TestTheReleasedQuotaRows:
+    """Every quota bucket a released service holds carries its ``capacity`` and
+    every reservation its ``dimensions``, so a reader of those alone reads them."""
+
+    def test_each_bucket_carries_capacity_and_each_reservation_dimensions(self, tmp_path):
+        path = _released_quota(tmp_path / "credits.db")
+
+        connection = sqlite3.connect(path)
+        try:
+            buckets = connection.execute(
+                "SELECT backing_resource_id, capacity, total_units FROM capacity_buckets"
+            ).fetchall()
+            reservations = connection.execute(
+                "SELECT escrow_uid, state, dimensions, units FROM capacity_reservations ORDER BY escrow_uid"
+            ).fetchall()
+        finally:
+            connection.close()
+
+        assert [(r, json.loads(c), t) for r, c, t in buckets] == [("svc-quota", {"units": 1000}, 1000)]
+        assert [(e, s, json.loads(d), u) for e, s, d, u in reservations] == [
+            ("f-committed", "leased", {"units": 300}, 300),
+            ("f-held", "reserved", {"units": 50}, 50),
+        ]
 
 
 class TestTheReleaseDatabase:

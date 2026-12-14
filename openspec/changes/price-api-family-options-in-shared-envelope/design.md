@@ -458,7 +458,15 @@ declares, so its buckets carry no `total_units` and its reservations no mirrored
 units, and it, and the Arkhai-payments stage's purchase-time hold
 (`domains/api/selling-arkhai-payments/src/arkhai_api_selling_arkhai_payments/stage.py`),
 claim and read credits through `dimensions` and `capacity` where they read `units`
-today. A row whose `dimensions` or `capacity` is null is read through the mirror
+today. So do the readers of a credit resource's availability that serve the
+API-family storefronts, which read the snapshot's `available_units` today: the
+selling library's quota guard (`arkhai_api_selling/negotiation.py`), its
+listing-source check (`quota_listing.py`), and the listing derivation's
+availability that both storefront roots take from `kit/capacity-publication`'s
+`CapacityRuntime.availability()`. Each reads the credit dimension from a
+snapshot row's `available` instead, through the selling library, and the kit
+is unchanged. This follows from credits being held as a dimension; with an
+undeclared mirror, `available_units` reads nothing for a credit resource. A row whose `dimensions` or `capacity` is null is read through the mirror
 (`ledger.py`, the fallbacks to `{mirror: units}`), so the plan proves from the
 released schema's fixture that every released authority's quota rows carry them
 before the mirror is renamed. No compute site migrates, and `site-capacity` takes

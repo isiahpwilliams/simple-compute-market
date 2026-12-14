@@ -1575,7 +1575,7 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
 `keys_service.py`, and
 `domains/api/selling-arkhai-payments/src/arkhai_api_selling_arkhai_payments/stage.py`.
 
-- [ ] 11.1 Prove, before any code changes, that every quota bucket a released
+- [x] 11.1 Prove, before any code changes, that every quota bucket a released
       authority holds carries `capacity` and every reservation `dimensions`: read the
       floor's DDL (`v0_3_0_floor/ddl.sql`) and the ledger the release shipped
       (`git show marketplace-v0.4.0:kit/site/src/market_site/ledger.py`), and prove
@@ -1584,6 +1584,35 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
       "Notes for planning"). Record the evidence in this task's note. If a released row can lack them,
       stop: the backfill the design review weighed is a design decision, and the
       change returns to design.
+
+      Done, before any code changed: no released row lacks them. The floor's
+      DDL declares `capacity_buckets.capacity JSON NOT NULL`;
+      `capacity_reservations.dimensions` is nullable, but every release's
+      ledger writes it on every reservation it creates (each
+      `CapacityReservation(...)` in `kit/site/src/market_site/ledger.py` at
+      `marketplace-v0.2.0` through `marketplace-v0.4.0` sets
+      `dimensions=_serialize_dimensions(requested)`, `requested` a non-empty
+      mapping), and no released migration nulls it. Released buckets: the
+      v0.3.0 ledger refuses a declaration naming no dimension, and its
+      storefront's seed (`listing_seed.py`) declared `capacity={"units":
+      total_units}`; the 0.2 ledger always wrote its primary dimension into
+      `capacity`. The v0.3.0 service composed the ledger with its default
+      mirror, `units`, and claimed `{"units": quantity}`, so its rows hold
+      credits under `units`, the dimension the authority's routes declare
+      today. Library integration (the API-credits service's
+      `test_migrations.py`, `TestTheReleasedQuotaRows`): a v0.3.0 floor
+      database brought through the chain, holding a bucket and a committed
+      and a held reservation written as the release wrote them (its ledger
+      composition and claim; the site ledger's writes of those columns
+      unchanged since, compared against `marketplace-v0.3.0`), each bucket
+      carrying `{"units": 1000}` and each reservation its `dimensions`. Found
+      beside it, outside this change and recorded as unowned work in
+      `openspec/changes/README.md` under this goal: a 0.2 release's ledger
+      translated the `units` claim to `gpu_count`, so an API-credit
+      reservation committed then is keyed `gpu_count` and has not been
+      charged against its resource since 0.3.0. Renaming the mirror changes
+      nothing for such a row, which carries its `dimensions`; and the site
+      ledger's `Decimal` arithmetic rounds a dimension past 10^28.
 - [ ] 11.2 The authority's quota composition names a mirror dimension it never
       declares, so its buckets carry no `total_units` and its reservations no mirrored
       units; the authority and the Arkhai-payments stage's purchase-time hold claim and
@@ -1595,6 +1624,44 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
 - [ ] 11.3 Verification point: `make -C domains/api test` and `make -C
       domains/apicredits test`. End-to-end: `e2e_credits_deal` and
       `e2e_credits_payment_deal` (quota reserved and released per purchase).
+
+Notes (section 11, after 11.1): 11.1 is proven and committed on its own: the
+API-credits service's `test_migrations.py` (`_released_quota`,
+`TestTheReleasedQuotaRows`, passing) and two unowned rows under this goal in
+`openspec/changes/README.md`. 11.2 is not started. The plan names three files,
+and renaming the mirror reaches more. The owner, through the orchestrating
+session, took the wider scope below in this section (option A) and recorded the
+storefront readers in D10 as a consequence, not a new decision; sections 11–14
+continue in a fresh session. Once the authority's ledger names a mirror no route declares, every
+reader of `available_units` reads nothing for a credit resource, and three
+readers serve the API-family storefronts. They are the selling library's quota
+guard (`arkhai_api_selling/negotiation.py`, the snapshot's `available_units`)
+and its listing-source check (`quota_listing.py`, the same), and the listing
+derivation's availability, which both storefront roots
+(`apicredits_storefront/container.py`, `inference_storefront/container.py`) take
+from `kit/capacity-publication`'s `CapacityRuntime.availability()`, a kit the
+compute storefronts share and that reads `available_units`. Left as they are,
+every API-family listing would be withdrawn as unavailable and every purchase
+refused at the quota guard. Each snapshot row also carries `available`, the
+dimensions, so the work that keeps the kits unchanged is:
+
+- one name for the credit dimension (`units`, what released rows and routes
+  hold) in the vocabulary;
+- the authority's `RouteLedger` composed with a mirror no route declares;
+- `KeysService._commit_quota` claiming `{"dimensions": {"units": quantity}}`
+  and matching a hold by its `dimensions`;
+- the Arkhai-payments stage claiming the same way;
+- `QuotaCapacity` reading `available["units"]` from the runtime's projections
+  for the derivation, the two storefront containers taking it, and the guard
+  and source check reading `available["units"]`.
+
+Then about sixteen test files across the authority, the API-credits service and
+storefront, and the inference service, storefront and gateway service register
+quota by `total_units`, which would then declare the mirror, not credits; each
+registers `capacity={"units": n}` instead, and assertions on `available_units`
+read `available["units"]`. The selling library (0.9.0) and the inference (0.3.0)
+and API-credits (0.25.1) storefronts are already bumped in this change, so this
+needs no further version bump.
 
 ## 12. The gate ports carry values exactly
 

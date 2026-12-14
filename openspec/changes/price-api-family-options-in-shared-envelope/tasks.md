@@ -1403,7 +1403,7 @@ database is migrated" and "A balance would leave the uint256 domain". Touches
 `domains/api/authority/src/arkhai_api_authority/` (`migrations.py`, `models.py`,
 `keys_service.py`, `route_services.py`).
 
-- [ ] 10.1 Append the one-step migration that rebuilds `api_keys.balance`,
+- [x] 10.1 Append the one-step migration that rebuilds `api_keys.balance`,
       `credit_grants.quantity` and `result_balance`, `consumption_events.amount` and
       `grant_terms.request_charge` as decimal-digit `TEXT`, carrying every row's value
       unchanged, under the contract D10 argues
@@ -1415,7 +1415,38 @@ database is migrated" and "A balance would leave the uint256 domain". Touches
       `domains/apicredits/service/tests/fixtures/v0_3_0_floor/`) with keys, grants,
       consumption events and pinned charges whose values read back unchanged and a
       balance beyond 2^63 − 1 stored afterwards.
-- [ ] 10.2 Issuance, top-up and `adjust` refuse a resulting balance beyond the uint256
+
+      Done: `EXACT_AMOUNTS` (`20261213_001_exact_amounts`), the chain's last
+      migration, rebuilds `api_keys`, `credit_grants`, `consumption_events` and
+      `grant_terms` in the migration's one transaction, each as a copy with the amount columns
+      `TEXT`, filled by `CAST(... AS TEXT)`, the original dropped, the copy
+      renamed and its indexes recreated; a fresh chain's schema equals the
+      models'. The models map those columns through `ExactInteger`, a `TEXT`
+      column holding decimal digits that binds and reads a Python `int` and
+      refuses any other value (unit, the authority's new `tests/unit/test_models.py`).
+      Library integration: the authority's `test_migrations.py` (the chain's
+      order, and a database the chain built to the migration before carrying
+      a key at 2^63 − 1, a grant and pinned charge at 2^53 + 1, an
+      adjustment's −7, an address and a consumption, every value read back
+      unchanged as text, the indexes kept, and a balance of 10^20 + 1 stored
+      afterwards); the API-credits service's `test_migrations.py`
+      `TestTheExactAmounts`, a database built from the v0.3.0 floor's DDL and
+      brought to the migration before (a release database cannot hold a
+      pinned charge, whose table a later migration creates), then holding a
+      key at 2^63 − 1, a grant and pinned charge at 2^53 + 1, an adjustment's
+      −7 and a consumption, each read back unchanged through the models, the
+      migration the only one applied, the result equal to a fresh database's
+      schema, and a balance of 10^20 + 1 stored afterwards. Both reach the
+      migration before by its id.
+      Moved with it: the replay-table case migrates a chain without the
+      replay table rather than its last migration, the two "the replay table
+      is the last id" assertions (both service roots) say it is in the chain,
+      the floor-adoption and restart cases read a stored balance as text, and
+      the service's schema baseline (`tests/fixtures/baseline/schema.json`)
+      was rewritten from a fresh chain: the new id and five columns `TEXT`.
+      The test file imports `EXACT_AMOUNTS`, so at section 9's commit it fails
+      as it is collected.
+- [x] 10.2 Issuance, top-up and `adjust` refuse a resulting balance beyond the uint256
       domain, naming it; consume and verify compute exactly; every response writes
       values through section 8's rule (D3, D8). Verify with
       `domains/api/authority/tests/integration/test_keys_service.py` ("An
@@ -1426,13 +1457,117 @@ database is migrated" and "A balance would leave the uint256 domain". Touches
       issuance result", "A released middleware consumes" with an integer `amount`),
       and the delivered result a released API-credits buyer reads unchanged for
       values within range (design.md, "Notes for planning").
-- [ ] 10.3 Verification point: `make -C domains/api test`, `make -C domains/apicredits
+
+      Done: issuance and top-up compute the resulting balance before the quota
+      is committed, and they and `adjust` refuse one beyond 2^256 − 1 with a
+      `ValueError` naming the bound (the issue route answers it 422, adjust
+      409, as each answers its other invalid inputs). Consume and verify were
+      already Python integers over the exact columns. Every
+      `AuthorityRouteService` answer, a refusal's body included, passes
+      through `canonical_amounts`, which also writes the untyped key, grant
+      and usage lists. Library integration (`test_keys_service.py`, the real
+      key service, ledger and migrated SQLite): a balance past 2^63 is
+      consumed exactly and answered as text, issuing 10^18 (one token at eighteen decimals),
+      consumes 10^16 through the route service to `"990000000000000000"`,
+      raises the balance by adjustment to 10^20 and consumes 10^16 to
+      `"99990000000000000000"`, the grants and usage reading as text. The
+      scenario "An eighteen-decimal purchase is issued and consumed" issues
+      10^20, which the quota cannot reserve until section 11: it reserves the
+      quantity in the site ledger's `INTEGER` units, which hold at most
+      2^63 − 1 (the resource here declares 2 × 10^18), so the scenario is
+      handed to section 11, beside its "A purchase beyond 2^63 reserves
+      quota" (the handoff under section 11's heading). "A balance
+      would leave the uint256 domain": a top-up of 10 onto 2^256 − 6 and an
+      adjustment of 6 are refused naming the bound, with the balance, grants
+      and quota unchanged, and 2^256 − 1 itself is admitted. Unit
+      (`test_route_services.py`, a scripted key service): every route's
+      answer writes an amount beyond 2^53 − 1 as text, the issuance read and
+      consume answers write one within as an integer, and a refused
+      consumption writes its balance beyond as text. At section 9's
+      commit (`test-before --at 66450c318`) the two key-service cases fail
+      (an assertion and an `OverflowError` storing the balance) and both
+      route-service cases fail on their assertions. That the issue route
+      answers the guard's `ValueError` 422 is its answer to every invalid
+      issuance input (unit `test_an_invalid_issuance_input_is_a_422_with_its_detail`);
+      no case sends a top-up past the domain through the route. Application
+      integration (the service composed, its typed clients over a transport
+      keeping the wire bytes), new `test_released_readers.py`, the wire form
+      the two released-reader scenarios exchange: a within-range issuance
+      answered with `quantity` and `balance` as JSON integers, which a
+      strict-integer reader parses, and a consume sent with a JSON-integer
+      `amount`, charged, and answered with `consumed` and `balance` as JSON
+      integers. They pass at section 9's commit too, as the authority wrote
+      integers there. No released storefront, middleware or buyer runs here,
+      so the scenarios are shown at the wire their readers parse, not by
+      those readers. The delivered result a released API-credits buyer reads
+      is the storefront's materialization, whose quantity section 8 writes by
+      the rule (a JSON integer within range, contracts `test_carriers.py`);
+      this section changes no storefront answer, and no released buyer runs
+      here either. `test_compat_baseline.py`,
+      which records routes, the OpenAPI document, route contracts, refusal
+      bodies, version and configuration and no successful answer, passes
+      unchanged.
+- [x] 10.3 Verification point: `make -C domains/api test`, `make -C domains/apicredits
       test` and `make -C domains/inference test` for the two service roots (library
       and application integration). End-to-end: `e2e_credits_deal`,
       `e2e_credits_payment_deal` and `e2e_inference_deal` against the migrated
       authority.
 
+      Done: the authority 294 passed (`make -C domains/api/authority test`),
+      `make -C domains/api test` 127; `make -C domains/apicredits test` whole
+      (domain 27, service 162, storefront 305, buyer 74, sample app 13) and
+      `make -C domains/inference test` whole (domain 215, service 62,
+      storefront 131, buyer 29, gateway 40). `arkhai-api-authority` takes
+      0.5.0 (`arkhai-api>=0.4.0`, `arkhai-api-contracts>=0.7.0`), the
+      API-credits service root 0.11.0 and the inference service root 0.3.0,
+      each raising its floors on the authority (0.5.0), contracts (0.7.0),
+      vocabulary (0.4.0), gate (0.3.0) and client (0.3.0). End-to-end:
+      `e2e_credits_deal`, `e2e_credits_payment_deal` and `e2e_inference_deal`,
+      as planned; each starts its service on a fresh database, so the
+      migration's rewrite of a release database is proven by the chain tests
+      alone; not run here.
+
+Notes (section 10): `change-workflow run pre-commit` ended with the host's known
+failures only (`validate-local` at `test-bare-metal-iac`, the skills check at the
+engineering-guidance-intake Codex link); `check-packaging` and `make
+check-repository` passed. Moved with the chain, outside the plan's files:
+`docs/development/DEPLOYMENT_AND_CONFIG.md`'s "Migrations at startup" names the
+chain's new end and describes the rebuild (it named `20261109_001_grant_terms`
+as the end, stale before this change), and places the replay table in the
+API-credit service's chain just before the rebuild. The fresh-context check found the new
+helpers reaching the migration by position (now by id), two docstrings
+misdescribing the chain or the test (rewritten), that description document
+stale, `ExactInteger`'s refusal untested (a unit case), the issued-and-consumed
+scenario named by a test that cannot issue 10^20 (renamed, the scenario handed
+to section 11), and notes overstating the compatibility record, the issue
+route's 422 and the two migration cases (corrected, and the within-range wire
+form the released readers parse shown by `test_released_readers.py`). A second
+check found the rebuild's docstring citing a requirement that does not hold its
+rules (it cites the two rules now), the description document repeating D10's
+rationale, which closeout promotes to the api-family architecture companion (cut
+to the description), the released-reader claim and the route-service unit claim
+overstated, and the scenario's handoff not where section 11 reads it (all
+corrected). Declined: merging the authority's and the service's migration cases,
+which the plan names both of, the first over the authority's own chain (the
+authority ships no floor of its own; each service root holds one) and the second
+over the release's floor; moving `ExactInteger`'s round trip out of unit tests,
+since its binding is a pure transformation and its refusal its own logic; and
+declaring an exception for the one-step rebuild against `persistence.md`'s
+"Schema changes", which D10 settled and the design review read: the contract it
+argues is the design's, not this section's to reopen.
+
 ## 11. The authority's quota: credits held as a ledger dimension
+
+Handoff from section 10: "An eighteen-decimal purchase is issued and consumed"
+(issue 10^20, consume 10^16, the balance `"99990000000000000000"`) is this
+section's to prove, in `test_keys_service.py` over a resource declaring more than
+2^63 − 1 credits, once the quota holds credits as a dimension: the site ledger's
+`INTEGER` mirrors refused it before. What 11.1 reads, found while section 10's
+check ran: v0.3.0's API-credit service composed the ledger with its default
+`units` mirror and claimed `{"units": quantity}`, its storefront's seed
+registered `capacity={"units": total_units}`, and the v0.3.0 ledger refuses a
+declaration naming no dimension and writes `dimensions` on every reservation;
+11.1 still owes its migration-chain case.
 
 Delivers the credits-as-dimension quota composition (D10, 03 F6); implements api-family
 scenarios "A purchase beyond 2^63 reserves quota" and "A released authority's quota

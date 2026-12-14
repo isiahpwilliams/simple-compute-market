@@ -47,7 +47,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-authority"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "arkhai-api" },
@@ -72,8 +72,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arkhai-api", specifier = ">=0.3.0" },
-    { name = "arkhai-api-contracts", specifier = ">=0.6.0" },
+    { name = "arkhai-api", specifier = ">=0.4.0" },
+    { name = "arkhai-api-contracts", specifier = ">=0.7.0" },
     { name = "arkhai-injected-time", specifier = ">=0.1.0" },
     { name = "arkhai-kit-authenticated-requests", extras = ["sqlalchemy"], specifier = ">=0.2.0" },
     { name = "arkhai-kit-identity", specifier = ">=0.7.0" },

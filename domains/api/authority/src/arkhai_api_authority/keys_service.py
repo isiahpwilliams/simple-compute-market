@@ -16,6 +16,7 @@ import threading
 from datetime import timezone
 from typing import Any, Mapping, Optional, Sequence
 
+from arkhai_api.amounts import UINT256_MAX
 from arkhai_api.issuance import (
     ADDRESSED_RESULT_VERSION,
     RESULT_VERSION,
@@ -111,6 +112,13 @@ def stored_service_identity(route_resource: type[RouteResource], block: Any) -> 
         return route_resource.model_validate(block).service_identity
     except ValidationError:
         return None
+
+
+def _within_domain(balance: int) -> int:
+    """``balance``, or a refusal naming the bound when it leaves the uint256 domain."""
+    if balance > UINT256_MAX:
+        raise ValueError("the resulting balance would exceed 2^256 - 1, the uint256 domain")
+    return balance
 
 
 def _hash_secret(secret: str) -> str:
@@ -382,6 +390,7 @@ class KeysService:
                     secret = _new_secret(key.key_id)
                     key.secret_hash = _hash_secret(secret)
 
+            new_balance = _within_domain(int(key.balance or 0) + int(quantity))
             committed_reservation = self._commit_quota(
                 fulfillment_id=fulfillment_id,
                 negotiation_id=negotiation_id,
@@ -389,7 +398,6 @@ class KeysService:
                 capacity_reservation_id=capacity_reservation_id,
                 resource_id=resource_id,
             )
-            new_balance = int(key.balance or 0) + int(quantity)
             grant = CreditGrant(
                 key_id=key.key_id,
                 fulfillment_id=fulfillment_id,
@@ -947,6 +955,7 @@ class KeysService:
                 raise ValueError(
                     f"adjustment {delta} would take balance {balance} below zero"
                 )
+            _within_domain(balance + delta)
             db.add(
                 CreditGrant(
                     key_id=key_id,

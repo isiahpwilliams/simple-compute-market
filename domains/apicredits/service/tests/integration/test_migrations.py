@@ -4,8 +4,9 @@ The chain begins at the service's baselines, which reproduce the schema the
 marketplace v0.3.0 release's service built (``tests/fixtures/v0_3_0_floor``)
 but for one index a migration after the baseline repairs: a fresh database is
 migrated, a database that release ran on is adopted, and any other non-empty
-database is refused unchanged by its cause; a database at the chain's previous
-head gains the admission core's replay table, keeping its rows. The
+database is refused unchanged by its cause; a database without the admission
+core's replay table gains it, keeping its rows, and a release database's amounts
+are rebuilt as decimal text, each value unchanged. The
 application's startup only checks, refusing any database not exactly at the
 chain with a message naming
 ``apicredits-service-migrate``, and then seeds the ``default`` pool, which no
@@ -53,7 +54,8 @@ from arkhai_api_authority import (
 )
 from arkhai_api_authority import check_database as check_against
 from arkhai_api_authority import migrate_database as migrate_against
-from arkhai_api_authority.models import Base
+from arkhai_api_authority.migrations import EXACT_AMOUNTS
+from arkhai_api_authority.models import ApiKey, Base, ConsumptionEvent, CreditGrant, GrantTerms
 
 from apicredits_service import migrate as migrate_command
 from apicredits_service.config import authority_config
@@ -230,9 +232,9 @@ class TestAFreshDatabase:
 
 
 class TestTheReplayTable:
-    """The admission core's replay table, the chain's last migration."""
+    """The admission core's replay table, a migration of the chain."""
 
-    def test_a_database_at_the_previous_head_gains_it_keeping_its_rows(self, tmp_path):
+    def test_a_database_without_it_gains_it_keeping_its_rows(self, tmp_path):
         path = tmp_path / "credits.db"
         engine = _engine(path)
         try:
@@ -242,7 +244,9 @@ class TestTheReplayTable:
                         service=CHAIN.service,
                         command=CHAIN.command,
                         baselines=CHAIN.baselines,
-                        migrations=CHAIN.migrations[:-1],
+                        migrations=tuple(
+                            m for m in CHAIN.migrations if m.id != REPLAY_TABLE_MIGRATION_ID
+                        ),
                         floor=CHAIN.floor,
                     ),
                     SqlAlchemyMigrationConnection(connection),
@@ -270,10 +274,10 @@ class TestTheReplayTable:
         assert REPLAY_TABLE in _snapshot(path)["tables"]
         connection = sqlite3.connect(path)
         try:
-            assert connection.execute("SELECT key_id, balance FROM api_keys").fetchall() == [("k1", 42)]
+            assert connection.execute("SELECT key_id, balance FROM api_keys").fetchall() == [("k1", "42")]
             assert connection.execute(
                 "SELECT key_id, amount, idempotency_key FROM consumption_events"
-            ).fetchall() == [("k1", 3, "i-1")]
+            ).fetchall() == [("k1", "3", "i-1")]
         finally:
             connection.close()
         assert _snapshot(path) == _snapshot(_migrated(tmp_path / "fresh.db"))
@@ -281,7 +285,7 @@ class TestTheReplayTable:
     def test_a_fresh_database_holds_it_empty(self, tmp_path):
         path = _migrated(tmp_path / "credits.db")
 
-        assert CHAIN.ids[-1] == REPLAY_TABLE_MIGRATION_ID
+        assert REPLAY_TABLE_MIGRATION_ID in CHAIN.ids
         connection = sqlite3.connect(path)
         try:
             assert connection.execute(f"SELECT COUNT(*) FROM {REPLAY_TABLE}").fetchone() == (0,)
@@ -333,6 +337,95 @@ class TestTheActivationDeadline:
         finally:
             connection.close()
         assert _snapshot(path) == _snapshot(_migrated(tmp_path / "fresh.db"))
+
+
+class TestTheExactAmounts:
+    """The authority's amounts rebuilt as decimal text: a release database
+    adopted and brought forward by every other migration, as the real upgrade
+    path reaches it, then holding a key, its grants, a pinned charge and a
+    consumption at values an INTEGER column held, before the rebuild."""
+
+    # An INTEGER column's largest value, a quantity past 2^53, and an operator
+    # adjustment's negative quantity.
+    BALANCE = 2**63 - 1
+    QUANTITY = 2**53 + 1
+    ADJUSTMENT = -7
+
+    def _released(self, path: Path) -> Path:
+        _floor_database(path)
+        engine = _engine(path)
+        try:
+            with engine.connect() as connection:
+                migrate(
+                    replace(
+                        CHAIN,
+                        migrations=tuple(m for m in CHAIN.migrations if m.id != EXACT_AMOUNTS.id),
+                    ),
+                    SqlAlchemyMigrationConnection(connection),
+                )
+        finally:
+            engine.dispose()
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            f"VALUES ('k1', 'hash', 'active', {self.BALANCE}, '2026-01-01 00:00:00', "
+            "'2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, fulfillment_id, request_digest, "
+            "result_balance, quantity, reason, granted_at) VALUES (1, 'k1', 'f1', 'digest', "
+            f"{self.BALANCE}, {self.QUANTITY}, 'purchase', '2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, quantity, reason, granted_at) "
+            f"VALUES (2, 'k1', {self.ADJUSTMENT}, 'admin_adjustment', '2026-01-01 00:00:00')",
+            "INSERT INTO grant_terms (grant_id, accepted_terms, terms_digest, request_charge) "
+            f"VALUES (1, '{{}}', 'sha256:{'a' * 64}', {self.QUANTITY})",
+            "INSERT INTO consumption_events (id, key_id, amount, idempotency_key, occurred_at) "
+            f"VALUES (1, 'k1', {self.QUANTITY}, 'i-1', '2026-01-01 00:00:00')",
+        )
+        return path
+
+    def test_every_value_reads_back_unchanged(self, tmp_path):
+        path = self._released(tmp_path / "credits.db")
+
+        engine = _engine(path)
+        try:
+            report = migrate_database(engine)
+            assert check_database(engine).compatible
+            with Session(engine) as db:
+                assert db.get(ApiKey, "k1").balance == self.BALANCE
+                grants = db.query(CreditGrant).order_by(CreditGrant.id).all()
+                assert [(g.result_balance, g.quantity) for g in grants] == [
+                    (self.BALANCE, self.QUANTITY),
+                    (None, self.ADJUSTMENT),
+                ]
+                assert db.get(GrantTerms, 1).request_charge == self.QUANTITY
+                assert db.get(ConsumptionEvent, 1).amount == self.QUANTITY
+        finally:
+            engine.dispose()
+
+        assert report.applied == (EXACT_AMOUNTS.id,)
+        connection = sqlite3.connect(path)
+        try:
+            assert connection.execute(
+                "SELECT typeof(balance) FROM api_keys"
+            ).fetchall() == [("text",)]
+            assert connection.execute(
+                "SELECT key_id, request_digest FROM credit_grants ORDER BY id"
+            ).fetchall() == [("k1", "digest"), ("k1", None)]
+        finally:
+            connection.close()
+        assert _snapshot(path) == _snapshot(_migrated(tmp_path / "fresh.db"))
+
+    def test_a_balance_beyond_2_63_is_stored_afterwards(self, tmp_path):
+        path = _migrated(self._released(tmp_path / "credits.db"))
+
+        engine = _engine(path)
+        try:
+            with Session(engine) as db:
+                db.get(ApiKey, "k1").balance = 10**20 + 1
+                db.commit()
+            with Session(engine) as db:
+                assert db.get(ApiKey, "k1").balance == 10**20 + 1
+        finally:
+            engine.dispose()
 
 
 class TestTheReleaseDatabase:
@@ -413,7 +506,7 @@ class TestTheReleaseDatabase:
         connection = sqlite3.connect(path)
         try:
             assert connection.execute("SELECT key_id, balance FROM api_keys").fetchall() == [
-                ("k1", 42)
+                ("k1", "42")
             ]
             assert connection.execute(
                 "SELECT key_id, request_digest FROM credit_grants"

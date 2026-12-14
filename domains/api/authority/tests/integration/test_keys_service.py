@@ -10,7 +10,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from arkhai_api.issuance import KeyDisposition, accepted_terms_digest, fulfillment_id, issuance_request
-from arkhai_api_authority import IssuanceError, KeysService, derive_key_id, initialize, migrate_database
+from arkhai_api.amounts import UINT256_MAX
+from arkhai_api_authority import (
+    AuthorityRouteService,
+    IssuanceError,
+    KeysService,
+    RouteRefusal,
+    derive_key_id,
+    initialize,
+    migrate_database,
+)
 from market_identity import Identity, IdentityScheme
 from market_resource_pools import ResourcePoolFacts
 from market_site.db import CapacityReservation
@@ -88,7 +97,7 @@ def _terms(accepted_terms: dict | None, request_charge: int | None) -> dict:
     }
 
 
-def _composed(config=CONFIG) -> tuple[CapacityLedgerService, KeysService, object]:
+def _composed(config=CONFIG, *, total_units: int = 1000) -> tuple[CapacityLedgerService, KeysService, object]:
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -100,7 +109,7 @@ def _composed(config=CONFIG) -> tuple[CapacityLedgerService, KeysService, object
     ledger = CapacityLedgerService(session_factory, pool_facts=ResourcePoolFacts())
     ledger.register_resource(
         resource_id="svc-quota",
-        total_units=1000,
+        total_units=total_units,
         resource_type="example.units",
         pool_id=config.profile.pool_id,
     )
@@ -485,6 +494,60 @@ def test_adjust_records_grant_and_refuses_negative_balance(service):
         (5, "goodwill"),
     ]
     assert grants[0]["negotiation_id"] == "0xa1" and grants[1]["negotiation_id"] is None
+
+
+def test_a_balance_past_2_63_is_consumed_exactly_and_answered_as_text():
+    """Balances are exact past 2^53 and past an SQLite integer's 2^63 - 1, and
+    every answer writes a value beyond 2^53 - 1 as decimal text. The issuance
+    is one token at eighteen decimals, within what a quota resource's
+    integer columns hold; the balance is then raised past 2^63 by an adjustment."""
+    ledger, service, _ = _composed(total_units=2 * 10**18)
+    routes = AuthorityRouteService(service)
+    token = 10**18
+    new = _issue(service, negotiation_id="0xd1", quantity=token, key_mode="new", **BUYER)
+    key_id = new["key_id"]
+    assert new["balance"] == token
+
+    consumed = routes.consume(key_id, amount=10**16, idempotency_key="d1")
+    assert consumed == {"ok": True, "consumed": "10000000000000000", "balance": "990000000000000000"}
+
+    routes.adjust(key_id, delta=10**20 - 99 * 10**16, reason="raise")
+    after = routes.consume(key_id, amount=10**16, idempotency_key="d2")
+    assert after == {"ok": True, "consumed": "10000000000000000", "balance": "99990000000000000000"}
+    assert service.get_key(key_id)["balance"] == 99_990_000_000_000_000_000
+    assert routes.verify(key_id, secret=new["secret"])["balance"] == "99990000000000000000"
+    assert [g["quantity"] for g in routes.list_grants(key_id)["grants"]] == [
+        "1000000000000000000",
+        "99010000000000000000",
+    ]
+    assert [e["amount"] for e in routes.list_usage(key_id, after_id=0, limit=10)["events"]] == [
+        "10000000000000000",
+        "10000000000000000",
+    ]
+    assert ledger.snapshot()[0]["available_units"] == 2 * 10**18 - token
+
+
+def test_a_balance_would_leave_the_uint256_domain(service, ledger):
+    new = _issue(service, negotiation_id="0xm1", quantity=10, key_mode="new", **BUYER)
+    key_id = new["key_id"]
+    service.adjust(key_id=key_id, delta=UINT256_MAX - 15, reason="raise")
+    available = ledger.snapshot()[0]["available_units"]
+
+    with pytest.raises(ValueError, match=r"2\^256 - 1"):
+        _issue(service, negotiation_id="0xm2", quantity=10, key_mode="existing", key_id=key_id, **BUYER)
+    with pytest.raises(ValueError, match=r"2\^256 - 1"):
+        service.adjust(key_id=key_id, delta=6)
+    refused = AuthorityRouteService(service)
+    with pytest.raises(RouteRefusal) as answered:
+        refused.adjust(key_id, delta=6, reason=None)
+
+    assert answered.value.status_code == 409
+    assert "2^256 - 1" in answered.value.body["detail"]
+    assert service.get_key(key_id)["balance"] == UINT256_MAX - 5
+    assert [g["reason"] for g in service.list_grants(key_id)] == ["issuance", "raise"]
+    assert ledger.snapshot()[0]["available_units"] == available
+    # The largest balance the domain holds is admitted.
+    assert service.adjust(key_id=key_id, delta=5)["balance"] == UINT256_MAX
 
 
 def test_usage_log_pages_by_event_id(service):

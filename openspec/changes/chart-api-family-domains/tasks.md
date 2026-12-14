@@ -622,10 +622,15 @@ Touches `helm/local-values.yaml`, `helm/bare-metal-release-values.yaml`,
       the plan: the storefront's principal and wallet are Anvil account 3, the
       same account as the compute registry's signer, as the Compose stack's
       `tokenseller` is — one principal per role within each domain, and no
-      registry reads the other domain's listings; its offer states no payment
-      clause, so the listing offers Alkahest alone, as the Compose stack's
-      does, and the payments interface is exercised by the payments-check pod
-      only; the sample app states no administrator key (5.1's optional key).
+      registry reads the other domain's listings; the sample app states no
+      administrator key (5.1's optional key). Following D7 rather than
+      departing from it: the offer states no payment clause, so the listing
+      offers Alkahest alone, as Bob's does in the same release; D7, this task
+      and "The local release rehearses a deployment's payments interface" ask
+      for the payments section, the CA option, the double's token and the
+      payments check, not a payment listing. It is a third shape beside
+      Compose's: the domain's Compose stack turns payments off, and its lane
+      publishes a payment clause (09 F3).
       `helm/Makefile`'s `TOPOLOGY_ROLLOUT_ORDER`, which only `topology-up`'s
       restarts read (`deploy-local` waits through `helm upgrade --wait`),
       gains the four components, since a render test holds it to every
@@ -713,9 +718,11 @@ Touches `helm/local-values.yaml`, `helm/bare-metal-release-values.yaml`,
       End-to-end: `e2e_credits_deal` against the Helm release (section 7); the
       helm kind also runs the storefront's payments-check pod.
       Confirmed: no pipeline scenario; the helm kind (`make validate-helm`)
-      deploys release 1 from the change's own images and runs its Helm tests,
-      the two health tests and the payments check among them, and, once
-      section 7 lists it, `e2e_credits_deal`. Done: `make -C helm
+      deploys release 1 from the change's own images, waits for every
+      workload ready, and runs by name the scenario pod (`e2e_credits_deal`
+      once section 7 lists it) and the check pods, the API-credits
+      storefront's payments check among them; it runs neither family chart's
+      health-test pod, which no validation step selects (09 F1). Done: `make -C helm
       test-render` passed with both API-credits loader environments present,
       the one skip line still the provisioning chart's; the topology suite,
       the storefront's and the sample app's render tests among it, passed
@@ -733,9 +740,10 @@ Touches `helm/local-values.yaml`, `helm/bare-metal-release-values.yaml`,
       `dev-env` and the lane doubles, built here, ran. Rebuilding every image
       is the helm kind's own first step, so the deployed evidence the plan
       asks for — every API-credits pod ready, the authority's route applied,
-      `helm test` passing, and the `subPath` mounts satisfying the gate's
-      regular-file check (5.3) — is the helm kind's to gather in this round's
-      validation. The release was uninstalled and the namespace deleted.
+      the payments check passing, and the `subPath` mounts satisfying the
+      gate's regular-file check (5.3) — is the helm kind's to gather in this
+      round's validation; the health-test pods are not among what it runs.
+      The release was uninstalled and the namespace deleted.
       `change-workflow run pre-commit` failed only as sections 1–5's did (the
       bare-metal IaC suite's `/proc` tests on macOS, which stop `make test`,
       and the skills check's missing Codex link); `make check-packaging`,
@@ -839,12 +847,16 @@ comment), and its tests under `scripts/tests/`.
       selection tests. The scenario reaches the sample app at
       `http://sample-app:8085`, the address the route registers, which the
       sample app's fixed Service name makes resolvable from the scenario pod
-      in the release's namespace. The `deployment-state` scenarios this
-      section's heading names, "An operator installs API credits" and "The
-      storefront starts before its authority", are likewise shown only by a
-      deployed release, this round's helm validation; here only their static
-      parts are: the release's values and Secrets (section 6's tests) and
-      `topology-up`'s order (6.1).
+      in the release's namespace. "An operator installs API credits", one of
+      the `deployment-state` scenarios this section's heading names, is
+      likewise shown only by a deployed release, this round's helm
+      validation; here only its static parts are: the release's values and
+      Secrets (section 6's tests). "The storefront starts before its
+      authority" is not staged by the helm kind, which installs release 1 in
+      one `helm upgrade`: its evidence is the storefront's integration test
+      `test_a_storefront_started_before_its_credits_service_publishes_once_it_answers`
+      (`domains/apicredits/storefront/tests/integration/test_derived_listings.py`),
+      with `topology-up`'s order (6.1) its static part (09 F1).
       `change-workflow run pre-commit` failed only as sections 1–6's did (the
       bare-metal IaC suite's `/proc` tests on macOS, and the skills check's
       missing Codex link). The fresh-context check found the unnamed
@@ -962,6 +974,26 @@ Touches `docs/development/DEPLOYMENT_AND_CONFIG.md`, `docs/development/TESTING.m
       handbook's "Route definitions" gives no procedure for the authority
       chart's `routes` map under Helm.
 
+Implementation review 09's triage (sections 1–8 at `d5c1da5ab`; validation 12
+passed): no code changed. 09 F1: the 6.5, 7.3 and 9.8 notes name what the helm
+kind gathers — every workload ready, the check pods and `e2e_credits_deal`, not
+the family charts' health-test pods — and "The storefront starts before its
+authority" rests on the storefront's integration test. 09 F2: the
+`deployment-state` delta modifies "Service-owned migration history", whose
+chartless scenario now names the inference services alone, and 9.9 corrects the
+two capability architecture documents and the operator handbook's "Route
+definitions" that 8.4 left. 09 F3: 6.1's note reads the Alkahest-only listing as
+D7 asks rather than as a difference from the plan, and states the Compose stack
+and lane correctly. 09 F4, outside the plan: `VALIDATION_RUNBOOK.md` §20 says
+the worked example's storefront shares the compute registry's development key
+and that a deployment gives each role its own. No suite applies, the fixes being
+documents and the delta alone. `change-workflow run pre-commit` failed only on
+the skills check's missing Codex link, as every section's has; the strict
+OpenSpec validation and `make check-repository` passed. The fresh-context check
+confirmed each corrected claim and the copied requirement identical to the
+permanent one but the corrected scenario, and found a note line past the wrap
+width and an awkward runbook sentence, both fixed.
+
 ## 9. Closeout
 
 Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
@@ -998,13 +1030,22 @@ implementation.
 - [ ] 9.8 **End-to-end pipeline.** Record the latest passing validation's pipeline
       run, with `e2e_credits_deal` and `e2e_credits_payment_deal` as the pipeline
       scenarios exercising section 1's refusal and section 4's suffixed images, and
-      the helm kind's `e2e_credits_deal` against the Helm release as the evidence
-      for sections 2–7.
+      the helm kind's run against the Helm release — every workload ready, the
+      payments checks and `e2e_credits_deal` — as the evidence for sections 2–7;
+      the family charts' health-test pods are not among it, and "The storefront
+      starts before its authority" rests on the storefront's integration test
+      (7.3's note, 09 F1).
 - [ ] 9.9 **Promotion.** Confirm section 8's documents and write the rest:
       `docs/development/ARCHITECTURE.md`, "Deployment topology", D7's sentence as
       `design.md` gives it, the compute rule unweakened; the deltas merged into
       `openspec/specs/deployment-state/spec.md` and
-      `openspec/specs/api-credits/spec.md` by the archive below; fill
+      `openspec/specs/api-credits/spec.md` by the archive below; correct
+      `openspec/specs/api-credits/architecture.md` (the service no longer runs
+      only under Compose) and `openspec/specs/deployment-state/architecture.md`
+      (the pair's upgrade order is Compose's; under Helm nothing orders it, as
+      `DEPLOYMENT_AND_CONFIG.md`'s "Migrations at startup" says), and give the
+      operator handbook's "Route definitions" the authority chart's `routes`
+      map as the Helm way to state routes (09 F2); fill
       `design.md`'s "Design promotion record" with each D1–D13 and its location,
       D11–D13 recorded as having none. `make check-spec-index
       CHANGE=chart-api-family-domains`.

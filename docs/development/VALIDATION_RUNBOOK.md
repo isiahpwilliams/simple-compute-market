@@ -824,7 +824,10 @@ and `api-credits-storefront` in the overlay with their configuration — the
 authority's `config.trusted_principals` and `routes`, the storefront's `config` —
 and create the Secrets they name, taking `helm/local-values.yaml` and `make
 helm-topology-secrets` as the worked example; leave `api-credits-sample-app` off,
-since it is local-only. Then add `${RELEASE}-api-credits-registry`,
+since it is local-only. In the example, the API-credits storefront signs with the
+same development key the compute registry signs with (Anvil account 3), which
+the authority trusts as its seller; give each role its own key instead, so the
+authority trusts no registry's signer. Then add `${RELEASE}-api-credits-registry`,
 `${RELEASE}-api-credits-storefront` and `${RELEASE}-api-credits-authority`, in that
 order, to the restart loop below.
 

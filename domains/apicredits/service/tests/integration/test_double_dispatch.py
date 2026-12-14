@@ -28,6 +28,7 @@ import injected_time
 import pytest
 from arkhai_api_authority import site_route_contracts
 from arkhai_api_client import AuthorityError
+from arkhai_api_contracts.operations import METERED_OPERATIONS
 from market_authenticated_requests import REPLAY_TABLE
 from market_identity import ExactRetry
 from market_site.auth import CAPACITY_ROUTE_CONTRACTS
@@ -393,11 +394,14 @@ async def test_an_exact_retry_after_a_later_write_changes_nothing(service: Servi
 
 def _rerun_mutations() -> set[str]:
     """Every operation of the service's route tables that re-runs an exact
-    retry and is not a read."""
+    retry and is not a read, but the metered ones, which a service composing
+    no metering does not mount."""
     return {
         contract.operation
         for contract in site_route_contracts() + CAPACITY_ROUTE_CONTRACTS
-        if contract.exact_retry is ExactRetry.RERUN and contract.method != "GET"
+        if contract.exact_retry is ExactRetry.RERUN
+        and contract.method != "GET"
+        and contract.operation not in METERED_OPERATIONS
     }
 
 

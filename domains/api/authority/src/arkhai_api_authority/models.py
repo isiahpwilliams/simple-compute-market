@@ -10,6 +10,11 @@ resource; the ledger holds everything else a route states. A grant issued
 over a route has one ``grant_addresses`` row: the address its result carried,
 which a repeat returns whatever the route's has become.
 
+A metering domain's admission keeps two more tables. ``usage_holds`` keeps
+the open usage holds alone: a settle deletes the usage hold it closes, and a
+lapsed one is deleted when its key is next reserved or settled. ``usage_reports`` keeps
+each settled request's signed report under a dense position.
+
 Every balance, quantity, consumed amount and pinned charge is stored as
 decimal-digit text and read as a Python integer, exact at any magnitude the
 family carries: an SQLite ``INTEGER`` holds at most 2^63 - 1, and the
@@ -121,6 +126,50 @@ class ConsumptionEvent(Base):
 
     __table_args__ = (
         UniqueConstraint("key_id", "idempotency_key", name="uq_consumption_idem"),
+    )
+
+
+class UsageHold(Base):
+    """A usage hold: an amount a key holds for one request until it settles or the usage hold lapses.
+
+    The bound is the canonical JSON the request was reserved with, so a repeat
+    under the same identity is recognised by its bound and scope; the deadline
+    is Unix seconds on the authority's clock.
+    """
+
+    __tablename__ = "usage_holds"
+
+    key_id = Column(String, ForeignKey("api_keys.key_id"), primary_key=True)
+    request_id = Column(String, primary_key=True)
+    service = Column(String, nullable=True)
+    resource_id = Column(String, nullable=True)
+    bound = Column(Text, nullable=False)
+    amount = Column(ExactInteger, nullable=False)
+    deadline_unix = Column(Integer, nullable=False)
+
+
+class UsageReport(Base):
+    """One settled request: its usage, derived charge and debit, and its signed evidence.
+
+    A key's request is settled once, so ``(key_id, request_id)`` is unique; a
+    repeat is recognised by its usage and scope and answered from this row.
+    """
+
+    __tablename__ = "usage_reports"
+
+    position = Column(Integer, primary_key=True, autoincrement=False)
+    key_id = Column(String, ForeignKey("api_keys.key_id"), nullable=False)
+    request_id = Column(String, nullable=False)
+    service = Column(String, nullable=True)
+    resource_id = Column(String, nullable=True)
+    usage = Column(Text, nullable=False)
+    charge = Column(ExactInteger, nullable=False)
+    debited = Column(ExactInteger, nullable=False)
+    evidence = Column(Text, nullable=False)
+    recorded_at_unix = Column(Integer, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("key_id", "request_id", name="uq_usage_report_request"),
     )
 
 

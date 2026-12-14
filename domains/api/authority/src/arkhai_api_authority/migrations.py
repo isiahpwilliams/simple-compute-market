@@ -5,7 +5,8 @@ holds, each fixed DDL, composed in foreign-key order: the resource pools, the
 authority's keys, grants and consumption, and the site ledger it hosts as its
 quota ledger. The site ledger's later migrations follow, then its repair of a
 bucket's host index, then the authority's own, then the admission core's
-replay table, then the rebuild that stores every amount as decimal text. The baselines reproduce the
+replay table, then the rebuild that stores every amount as decimal text, then
+the metering tables. The baselines reproduce the
 database the marketplace v0.3.0 release's API-credit service built at startup,
 but for that index, which the site ledger's baseline names and that release,
 building the ledger from its models, left out; the repair creates it on an
@@ -216,6 +217,43 @@ _EXACT_AMOUNT_TABLES = (
 )
 
 
+# A metering domain's usage holds and usage reports, amounts as decimal text as the
+# rebuild before them stores every other amount. An authority whose root
+# composes no metering keeps both empty.
+_METERING_DDL = (
+    """
+    CREATE TABLE usage_holds (
+        key_id VARCHAR NOT NULL,
+        request_id VARCHAR NOT NULL,
+        service VARCHAR,
+        resource_id VARCHAR,
+        bound TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        deadline_unix INTEGER NOT NULL,
+        PRIMARY KEY (key_id, request_id),
+        FOREIGN KEY(key_id) REFERENCES api_keys (key_id)
+    )
+    """,
+    """
+    CREATE TABLE usage_reports (
+        position INTEGER NOT NULL,
+        key_id VARCHAR NOT NULL,
+        request_id VARCHAR NOT NULL,
+        service VARCHAR,
+        resource_id VARCHAR,
+        usage TEXT NOT NULL,
+        charge TEXT NOT NULL,
+        debited TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        recorded_at_unix INTEGER NOT NULL,
+        PRIMARY KEY (position),
+        CONSTRAINT uq_usage_report_request UNIQUE (key_id, request_id),
+        FOREIGN KEY(key_id) REFERENCES api_keys (key_id)
+    )
+    """,
+)
+
+
 def _create_authority_baseline(connection: Connection) -> None:
     for statement in _AUTHORITY_BASELINE_DDL:
         connection.exec_driver_sql(statement)
@@ -236,6 +274,12 @@ def _create_routes(connection: Connection) -> None:
 def _create_grant_addresses(connection: Connection) -> None:
     """Create ``grant_addresses``; a grant without a row was issued with no address."""
     connection.exec_driver_sql(_GRANT_ADDRESSES_DDL)
+
+
+def _create_metering(connection: Connection) -> None:
+    """Create ``usage_holds`` and ``usage_reports``, empty; a key with no usage hold holds nothing."""
+    for statement in _METERING_DDL:
+        connection.exec_driver_sql(statement)
 
 
 def _store_amounts_exactly(connection: Connection) -> None:
@@ -278,6 +322,10 @@ versions share a database" and "Migrations fail forward", under
 ``docs/guidance/engineering/``)."""
 
 
+METERING: Migration[Connection] = Migration("20261214_001_metering", _create_metering)
+"""The usage holds and usage reports a metering domain's admission keeps, additive."""
+
+
 def authority_chain(*, service: str, command: str, floor: Floor) -> Chain[Connection]:
     """The chain for one service root; refusals name ``service`` and ``command``.
 
@@ -295,6 +343,7 @@ def authority_chain(*, service: str, command: str, floor: Floor) -> Chain[Connec
             *MIGRATIONS,
             SQLALCHEMY_REPLAY_TABLE_MIGRATION,
             EXACT_AMOUNTS,
+            METERING,
         ),
         floor=floor,
     )

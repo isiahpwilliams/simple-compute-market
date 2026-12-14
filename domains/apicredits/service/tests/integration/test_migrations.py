@@ -85,6 +85,8 @@ _SERVICE_TABLES = (
     "route_endpoints",
     "definition_document_imports",
     "grant_addresses",
+    "usage_holds",
+    "usage_reports",
 )
 _UNKNOWN_ID = "20991231_001_from_a_newer_image"
 _FLOOR = Path(__file__).resolve().parents[1] / "fixtures" / "v0_3_0_floor"
@@ -363,7 +365,7 @@ class TestTheExactAmounts:
                 migrate(
                     replace(
                         CHAIN,
-                        migrations=tuple(m for m in CHAIN.migrations if m.id != EXACT_AMOUNTS.id),
+                        migrations=CHAIN.migrations[: CHAIN.migrations.index(EXACT_AMOUNTS)],
                     ),
                     SqlAlchemyMigrationConnection(connection),
                 )
@@ -405,7 +407,7 @@ class TestTheExactAmounts:
         finally:
             engine.dispose()
 
-        assert report.applied == (EXACT_AMOUNTS.id,)
+        assert report.applied == tuple(m.id for m in CHAIN.migrations[CHAIN.migrations.index(EXACT_AMOUNTS) :])
         connection = sqlite3.connect(path)
         try:
             assert connection.execute(
@@ -628,6 +630,9 @@ class TestTheReleaseDatabase:
             assert connection.execute(
                 "SELECT key_id, request_digest FROM credit_grants"
             ).fetchall() == [("k1", "digest")]
+            # Metering's tables are created, and empty: API credits meters nothing.
+            for table in ("usage_holds", "usage_reports"):
+                assert connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
         finally:
             connection.close()
         fresh = _migrated(tmp_path / "fresh.db")

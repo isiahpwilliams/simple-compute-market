@@ -154,7 +154,7 @@ and "The authority signs each usage report and serves them by position". Touches
 `domains/api/authority/src/arkhai_api_authority/` (`keys_service.py`, `models.py`,
 `migrations.py`, `route_services.py`, `profile.py`; package `arkhai-api-authority`).
 
-- [ ] 3.1 Declare the reserve, settle and usage-report routes as plain data (D3, D7):
+- [x] 3.1 Declare the reserve, settle and usage-report routes as plain data (D3, D7):
       reserve and settle to `service` with `path_resource: key_id` and `exact_retry`
       rerun, the report read to `seller`; their wire models with the pricing change's
       amount forms; the refusals `request_mismatch`, `request_settled` and
@@ -162,14 +162,38 @@ and "The authority signs each usage report and serves them by position". Touches
       `domains/api/contracts/tests/unit/test_models.py` (unit) and the gate's
       `domains/api/gate/tests/test_contract_parity.py` once section 5 spells the
       routes.
-- [ ] 3.2 Append the holds and usage-report migrations to the authority's chain
+      Operations `credits_key_reserve`, `credits_key_settle` (`service`,
+      `path_resource: key_id`, rerun) and
+      `usage_reports_list` (`seller`, rerun, no target), declared after verify;
+      the recorded `route_contracts.json` gains the three. Wire models:
+      `ReserveRequest`, `ReserveOutcome`, `ReserveRefusal`, `SettleRequest`,
+      `SettleOutcome`, `UsageReport`, `UsageReportsResponse`, every amount an
+      exact `Amount`. `operations.METERED_OPERATIONS` names the three, which a
+      root composing no metering mounts none of. Unit
+      (`tests/unit/test_models.py`, `test_refusals.py`, `test_routes.py`):
+      161 passed. Gate parity waits for section 5.
+- [x] 3.2 Append the holds and usage-report migrations to the authority's chain
       (D15): additive tables, amounts stored as the pricing change's D10 stores them,
       report positions dense. Verify with
       `domains/api/authority/tests/integration/test_migrations.py` (library
       integration): the released API-credits schema's floor fixture migrates to two
       empty tables, and an image without the migrations refuses the database as
       ahead.
-- [ ] 3.3 Add the usage contribution to the authority's configuration, absent by
+      One migration, `20261214_001_metering`, creates `usage_holds` (keyed by
+      key and request identity) and `usage_reports` (keyed by position, unique
+      on key and request identity), each amount `TEXT` as the exact-amounts
+      rebuild stores them. Library integration
+      (`domains/api/authority/tests/integration/test_migrations.py`): the chain
+      ends in it; a database with keys gains both tables empty; a database
+      migrated with it is refused as ahead by a chain without it; 359 passed
+      with the rest of the authority. The released v0.3.0 floor's adoption
+      ends with both tables empty in
+      `domains/apicredits/service/tests/integration/test_migrations.py`
+      (library integration, 172 passed), whose exact-amounts case now builds
+      its released database from the chain before that rebuild, so metering
+      follows it; the service's recorded schema baseline
+      (`tests/fixtures/baseline/schema.json`) is rewritten with the two tables.
+- [x] 3.3 Add the usage contribution to the authority's configuration, absent by
       default, and implement reserve and settle in `KeysService` (D3): the free
       allowance; `available`, `balance` and `required` on every reserve answer;
       `hold_seconds` answered as a duration; settle's debit capped at the hold plus
@@ -186,14 +210,127 @@ and "The authority signs each usage report and serves them by position". Touches
       settled", "A settle arrives after its hold lapsed", "A metered key is consumed"
       and "API credits meters nothing", with concurrent reserves under the
       authority's lock.
-- [ ] 3.4 Serve the report read by position, a page at a time, and prune by the
+      `Metering` (the `UsageContribution` protocol, `hold_seconds`,
+      `report_retention_days`) on `AuthorityConfig.metering`, `None` by
+      default. The authority prices both the bound and the usage itself
+      through the contribution over the first grant's accepted terms, so the
+      wire carries neither a price nor an amount; the report's `model_id` is
+      the first grant's `service`, and its `grant_id` and `fulfillment_id`
+      the first grant's fulfillment. Library integration
+      (`tests/integration/test_metering.py`, a unit-priced contribution of the
+      test's own, the authority's clock injected): one case per scenario named
+      here; for concurrency, a first reserve paused as it commits its usage
+      hold on a file database's connection of its own, while a second, started
+      then, is shown to have asked for the authority's lock (the repository's
+      `ReportingLock`), the lock shown untakeable and the second without an
+      outcome, then, released, the second refused against the first's usage
+      hold and the stored usage holds and balance read back (bounded waits); an
+      exact reserve retry and an exact settle retry, each after a later write,
+      changing nothing; a settle with no usage hold, a failed usage charged
+      nothing, the debit as the key's consumption event, the report's grant
+      and model, the route service's status and body for every reserve and
+      settle refusal, an allowance and charge beyond 2^53 answered as decimal
+      text, unknown and out-of-scope keys, and a request whose report was
+      pruned refused `request_settled` on a repeated settle or reserve; all
+      pass. The contribution there writes its report unsigned — the
+      authority stores and serves a report unread — so the signing of a report
+      is section 2's unit evidence and section 4's application integration.
+      The settings' validation is unit (`tests/unit/test_profile.py`): a
+      fractional, boolean or non-positive setting refused, metering absent by
+      default, reports kept without limit by default. Against the round's
+      base the file fails at collection (`test-before`: `Metering` cannot be
+      imported), so it shows the API exists, not each rule's absence.
+      A refusal's body is the family's `{"error", "balance", …}` with
+      `available` and `required` on `insufficient_credits`, not D3's
+      illustrative `{"ok": false, "reason"}`: the route service raises every
+      refusal in that shape, and the outcome dict keeps `reason` as consume's
+      does. `available` is on every reserve answer for a known key in scope —
+      a hold, `insufficient_credits`, `request_mismatch`, `request_settled`,
+      `key_revoked`; an unknown or out-of-scope key answers `balance` 0 alone,
+      as a consume's refusal does. A settle's debit is recorded as a
+      consumption event under `settle:<request_id>`, which outlives the
+      report's retention, so a request whose report was pruned is still
+      refused `request_settled` rather than debited again; one that debited
+      nothing leaves no such event, and a settle repeated after its report is
+      pruned is then settled anew. `metered_key` answers 409 as `charge_mismatch` does; a reserve or
+      settle on an authority composing no metering answers 404, a bound or
+      usage the contribution cannot read 422.
+- [x] 3.4 Serve the report read by position, a page at a time, and prune by the
       configured retention, unlimited by default (D7). Verify in
       `domains/api/authority/tests/integration/test_metering.py`: "The storefront
       reads reports after its position", a pruned position seen as missing.
-- [ ] 3.5 Verification point: `make -C domains test-api` for the contracts and
+      `list_usage_reports(after, limit)` answers `{"reports": [{"position",
+      "evidence"}], "next"}`, `next` the last position read or `after` when
+      none. Pruning runs as a settle stores its report, so the newest report
+      always remains and positions continue past every pruned one. Library
+      integration: reports after 41 in order, page by page, a pruned position
+      missing, positions continuing past a pruned run, no pruning by default;
+      all pass. The read is not gated on metering: an authority that meters
+      nothing has no reports to serve, and API credits mounts no route for it.
+- [x] 3.5 Verification point: `make -C domains test-api` for the contracts and
       authority packages (unit and library integration). End-to-end:
       `e2e_credits_deal`, whose authority composes no usage contribution and whose
       consumes are unchanged.
+      `make -C domains test-api`: every package passes (contracts 161, client
+      68, authority 359, selling 401, gate 159, the rest unchanged);
+      `make -C domains test-apicredits`, `test-inference-service`,
+      `test-inference-storefront` and `test-inference-gateway-service` pass.
+      End-to-end confirmed: `e2e_credits_deal` alone, its authority composing
+      no metering and mounting no metered route. `make check-version-bumps
+      CHANGE_BASE=workspace/feat/compose-inference-domain-stack` passes: the
+      contracts (0.7.0), client (0.3.0) and authority (0.5.0) already stand one
+      step above the landing branch since the dependency merge. Should either
+      dependency land on that branch first, the merge onto it takes this
+      change's own step for each of the three, and raises the
+      `arkhai-api-contracts>=0.7.0` floors of the authority and client to that
+      step, since this section adds to the contracts' API.
+      `change-workflow run pre-commit`: the relock, the packaging check and
+      every repository check pass; the full `make test` stops at the
+      bare-metal infrastructure-as-code suite, Linux-only, and the skills
+      check fails as before this change, as in section 2.
+      `docs/development/DEPLOYMENT_AND_CONFIG.md` names the chain's new last
+      migration and lists it among those an adopted database applies.
+      Outside the plan: the seller's typed client binds a call for every
+      `seller` route, so `arkhai-api-client` gains `list_usage_reports(after,
+      limit)` (both clients) answering `UsageReportsResponse`; unit
+      (`test_request_binding.py`) and application integration against a
+      signed scripted authority (`test_signed_client.py`) pass. Section 4's
+      application tests and section 10's loop read reports through it.
+      Fresh-context check: fixed the deployment description, the concurrency
+      test (it raced eight threads over one shared connection), `available`
+      on every reserve refusal, a repeated settle after pruning (it would have
+      hit the consumption event's unique key), fractional settings, the
+      consume refusal's docstring, the API-credits migration test's
+      dependence on the chain's tail, and the claims above. Declined:
+      renaming `usage_reports_list` to a `credits_` prefix, since
+      `owner_keys_list` already reads without one.
+      A second fresh-context check: fixed the concurrency test (it inferred
+      contention from a timeout), the usage hold's name beside the quota hold
+      ("usage hold" in the code, as 13.9 promotes it), a history-worded
+      docstring the history check refused, the `request_settled` and
+      `routes.py` comments, a test's history-relative name, and the
+      route-service claims above; added the exact-retry cases.
+      For triage: D7 prunes a report by age whether or not the storefront has
+      read it, which `persistence.md`, "State kept for notification or audit
+      is retained by time", refuses for a row still owed; the code follows
+      D7, so it is the design's or an exception's to settle. A request that
+      debited nothing leaves no consumption event, so once its report is
+      pruned a repeated settle is settled anew and a reserve under it is
+      admitted; a request that debited is refused `request_settled` rather
+      than answered as applied, its charge and position gone with its report.
+      Both need a retention set; neither arises by default.
+      Handoff: the API-credits service's route-coverage and double-dispatch
+      tests leave `METERED_OPERATIONS` out, as the inference service's
+      route-coverage test does until section 4 mounts them — section 4 drops
+      that exclusion there, and gives reserve and settle the service-level
+      double-dispatch proof `implementation.md`, "Route contracts and their
+      HTTP binding", asks of a `rerun` route; no section plans it, and the
+      library's exact-retry cases here do not dispatch through a binding. `GrantTerms.request_charge` is `NOT NULL`, and
+      issuance still records `request_charge(price)`; a metered grant pinning
+      no per-request charge (section 8) needs that column nullable or the
+      charge recorded otherwise, a migration of its own. Reserve answers a
+      repeat with the hold's remaining seconds, so a meter retrying a reserve
+      learns its true deadline.
 
 ## 4. The inference service composes metering
 

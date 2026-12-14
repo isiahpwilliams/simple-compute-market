@@ -63,6 +63,7 @@ from arkhai_api_contracts.models import (
     RouteDefinitionsImportResponse,
     RouteDocument,
     RouteListResponse,
+    UsageReportsResponse,
     issuance_request_model,
     issuance_result_model,
     read_amount,
@@ -322,6 +323,14 @@ def _key_usage_list(key_id: str, after_id: int, limit: int, timeout: float) -> _
         operations.KEY_USAGE_LIST,
         key_id=key_id,
         params={"after_id": int(after_id), "limit": int(limit)},
+        timeout=timeout,
+    )
+
+
+def _usage_reports_list(after: int, limit: int, timeout: float) -> _Call:
+    return _call(
+        operations.USAGE_REPORTS_LIST,
+        params={"after": int(after), "limit": int(limit)},
         timeout=timeout,
     )
 
@@ -597,6 +606,14 @@ class AuthorityClient:
     ) -> dict[str, Any]:
         return _json(await self._request(_key_usage_list(key_id, after_id, limit, timeout), request_id))
 
+    async def list_usage_reports(
+        self, *, after: int = 0, limit: int = 100, timeout: float = 10.0, request_id: str | None = None
+    ) -> UsageReportsResponse:
+        """The signed usage reports after position ``after``, a page of at most ``limit``, in order."""
+        return UsageReportsResponse.model_validate(
+            _answered(await self._request(_usage_reports_list(after, limit, timeout), request_id))
+        )
+
     async def revoke_key(
         self, key_id: str, *, timeout: float = 10.0, request_id: str | None = None
     ) -> dict[str, Any]:
@@ -804,6 +821,14 @@ class SyncAuthorityClient:
         request_id: str | None = None
     ) -> dict[str, Any]:
         return _json(self._request(_key_usage_list(key_id, after_id, limit, timeout), request_id))
+
+    def list_usage_reports(
+        self, *, after: int = 0, limit: int = 100, timeout: float = 10.0, request_id: str | None = None
+    ) -> UsageReportsResponse:
+        """The signed usage reports after position ``after``, a page of at most ``limit``, in order."""
+        return UsageReportsResponse.model_validate(
+            _answered(self._request(_usage_reports_list(after, limit, timeout), request_id))
+        )
 
     def revoke_key(
         self, key_id: str, *, timeout: float = 10.0, request_id: str | None = None

@@ -162,6 +162,22 @@ async def test_a_usage_page_signs_its_cursor() -> None:
     assert (stated.operation, stated.resource, stated.query) == (KEY_USAGE_LIST_OPERATION, "k1", "?after_id=7&limit=50")
 
 
+async def test_a_report_page_signs_its_position_and_reads_the_reports() -> None:
+    page = {"reports": [{"position": 42, "evidence": "{}"}], "next": 42}
+    authority = Authority({operations.USAGE_REPORTS_LIST: (200, page)})
+
+    answered = await _client(authority.handle).list_usage_reports(after=41, limit=100)
+
+    (stated,) = authority.requests
+    assert (stated.operation, stated.resource, stated.query) == (
+        operations.USAGE_REPORTS_LIST,
+        None,
+        "?after=41&limit=100",
+    )
+    assert [(report.position, report.evidence) for report in answered.reports] == [(42, "{}")]
+    assert answered.next == 42
+
+
 async def test_an_adjustment_digests_the_body_it_sends() -> None:
     authority = Authority({KEY_ADJUST_OPERATION: (200, {"key_id": "k1", "balance": 12})})
 

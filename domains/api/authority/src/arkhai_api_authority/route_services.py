@@ -19,7 +19,10 @@ from arkhai_api_contracts.models import (
     RouteDocument,
 )
 from arkhai_api_contracts.refusals import (
+    METERED_KEY,
     OWNER_INVALID,
+    REQUEST_MISMATCH,
+    REQUEST_SETTLED,
     RESULT_VERSION_UNSUPPORTED,
     ROUTE_NOT_REGISTERED,
     ROUTE_POOL_UNKNOWN,
@@ -43,6 +46,7 @@ from arkhai_api_authority.keys_service import (
     InvalidOwner,
     IssuanceError,
     KeysService,
+    MeteringNotServed,
 )
 from arkhai_api_authority.routes import RouteRegistrationError, RouteRegistry
 
@@ -70,7 +74,16 @@ _CONSUME_STATUS = {
     KEY_REVOKED: 403,
     KEY_OUT_OF_SCOPE: 403,
     CHARGE_MISMATCH: 409,
+    METERED_KEY: 409,
     INSUFFICIENT_CREDITS: 402,
+}
+_METERED_STATUS = {
+    KEY_NOT_FOUND: 404,
+    KEY_REVOKED: 403,
+    KEY_OUT_OF_SCOPE: 403,
+    INSUFFICIENT_CREDITS: 402,
+    REQUEST_MISMATCH: 409,
+    REQUEST_SETTLED: 409,
 }
 # A registration the request alone, or its pool, makes invalid; every other
 # refusal is a conflict with what the authority holds.
@@ -95,6 +108,16 @@ def _issuance_refusal(error: IssuanceError) -> RouteRefusal:
 
 def _not_found(key_id: str) -> RouteRefusal:
     return RouteRefusal(404, {"detail": f"key {key_id!r} not found"})
+
+
+def _metered_refusal(outcome: Mapping[str, Any]) -> RouteRefusal:
+    """A refused reserve or settle; a refusal for credit states the free allowance and the amount required."""
+    reason = outcome.get("reason")
+    body: dict[str, Any] = {"error": reason, "balance": outcome.get("balance", 0)}
+    for name in ("available", "required"):
+        if name in outcome:
+            body[name] = outcome[name]
+    return RouteRefusal(_METERED_STATUS.get(reason, 409), body)
 
 
 class AuthorityRouteService:
@@ -192,6 +215,54 @@ class AuthorityRouteService:
         return canonical_amounts(
             self._keys.verify(key_id=key_id, secret=secret, service=service, resource_id=resource_id)
         )
+
+    def reserve(
+        self,
+        key_id: str,
+        *,
+        request_id: str,
+        bound: Mapping[str, Any],
+        service: str | None = None,
+        resource_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Hold a request's bound; an authority composing no metering answers 404, a bound it cannot read 422."""
+        try:
+            outcome = self._keys.reserve(
+                key_id=key_id, request_id=request_id, bound=bound, service=service, resource_id=resource_id
+            )
+        except MeteringNotServed as exc:
+            raise RouteRefusal(404, {"detail": str(exc)}) from exc
+        except ValueError as exc:
+            raise RouteRefusal(422, {"detail": str(exc)}) from exc
+        if not outcome.get("ok"):
+            raise _metered_refusal(outcome)
+        return canonical_amounts(outcome)
+
+    def settle(
+        self,
+        key_id: str,
+        *,
+        request_id: str,
+        usage: Mapping[str, Any],
+        service: str | None = None,
+        resource_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Settle a request's measured usage; an authority composing no metering answers 404, a usage it cannot read 422."""
+        try:
+            outcome = self._keys.settle(
+                key_id=key_id, request_id=request_id, usage=usage, service=service, resource_id=resource_id
+            )
+        except MeteringNotServed as exc:
+            raise RouteRefusal(404, {"detail": str(exc)}) from exc
+        except ValueError as exc:
+            raise RouteRefusal(422, {"detail": str(exc)}) from exc
+        if not outcome.get("ok"):
+            raise _metered_refusal(outcome)
+        return canonical_amounts(outcome)
+
+    def list_usage_reports(self, *, after: int, limit: int) -> dict[str, Any]:
+        """The usage reports after ``after``, a page of at most ``limit``, in order of position."""
+        return self._keys.list_usage_reports(after=after, limit=limit)
 
     def list_keys(self, *, status: str | None, owner_id: str | None) -> dict[str, Any]:
         keys = self._keys.list_keys(status=status, owner_id=owner_id)

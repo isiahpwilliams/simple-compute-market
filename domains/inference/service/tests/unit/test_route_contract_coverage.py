@@ -27,6 +27,7 @@ from market_authenticated_requests import (
     undeclared_routes,
 )
 from arkhai_api_authority import site_route_contracts
+from arkhai_api_contracts.operations import METERED_OPERATIONS
 from market_authenticated_requests.application import served_routes
 from market_site.auth import CAPACITY_ROUTE_CONTRACTS, SiteRouteTable
 
@@ -97,14 +98,15 @@ def test_each_mark_names_a_mounted_route(main: ModuleType) -> None:
 
 
 def test_every_contract_serves_a_mounted_route(main: ModuleType) -> None:
+    """But the metered operations: the service composes no metering, so mounts none of them."""
     mounted = _mounted(main)
-    unserved = [
+    unserved = {
         contract.operation
         for contract in ALL_CONTRACTS
         if not any(contract.serves_template(method, path) for method, path in mounted)
-    ]
+    }
 
-    assert unserved == []
+    assert unserved == METERED_OPERATIONS
 
 
 def test_the_core_refuses_to_start_over_an_unmarked_version_probe(main: ModuleType) -> None:

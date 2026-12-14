@@ -1,4 +1,4 @@
-"""The machine-readable reasons the authority refuses a consumption, an issuance's result version or route, a route's registration, or an owner's read with."""
+"""The machine-readable reasons the authority refuses a consumption, a reserve or settle, an issuance's result version or route, a route's registration, or an owner's read with."""
 
 KEY_NOT_FOUND = "key_not_found"
 KEY_REVOKED = "key_revoked"
@@ -10,8 +10,20 @@ KEY_OUT_OF_SCOPE = "key_out_of_scope"
 # the key's first grant: a refusal of the call, not of the key or its credit.
 CHARGE_MISMATCH = "charge_mismatch"
 
+# Answered to a consume on a key of a domain that meters usage, whose debits
+# are settled from measured usage alone: a refusal of the call, not of the key
+# or its credit.
+METERED_KEY = "metered_key"
+
 # The refusals of a key or its credit.
 CONSUME_REFUSALS = (KEY_NOT_FOUND, KEY_REVOKED, INSUFFICIENT_CREDITS, KEY_OUT_OF_SCOPE)
+
+# A reserve or settle repeated under a request identity the key already holds
+# or has settled, with another bound, usage or scope: nothing is written.
+REQUEST_MISMATCH = "request_mismatch"
+# A reserve under a request identity the key has already settled, or a settle
+# repeated once the retention pruned the report its debit is answered from.
+REQUEST_SETTLED = "request_settled"
 
 # An issuance, or a read of one, naming no result version the authority
 # supports; the refusal's body names those it does.

@@ -1,10 +1,16 @@
-"""Keys, immutable credit grants, and consumption.
+"""Keys, immutable credit grants, consumption, and metered admission.
 
 The authority owns quota, key ownership, bearer hashes, balances, and grant
 idempotency. Issuance compares the complete canonical command before any new
 mutation; an exact retry converges on the committed grant while changed reuse
 conflicts. Every label, offering mode, and key-namespace value comes from the
 configuration the service root passes.
+
+A key of a domain whose root composes metering is a spending allowance: a
+request's bound is held, as a usage hold, before it is served and its measured usage settled
+after, each priced here over the key's pinned terms, and every settle signs a
+usage report. Such a key is never consumed, so every debit is held, priced and
+reported.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Mapping, Optional, Sequence
 
+import injected_time
 from arkhai_api.amounts import UINT256_MAX
 from arkhai_api.purchase import CREDIT_DIMENSION, credit_claim
 from arkhai_api.issuance import (
@@ -33,6 +40,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from arkhai_api_contracts.models import KeyDisposition, RouteResource, issuance_request_model
 from arkhai_api_contracts.refusals import (
     CHARGE_MISMATCH,
+    METERED_KEY,
+    REQUEST_MISMATCH,
+    REQUEST_SETTLED,
     RESULT_VERSION_UNSUPPORTED,
     ROUTE_NOT_REGISTERED,
     ROUTE_SERVICE_MISMATCH,
@@ -47,8 +57,10 @@ from arkhai_api_authority.models import (
     GrantAddress,
     GrantTerms,
     RouteEndpointRecord,
+    UsageHold,
+    UsageReport,
 )
-from arkhai_api_authority.profile import AuthorityConfig
+from arkhai_api_authority.profile import AuthorityConfig, Metering
 
 #: The declaration attribute holding a route's resource block.
 API_RESOURCE_ATTRIBUTE = "api_resource"
@@ -69,6 +81,8 @@ MUTATION_LOCK = threading.RLock()
 #: How many of a key's consumptions an owner's read answers, newest first.
 RECENT_USAGE = 20
 
+_SECONDS_PER_DAY = 86_400
+
 
 class IssuanceError(Exception):
     """Issuance refused; ``reason`` is the machine-readable code."""
@@ -77,6 +91,10 @@ class IssuanceError(Exception):
         super().__init__(message)
         self.reason = reason
         self.message = message
+
+
+class MeteringNotServed(Exception):
+    """A reserve or settle reached an authority whose root composes no metering."""
 
 
 class InvalidOwner(ValueError):
@@ -224,6 +242,19 @@ def _in_scope(
     )
 
 
+def _settle_event(request_id: str) -> str:
+    """The idempotency key of the consumption event a settle's debit records."""
+    return f"settle:{request_id}"
+
+
+def _canonical_text(value: Mapping[str, Any], *, what: str) -> str:
+    """``value`` as canonical JSON text, by which a repeated request is recognised."""
+    try:
+        return canonical_json(dict(value)).decode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"the {what} is not a canonical JSON object: {exc}") from exc
+
+
 def _pinned_terms(row: GrantTerms | None) -> dict[str, Any]:
     """A terms row as the wire carries it, empty when unpinned.
 
@@ -257,6 +288,7 @@ class KeysService:
         self._label = config.label
         self._profile = config.profile
         self._key_prefix = config.key_prefix
+        self._metering = config.metering
         self._request_model = issuance_request_model(config.label)
 
     # ------------------------------------------------------------------
@@ -815,7 +847,9 @@ class KeysService:
         """Decrement ``amount`` credits. Outcome dict, never raises for
         market-state conditions. Judged in order: an unknown key; a named
         ``service`` or ``resource_id`` the key's first grant does not match,
-        ``key_out_of_scope`` with no balance; a repeat of a recorded
+        ``key_out_of_scope`` with no balance; on an authority composing
+        metering, ``metered_key``, since such a key is debited by settle
+        alone; a repeat of a recorded
         ``idempotency_key``, at the recorded amount or on a key whose first
         grant pins no charge, answered as a duplicate; a revoked key; an
         ``amount`` other than a pinned key's request charge, a repeat at
@@ -826,7 +860,7 @@ class KeysService:
         - ``{"ok": True, "consumed": 0, "balance": B, "duplicate": True}``
           — the idempotency key was already applied
         - ``{"ok": False, "reason": ..., "balance": B}`` — not found /
-          revoked / charge mismatch / insufficient credits
+          metered / revoked / charge mismatch / insufficient credits
         - ``{"ok": False, "reason": "key_out_of_scope", "balance": 0}``
         """
         if amount < 1:
@@ -838,6 +872,8 @@ class KeysService:
             first, first_terms = _first_grant(db, key_id)
             if not _in_scope(first, service=service, resource_id=resource_id):
                 return {"ok": False, "reason": KEY_OUT_OF_SCOPE, "balance": 0}
+            if self._metering is not None:
+                return {"ok": False, "reason": METERED_KEY, "balance": int(key.balance or 0)}
             seen = (
                 db.query(ConsumptionEvent)
                 .filter(
@@ -934,6 +970,287 @@ class KeysService:
                 "balance": int(key.balance or 0),
                 **_pinned_terms(first_terms),
             }
+
+    # ------------------------------------------------------------------
+    # Metered admission: reserve, settle, and the usage reports
+    # ------------------------------------------------------------------
+
+    def _require_metering(self) -> Metering:
+        if self._metering is None:
+            raise MeteringNotServed("this authority composes no usage contribution and meters nothing")
+        return self._metering
+
+    def reserve(
+        self,
+        *,
+        key_id: str,
+        request_id: str,
+        bound: Mapping[str, Any],
+        service: str | None = None,
+        resource_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Place a usage hold of the amount ``bound`` prices at on ``key_id`` for ``request_id``.
+
+        Judged in order: an unknown key; a scope its first grant does not
+        match; a usage hold already under ``request_id``, answered when its
+        bound and scope are the ones sent and refused ``request_mismatch``
+        otherwise; a request already settled, ``request_settled``; a revoked
+        key; the free allowance — the balance less every live usage hold —
+        against the bound's price. A usage hold whose deadline has passed is
+        deleted first, so it counts against nothing. Nothing is written but
+        the usage hold.
+
+        - ``{"ok": True, "held": H, "balance": B, "available": A, "hold_seconds": S}``
+        - ``{"ok": False, "reason": "insufficient_credits", "balance": B, "available": A, "required": R}``
+        - ``{"ok": False, "reason": ..., "balance": B, "available": A}`` —
+          mismatch / settled / revoked
+        - ``{"ok": False, "reason": ..., "balance": 0}`` — not found / out of
+          scope, as a consume's
+        """
+        metering = self._require_metering()
+        bound_text = _canonical_text(bound, what="bound")
+        with self._lock, self._session_factory() as db:
+            now = injected_time.now()
+            key = db.get(ApiKey, key_id)
+            if key is None:
+                return {"ok": False, "reason": KEY_NOT_FOUND, "balance": 0}
+            first, first_terms = _first_grant(db, key_id)
+            if not _in_scope(first, service=service, resource_id=resource_id):
+                return {"ok": False, "reason": KEY_OUT_OF_SCOPE, "balance": 0}
+            self._lapse_usage_holds(db, key_id, now)
+            balance = int(key.balance or 0)
+            available = max(0, balance - self._usage_held(db, key_id))
+            held = db.get(UsageHold, (key_id, request_id))
+            if held is not None:
+                db.commit()
+                if (held.bound, held.service, held.resource_id) != (bound_text, service, resource_id):
+                    return {"ok": False, "reason": REQUEST_MISMATCH, "balance": balance, "available": available}
+                return {
+                    "ok": True,
+                    "held": int(held.amount),
+                    "balance": balance,
+                    "available": available,
+                    "hold_seconds": int(held.deadline_unix) - now,
+                }
+            if self._settled(db, key_id, request_id) is not None or self._debited(db, key_id, request_id):
+                db.commit()
+                return {"ok": False, "reason": REQUEST_SETTLED, "balance": balance, "available": available}
+            if key.status != "active":
+                db.commit()
+                return {"ok": False, "reason": KEY_REVOKED, "balance": balance, "available": available}
+            required = metering.usage.price_bound(bound, _pinned_terms(first_terms).get("accepted_terms", {}))
+            if required > available:
+                db.commit()
+                return {
+                    "ok": False,
+                    "reason": INSUFFICIENT_CREDITS,
+                    "balance": balance,
+                    "available": available,
+                    "required": required,
+                }
+            db.add(
+                UsageHold(
+                    key_id=key_id,
+                    request_id=request_id,
+                    service=service,
+                    resource_id=resource_id,
+                    bound=bound_text,
+                    amount=required,
+                    deadline_unix=now + metering.hold_seconds,
+                )
+            )
+            db.commit()
+            return {
+                "ok": True,
+                "held": required,
+                "balance": balance,
+                "available": available - required,
+                "hold_seconds": metering.hold_seconds,
+            }
+
+    def settle(
+        self,
+        *,
+        key_id: str,
+        request_id: str,
+        usage: Mapping[str, Any],
+        service: str | None = None,
+        resource_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Debit what ``usage`` charges for ``request_id``, release its usage hold, and sign its report.
+
+        Judged in order: an unknown key; a scope its first grant does not
+        match; a settled request, answered with what it recorded when its
+        usage and scope are the ones sent and refused ``request_mismatch``
+        otherwise; a request whose report the retention pruned but whose debit
+        stands, ``request_settled``, since only the debit remains to answer
+        from; a live usage hold under another scope, ``request_mismatch``. A
+        settle is otherwise admitted whatever the key's status, so usage a
+        revoked key's request consumed is still debited and reported.
+
+        The debit is the derived charge, capped at the request's usage hold
+        plus the free allowance, the free allowance alone where no usage hold
+        is live, so the balance never falls below what the key's other live
+        usage holds need; a charge beyond the cap is the provider's loss, and
+        the report states both figures. The debit is recorded as the key's
+        consumption event, the usage hold deleted, and the report signed and
+        stored under the next position,
+        in one transaction under the authority's lock, so no position commits
+        behind one a reader has seen.
+
+        - ``{"ok": True, "charge": C, "debited": D, "balance": B, "position": P}``,
+          with ``"duplicate": True`` for a repeat
+        - ``{"ok": False, "reason": ..., "balance": B}`` — not found / out of
+          scope / mismatch / settled
+        """
+        metering = self._require_metering()
+        usage_text = _canonical_text(usage, what="usage")
+        with self._lock, self._session_factory() as db:
+            now = injected_time.now()
+            key = db.get(ApiKey, key_id)
+            if key is None:
+                return {"ok": False, "reason": KEY_NOT_FOUND, "balance": 0}
+            first, first_terms = _first_grant(db, key_id)
+            if not _in_scope(first, service=service, resource_id=resource_id):
+                return {"ok": False, "reason": KEY_OUT_OF_SCOPE, "balance": 0}
+            if first is None:
+                raise ValueError(f"key {key_id!r} has no issuance grant to meter against")
+            self._lapse_usage_holds(db, key_id, now)
+            balance = int(key.balance or 0)
+            recorded = self._settled(db, key_id, request_id)
+            if recorded is not None:
+                db.commit()
+                if (recorded.usage, recorded.service, recorded.resource_id) != (usage_text, service, resource_id):
+                    return {"ok": False, "reason": REQUEST_MISMATCH, "balance": balance}
+                return {
+                    "ok": True,
+                    "charge": int(recorded.charge),
+                    "debited": int(recorded.debited),
+                    "balance": balance,
+                    "position": int(recorded.position),
+                    "duplicate": True,
+                }
+            if self._debited(db, key_id, request_id):
+                db.commit()
+                return {"ok": False, "reason": REQUEST_SETTLED, "balance": balance}
+            hold = db.get(UsageHold, (key_id, request_id))
+            if hold is not None and (hold.service, hold.resource_id) != (service, resource_id):
+                db.commit()
+                return {"ok": False, "reason": REQUEST_MISMATCH, "balance": balance}
+            terms = _pinned_terms(first_terms).get("accepted_terms", {})
+            model_id = str(first.service)
+            charge = metering.usage.price_usage(
+                usage, terms, model_id=model_id, key_id=key_id, request_id=request_id
+            )
+            others = self._usage_held(db, key_id) - (0 if hold is None else int(hold.amount))
+            debited = min(charge, max(0, balance - others))
+            evidence = metering.usage.signed_report(
+                usage,
+                terms,
+                model_id=model_id,
+                key_id=key_id,
+                request_id=request_id,
+                debited=debited,
+                grant_id=str(first.fulfillment_id),
+                fulfillment_id=str(first.fulfillment_id),
+                recorded_at_unix=now,
+            )
+            position = self._last_position(db) + 1
+            if hold is not None:
+                db.delete(hold)
+            if debited:
+                db.add(ConsumptionEvent(key_id=key_id, amount=debited, idempotency_key=_settle_event(request_id)))
+                key.balance = balance - debited
+            db.add(
+                UsageReport(
+                    position=position,
+                    key_id=key_id,
+                    request_id=request_id,
+                    service=service,
+                    resource_id=resource_id,
+                    usage=usage_text,
+                    charge=charge,
+                    debited=debited,
+                    evidence=evidence,
+                    recorded_at_unix=now,
+                )
+            )
+            self._prune_reports(db, metering, now)
+            db.commit()
+            return {
+                "ok": True,
+                "charge": charge,
+                "debited": debited,
+                "balance": balance - debited,
+                "position": position,
+            }
+
+    def list_usage_reports(self, *, after: int = 0, limit: int = 100) -> dict[str, Any]:
+        """The reports after position ``after``, in order, at most ``limit``, and the position to read after next.
+
+        Positions are dense, so a reader finding one missing knows the
+        retention pruned it.
+        """
+        with self._lock, self._session_factory() as db:
+            rows = (
+                db.query(UsageReport)
+                .filter(UsageReport.position > int(after))
+                .order_by(UsageReport.position.asc())
+                .limit(int(limit))
+                .all()
+            )
+            return {
+                "reports": [{"position": int(row.position), "evidence": str(row.evidence)} for row in rows],
+                "next": int(rows[-1].position) if rows else int(after),
+            }
+
+    @staticmethod
+    def _lapse_usage_holds(db: Session, key_id: str, now: int) -> None:
+        """Delete ``key_id``'s usage holds whose deadline has passed; a lapsed one counts against nothing."""
+        db.query(UsageHold).filter(UsageHold.key_id == key_id, UsageHold.deadline_unix <= now).delete(
+            synchronize_session="fetch"
+        )
+
+    @staticmethod
+    def _usage_held(db: Session, key_id: str) -> int:
+        """What ``key_id``'s live usage holds hold, summed exactly in Python."""
+        return sum(int(hold.amount) for hold in db.query(UsageHold).filter(UsageHold.key_id == key_id))
+
+    @staticmethod
+    def _settled(db: Session, key_id: str, request_id: str) -> UsageReport | None:
+        return (
+            db.query(UsageReport)
+            .filter(UsageReport.key_id == key_id, UsageReport.request_id == request_id)
+            .first()
+        )
+
+    @staticmethod
+    def _debited(db: Session, key_id: str, request_id: str) -> bool:
+        """Whether a settle of ``request_id`` debited ``key_id``, which its consumption event outlives its report to show."""
+        return (
+            db.query(ConsumptionEvent.id)
+            .filter(ConsumptionEvent.key_id == key_id, ConsumptionEvent.idempotency_key == _settle_event(request_id))
+            .first()
+            is not None
+        )
+
+    @staticmethod
+    def _last_position(db: Session) -> int:
+        last = db.query(UsageReport.position).order_by(UsageReport.position.desc()).first()
+        return 0 if last is None else int(last[0])
+
+    @staticmethod
+    def _prune_reports(db: Session, metering: Metering, now: int) -> None:
+        """Delete the reports older than the retention.
+
+        Pruning runs only as a settle stores a report recorded ``now``, so the
+        last position always remains and the next one follows it.
+        """
+        if metering.report_retention_days is None:
+            return
+        db.query(UsageReport).filter(
+            UsageReport.recorded_at_unix < now - metering.report_retention_days * _SECONDS_PER_DAY,
+        ).delete(synchronize_session="fetch")
 
     # ------------------------------------------------------------------
     # Admin / guard lookups

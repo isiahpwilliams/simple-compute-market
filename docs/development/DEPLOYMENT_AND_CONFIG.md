@@ -791,8 +791,8 @@ service migration leaves the storefront's database untouched
 failure leaves the migrations before it applied and recorded; under Alembic,
 SQLite DDL is not transactional, so a fresh registry database whose migration
 fails partway is unsupported and is replaced by a fresh one. The family authority's chain ends at
-`20261213_001_exact_amounts`, which rebuilds its amount columns as decimal text
-(below). An image rolled back
+`20261214_001_metering`, after `20261213_001_exact_amounts` rebuilds its amount
+columns as decimal text (below). An image rolled back
 over a migrated database is refused as ahead, so an upgrade is rolled back by
 restoring the backup taken before it. The operator handbook's
 ["Upgrading a deployment"](../operator-handbook.md#upgrading-a-deployment) is the
@@ -837,11 +837,15 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   exports the migration outside its `MIGRATIONS`, and only the `api` family
   authority's chain composes it, so the inference service runs it too. It drops the index first where present, so a fresh database ends
   unchanged.
-- The `api` family authority's chain ends by rebuilding its amount columns as
+- The `api` family authority's chain then rebuilds its amount columns as
   decimal-digit `TEXT` (`20261213_001_exact_amounts`): a key's balance, a grant's
   quantity and result balance, a consumption's amount and a pinned request
   charge, each row's value carried unchanged, so a balance past an `INTEGER`
   column's 2^63 - 1 is stored.
+- The `api` family authority's chain ends by creating metering's tables
+  (`20261214_001_metering`): a request's hold and the signed usage reports, each
+  amount decimal-digit `TEXT`. Both are additive and stay empty on an authority
+  that meters nothing, as API credits does.
 - Compute provisioning rewrites every host's `ssh` connection stored at version 1
   to version 2 with the same public fields and ciphertext
   (`20261108_001_ssh_connections_version_2`), failing, naming every refused host

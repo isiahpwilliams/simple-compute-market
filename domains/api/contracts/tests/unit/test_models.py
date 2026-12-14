@@ -384,3 +384,86 @@ def test_an_adjustment_carries_its_sign_exactly():
     for refused in ("+5", "- 5", 1.5, True):
         with pytest.raises(ValidationError):
             models.AdjustRequest.model_validate({"delta": refused})
+
+
+# Metered admission: a reserve and a settle carry their domain's bound and usage
+# as opaque objects, and every amount they answer is exact.
+
+
+def test_a_reserve_and_a_settle_omit_an_unset_scope_and_carry_their_object_as_given():
+    reserve = models.ReserveRequest(request_id="req-1", bound={"prompt_tokens": 1840, "completion_tokens": 512})
+    settle = models.SettleRequest(
+        request_id="req-1", usage={"prompt_tokens": 1203, "outcome": "completed"}, service="m", resource_id="r"
+    )
+
+    assert reserve.model_dump(mode="json") == {
+        "request_id": "req-1",
+        "bound": {"prompt_tokens": 1840, "completion_tokens": 512},
+    }
+    assert settle.model_dump(mode="json") == {
+        "request_id": "req-1",
+        "usage": {"prompt_tokens": 1203, "outcome": "completed"},
+        "service": "m",
+        "resource_id": "r",
+    }
+
+
+@pytest.mark.parametrize("request_id", ["", "x" * 256])
+def test_a_metered_request_without_a_usable_identity_is_refused(request_id):
+    with pytest.raises(ValidationError):
+        models.ReserveRequest(request_id=request_id, bound={})
+    with pytest.raises(ValidationError):
+        models.SettleRequest(request_id=request_id, usage={})
+
+
+def test_a_hold_and_a_settle_beyond_2_53_are_read_exactly_and_written_as_text():
+    big = 2**53 + 1
+    hold = models.ReserveOutcome.model_validate(
+        {"ok": True, "held": str(big), "balance": str(big), "available": 0, "hold_seconds": 600}
+    )
+    settled = models.SettleOutcome.model_validate(
+        {"ok": True, "charge": str(big), "debited": 3, "balance": 2, "position": 42}
+    )
+
+    assert (hold.held, hold.balance) == (big, big)
+    assert hold.model_dump(mode="json")["held"] == str(big)
+    assert (settled.charge, settled.debited, settled.duplicate) == (big, 3, False)
+    assert settled.model_dump(mode="json")["charge"] == str(big)
+
+
+def test_a_refusal_for_credit_states_the_free_allowance_and_the_amount_required():
+    refused = models.ReserveRefusal(error="insufficient_credits", balance=5, available=2, required=3)
+    revoked = models.ReserveRefusal(error="key_revoked", balance=5)
+
+    assert refused.model_dump(mode="json") == {
+        "error": "insufficient_credits",
+        "balance": 5,
+        "available": 2,
+        "required": 3,
+    }
+    assert revoked.model_dump(mode="json") == {"error": "key_revoked", "balance": 5}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"ok": True, "held": 1, "balance": 1, "available": 0, "hold_seconds": -1},
+        {"ok": True, "held": "1.5", "balance": 1, "available": 0, "hold_seconds": 1},
+        {"ok": True, "held": 1, "balance": 1, "available": 0},
+        {"ok": True, "held": 1, "balance": 1, "available": 0, "hold_seconds": 1, "deadline": 9},
+    ],
+)
+def test_a_hold_the_model_does_not_declare_is_refused(body):
+    with pytest.raises(ValidationError):
+        models.ReserveOutcome.model_validate(body)
+
+
+def test_usage_reports_are_read_in_order_with_the_position_to_read_after():
+    page = models.UsageReportsResponse.model_validate(
+        {"reports": [{"position": 42, "evidence": "{}"}, {"position": 43, "evidence": "{}"}], "next": 43}
+    )
+
+    assert [report.position for report in page.reports] == [42, 43]
+    assert page.next == 43
+    with pytest.raises(ValidationError):
+        models.UsageReportsResponse.model_validate({"reports": [{"position": 0, "evidence": "{}"}], "next": 0})

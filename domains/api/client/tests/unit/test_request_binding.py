@@ -61,6 +61,7 @@ CALLS = {
     operations.KEY_REVOKE: (module._key_revoke("k1", 10.0), "k1"),
     operations.KEY_ADJUST: (module._key_adjust("k1", -3, "rollback:s1", 10.0), "k1"),
     operations.ROUTES_LIST: (module._routes_list(10.0), None),
+    operations.USAGE_REPORTS_LIST: (module._usage_reports_list(41, 100, 10.0), None),
 }
 
 
@@ -89,6 +90,8 @@ def test_a_path_parameter_that_does_not_bind_the_declaration_is_refused():
 def test_query_parameters_are_carried_by_the_call():
     call, _ = CALLS[operations.KEY_USAGE_LIST]
     assert call.params == {"after_id": 7, "limit": 50}
+    reports, _ = CALLS[operations.USAGE_REPORTS_LIST]
+    assert reports.params == {"after": 41, "limit": 100}
     assert module._keys_list(None, None, 10.0).params is None
 
 

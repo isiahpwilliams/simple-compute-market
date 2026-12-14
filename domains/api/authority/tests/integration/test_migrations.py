@@ -23,6 +23,7 @@ from market_resource_pools.db import Base as PoolsBase
 from market_schema_migrations import (
     Chain,
     CheckState,
+    Migration,
     MigrationRefused,
     migrate,
     schema_snapshot,
@@ -43,7 +44,7 @@ from arkhai_api_authority import (
     require_migrated,
 )
 from arkhai_api_authority import migrate as migrate_command
-from arkhai_api_authority.migrations import EXACT_AMOUNTS, GRANT_ADDRESSES, GRANT_TERMS, ROUTES
+from arkhai_api_authority.migrations import EXACT_AMOUNTS, GRANT_ADDRESSES, GRANT_TERMS, METERING, ROUTES
 from arkhai_api_authority.models import ApiKey, Base, CreditGrant
 
 from tests.integration.profiles import CHAIN, COMMAND
@@ -56,6 +57,8 @@ _AUTHORITY_TABLES = (
     "route_endpoints",
     "definition_document_imports",
     "grant_addresses",
+    "usage_holds",
+    "usage_reports",
 )
 _UNKNOWN_ID = "20991231_001_from_a_newer_image"
 
@@ -119,7 +122,9 @@ def _behind(path: Path) -> Path:
 
 
 class TestTheChain:
-    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_then_the_rebuild(self):
+    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_rebuild_and_metering(
+        self,
+    ):
         assert CHAIN.migrations == (
             *SITE_MIGRATIONS,
             CAPACITY_BUCKET_HOST_INDEX,
@@ -128,6 +133,7 @@ class TestTheChain:
             GRANT_ADDRESSES,
             SQLALCHEMY_REPLAY_TABLE_MIGRATION,
             EXACT_AMOUNTS,
+            METERING,
         )
 
     def test_each_root_names_its_own_service_and_command(self):
@@ -381,8 +387,8 @@ class TestCreateDbEngineIsSqliteOnly:
         assert engine is not None
 
 
-def _before_exact_amounts(path: Path) -> Path:
-    """A database the chain built up to, and not including, the amounts' rebuild."""
+def _before(path: Path, migration: Migration) -> Path:
+    """A database the chain built up to, and not including, ``migration``."""
     engine = _engine(path)
     try:
         with engine.connect() as connection:
@@ -391,7 +397,7 @@ def _before_exact_amounts(path: Path) -> Path:
                     service=CHAIN.service,
                     command=CHAIN.command,
                     baselines=CHAIN.baselines,
-                    migrations=tuple(m for m in CHAIN.migrations if m.id != EXACT_AMOUNTS.id),
+                    migrations=CHAIN.migrations[: CHAIN.migrations.index(migration)],
                     floor=CHAIN.floor,
                 ),
                 SqlAlchemyMigrationConnection(connection),
@@ -411,7 +417,7 @@ class TestTheExactAmountsRebuild:
     ADJUSTMENT = -7
 
     def _populated(self, path: Path) -> Path:
-        _before_exact_amounts(path)
+        _before(path, EXACT_AMOUNTS)
         _execute(
             path,
             "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
@@ -480,3 +486,53 @@ class TestTheExactAmountsRebuild:
                 ]
         finally:
             engine.dispose()
+
+
+class TestTheMeteringTables:
+    """Metering adds the hold and report tables, empty, beside every existing row."""
+
+    def test_a_database_with_keys_gains_both_tables_empty(self, tmp_path):
+        path = _before(tmp_path / "authority.db", METERING)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            "VALUES ('k1', 'hash', 'active', '5', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+        )
+
+        _migrated(path)
+
+        connection = sqlite3.connect(path)
+        try:
+            counts = {
+                table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                for table in ("usage_holds", "usage_reports")
+            }
+            balance = connection.execute("SELECT balance FROM api_keys").fetchall()
+        finally:
+            connection.close()
+        assert counts == {"usage_holds": 0, "usage_reports": 0}
+        assert balance == [("5",)]
+        assert check_database(_engine(path), CHAIN).compatible
+        assert METERING.id in _recorded(path)
+
+    def test_an_image_without_them_refuses_the_database_as_ahead(self, tmp_path):
+        path = _migrated(tmp_path / "authority.db")
+        before = path.read_bytes()
+        earlier = Chain(
+            service=CHAIN.service,
+            command=CHAIN.command,
+            baselines=CHAIN.baselines,
+            migrations=CHAIN.migrations[: CHAIN.migrations.index(METERING)],
+            floor=CHAIN.floor,
+        )
+
+        engine = _engine(path)
+        try:
+            assert check_database(engine, earlier).state is CheckState.AHEAD
+            with pytest.raises(IncompatibleDatabase) as startup:
+                require_migrated(engine, earlier)
+        finally:
+            engine.dispose()
+
+        assert METERING.id in str(startup.value)
+        assert path.read_bytes() == before

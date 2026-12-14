@@ -14,8 +14,9 @@ BASELINE = Path(__file__).resolve().parents[1] / "fixtures" / "baseline"
 ROUTE_CONTRACTS = json.loads((BASELINE / "route_contracts.json").read_text(encoding="utf-8"))
 MOUNTED = json.loads((BASELINE / "routes.json").read_text(encoding="utf-8"))
 AUTHORITY_PATHS = ("/api/v1/issuance", "/api/v1/keys", "/api/v1/owners", "/api/v1/routes", "/api/v1/system/status")
-# Declared, and mounted only under injected time, which the recorded service does not run.
-UNMOUNTED = {operations.SYSTEM_TIME}
+# Declared, and mounted only under injected time, which the recorded service does not run,
+# or only by a root composing metering, which API credits does not.
+UNMOUNTED = {operations.SYSTEM_TIME, *operations.METERED_OPERATIONS}
 
 
 def _as_recorded(declaration: dict) -> dict:
@@ -57,7 +58,7 @@ def test_each_operation_is_declared_once_and_looked_up_by_name():
     declared = [d["operation"] for d in AUTHORITY_ROUTES]
     assert len(declared) == len(set(declared))
     assert sorted(declared) == sorted(
-        value for name, value in vars(operations).items() if name.isupper()
+        value for name, value in vars(operations).items() if name.isupper() and isinstance(value, str)
     )
     # Each replaces state a later write may have changed, so its retry is answered from the record.
     recorded = {operations.KEY_ADJUST, operations.ROUTE_PUT, operations.ROUTE_DEFINITIONS_IMPORT}

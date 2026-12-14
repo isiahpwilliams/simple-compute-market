@@ -132,8 +132,9 @@ the end-to-end lanes.
 VM's and the API-credit storefront's settlement
 servicing sweep reads `settlement_servicing_interval_seconds` (30 by default), as bare
 metal's does; a configuration still stating `claims_sweep_interval` refuses startup,
-naming its replacement. The API-credit storefront has no chart, so its startup
-refusal is the only guard there. It also refuses, by key and before its signer or
+naming its replacement. The api-family storefront chart passes the API-credit
+storefront's `config` through untyped, so its startup refusal is the only guard
+there. It also refuses, by key and before its signer or
 database, capacity sites whose authorities are not valid principals and a capacity
 poll interval that is not positive seconds.
 

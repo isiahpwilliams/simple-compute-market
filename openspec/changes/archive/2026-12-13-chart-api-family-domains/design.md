@@ -462,6 +462,58 @@ One round, two sessions, reviewed together:
    app's subchart, the topology secrets and `LOCAL_SECRETS`, the Helm scenario's
    settings and `HELM_SCENARIOS`, and the documents (D7–D9).
 
+## What implementation settled
+
+Choices the plan left open or the code required, recorded here so the task notes
+can be brief; each is in the charts and their tests, and the permanent documents
+the promotion record names describe the result.
+
+- The authority's data volume is fixed at `/app/data`, not a value: both family
+  service images name their database there in their own environment
+  (`APICREDITS_DATABASE_URL`, `INFERENCE_DATABASE_URL`), and `database_url` is
+  refused. Its migration mounts the profile and the route document but not the
+  credential, as the registry chart's does.
+- `commands.migrate`, `commands.serve` and the storefront's `commands.checkPayments`
+  are lists, the container's command, so neither chart names a domain's
+  executable; the payments check appends `--account <account>`.
+- The route schema's digit pattern is `^(0|[1-9][0-9]*)$`, refusing a leading zero,
+  which PyYAML reads as octal; an entry stating its own `route_id` is refused rather
+  than silently replaced by its key. Each entry renders as one JSON object per line,
+  `units` printed from the digit string.
+- Both family charts' schemas are closed at the top level and in each of their own
+  objects, and each object the templates read without a default is `required`, so a
+  `null` removing it is refused naming it rather than failing in a template; the
+  objects read through a default (`commands`, `config`, `routes`, `caBundle`,
+  `tests`) stay removable.
+- The umbrella renders every chart under `helm/charts/`, so a chart added there is
+  listed in `helm/Chart.yaml` in the same commit, or it renders with no values.
+- The sample app's chart mounts each secret by `subPath`: the gate `lstat`s a
+  `_FILE` path and refuses anything but a regular file, and a Secret volume
+  presents each key as a symbolic link. Its admin key is optional, since the
+  authority it runs beside verifies signed requests and reads no admin key. Its
+  schema refuses `APICREDITS_SAMPLE_APP_TIME_SOURCE`: the chart mounts no control
+  token, which the app requires under injected time, so it runs on wall time.
+- In the local release the API-credits storefront's principal and wallet are Anvil
+  account 3, the compute registry's signer, as the Compose stack's `tokenseller`
+  is; no registry reads the other domain's listings. Its overlay's table is
+  `[settlement.arkhai_payments]`, the domain's own spelling. Its offer states no
+  payment clause, so its listing offers Alkahest alone, while the payments section,
+  CA option, token and payments check rehearse the payments interface, as D7 asks.
+- `TOPOLOGY_ROLLOUT_ORDER` restarts the alias registry after the compute registry,
+  the API-credits storefront before its authority, and the sample app last; the
+  authority fetches nothing from the sample app, so the order cannot stall.
+- The e2e-tests profile's `api_credits` section states no authority setting, which
+  no scenario reads; `lane_time` names the API-credits storefront and the alias
+  registry as wall-time parties, as `deal-scenarios.md` has a session fail naming a
+  party on another time source.
+- Declaring the two images as release images required each Dockerfile to take
+  `ARG WHEELHOUSE_DIGEST` and label its runtime stage, as every declared wheelhouse
+  image does, and `build-e2e-apicredits` to drop both builds under
+  `RELEASE_IMAGES=1`, as a lane on release images builds none.
+- The authority's loader check stops short of `apicredits_service.identity`, and
+  the storefront's of its signer and database: each reads a credential or overlay
+  no render mounts. That the roles start on a release is the Helm deal's evidence.
+
 ## Notes for planning
 
 - The scenario's fixed `ROUTE_ADDRESS` holds because D8 fixes the Service's name; the
@@ -478,4 +530,29 @@ None.
 
 ## Design promotion record
 
-Filled at closeout.
+| Decision | Permanent location |
+|---|---|
+| D1 | `openspec/changes/README.md`, the `chart-inference-domain` row of Goal 10's campaign; `docs/development/ROADMAP.md#goal-10--sell-metered-inference-as-its-own-market-domain`, whose gap table gives the inference chart to `chart-inference-domain` |
+| D2 | `openspec/specs/deployment-state/spec.md`, "An api-family domain deploys from the umbrella chart" (archive); `openspec/specs/deployment-state/architecture.md#independently-operated-topology`; `docs/development/DEPLOYMENT_AND_CONFIG.md#kubernetes-configmap-and-secret-mounting` |
+| D3 | `openspec/specs/deployment-state/spec.md`, "An api-family domain deploys from the umbrella chart" and "A storefront chart trusts a deployment-supplied CA bundle" (archive); `docs/development/DEPLOYMENT_AND_CONFIG.md#storefront-agents-pass-through-configuration`; `docs/guidance/repository/service-configuration.md#a-storefronts-configuration`; `docs/guidance/repository/helm-charts.md`; `openspec/specs/marketplace-identity/configuration.md`, its storefront row; `openspec/specs/storefront-publication/configuration.md#the-settlement-servicing-interval`; the loader's missing refusals as an unowned row of Goal 10's campaign in `openspec/changes/README.md` |
+| D4 | `openspec/specs/deployment-state/spec.md`, "An api-family domain deploys from the umbrella chart" and "Service-owned migration history" (archive); `openspec/specs/api-credits/spec.md`, "The credits service refuses a credential without trusted principals" (archive); `openspec/specs/api-credits/architecture.md#authority-boundaries` and `#implementation-composition`; `openspec/specs/deployment-state/architecture.md#the-baseline-and-adoption` (the pair's order under Helm); `openspec/specs/marketplace-identity/configuration.md`, its API-credits service row and its schema sentence; `docs/development/DEPLOYMENT_AND_CONFIG.md#kubernetes-configmap-and-secret-mounting` and `#migrations-at-startup`; `docs/guidance/repository/migrations-at-startup.md#the-command-and-its-phase` |
+| D5 | `openspec/specs/deployment-state/spec.md`, "An api-family authority chart registers routes from its values" and "Api-family stacks register routes by document" (archive); `docs/development/DEPLOYMENT_AND_CONFIG.md#kubernetes-configmap-and-secret-mounting` (the `null` and rollback cases); `docs/operator-handbook.md#route-definitions`; `openspec/specs/deployment-state/architecture.md#independently-operated-topology` |
+| D6 | `openspec/specs/deployment-state/spec.md`, "An api-family domain deploys from the umbrella chart" (archive); `openspec/specs/deployment-state/architecture.md#independently-operated-topology` |
+| D7 | `docs/development/ARCHITECTURE.md#deployment-topology`, its sentence as D7 gives it; `docs/development/DEPLOYMENT_AND_CONFIG.md#release-topology`; `openspec/specs/deployment-state/spec.md`, the scenario "The local release completes a deal" (archive) |
+| D8 | `docs/development/DEPLOYMENT_AND_CONFIG.md#release-topology` and `#current-limits`; `docs/guidance/repository/helm-charts.md`, its mounted-files rule naming the shortfall; the gate's environment-only configuration as an unowned row of Goal 10's campaign in `openspec/changes/README.md` |
+| D9 | `docs/guidance/repository/chart-render-tests.md#where-they-live-and-how-they-run`; `docs/development/TESTING.md#4-system-integration-tests-end-to-end`; `docs/development/VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests` and `#20-kubernetes-app-bootstrap-in-mock-mode` |
+| D10 | `docs/guidance/repository/published-packages.md#what-a-release-comprises` (seven release images); `openspec/specs/deployment-state/spec.md`, "An api-family domain deploys from the umbrella chart", its published-image clause (archive) |
+| D11 | None: how this change met two parallel changes is change history |
+| D12 | None: it names where the other decisions are recorded |
+| D13 | None: the implementation cadence is change history |
+| What implementation settled | The charts, their schemas and their tests, which hold each choice; `docs/development/DEPLOYMENT_AND_CONFIG.md` describes the result |
+
+Roadmap: `docs/development/ROADMAP.md#goal-10--sell-metered-inference-as-its-own-market-domain`
+loses its gap row for the API-credits domain's Helm deployment and images, the
+result absorbed into the goal's current state; `chart-inference-domain`'s row
+stays.
+
+Change index: this change's row in Goal 10's campaign, `in closeout`, its notes
+naming where it was promoted, its link the archived directory; the campaign's
+dependency graph unchanged, its dependent `chart-inference-domain` released at
+archive cleanup; two unowned rows added after the campaign's tables (D3, D8).

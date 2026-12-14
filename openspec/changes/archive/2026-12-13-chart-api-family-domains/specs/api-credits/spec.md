@@ -6,8 +6,8 @@ The API-credits service MUST refuse to start, before it serves and naming
 `trusted_principals`, when a site signing credential is configured and no trusted
 principal is, rather than fall back to its shared admin-key gate, which with no admin key
 configured admits every request. With both a credential and trusted principals it MUST
-authenticate signed requests; with neither, its fallback to the shared admin-key gate is
-unchanged.
+authenticate signed requests; with neither, it MUST fall back to the shared admin-key
+gate.
 
 #### Scenario: A credential is configured without trusted principals
 
@@ -24,4 +24,4 @@ unchanged.
 
 - **WHEN** the credits service starts with no signing credential and no trusted
   principals
-- **THEN** it starts behind the shared admin-key gate, as before
+- **THEN** it starts behind the shared admin-key gate

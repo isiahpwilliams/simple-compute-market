@@ -230,7 +230,7 @@ configuration; a stack MUST NOT register a route or publish a listing through a 
 request. Each Compose development stack and end-to-end lane MUST order its storefront's
 start after its authority reports healthy, which the authority does only after applying
 its route-definitions document; a storefront started while its authority is unreachable
-still starts, as it does today. A Helm release MUST NOT order the storefront's start
+still starts. A Helm release MUST NOT order the storefront's start
 after the authority's, as "An api-family authority chart registers routes from its
 values" requires.
 

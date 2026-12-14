@@ -82,8 +82,11 @@ key. Each authority reads them where its other settings live:
 |---|---|---|
 | Registry | Its profile env file or environment, `AUTHENTICATED_REQUESTS__RECORDED_OUTCOME_RETENTION_SECONDS` and `AUTHENTICATED_REQUESTS__REPLAY_PRUNE_INTERVAL_SECONDS` | `config.authenticatedRequests.recordedOutcomeRetentionSeconds` and `.replayPruneIntervalSeconds` in the registry chart, rendered into its ConfigMap only where stated |
 | Provisioning service | Its layered settings, or `PROVISIONING_AUTHENTICATED_REQUESTS__…` | `config.authenticated_requests` in the provisioning chart, rendered into its profile only where stated |
-| API-credits service | Its layered settings, or `APICREDITS_AUTHENTICATED_REQUESTS__…` | None; it has no chart |
-| VM, bare-metal and API-credit storefronts | The `[authenticated_requests]` section of the storefront's settings, its keys in any letter case | An agent's `config.authenticated_requests` in the storefront chart, and `config.authenticated_requests` in the bare-metal-storefront chart, each key in any letter case |
+| API-credits service | Its layered settings, or `APICREDITS_AUTHENTICATED_REQUESTS__…` | `config.authenticated_requests` in the api-family authority chart's alias, passed through into its profile |
+| VM, bare-metal and API-credit storefronts | The `[authenticated_requests]` section of the storefront's settings, its keys in any letter case | An agent's `config.authenticated_requests` in the storefront chart, and `config.authenticated_requests` in the bare-metal-storefront chart and in the api-family storefront chart's alias, each key in any letter case |
 
-The charts' values schemas, and the umbrella chart's under `helm/`, admit each key
-only as a positive integer; an unset key leaves the authority's default in force.
+The provisioning, storefront and bare-metal-storefront charts' values schemas,
+and the umbrella chart's under `helm/` for the registry and the provisioning
+service, admit each key only as a positive integer. The api-family charts pass `config` through untyped, so the service's or
+storefront's own loader refuses a value there. An unset key leaves the authority's
+default in force.

@@ -1010,9 +1010,10 @@ order. Closeout changes documentation only; a part needing a code edit returns
 the change to implementation.
 
 - [ ] 5.1 **Comment hygiene.** Run `change-workflow check change-names
-      deliver-api-family-keys-without-storing --base origin/dev`,
-      `change-workflow check task-references deliver-api-family-keys-without-storing
-      --base origin/dev`, and `make check-comment-hygiene`.
+      deliver-api-family-keys-without-storing`,
+      `change-workflow check task-references deliver-api-family-keys-without-storing`,
+      and `make check-comment-hygiene`; each check takes the base the clone
+      recorded (18 F1).
 - [ ] 5.2 **Import placement.** Every import sections 1–4 and their review rounds
       added is module-level, or its note records why not.
 - [ ] 5.3 **Documentation compliance.** Re-check D1–D9 against the placement
@@ -1056,7 +1057,13 @@ the change to implementation.
       - `openspec/specs/api-credits/architecture.md`, "Secret handling",
         "Failure and compensation" and "Payment composition and recovery": the
         storefront keeps no secret and never re-delivers on a reconciliation;
-        the released table is cleared by migration (D2, D5, D6).
+        the released table is cleared by migration (D2, D5, D6). In "Payment
+        composition and recovery", the sentence citing
+        `docs/attachments/apicredits-dispatch/first_use.py` says the script is
+        not runnable as committed: it imports `project_progress` from a module
+        that no longer exists, and it asserts a secret from the projection,
+        which carries none. Its repair is an unowned row under Goal 10 in
+        `openspec/changes/README.md` (18 F2).
       - `docs/development/ARCHITECTURE.md`, "Fulfillment status and results":
         an api-family storefront obtains a key's secret from its authority on
         the owner's read, while the key is unused, and stores none (D1).
@@ -1073,7 +1080,8 @@ the change to implementation.
       that, and run `make check-guidance`.
 - [ ] 5.11 **Documentation citations.** Run `make check-doc-citations
       CHANGE=deliver-api-family-keys-without-storing` and `make check-citations
-      CHANGE=deliver-api-family-keys-without-storing CHANGE_BASE=origin/dev`.
+      CHANGE=deliver-api-family-keys-without-storing`, which takes the base the
+      clone recorded (18 F1).
 - [ ] 5.12 **Archival.** Run `change-workflow openspec archive
       deliver-api-family-keys-without-storing`, merging the three deltas into
       `api-family`, `api-credits` and `buyer-orchestration`; use `--skip-specs`

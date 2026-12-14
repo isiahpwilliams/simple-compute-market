@@ -632,6 +632,12 @@ No change owns these yet. They were found in `inventory-api-family-routes`' merg
 | No requirement states that the inference authority reserves a purchase's quota before granting: the family's `KeysService` (`domains/api/authority/src/arkhai_api_authority/keys_service.py`), which the inference service composes, reserves under `<fulfillment_id>:issuance` and commits at once, as `api-credits`' "Advisory negotiation checks and authoritative issuance" requires for API credits alone; `api-family` or `inference` would state it for every api-family domain | `inventory-api-family-routes` merge review 29, F1 |
 | `api-credits/spec.md` ("Advisory negotiation checks and authoritative issuance" and the scenario "Operational quota hold changes") and `site-capacity/architecture.md` call the acceptance-time reservation a "quota hold", where `docs/development/ARCHITECTURE.md`'s "One name per concept" names it a capacity hold; `offer-paid-capacity-holds`' design uses the same term | `inventory-api-family-routes` merge review 29, F5 |
 
+No change owns this yet. It was found in `deliver-api-family-keys-without-storing`' pre-closeout review 18.
+
+| Item | Origin |
+|---|---|
+| The API-credit qualification script `docs/attachments/apicredits-dispatch/first_use.py`, which `api-credits/architecture.md` cites under "Payment composition and recovery", cannot run: it imports `project_progress` from `apicredits_storefront.settlement_stages`, which no longer exists, and calls it without its `contributions` argument. Repaired against the selling library, it would also need to read the delivered secret through `redeliver` on the owner's read, since the projection carries none | `deliver-api-family-keys-without-storing` pre-closeout review 18, F2 |
+
 No change owns this yet. It was found in `compose-inference-domain-stack`'s first pipeline run.
 
 | Item | Origin |

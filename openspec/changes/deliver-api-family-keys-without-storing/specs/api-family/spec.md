@@ -11,9 +11,15 @@ the issued key, the selling library MUST repeat the delivery's issuance request
 at the authority, with the fulfillment identity and request digest the delivery
 was issued under and the addressed result version, and MUST answer with the
 secret the authority's answer carries, storing none. No other call MAY repeat
-the issuance: not the projection of progress, not a settle the storefront makes
-without the buyer such as the payment stage's reconciliation, and not a read of
-a delivery that is `provisioning` (pending or parked), `failed`, or a top-up.
+the issuance to re-deliver a secret: not the projection of progress, not a
+settle the storefront makes without the buyer such as the payment stage's
+reconciliation, and not a read of a delivery that is `provisioning` (pending or
+parked), `failed`, or a top-up. A re-drive that completes an issuance whose
+outcome is unknown — the reconciliation's, an owner read's, or the escrow
+stage's once an operator resolves a park — repeats it under the same
+fulfillment identity and request digest before the delivery is `ready`, and
+MUST drop the secret its answer carries, so the delivery's first `ready` owner
+read carries the secret the authority accepts.
 Where the authority's answer carries no secret, because the key has been used,
 the read MUST answer without one. Where the repeat gives no readable answer — a
 transport failure, a server error, or an answer that does not parse or does
@@ -33,15 +39,16 @@ key_authority_refused`, naming the authority's reason. No read MAY be answered
 
 - **WHEN** a buyer polls the status of a delivery whose issuance has not yet
   answered, then polls again once it is `ready`
-- **THEN** the pending polls carry no secret and repeat no issuance, and the
+- **THEN** the pending polls carry no secret and re-deliver none, and the
   `ready` answer carries the secret that works
 
 #### Scenario: The reconciler completes an issuance
 
 - **WHEN** the payment stage's reconciliation, with no buyer request open,
   completes a new key's issuance, and the buyer later reads the delivery
-- **THEN** the reconciliation repeats no issuance and rotates no secret, and
-  the buyer's read carries the secret the authority accepts
+- **THEN** the reconciliation re-delivers no secret, a secret a re-drive of an
+  uncertain issuance obtains is dropped, and the buyer's read carries the
+  secret the authority accepts
 
 #### Scenario: Two reads of one delivery overlap
 

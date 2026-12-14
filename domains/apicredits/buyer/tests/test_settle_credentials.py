@@ -261,14 +261,18 @@ def test_settle_keeps_the_secret_in_the_private_store(
 
 @pytest.fixture
 def secret_everywhere(agreed_run, fake_chain_config, monkeypatch):
-    """A seller whose submit response, polls, and terminal status all carry the canary secret."""
+    """A seller whose submit response, polls, and terminal status all carry the canary secret.
+
+    The submit response is still open, so the status is polled: a terminal
+    one would be the delivery itself.
+    """
     ready = {
         "status": "ready",
         "fulfillment_uid": "0x" + "ff" * 32,
         "tenant_credentials": dict(_CREDENTIALS),
     }
     monkeypatch.setattr(
-        alkahest_stage, "submit_settlement_request", lambda **_kw: dict(ready),
+        alkahest_stage, "submit_settlement_request", lambda **_kw: {**ready, "status": "provisioning"},
     )
 
     def fake_wait(*, on_poll, **_kw):

@@ -11,10 +11,16 @@ are made and saved in order and the store holds the secret of the last of
 them. A second command reading the same run MUST wait for the lock and MUST say
 that it is waiting for another command reading the run. When a read's secret
 replaces a different stored secret, the buyer MUST say that the earlier secret
-no longer works and name the command that retrieves the stored one. A read of a
-new-key delivery that carries no secret MUST leave the stored secret unchanged,
-and the buyer MUST say that its stored copy is the credential and name the
-command that retrieves it, rather than that the delivery returned no secret.
+no longer works and name the command that retrieves the stored one. Where a
+settle call can answer the delivery — the payment stage's settle, and either
+stage's resume of an accepted deal — a settle answer that is already terminal
+MUST be kept as the delivery, and the buyer MUST NOT read the delivery's
+status after it, since that read would rotate away the secret the answer
+carried. A read of a new-key delivery that carries
+no secret MUST leave the stored secret unchanged, and, where the store holds
+the run's secret for that key, the buyer MUST say that its stored copy is the
+credential and name the command that retrieves it, rather than that the
+delivery returned no secret.
 
 #### Scenario: A buyer polls a delivery until it is ready
 
@@ -45,10 +51,17 @@ command that retrieves it, rather than that the delivery returned no secret.
 - **THEN** the store holds the new secret and the buyer is told that the
   earlier secret no longer works and how to retrieve the stored one
 
+#### Scenario: A settle answer is already ready
+
+- **WHEN** the seller answers a buyer's payment settle, or a resumed settle of
+  either stage, `ready` with the delivered secret
+- **THEN** the buyer keeps that answer as the delivery and stores its secret,
+  and reads no status after it
+
 #### Scenario: A read after use carries no secret
 
-- **WHEN** a buyer reads a new-key delivery whose key it has used, and the read
-  carries no secret
+- **WHEN** a buyer reads a new-key delivery whose key it has used and whose
+  secret its store holds for the run, and the read carries no secret
 - **THEN** the stored secret is unchanged and the buyer is told to retrieve it
   with `credentials show`
 

@@ -240,3 +240,25 @@ def test_a_poll_through_provisioning_to_ready_stores_the_ready_reads_secret(buye
         "provisioning", "provisioning",
     ]
     assert authority.current not in repr(events)
+
+
+def test_a_settle_answer_already_ready_is_kept_and_not_read_again(buyer_home):
+    # A terminal settle answer is the delivery: the seller is never read
+    # again, so the secret that answer carried, which a further read would
+    # rotate away, is the one stored.
+    identity = _identity()
+    run_id = RunLog.start(profile_id=identity.profile_id, principal=identity.principal).run_id
+    authority = _KeyAuthority()
+    wait = MagicMock()
+    stage = AlkahestBuyerStage(
+        submit_settlement=MagicMock(side_effect=lambda **_kw: authority.read()), wait_settlement=wait,
+    )
+    store = FileCredentialStore()
+
+    stage.resume(_resume(identity, run_id, Console(file=io.StringIO(), width=200), store=store))
+
+    wait.assert_not_called()
+    assert authority.reads == 1
+    assert store.load(store.reference(run_id))["secret"] == authority.current
+    events = read_run(run_id, signer=_SIGNER, profile_id=identity.profile_id)
+    assert authority.current not in repr(events)

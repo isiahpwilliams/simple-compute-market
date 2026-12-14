@@ -282,12 +282,11 @@ and `stage.py`.
       - A payment read answering `refunded` re-delivers nothing, because only
         a `ready` delivery does. This holds even when credits were issued
         before the refund.
-      - The delta's "No other call MAY repeat the issuance" is not quite true
-        of the escrow park. After an operator's resolution, the stage's
-        re-drive repeats the issuance before the buyer's first `ready` read
-        repeats it again. The secret the read carries is still the newest.
-        5.9's promotion should state the re-drive as the exception, or the
-        closeout review should weigh it.
+      - After an operator's resolution, the escrow stage's re-drive repeats
+        the issuance before the buyer's first `ready` read repeats it again;
+        the secret the read carries is still the newest. The `api-family`
+        delta states it, with every re-drive of an uncertain issuance (round
+        1's triage, 08 F1).
       - The fresh-context check found no guidance break. Taken:
         - the test-only declarations;
         - the status refusal being re-raised;
@@ -775,15 +774,8 @@ private delivery"). Touches:
         an unused key's secret into a run that cannot hold it.
       - The lock refusal case checks the run log: the run records no
         submit and no status. It does not patch a module-level name.
-      - Not shown by a test:
-        - `settle_payment`'s call of `hold_reads` just before its submit,
-          on the resume and buy paths, since its approval is not doubled
-          anywhere in its package;
-        - `buy.py` holding the lock from `run_buy` through
-          `record_delivery`. `domains/apicredits/storefront/tests/integration/test_credits_buy_selection.py`
-          drives `credits buy` with `settle_negotiation` doubled, and the
-          double ignores `hold_reads`. Asserting the hold there is a
-          follow-up.
+      - Where the real payment and buy paths take the hold is shown since
+        round 1's triage (08 F2; see its note under 4.5).
 - [x] 4.3 Change the messages (D7), in `record_delivery` and the
       delivered-credential panel in `common.py`:
       - a read whose secret replaces a different stored secret says the earlier
@@ -813,9 +805,10 @@ private delivery"). Touches:
       mode, which a resumed deal does not carry, so `record_delivery`'s
       callers pass nothing new. A top-up run never stores a record.
 
-      This falls short of the spec delta in one case. A new-key run whose
-      secret was never saved, or whose record the store cannot read, still
-      says "no secret returned", since no stored copy can be named.
+      A new-key run whose secret was never saved, or whose record the store
+      cannot read, says "no secret returned", since no stored copy can be
+      named; the delta asks for the stored-copy message only where the store
+      holds the run's secret (round 1's triage, 08's 4.3 handoff).
 
       `end_run` now keeps `replaced` and `stored` when the run log refuses
       the run's end. It had rebuilt the delivery without them, so the
@@ -927,13 +920,9 @@ private delivery"). Touches:
       - the spec shortfall below, which this note records for triage.
 
       Handoff:
-      - **A gap against the spec delta.** "A buyer keeps the newest
-        delivered secret" asks that a new-key read carrying no secret say the
-        stored copy is the credential. The buyer says so only when the store
-        holds a secret for the run's key. A new-key run whose save failed,
-        or whose record is unreadable, still says "no secret returned".
-        Closing it needs the deal's key mode in `record_delivery`; a resumed
-        deal does not carry it today. This is for the round's triage.
+      - **The stored-copy message.** The buyer names its stored copy only
+        when the store holds a secret for the run's key. Round 1's triage
+        narrowed the delta to that (08's 4.3 handoff).
       - **Where each path takes the lock.** Every path takes it after the
         escrow is funded or the mandate approved, just before the first
         settlement read, as D7 places it. A store that cannot be locked is
@@ -945,6 +934,73 @@ private delivery"). Touches:
       - **Test-before cannot isolate a dependency's bumped wheels.** The
         project's reinit upgrades to the highest version in the copied
         wheelhouse, so it installs the checkout's newer wheels anyway.
+
+      Round 1's triage (reviews 08, 11 and 12) fixed, outside the plan:
+      - **08 F1** (documents only): the `api-family` delta, D2 and the
+        proposal state that a re-drive completing an issuance whose outcome
+        was unknown repeats it before the delivery is `ready` and drops its
+        secret; only an owner's read repeats it to re-deliver.
+      - **08 F2**: `settle_payment`'s seller calls moved into
+        `read_settlement` (`payments.py`), which takes `submit` and `wait`
+        as seams; its unit cases show the hold taken before the submit.
+        `test_credits_buy_selection.py`'s `settle_negotiation` double takes
+        the hold the `buy` command passes, finds the run's lock held against
+        another holder, and the case finds it free once the command ends.
+      - **08 F3**, on the owner's condition that the buyer keep the settle
+        answer's secret: `settlement_delivery` (`arkhai_api_buying.stages`)
+        returns a settle answer already `ready` or `failed` as the delivery,
+        with no status read; the payment `read_settlement` and the escrow
+        resume use it. The escrow buy runs `core_buyer`'s settle sequence,
+        left polling: its answer carries no secret, as the issuance runs in
+        the background, and a kit change would touch every buyer's lock. The
+        `buyer-orchestration` delta and D2 state the rule and this limit.
+        `domains/apicredits/buyer/tests/test_settle_credentials.py`'s
+        `secret_everywhere` seller now answers its submit `provisioning`, so
+        its polls still run and stay redacted.
+      - **08 F4**: `redeliver` takes `owner` and refuses a delivery whose
+        evidence names another principal before asking the authority.
+      - **The 4.3 handoff**: the `buyer-orchestration` delta asks for the
+        stored-copy message only where the store holds the run's secret.
+
+      Evidence:
+      - Unit and library integration, after `make dist-domains`, through
+        each project's `make test`: `domains/api/selling` 396 passed;
+        `domains/api/selling-alkahest` 42; `domains/api/selling-arkhai-payments`
+        12; `domains/api/buying` 87; `domains/api/buying-alkahest` 32;
+        `domains/api/buying-arkhai-payments` 14; `domains/inference/buyer` 23;
+        every project ran `arkhai-core-buyer` 0.11.0, unchanged.
+        Application integration: `domains/apicredits/buyer` 75,
+        `domains/apicredits/storefront` 308, `domains/inference/storefront`
+        109.
+      - Test-before at `85aada6a5`: the escrow resume's kept-answer case
+        failed on behaviour, reading the status after a `ready` answer; the
+        payment cases failed importing `read_settlement`, and the
+        `redeliver` cases on the new `owner` keyword, which show less; the
+        buy-selection case passed, as `buy.py` already held the lock, so it
+        guards against a regression.
+      - `change-workflow run pre-commit`:
+        - after-functional-change passed;
+        - `make validate-local`: check-packaging passed in 66.3 s, with
+          every lock as `make lock` resolves it; `make test` stopped at the
+          Linux-only bare-metal `iac` suite (`/proc/self/fdinfo`) on this
+          macOS host, as before, after the suites ahead of it passed;
+        - `make check-repository`: "every check of
+          deliver-api-family-keys-without-storing passed", version bumps
+          included; the skills check fails on the `.codex` link, as in
+          section 1.
+      - The fresh-context check found the following, all taken:
+        - a relock had resolved a stale `arkhai-core-buyer` 0.12.0 wheel
+          left by a backed-out kit change (locks reverted; nothing under
+          `core/` or `domains/bare_metal` changes);
+        - the terminal-answer rule promised more than the escrow buy does
+          (the delta scoped, the limit stated in D2 and 5.9);
+        - `redeliver`'s docstring overstated the owner check (reworded);
+        - `settlement_delivery` lacked its own cases, a `failed` answer
+          among them (`test_settle.py`, unit);
+        - a stale "not shown by a test" note (rewritten).
+        Declined: replacing `test_settle_credentials.py`'s patch of the
+        stage module's seller calls with the stage's constructor seam,
+        the technique of that file's existing cases.
 
 ## 5. Closeout
 
@@ -994,7 +1050,9 @@ the change to implementation.
           gate's cached verification may admit a rotated-away secret until
           `verify_ttl_seconds`; re-delivery depends on reproducing the recorded
           request digest; a released delivery whose resource has no route is
-          refused `502` until the seller registers one (D1, D3, D7).
+          refused `502` until the seller registers one; the escrow buy polls
+          after its settle answer, so a retried submit finding the delivery
+          `ready` rotates once more (D1, D2, D3, D7; 08 F3).
       - `openspec/specs/api-credits/architecture.md`, "Secret handling",
         "Failure and compensation" and "Payment composition and recovery": the
         storefront keeps no secret and never re-delivers on a reconciliation;

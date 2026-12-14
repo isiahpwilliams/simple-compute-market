@@ -112,7 +112,7 @@ class PaymentSettlementService:
             payload["status"] = status
         if answers_owner:
             payload = await redeliver(
-                self.composition.contributions, self.db, payload,
+                self.composition.contributions, self.db, payload, owner=buyer,
                 credits_client=self.composition.credits_client,
             )
         payload.update(

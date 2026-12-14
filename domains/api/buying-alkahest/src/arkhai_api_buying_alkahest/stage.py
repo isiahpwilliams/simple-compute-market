@@ -18,6 +18,7 @@ from arkhai_api_buying.stages import (
     SettlementResume,
     StageOption,
     StageOptions,
+    settlement_delivery,
 )
 from core_buyer.buyer_config import resolve_buyer_wallet
 from core_buyer.deal_helpers import exact_agreed_amount
@@ -646,15 +647,18 @@ class AlkahestBuyerStage:
                 log.event("settle_status", attempt=attempt, body=body)
 
             try:
-                final = (self._wait_settlement or wait_for_settlement)(
-                    seller_url=deal.seller_url,
-                    escrow_uid=resolved_uid,
-                    principal=deal.buyer_principal,
-                    signer=signer,
-                    poll_interval=resume.poll_interval,
-                    total_timeout=resume.settlement_timeout,
-                    on_poll=_on_poll,
-                    resolve_seller_principals=resolve_seller_principals,
+                final = settlement_delivery(
+                    submit_body,
+                    lambda: (self._wait_settlement or wait_for_settlement)(
+                        seller_url=deal.seller_url,
+                        escrow_uid=resolved_uid,
+                        principal=deal.buyer_principal,
+                        signer=signer,
+                        poll_interval=resume.poll_interval,
+                        total_timeout=resume.settlement_timeout,
+                        on_poll=_on_poll,
+                        resolve_seller_principals=resolve_seller_principals,
+                    ),
                 )
             except TimeoutError as exc:
                 reason = error_text(exc, log.secrets)

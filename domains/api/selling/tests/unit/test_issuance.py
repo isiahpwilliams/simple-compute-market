@@ -666,7 +666,7 @@ def _top_up() -> SettlementEvidence:
 async def test_an_unused_keys_ready_read_carries_the_secret_its_repeat_rotated():
     authority = _Rotating()
 
-    answer = await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), credits_client=authority)
+    answer = await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=authority)
 
     assert answer["tenant_credentials"] == {
         "key_id": "ak_new", "base_url": ROUTE_ADDRESS, "balance": 3, "secret": "ak_new.rotation-1",
@@ -680,7 +680,7 @@ async def test_a_used_keys_read_carries_no_secret():
     authority = _Rotating()
     authority.used = True
 
-    answer = await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), credits_client=authority)
+    answer = await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=authority)
 
     assert answer == _read()
     assert len(authority.requests) == 1
@@ -699,7 +699,7 @@ async def test_a_used_keys_read_carries_no_secret():
 async def test_a_read_that_is_not_a_ready_new_keys_repeats_nothing(evidence, read):
     authority = _Rotating()
 
-    answer = await redeliver(EXAMPLE, _EvidenceOnly(evidence), read, credits_client=authority)
+    answer = await redeliver(EXAMPLE, _EvidenceOnly(evidence), read, owner=BUYER, credits_client=authority)
 
     assert answer == read
     assert authority.requests == []
@@ -720,7 +720,7 @@ async def test_a_repeat_with_no_readable_answer_is_refused_503(failure, conditio
         raise failure
 
     with pytest.raises(SettlementRefusal) as refused:
-        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), credits_client=_Authority(fail))
+        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=_Authority(fail))
 
     assert refused.value.status_code == 503
     assert refused.value.detail.startswith("key_authority_unavailable: ")
@@ -737,7 +737,7 @@ async def test_an_answer_to_another_request_or_key_is_refused_503(field_name, va
         return _result(request).model_copy(update={field_name: value})
 
     with pytest.raises(SettlementRefusal) as refused:
-        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), credits_client=_Authority(other))
+        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=_Authority(other))
 
     assert refused.value.status_code == 503
     assert "key_authority_unavailable" in refused.value.detail and field_name in refused.value.detail
@@ -756,7 +756,7 @@ async def test_a_definite_refusal_is_refused_502_naming_its_reason(refusal):
         raise refusal
 
     with pytest.raises(SettlementRefusal) as refused:
-        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), credits_client=_Authority(refuse))
+        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=_Authority(refuse))
 
     assert refused.value.status_code == 502
     assert refused.value.detail.startswith(f"key_authority_refused: {refusal.reason}: ")
@@ -766,12 +766,21 @@ async def test_two_reads_answered_in_turn_carry_two_secrets_and_only_the_later_w
     authority = _Rotating()
     store = _EvidenceOnly(_evidence())
 
-    first = await redeliver(EXAMPLE, store, _read(), credits_client=authority)
-    second = await redeliver(EXAMPLE, store, _read(), credits_client=authority)
+    first = await redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
+    second = await redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
 
     earlier, later = first["tenant_credentials"]["secret"], second["tenant_credentials"]["secret"]
     assert earlier != later
     assert authority.accepts(later) and not authority.accepts(earlier)
+
+
+async def test_a_read_for_another_principal_is_refused_before_the_authority_is_asked():
+    authority = _Rotating()
+
+    with pytest.raises(PermissionError, match="another principal"):
+        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=CLAIMANT, credits_client=authority)
+
+    assert authority.requests == []
 
 
 class _ReadOnlyProgress(_EvidenceOnly):

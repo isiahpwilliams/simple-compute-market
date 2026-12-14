@@ -19,7 +19,7 @@ longer, by more people, than the secret was meant to reach.
   repeats the delivery's issuance at the authority, which already rotates and
   returns the secret of a new key no one has used and returns none after use;
   the storefront passes it through and stores nothing, and no call the
-  storefront makes without the buyer repeats it (D1, D2). A read the
+  storefront makes without the buyer re-delivers it (D1, D2). A read the
   authority does not answer is refused whole (D3).
 - **A parked escrow obligation recovers its credential from the authority**
   once an operator resolves it, where today it relies on the storefront's

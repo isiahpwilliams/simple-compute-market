@@ -120,7 +120,12 @@ separate step of the selling library that those four owner-read paths take
 after projecting, and no other caller takes: the payment stage's `settle` takes
 from its caller whether it answers the owner, and its reconciler
 (`reconcile_once`), which advances deals without the buyer, says it does not,
-so a reconciliation that completes an issuance repeats none (03 F1).
+so a reconciliation that completes an issuance re-delivers nothing (03 F1). A
+re-drive completing an issuance whose outcome was unknown — the
+reconciliation's, an owner read's, or the escrow stage's once an operator
+resolves a park — does repeat it, before the delivery is `ready`, and drops
+the secret it returns, so the first `ready` owner read still carries the
+secret that works (08 F1).
 
 An owner's read re-delivers when the delivery is `ready`, its key mode, read
 from its settlement evidence, is `new`, and its recorded progress names the
@@ -137,7 +142,15 @@ the new one, and no rotation happens that the buyer's read does not receive.
 The issuing call's own secret is discarded where it is received — `fulfill`
 drops it from its result — and the owner's read that answers re-delivers, so a
 payment settle that issues inline for the buyer makes two authority calls. One
-path serves every owner read.
+path serves every owner read. The buyer keeps a settle answer that is already
+terminal as the delivery and reads no status after it, so the secret a settle
+answer carries is the one it stores rather than one a following poll rotates
+away (08 F3): the payment stage's settle and both stages' resumes do so
+through the buying library. The escrow buy runs the kit's settle sequence,
+which polls after its answer; its settle starts an issuance the storefront
+makes in the background, so the answer carries no secret unless a retried
+submit finds the delivery already `ready`, and then the poll's rotated secret
+is the one stored.
 
 Rejected: re-delivering inside `project_progress`, which the payment
 reconciler also reaches, so a reconciliation would rotate a secret nobody
@@ -300,9 +313,12 @@ secret, the buyer says that the earlier secret no longer works and names
 read-before-use limit and the gate's TTL (03 F6).
 
 A read of a new-key delivery that carries no secret, because the key has been
-used, leaves the stored copy untouched, and the buyer is told its stored copy
-is the credential (`credentials show`) rather than that the delivery returned
-no secret, which now describes a top-up alone.
+used, leaves the stored copy untouched, and, where the store holds the run's
+secret for that key, the buyer is told its stored copy is the credential
+(`credentials show`) rather than that the delivery returned no secret. A
+resumed deal does not carry its key mode, so a new-key run whose secret was
+never saved, or whose record cannot be read, has no stored copy to name and
+is told no secret was returned, as a top-up is (08, the 4.3 handoff).
 
 Rejected for the lock: refusing a second command at once, which the owner's
 "a second command reading the same run waits" rules out; and waiting silently,

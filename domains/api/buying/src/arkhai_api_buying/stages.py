@@ -173,6 +173,19 @@ class BuyerStage(Protocol):
     def resume(self, resume: SettlementResume) -> dict[str, Any]: ...
 
 
+def settlement_delivery(answered: Any, wait: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """The delivery a settle call's answer gives, or the status wait's while the answer is open.
+
+    A seller re-delivers an unused key's secret on each of its buyer's reads,
+    rotating the one an earlier read carried, so a settle answer already
+    ``ready`` or ``failed`` is the delivery: a status read after it would leave
+    the secret it carries dead.
+    """
+    if isinstance(answered, Mapping) and answered.get("status") in ("ready", "failed"):
+        return dict(answered)
+    return wait()
+
+
 @dataclass(frozen=True)
 class SettlementResume:
     """A deal recovered from its run-log, and the steps every stage's resume shares."""

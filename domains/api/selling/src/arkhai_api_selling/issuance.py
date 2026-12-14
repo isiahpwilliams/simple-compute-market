@@ -619,9 +619,10 @@ async def redeliver(
     db: Any,
     projected: Mapping[str, Any],
     *,
+    owner: Identity,
     credits_client: AuthorityClient,
 ) -> dict[str, Any]:
-    """An owner's read of a delivery, carrying the secret its authority re-delivers.
+    """``owner``'s read of a delivery, carrying the secret its authority re-delivers.
 
     Only an answer to the delivery's own buyer takes this step, since the
     repeat rotates an unused key's secret and only the read that caused a
@@ -632,7 +633,11 @@ async def redeliver(
     request digest, the addressed result version, and no capacity reservation,
     which the digest does not cover — and the authority answers it from the
     grant: an unused key's secret rotated, or no secret once the key has been
-    used. The answer's secret is passed through and nothing is written.
+    used. The answer's secret is passed through and nothing is written. A
+    delivery it would re-deliver whose evidence names another owner than
+    ``owner`` is refused before the authority is asked; any other read
+    returns the projection it was given, which its projection already
+    checked for its owner.
 
     A repeat with no readable answer is refused ``503
     key_authority_unavailable``, and one the authority refuses definitely —
@@ -647,7 +652,10 @@ async def redeliver(
     evidence = await db.load_settlement_evidence(negotiation_id=answer["negotiation_id"])
     if evidence is None:
         raise ValueError("settlement source evidence is missing")
-    if delivery(contributions, evidence, require_verified=False).key_mode != "new":
+    issued = delivery(contributions, evidence, require_verified=False)
+    if issued.owner != owner:
+        raise PermissionError("settlement result belongs to another principal")
+    if issued.key_mode != "new":
         return answer
     request = prepare_issuance_request(contributions, evidence=evidence)
 
@@ -704,7 +712,9 @@ async def progress_result(
     """
     result = await project_progress(contributions, db, row, owner=buyer)
     if answers_owner:
-        result = await redeliver(contributions, db, result, credits_client=credits_client)
+        result = await redeliver(
+            contributions, db, result, owner=buyer, credits_client=credits_client
+        )
     result["buyer_principal"] = buyer.model_dump(mode="json")
     result["seller_principal"] = seller.model_dump(mode="json")
     return SettleResult(200 if row["status"] in {"ready", "failed"} else 202, result)

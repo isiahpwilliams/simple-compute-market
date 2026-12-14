@@ -1,4 +1,4 @@
-"""`market credits buy` opens at the selected payment option's rate.
+"""`market credits buy` opens at the selected payment option's rate, and settles under the run's lock.
 
 The listing advertises a legacy escrow at 100 per token beside an Arkhai
 payments option at 70 per credit. The buyer selects the payment option, so
@@ -8,12 +8,15 @@ negotiation routes, the admission core and API-credit negotiation
 runtime, served on loopback: the buyer negotiates through the production
 signed client in `core_buyer`, as it does in service. Registry discovery, the
 buyer's identity and configuration, the quota hold, and payment settlement
-after agreement are controlled at the seams they resolve through.
+after agreement are controlled at the seams they resolve through. The
+settlement double takes the hold the command passes it, as the real one does
+before its first read, and finds the run's lock held against another holder.
 """
 
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import json
 import uuid
 from types import SimpleNamespace
@@ -170,9 +173,13 @@ def buyer(storefront, monkeypatch, tmp_path):
     monkeypatch.setattr(settlement_composition, "load_user_config", lambda: config)
     monkeypatch.setattr(payments, "load_user_config", lambda: config)
     settled: list[Any] = []
+    locks: list[Any] = []
 
-    def settle(*, negotiation, **_kwargs):
+    def settle(*, negotiation, hold_reads, **_kwargs):
         settled.append(negotiation)
+        hold_reads()
+        [lock] = (tmp_path / "state").rglob("*.lock")
+        locks.append((lock, _free(lock)))
         return BuyResult(
             status="ready",
             seller_url=storefront.base_url,
@@ -181,7 +188,18 @@ def buyer(storefront, monkeypatch, tmp_path):
         )
 
     monkeypatch.setattr(settlement_stages, "settle_negotiation", settle)
-    return SimpleNamespace(settled=settled)
+    return SimpleNamespace(settled=settled, locks=locks)
+
+
+def _free(lock) -> bool:
+    """Whether another holder could take ``lock`` now."""
+    with open(lock, "rb") as other:
+        try:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(other, fcntl.LOCK_UN)
+        return True
 
 
 def _buy():
@@ -198,6 +216,10 @@ async def test_the_opening_is_priced_from_the_selected_payment_option(
     assert result.exit_code == 0, (result.output, result.exception)
 
     [negotiation] = buyer.settled
+    # Held through the settlement, released once the command has saved.
+    [(lock, free_while_settling)] = buyer.locks
+    assert not free_while_settling
+    assert _free(lock)
     expected = _PAYMENT_RATE * _QUANTITY
     option = payment_option(_PAYMENT_RATE)
     assert negotiation.outcome.agreed_amount == expected

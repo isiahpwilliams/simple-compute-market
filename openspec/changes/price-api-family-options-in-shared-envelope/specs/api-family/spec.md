@@ -112,7 +112,12 @@ adjustment whose resulting balance would leave the uint256 domain. The
 authority's quota composition MUST hold a purchase's credits only in the site
 ledger's `dimensions` and `capacity`, which carry them exactly, naming a mirror
 dimension it never declares, so the ledger's scalar `units` and `total_units`
-mirrors never carry credits and the site schema is unchanged. The gate ports
+mirrors never carry credits and the site schema is unchanged. The authority's
+capacity snapshot MUST still report each credit resource's `available_units`,
+equal to its available credits in the canonical form above, and its reserve and
+probe MUST read a claim naming `units` and no `dimensions` as a claim of that
+many credits, so a released API-credits storefront's quota guard, listing-source
+check and purchase-time hold read and hold credits against it. The gate ports
 and the buying library MUST compute balances, amounts and scaled prices exactly,
 refusing a value they cannot carry rather than rounding it.
 
@@ -179,6 +184,22 @@ refusing a value they cannot carry rather than rounding it.
   service built, holding quota buckets and reservations
 - **THEN** every bucket's capacity and every reservation's held credits read
   back unchanged from their `capacity` and `dimensions`
+
+#### Scenario: A released storefront sells against the new authority
+
+- **WHEN** the `marketplace-v0.4.0` API-credits storefront runs against an
+  upgraded authority holding a credit resource of 1,000 credits, 650 available
+- **THEN** its quota guard admits a purchase of 650 credits and refuses 651, its
+  listing-source check reports the listing available, and its purchase-time
+  hold, claiming `{"units": 650}`, reserves 650 credits that the authority's
+  issuance then commits, the snapshot row reporting `available_units` 650 as a
+  JSON integer
+
+#### Scenario: A snapshot reports credits beyond 2^53
+
+- **WHEN** a credit resource has 10^21 credits available
+- **THEN** the snapshot row reports `available_units` as
+  `"1000000000000000000000"`, and the ledger's `total_units` mirror is unwritten
 
 #### Scenario: A balance would leave the uint256 domain
 

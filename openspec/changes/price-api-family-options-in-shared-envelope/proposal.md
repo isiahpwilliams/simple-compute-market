@@ -146,7 +146,8 @@ through a JSON number; and the buyer scales prices through a float.
 - D9: canonical forms, signed request bodies included, keep a JSON integer
   within range — `openspec/specs/api-family/spec.md` and its companion.
 - D10: storage holds any uint256 value, the one-step rebuild's contract, and
-  credits held as a quota-ledger dimension — `openspec/specs/api-family/spec.md`
+  credits held as a quota-ledger dimension, with the authority's snapshot and
+  claims serving the released API-credits storefront — `openspec/specs/api-family/spec.md`
   and its companion; the upgrade in `docs/operator-handbook.md`.
 - D11: the gate ports and the buyer compute exactly —
   `openspec/specs/api-family/spec.md`.

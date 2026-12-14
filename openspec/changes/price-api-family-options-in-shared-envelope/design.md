@@ -465,8 +465,68 @@ listing-source check (`quota_listing.py`), and the listing derivation's
 availability that both storefront roots take from `kit/capacity-publication`'s
 `CapacityRuntime.availability()`. Each reads the credit dimension from a
 snapshot row's `available` instead, through the selling library, and the kit
-is unchanged. This follows from credits being held as a dimension; with an
-undeclared mirror, `available_units` reads nothing for a credit resource. A row whose `dimensions` or `capacity` is null is read through the mirror
+is unchanged. This follows from credits being held as a dimension: the kit's
+mirror carries no credits, so this change's readers take them from `available`.
+
+**The released API-credits storefront is served from the authority's own ledger.**
+The `marketplace-v0.4.0` API-credits storefront reads only the scalar:
+- its quota guard (`arkhai_apicredits.negotiation.policies`) and its
+  listing-source check (`apicredits_storefront.listing_source_check`) read a
+  snapshot row's `available_units` through `int()`, skipping or refusing a row
+  that lacks it;
+- its purchase-time hold (`apicredits_storefront.settlement_stages`) claims a
+  bare `{"units": n}`, which the kit translates to the mirror dimension.
+
+The operator handbook upgrades the service before its storefront, so a released
+storefront meets the new authority. Left to the kit, every released purchase
+would be refused as quota exhausted, every listing reported unavailable, and no
+hold placed.
+
+`RouteLedger` (`domains/api/authority/src/arkhai_api_authority/route_ledger.py`),
+the ledger both service roots compose, therefore serves the released storefront
+from the authority's own ledger:
+- `snapshot()` adds an `available_units` to each row whose `available` names the
+  credit dimension, equal to `available["units"]`, in D9's form: a JSON integer
+  within 2^53 − 1 and decimal-digit text beyond. The released readers' `int()`
+  reads either form exactly. This is a field of the snapshot response, not the
+  `INTEGER` mirror, which stays unwritten, so a row within range is the JSON the
+  released storefront read.
+- `reserve()` and `probe()` translate a claim that names `units` and no
+  `dimensions` into `{"dimensions": {"units": n}}`. The released hold therefore
+  reserves credits as this change's claims do, and the authority's issuance
+  commits it by its dimensions.
+
+`kit/site` is unchanged. The translation belongs to the authority, the one
+composition root whose mirror no route declares. A compatibility test runs the
+released storefront's three readers, as `marketplace-v0.4.0` holds them, against
+an authority composed this way.
+
+Rejected:
+- Recording that the released storefront is not owed this authority (before
+  1.0.0, `docs/guidance/repository/package-versions.md`) and upgrading the service
+  and its storefront together. The proposal's Compatibility and this design's
+  Context owe the released storefront the new responses, and the window the
+  handbook's upgrade order opens would refuse every purchase.
+- Serving the scalar through the kit's mirror. Its `INTEGER` column caps credits
+  at 2^63 − 1.
+
+This paragraph was added on the return from section 11 (workflow log seq 49),
+decided by the owner, relayed by the orchestrating session under the owner's
+standing delegation (seq 50).
+
+**A ranking gap left unowned.** `core_storefront.aggregation`'s `most_available`
+placement ranks sites by each snapshot row's `available_units`. The authority now
+reports it again, so an API-family storefront configured that way ranks its quota
+sites again. Two parts of the gap remain:
+- its coarse claim matcher compares `available` and `available_units` with a
+  claim through `float`, which is approximate beyond 2^53;
+- its comment calls the scalar claim "the shape apicredits still sends".
+
+Admission stays exact, because the authority's `reserve` decides it. The gap
+belongs to the compute storefronts' shared placement, not to this change, and is
+recorded as an unowned row in `openspec/changes/README.md`.
+
+A row whose `dimensions` or `capacity` is null is read through the mirror
 (`ledger.py`, the fallbacks to `{mirror: units}`), so the plan proves from the
 released schema's fixture that every released authority's quota rows carry them
 before the mirror is renamed. No compute site migrates, and `site-capacity` takes

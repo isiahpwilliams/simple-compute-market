@@ -103,6 +103,7 @@ The paths this change creates, each marked possible where its design decides whe
 - `domains/api/gate/tests/test_metered_conformance.py`
 - `domains/api/authority/tests/integration/test_metering.py`
 - `domains/inference/service/tests/integration/test_metering_routes.py`
+- `domains/inference/service/tests/integration/test_double_dispatch.py`
 - `domains/api/selling/tests/integration/test_usage_ledger.py`
 
 ## Impact

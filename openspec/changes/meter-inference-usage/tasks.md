@@ -332,20 +332,73 @@ and "The authority signs each usage report and serves them by position". Touches
       repeat with the hold's remaining seconds, so a meter retrying a reserve
       learns its true deadline.
 
-## 4. The inference service composes metering
+## 3a. The authority keeps a grant's accepted terms without a per-request charge
 
-Delivers the inference service root's usage contribution and settings (D3, D7, D17);
-implements the api-family metering requirements through the running service and
-inference "The inference authority refuses an unscoped call". Touches
-`domains/inference/service/src/inference_service/` (`config.py`, `container.py`,
-`main.py`, `controllers/keys_controller.py`; package `arkhai-inference-service`).
+Delivers, at the authority, a grant that pins its accepted terms and no per-request
+charge (D11, D15) — D11's half the authority holds, which section 3's handoff found
+unplanned, added when the plan was amended after section 4's return (workflow log
+seq 29), so that the authority admits one before section 8's projection issues one.
+Implements api-family "A key is scoped to its first grant" for a first grant pinning no charge
+(an unpinned key's rule on a domain that meters nothing, `metered_key` on one that
+meters) and inference "The issuance projection names the served model and pins the
+accepted terms" at the authority (`verify` returns no charge). Touches
+`domains/api/authority/src/arkhai_api_authority/` (`models.py`, `migrations.py`,
+`keys_service.py`; package `arkhai-api-authority`).
 
-- [ ] 4.1 Compose the contribution of section 2 into the authority, sign reports with
-      the service's signing credential, and read `metering.hold_seconds` and
-      `metering.report_retention_days` through the shared loader (D3, D7); bind the
-      three routes in `controllers/keys_controller.py`. Verify with
-      `domains/inference/service/tests/unit/test_config.py` (unit) and
-      `domains/inference/service/tests/unit/test_route_contract_coverage.py`.
+- [ ] 3a.1 Store a grant's accepted terms and digest with no request charge (D11,
+      D15): `grant_terms.request_charge` admits none, by a migration appended to the
+      chain after `20261214_001_metering` that changes no stored row, so an
+      API-credits database keeps every pinned charge it holds; issuance with terms
+      and no charge records them, and a replay compares the absent charge as it
+      compares a present one. Verify with
+      `domains/api/authority/tests/integration/test_migrations.py` (library
+      integration): the chain ends in the migration, a database holding pinned
+      terms keeps their charges, and a database migrated with it is refused as
+      ahead by a chain without it.
+- [ ] 3a.2 `verify` answers a key whose first grant pins terms and no charge with
+      its accepted terms and digest and no `request_charge`; `consume` charges such
+      a key the amount sent on an authority composing no metering, and refuses it
+      `metered_key` on one that meters (D11, D3). Verify with
+      `domains/api/authority/tests/integration/test_keys_service.py` (library
+      integration): an issue with terms and no charge, its replay, a differing
+      replay refused, its `verify`, and both consumes.
+- [ ] 3a.3 Verification point: `make -C domains test-api` for the authority (library
+      integration) and `make -C domains test-apicredits`, whose recorded schema
+      baseline (`domains/apicredits/service/tests/fixtures/baseline/schema.json`)
+      follows the migration. End-to-end: `e2e_credits_deal`, whose keys pin a
+      charge as before; nothing issues a key without one until section 8.
+
+## 4. The inference service's metering settings and usage contribution
+
+Replanned at the owner's direction (workflow log seq 29, resolving section 4's
+return at seq 27): the service's composition of metering, the three route bindings,
+and the service-level tests that need them move to section 9, where the gateway goes,
+so the gateway's suite and the inference lane keep admitting requests until then.
+This section keeps what composes nothing: the settings and the contribution, with
+unit evidence.
+
+Delivers the inference service root's metering settings and its usage contribution,
+built but not composed (D3, D7, D17). Touches
+`domains/inference/service/src/inference_service/` (`config.py`, `settings.toml`,
+`container.py`; package `arkhai-inference-service`).
+
+- [ ] 4.1 Read `metering.hold_seconds` and `metering.report_retention_days` through
+      the shared loader, and build the contribution of section 2 as the service's
+      `InferenceUsage` with `build_metering`, signing reports with the service's
+      signing credential, without composing it into the authority: the service
+      mounts no metered route and its consumes are unchanged, as API credits'
+      (D3, D7). Back out of the work-in-progress commit the composition in
+      `container.init()`, the three bindings in `controllers/keys_controller.py`,
+      `test_metering_routes.py`, and `test_canonical_client.py`'s consumes refused
+      `metered_key`; they return in section 9. Verify with
+      `domains/inference/service/tests/unit/test_config.py` (unit: the defaults,
+      a fractional, boolean or non-positive setting refused),
+      `domains/inference/service/tests/unit/test_composition.py` (unit: the built
+      contribution prices a bound and a usage over a pinned price and signs a
+      report that `verify_inference_usage_evidence` accepts against the signer's
+      principal), and
+      `domains/inference/service/tests/unit/test_route_contract_coverage.py`, which
+      leaves `METERED_OPERATIONS` out while the service composes no metering.
       Work in progress, committed with no task checked; the change returns
       to planning. Composing metering into
       the service refuses every consume on an inference key `metered_key`, so
@@ -384,15 +437,16 @@ inference "The inference authority refuses an unscoped call". Touches
       `make -C domains test-inference-gateway-service` fails 5 of 40, as
       recorded above; the resumed implementation backs the composition out
       of section 4 as the amended plan places it.
-- [ ] 4.2 Verify the metering routes through the typed client in
+- [x] 4.2 (Moved to section 9.) Verify the metering routes through the typed client in
       `domains/inference/service/tests/integration/test_metering_routes.py`
       (application integration): reserve, settle and the report read; a reserve
       without a scope refused `scope_required` ("A caller names no scope"); a consume
       on an inference key refused `metered_key`; a report that verifies with
       `verify_inference_usage_evidence` against the service's principal.
-- [ ] 4.3 Verification point: `make -C domains test-inference-service`
-      (unit and application integration). End-to-end: none until section 9 wires the
-      meter into the lane.
+- [ ] 4.3 Verification point: `make -C domains test-inference-service` (unit and
+      application integration, its consumes unchanged) and `make -C domains
+      test-inference-gateway-service`, which passes again once the composition is
+      backed out. End-to-end: `e2e_inference_deal`, unchanged, through the gateway.
 
 ## 5. The gate reserves and settles, with a metered conformance trace
 
@@ -467,8 +521,10 @@ its time through its own control" (the meter's part). Touches
       configured route with its scope and purchase pointer, serve `GET /v1/models`,
       and answer an unknown, unconfigured or withdrawn model `404` uncharged (D2).
       Verify with `domains/inference/meter/tests/integration/test_meter_against_authority.py`
-      (application integration, a running inference service and a stub model
-      server): "One meter serves two models", "A client lists the models", "A
+      (application integration, a stub model server and an authority serving the
+      metered routes with section 4's contribution composed by the test's own
+      fixture, since the inference service composes it only from section 9; 9.2
+      runs the suite against the service): "One meter serves two models", "A client lists the models", "A
       configured route is withdrawn", "A request names an unlisted model", "A key
       bought for another model is presented".
 - [ ] 7.3 Admit and forward (D3): verify, run the hook, reserve the bound, refuse `402`
@@ -522,12 +578,19 @@ request-priced guard (`rate_card_guard.py` as the pricing change leaves it), pac
 
 ## 9. The gateway goes; the stack and the lane run the meter
 
-Delivers the gateway's removal and the meter in the stack, the lane and the release
-declarations (D1, D6, D14, D15); implements api-family's removal of "A gateway in
-front of a model server is one family library", deployment-state "Local inference
+Delivers the gateway's removal, the inference service composing metering, and the
+meter in the stack, the lane and the release declarations (D1, D3, D6, D7, D14, D15);
+implements api-family's removal of "A gateway in front of a model server is one
+family library" and its metering requirements through the running service, inference
+"The inference authority refuses an unscoped call", deployment-state "Local inference
 stack composition", and test-compatibility "Every party in a lane shares one lane
-time the scenario sets" and "The inference lane runs every party on lane time".
-Touches `domains/api/gateway/` and `domains/inference/gateway-service/` (removed),
+time the scenario sets" and "The inference lane runs every party on lane time". The
+composition and its service-level tests moved here from section 4 at the owner's
+direction (workflow log seq 29): composing metering refuses every consume on an
+inference key `metered_key`, so it lands with the gateway's removal. Touches
+`domains/inference/service/src/inference_service/` (`container.py`,
+`controllers/keys_controller.py`; package `arkhai-inference-service`) and its tests,
+`domains/api/gateway/` and `domains/inference/gateway-service/` (removed),
 `Makefile`, `domains/Makefile`, `domains/inference/Makefile`,
 `domains/inference/compose.yml`, `compose.inference-local.yml`,
 `compose.inference-lane.yml`, `domains/inference/routes.inference.yaml`,
@@ -545,7 +608,26 @@ and the other files `git grep -i gateway` names outside `openspec/`.
       `make check-release-components`, and that `git grep -i -E
       'arkhai[-_]api[-_]gateway|gateway[-_]service'` outside `openspec/` and the
       archive finds nothing.
-- [ ] 9.2 Put the meter in the stacks (D1, D2): the route documents' addresses are the
+- [ ] 9.2 Compose section 4's contribution into the inference service's authority
+      and bind the reserve, settle and usage-report routes in
+      `controllers/keys_controller.py` (D3, D7), with the service-level tests moved
+      from section 4: `test_route_contract_coverage.py` requiring every contract
+      bound, `test_canonical_client.py`'s consumes refused `metered_key`,
+      `test_composition.py`'s composed contribution, and
+      `domains/inference/service/tests/integration/test_metering_routes.py`
+      (application integration through the typed client): reserve, settle and the
+      report read; a reserve without a scope refused `scope_required` ("A caller
+      names no scope"); a consume on an inference key refused `metered_key`; a
+      report that verifies with `verify_inference_usage_evidence` against the
+      service's principal. Give reserve and settle, `rerun` routes, the
+      double-dispatch proof `docs/guidance/engineering/implementation.md`, "Route
+      contracts and their HTTP binding", asks of one, in
+      `domains/inference/service/tests/integration/test_double_dispatch.py`
+      (application integration), as `domains/apicredits/service/tests/integration/test_double_dispatch.py`
+      gives its own (section 3's handoff). Run
+      `domains/inference/meter/tests/integration/test_meter_against_authority.py`
+      against the composed service as well as section 7's fixture.
+- [ ] 9.3 Put the meter in the stacks (D1, D2): the route documents' addresses are the
       meter's; the lane overlay runs it on injected time with its control token; the
       lane-time profile names it in the gateway's place; the model stub honours
       `include_usage` with a usage-only final chunk at fixed counts. Verify with
@@ -553,14 +635,14 @@ and the other files `git grep -i gateway` names outside `openspec/`.
       `e2e-tests/tests/unit/test_lane_time_profiles.py` and
       `scripts/tests/test_lane_compose.py` (unit): "The full stack is brought up"
       (configuration), "The lane's parties are set together".
-- [ ] 9.3 Update `e2e_inference_deal` so the deal's requests are charged the stub's
+- [ ] 9.4 Update `e2e_inference_deal` so the deal's requests are charged the stub's
       fixed usage at the option's token rates, refused `402` when the bound exceeds
       the free allowance, and charged after a lane-time advance ("A request is
       charged after an advance"). Verify by running the inference lane locally as
       `docs/development/VALIDATION_RUNBOOK.md` runs a lane, or record that the
       pipeline evidence of validation stands for it.
-- [ ] 9.4 Verification point: `make check-packaging`, the unit suites of 9.2 and
-      `make -C domains test-inference`. End-to-end: `e2e_inference_deal`, which buys
+- [ ] 9.5 Verification point: `make check-packaging`, the unit suites of 9.3,
+      `make -C domains test-inference` and `make -C domains test-inference-meter`. End-to-end: `e2e_inference_deal`, which buys
       a token-priced listing and is charged through the meter; `e2e_credits_deal`,
       unchanged.
 

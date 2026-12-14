@@ -99,7 +99,10 @@ through a JSON number; and the buyer scales prices through a float.
 - Compatibility: read against `marketplace-v0.4.0`, which carries the
   API-credits wheels and nothing of inference or `domains/api`. API credits'
   persisted state rolls forward, its released middleware, buyer and storefront
-  read the new responses, and its released digests stay byte-identical; inference owes none.
+  parse the new wire forms, and its released digests stay byte-identical; their
+  requests, signed under `arkhai.market-request-signature.v2`, are refused at
+  admission as `marketplace-identity` requires and the operator handbook says.
+  Inference owes none.
 
 ## Permanent documentation impact
 
@@ -146,8 +149,7 @@ through a JSON number; and the buyer scales prices through a float.
 - D9: canonical forms, signed request bodies included, keep a JSON integer
   within range — `openspec/specs/api-family/spec.md` and its companion.
 - D10: storage holds any uint256 value, the one-step rebuild's contract, and
-  credits held as a quota-ledger dimension, with the authority's snapshot and
-  claims serving the released API-credits storefront — `openspec/specs/api-family/spec.md`
+  credits held as a quota-ledger dimension — `openspec/specs/api-family/spec.md`
   and its companion; the upgrade in `docs/operator-handbook.md`.
 - D11: the gate ports and the buyer compute exactly —
   `openspec/specs/api-family/spec.md`.

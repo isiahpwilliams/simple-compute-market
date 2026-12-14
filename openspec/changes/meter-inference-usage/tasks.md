@@ -73,8 +73,8 @@ Touches `openspec/changes/meter-inference-usage/specs/` only.
       --strict` and `change-workflow run pre-commit meter-inference-usage`.
       End-to-end: none; the section changes specifications only.
       The strict validation passes. The pre-commit passes every check but the
-      skills check, which fails on `.codex/skills/engineering-guidance-intake`'s
-      missing link, as it did before this section (the dependency merge's run
+      skills check, which fails on the Codex link of the
+      engineering-guidance-intake skill, missing, as it did before this section (the dependency merge's run
       recorded it); the path is outside this change.
 
 ## 2. The inference vocabulary: `unmeasured`, the debit in evidence, the usage contribution

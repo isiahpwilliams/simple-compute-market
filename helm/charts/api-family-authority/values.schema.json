@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "image",
+    "identity",
+    "service",
+    "persistence"
+  ],
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "global": {
+      "type": "object"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "pullPolicy"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "migrate": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "serve": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "port": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "credentialSecret"
+      ],
+      "properties": {
+        "credentialSecret": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "patternProperties": {
+        "^[sS][iI][tT][eE]_[sS][iI][gG][nN][iI][nN][gG]_[kK][eE][yY]_[fF][iI][lL][eE]$": false,
+        "^[rR][oO][uU][tT][eE]_[dD][eE][fF][iI][nN][iI][tT][iI][oO][nN][sS]_[pP][aA][tT][hH]$": false,
+        "^[dD][aA][tT][aA][bB][aA][sS][eE]_[uU][rR][lL]$": false,
+        "^[sS][tT][oO][rR][eE][fF][rR][oO][nN][tT]_[aA][dD][mM][iI][nN]_[kK][eE][yY]$": false,
+        "^[sS][tT][oO][rR][eE][fF][rR][oO][nN][tT]_[aA][dD][mM][iI][nN]_[kK][eE][yY]_[fF][iI][lL][eE]$": false
+      }
+    },
+    "routes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "route_id": false,
+          "capacity": {
+            "type": "object",
+            "properties": {
+              "units": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "ClusterIP",
+            "NodePort",
+            "LoadBalancer"
+          ]
+        }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "retainOnUninstall",
+        "storageClass",
+        "size",
+        "accessMode",
+        "existingClaim"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "retainOnUninstall": {
+          "type": "boolean"
+        },
+        "storageClass": {
+          "type": "string"
+        },
+        "size": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accessMode": {
+          "type": "string",
+          "enum": [
+            "ReadWriteOnce"
+          ]
+        },
+        "existingClaim": {
+          "type": "string"
+        }
+      }
+    },
+    "resources": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    }
+  }
+}

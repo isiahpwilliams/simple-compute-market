@@ -1,0 +1,102 @@
+{{/*
+One sample app. Its settings come from the chart's ConfigMap through envFrom,
+and its secrets are files mounted from existing Secrets, which those settings
+name. Each secret is mounted by subPath: the gate refuses a `_FILE` setting that
+does not name a regular file, and a Secret volume presents each key as a
+symbolic link, which a subPath mount resolves. Service links are off because
+Kubernetes would otherwise inject variables for every Service in the namespace,
+and one named for a Service whose name begins `apicredits-sample-app` would set
+APICREDITS_SAMPLE_APP_PORT to a `tcp://` address the app cannot read as a port.
+
+checksum/config rolls the pod when the settings change, since the environment is
+read only at the container's start.
+*/}}
+{{- $credential := .Values.identity.credentialSecret -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "api-credits-sample-app.fullname" . }}
+  labels:
+    {{- include "api-credits-sample-app.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "api-credits-sample-app.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "api-credits-sample-app.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: sample-app
+          image: {{ include "api-credits-sample-app.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ include "api-credits-sample-app.port" . }}
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "api-credits-sample-app.configMapName" . }}
+          volumeMounts:
+            - name: credential
+              mountPath: {{ include "api-credits-sample-app.credentialFile" . | quote }}
+              subPath: {{ include "api-credits-sample-app.credentialFile" . | base | quote }}
+              readOnly: true
+            {{- if .Values.adminKeySecret.name }}
+            - name: admin-key
+              mountPath: {{ include "api-credits-sample-app.adminKeyFile" . | quote }}
+              subPath: {{ include "api-credits-sample-app.adminKeyFile" . | base | quote }}
+              readOnly: true
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            failureThreshold: 30
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: credential
+          secret:
+            secretName: {{ required (printf "%s identity.credentialSecret.name is required" .Chart.Name) $credential.name | quote }}
+            items:
+              - key: {{ $credential.key | quote }}
+                path: {{ include "api-credits-sample-app.credentialFile" . | base | quote }}
+        {{- if .Values.adminKeySecret.name }}
+        - name: admin-key
+          secret:
+            secretName: {{ .Values.adminKeySecret.name | quote }}
+            items:
+              - key: {{ .Values.adminKeySecret.key | quote }}
+                path: {{ include "api-credits-sample-app.adminKeyFile" . | base | quote }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -77,6 +77,11 @@ def test_the_local_release_with_its_optional_registry_deploys_only_the_changes_i
     _assert_overlaid(LOCAL, ("--set", "api-credits-registry.enabled=true"))
 
 
+def test_the_local_release_with_its_api_credit_aliases_deploys_only_the_changes_images() -> None:
+    _assert_overlaid(LOCAL, ("--set", "api-credits-authority.enabled=true",
+                             "--set", "api-credits-storefront.enabled=true"))
+
+
 def test_the_bare_metal_release_deploys_only_the_changes_images() -> None:
     _assert_overlaid(BARE_METAL)
 

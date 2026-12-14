@@ -19,6 +19,18 @@ SQLite volume independent. `global.registryIdentity` remains a compute
 storefront trust input rather than a shared signer constraint on every
 registry.
 
+The api-family roles follow the same pattern: one storefront chart and one
+authority chart for the family, each instantiated per domain under an alias that
+states its image, its commands and its port, so a second domain adds values, not
+templates, and each role is switched on or off alone. The charts expose ClusterIP
+Services and render no Ingress, so a deployment's own ingress fronts the
+storefront and the authority stays internal. The authority's routes are a map
+keyed by `route_id`, so an overlay changes one route without restating the
+others, and a route's `capacity.units` is a decimal string the chart writes as a
+bare integer, so no quantity passes through Helm's float. How each chart renders
+and mounts its configuration is
+[`DEPLOYMENT_AND_CONFIG.md`](../../../docs/development/DEPLOYMENT_AND_CONFIG.md#kubernetes-configmap-and-secret-mounting).
+
 ## State ownership
 
 Each stateful service owns its database and migration history. Cross-service relationships use public identifiers and APIs rather than foreign keys into another service's database. This keeps backup, rollout, failure, and authority boundaries aligned.
@@ -71,7 +83,7 @@ A database that reached the floor by upgrading may differ from a fresh one where
 
 The API-credit service's baselines include the site ledger's, written from compute provisioning's v0.3.0 schema, which names the index `uq_capacity_buckets_host_id`. The v0.3.0 service built the ledger from its models without it, although the table's own `UNIQUE (host_id)` enforces the same rule. A kit contributes the same migrations to every chain composing it, so the baseline is not forked. Instead the site ledger exports a repair, `20261126_001_capacity_bucket_host_index`, which it leaves out of its `MIGRATIONS` and which only the `api` family authority's chain composes, after them, for the API-credit service and the inference service alike. The repair drops the index where present and creates it, so a fresh database ends unchanged and an adopted one gains it. Only its drop tolerates absence. That chain's baseline test names the difference, as the exception beside this document records ([Migration chains](migration-chains.md)).
 
-The API-credit storefront and service are a pair. The service holds the keys, request-digested grants and balances that the storefront's issued credentials refer to. Both therefore have the floor, and an existing pair upgrades in place together, never one started fresh beside the other. They upgrade in the order their Compose deployment already enforces, with no coordination of their own. The storefront depends on the service being healthy, and each container runs its migration before its application, so the service migrates first. A failed service migration leaves the storefront not started and its database untouched. A failed storefront migration after the service adopted leaves the storefront not started, so no credential is issued against a mixed pair, and recovery is the earlier release over both backups.
+The API-credit storefront and service are a pair. The service holds the keys, request-digested grants and balances that the storefront's issued credentials refer to. Both therefore have the floor, and an existing pair upgrades in place together, never one started fresh beside the other. Under Compose they upgrade in the order their stack enforces, with no coordination of their own. The storefront depends on the service being healthy, and each container runs its migration before its application, so the service migrates first. A failed service migration leaves the storefront not started and its database untouched. A failed storefront migration after the service adopted leaves the storefront not started, so no credential is issued against a mixed pair, and recovery is the earlier release over both backups. Under Helm nothing orders the pair: each api-family chart's init container migrates its own database before its application starts, so a failed service migration holds back the authority alone, and the storefront migrates and serves without it, its calls to the service failing retryably until the service answers.
 
 The floor is a release-time decision: whether a later release becomes a new floor is weighed when it is promoted ([the release handbook, "The migration floor"](../../../docs/release-handbook.md#the-migration-floor)).
 

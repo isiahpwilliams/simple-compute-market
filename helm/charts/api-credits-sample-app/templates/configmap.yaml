@@ -1,0 +1,16 @@
+{{/*
+The app's settings, which its container reads through envFrom: the gate reads
+its configuration only from its environment. No secret is here; the schema
+refuses each secret setting, and the secrets are mounted files these settings
+name.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "api-credits-sample-app.configMapName" . }}
+  labels:
+    {{- include "api-credits-sample-app.labels" . | nindent 4 }}
+data:
+  {{- range $name, $value := (include "api-credits-sample-app.settings" . | fromJson) }}
+  {{ $name }}: {{ $value | toString | quote }}
+  {{- end }}

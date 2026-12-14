@@ -430,6 +430,12 @@ listing publishes only at a flat charge per request, as API credits consumes
 one configured fixed amount per admitted request; that domain's architecture
 companion records that variable-cost metering is not established.
 
+The API-credits domain deploys from the umbrella chart over the api family's
+two role charts, one storefront chart and one authority chart, each
+instantiated per domain under an alias; its service and storefront images are
+release images, and the local Helm release completes an API-credit deal. The
+inference domain declares no alias of them.
+
 What is reusable is real and specific. The settlement runtime, the negotiation
 runtime, the storefront composition seam (`kit/storefront`), the
 capacity/publication kit, and the registry are domain-neutral and need nothing. The credits authority's consumption routes
@@ -456,7 +462,7 @@ goal's changes and their readiness.
 | Every request costs the same; the request path is a reverse proxy bound to one listing, which cannot run behind a deployment's own ingress; no usage is measured, reported or priced | [`meter-inference-usage`](../../openspec/changes/meter-inference-usage/) |
 | Inference settles only through Alkahest, so a buyer cannot pay by card | [`settle-inference-through-arkhai-payments`](../../openspec/changes/settle-inference-through-arkhai-payments/) |
 | The lane waits on wall-clock windows, cannot tell one refusal from another, and never observes a balance | [`strengthen-inference-end-to-end`](../../openspec/changes/strengthen-inference-end-to-end/) |
-| Neither api-family domain can be deployed with Helm | [`chart-api-family-domains`](../../openspec/changes/chart-api-family-domains/) |
+| The inference domain cannot be deployed with Helm | [`chart-inference-domain`](../../openspec/changes/chart-inference-domain/) |
 | Becoming a seller requires a repository checkout, hand-written configuration, and manual identity generation, and a hand-assembled stack drifts as soon as its pinned versions move | [`package-inference-seller`](../../openspec/changes/package-inference-seller/) |
 | No multi-seller, concurrency, cancellation, lifecycle, late-usage, buyer-profile, or cross-language evidence; the per-domain deal path is not release-qualified | [`qualify-inference-market`](../../openspec/changes/qualify-inference-market/) |
 

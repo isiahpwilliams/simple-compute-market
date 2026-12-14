@@ -120,13 +120,19 @@ KIND_CONTEXT_PREFIX = "kind-"
 DEFAULT_NAMESPACE = "default"
 STOREFRONT_PROJECT = "domains/vms/storefront"
 BARE_METAL_STOREFRONT_PROJECT = "domains/bare_metal/storefront"
-# The environments the chart-to-loader checks load each storefront chart's
-# rendered configuration with, by the step that reinstalls each and the `make`
-# target that creates it.
+APICREDITS_SERVICE_PROJECT = "domains/apicredits/service"
+APICREDITS_STOREFRONT_PROJECT = "domains/apicredits/storefront"
+# The environments the chart-to-loader checks load each chart's rendered
+# configuration with, by the step that reinstalls each and the `make` target that
+# creates it.
 LOADER_ENVIRONMENTS = (
     ("storefront environment", STOREFRONT_PROJECT, "init-storefront"),
     ("bare-metal storefront environment", BARE_METAL_STOREFRONT_PROJECT,
      "init-bare-metal-storefront"),
+    ("API-credit service environment", APICREDITS_SERVICE_PROJECT,
+     "init-apicredits-service"),
+    ("API-credit storefront environment", APICREDITS_STOREFRONT_PROJECT,
+     "init-apicredits-storefront"),
 )
 # The end-to-end pipeline's scenario selections, one per lane; the Helm run reads
 # them from e2e-tests/Makefile so the two lists cannot drift apart.
@@ -134,18 +140,20 @@ PIPELINE_MARKER_VARIABLES = ("E2E_MODULE", "E2E_BARE_METAL_MODULE",
                              "E2E_APICREDITS_MODULE")
 # The scenarios run against the Helm deployment. The local release enables
 # Alkahest, contact exchange, and Arkhai payments against the payments lane double
-# for its one storefront, but the charts deploy no second storefront and registry,
-# none of the API-credits and bare-metal services, and no Mailpit, and give the
-# scenario pod no payments credential, so a scenario that needs any of those
-# cannot pass there. Every
+# for its one compute storefront, and runs the API-credits domain: its registry,
+# authority, storefront and sample app, which the API-credit deal buys from and
+# consumes through, reporting its lane-time stage blocked on the release's wall
+# time. The charts deploy no second compute storefront and registry, none of the
+# bare-metal services, and no Mailpit, and give the scenario pod no payments
+# credential, so a scenario that needs any of those cannot pass there. Every
 # other pipeline scenario is reported as not run against Helm, never as passed. A
 # scenario joins this list when the Helm deployment serves what it needs, and
 # reads nothing from the checkout that the e2e-tests image does not hold, since
 # it runs from that image inside the cluster.
 HELM_SCENARIOS = ("contracts", "e2e_alkahest_escrow_codecs",
-                  "e2e_alkahest_trusted_oracle")
-NOT_SERVED = ("the default charts do not serve it: no settlement mechanism, and not "
-              "every service the pipeline's compose stacks run")
+                  "e2e_alkahest_trusted_oracle", "e2e_credits_deal")
+NOT_SERVED = ("the local release does not serve it: not every service, Mailpit or "
+              "credential the pipeline's compose stacks give it")
 # The e2e-tests chart's scenario test pod, which runs the selected scenarios.
 SCENARIO_POD = "{release}-e2e-tests-e2e-scenarios"
 SCENARIO_TIMEOUT = "30m"
@@ -955,7 +963,7 @@ def _validate_helm(validation: Validation, *, change: str | None, context: str,
     validation.summary.not_run = {marker: NOT_SERVED for marker in markers
                                   if marker not in selected}
 
-    # Each loader check runs in its storefront's own environment, which holds the
+    # Each loader check runs in its service's own environment, which holds the
     # internal wheels it last synced. The images are built first, rebuilding the
     # wheelhouse from this tree, and each environment is then reinstalled from
     # it, so the checks load the tree's code rather than another branch's.

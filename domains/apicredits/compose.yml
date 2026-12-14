@@ -28,8 +28,8 @@
 #
 # Each release image is named `arkhai:<local>${IMAGE_SUFFIX:-}`: with the suffix
 # unset, the bare tag a build writes; in a lane run with RELEASE_IMAGES=1, a
-# release candidate's pulled image (scripts/release_images.py). The API-credit
-# images are not release images, so their names carry no suffix.
+# release candidate's pulled image (scripts/release_images.py). The sample
+# app's image is not a release image, so its name carries no suffix.
 
 services:
   # 1. Registry for the api_credits schema — same image as the vms.compute
@@ -65,7 +65,7 @@ services:
   # 2. Credits service — keys, prepaid credit grants, consumption, and the
   # quota ledger. Admin-gated (X-Admin-Key); no chain dependency.
   credits-service:
-    image: arkhai:apicredits-service
+    image: arkhai:apicredits-service${IMAGE_SUFFIX:-}
     # The migration command runs before the application, which refuses a
     # database it has not migrated.
     command: ["sh", "-c", "apicredits-service-migrate && exec uvicorn apicredits_service.main:app --host 0.0.0.0 --port 8082"]
@@ -161,7 +161,7 @@ services:
   # and its configuration's [[offers]], from its derivation loop once the
   # credits service and the chain answer; the address is the route's.
   credits-storefront:
-    image: arkhai:apicredits-storefront
+    image: arkhai:apicredits-storefront${IMAGE_SUFFIX:-}
     platform: linux/amd64
     # The migration command runs before the storefront, which refuses a
     # database it has not migrated.

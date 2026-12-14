@@ -1,0 +1,20 @@
+{{/*
+ClusterIP by default: the authority's callers are the domain's storefront and
+gated application inside the deployment, never a buyer, and the chart renders no
+Ingress.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "api-family-authority.fullname" . }}
+  labels:
+    {{- include "api-family-authority.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "api-family-authority.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ include "api-family-authority.port" . }}
+      targetPort: http
+      protocol: TCP

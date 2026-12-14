@@ -24,9 +24,9 @@ Every stateful service migrates through the command and in the phase below.
 | Compute provisioning | `compute-provisioning-migrate` | init container in `helm/charts/provisioning`; before the service under Compose |
 | VM storefront | `market-storefront-migrate` | init container per agent in `helm/charts/storefront`; before the storefront under Compose |
 | Bare-metal storefront | `bare-metal-storefront-migrate` | init container in `helm/charts/bare-metal-storefront`; before the storefront under Compose |
-| API-credit storefront | `apicredits-storefront-migrate` | before the storefront under Compose |
+| API-credit storefront | `apicredits-storefront-migrate` | init container in `helm/charts/api-family-storefront`, as the `api-credits-storefront` alias's migrate command; before the storefront under Compose |
 | Inference storefront | `inference-storefront-migrate` | before the storefront under Compose, and in its image's command |
-| API-credit service | `apicredits-service-migrate` | before the service under Compose, and in its image's command |
+| API-credit service | `apicredits-service-migrate` | init container in `helm/charts/api-family-authority`, as the `api-credits-authority` alias's migrate command; before the service under Compose, and in its image's command |
 | Inference service | `inference-service-migrate` | before the service under Compose, and in its image's command |
 | Registry | `registry-migrate` | init container in `helm/charts/registry`, for each instance; before the registry under Compose, and in its image's command |
 
@@ -44,7 +44,8 @@ in place; the VM storefront runs it through
 `./entrypoint.sh`, and the bare-metal storefront, whose image's entrypoint is its
 CLI, states it as its `entrypoint`. The registry chart's application container
 states its own `uvicorn` command, since the image's command migrates first for
-Compose.
+Compose; each api-family chart's application container runs its alias's serve
+command.
 
 The API-credit and inference services run one chain, the family authority
 library's (`domains/api/authority`), each on its own database and under its own

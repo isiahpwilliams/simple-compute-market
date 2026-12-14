@@ -98,6 +98,31 @@ gives obtaining one).
   SSH key from the Secret `sshKey.secretName` names only without `mockMode`,
   where an empty or absent name is refused naming it, while under `mockMode` no
   key mounts and no name is needed.
+- `helm/charts/api-family-authority/tests/test_render.py` and
+  `helm/charts/api-family-storefront/tests/test_render.py` assert of each family
+  chart exactly one init container, the alias's migrate command over the data
+  volume, no `wait-for-` container, and a `startupProbe` on `/health`; each value
+  the schema refuses, in another spelling too; each derived path together with its
+  mount, both present or both absent. The authority's renders the route map as the
+  route-definitions document, a route's `units` as a bare integer, and refuses a
+  `units` that is not a digit string; the storefront's renders the CA bundle and
+  the payments-check pod. `helm/tests/test_api_credit_aliases.py` asserts the
+  umbrella's aliases, and that the defaults render nothing of either. Through
+  `APICREDITS_SERVICE_PYTHON` the authority's test
+  loads the rendered profile and route document with the API-credit service's own
+  loaders, a 21-digit `units` loading as that exact integer; through
+  `APICREDITS_STOREFRONT_PYTHON` the storefront's runs the API-credit storefront's
+  loader and startup refusal over one rendered `storefront.json`, and over release
+  1's as the umbrella and `helm/local-values.yaml` render it. `test-render.sh` sets
+  each when `domains/apicredits/service/.venv` or
+  `domains/apicredits/storefront/.venv` exists (`make init-apicredits-service`,
+  `make init-apicredits-storefront`); without it each reports a skip.
+- `helm/charts/api-credits-sample-app/tests/test_render.py` asserts the sample app
+  off by default; enabled, its Service `sample-app` on 8085 selecting its pod; its
+  settings in a ConfigMap read through `envFrom`, each `_FILE` setting with its
+  `subPath` mount and Secret volume; the credentials, the port and the time source
+  refused as settings; a release naming no credential Secret refused; and the local
+  release running it, the bare-metal release not.
 - `helm/tests/test_release_topology.py` asserts, over both topology releases,
   that no Pod annotated `helm.sh/hook: test` carries all of any Deployment's
   `matchLabels` or any Service's selector — every test pod carries
@@ -105,7 +130,7 @@ gives obtaining one).
   `app.kubernetes.io/name`, which every selector requires — and that each release
   renders exactly its expected test templates, so a test pod that stops rendering
   fails rather than leaving nothing to check.
-- Both storefront charts' render tests assert the payments interface: the CA
+- The storefront charts' render tests assert the payments interface: the CA
   bundle option (`caBundle`) mounted from a ConfigMap or a Secret together with
   the `ca_bundle_path` it derives into the rendered configuration, neither
   rendered without it, and the option refused without a payments section; the
@@ -139,13 +164,25 @@ gives obtaining one).
   bound parsing to the same entry, and a secret profile after it carrying the
   Compose stacks' development custody keyset line, which the loader reads as the
   keyset RFQs need; without it that check reports a skip.
+- `helm/tests/test_release_topology.py` also asserts that release 1 renders the
+  API-credits components and their test pods and release 2 none of them; that
+  they name each other by the release's Services, each pin the principal the
+  other side states; that the API-credit deal's settings in the `e2e-tests`
+  profile, every `API_CREDITS` setting its scenarios read, are release 1's
+  Services and identities, its credential the `e2e-secret` profile's; and that
+  the release's `lane_time` parties, the API-credits storefront and registry among
+  them, resolve to the release's Services. Through `APICREDITS_SERVICE_PYTHON` it
+  derives the Ed25519 pins from the committed credentials under
+  `dev-env/identities/`; without it that check reports a skip.
 - Release tooling (`make test-release-tooling`) reads back the secret overlays
   `topology-secrets` writes: the seller payments key in each storefront's
-  runtime overlay, Bob's `[[DisputeCredential]]` equal to his Compose
+  runtime overlay, the API-credits storefront's with its wallet key, Bob's `[[DisputeCredential]]` equal to his Compose
   secret overlay's but for its `ca_bundle_path`, which names the storefront
   chart's CA file (`storefront.caBundleFile`) rather than the Compose mount, and
   the registry's secret profile carrying the Compose stacks' custody keyset line
-  beside its administrator key
+  beside its administrator key, the API-credits signers and committed Ed25519
+  credentials, and the end-to-end secret's API-credits storefront administrator
+  credential
   (`scripts/tests/test_change_build_and_helm_targets.py`).
 
 ## Writing one here
@@ -165,8 +202,8 @@ chart derives itself or delivers from a Secret, and retired ones, so a section t
 service adds, such as `[Events]`, deploys with no chart change. No chart gains a
 schema generated from a service's configuration models.
 
-The two storefront charts do not yet meet the rule, which is deferred work: each
-storefront chart's values schema carries a definition generated from that
+The VM and bare-metal storefront charts do not yet meet the rule, which is deferred
+work: each one's values schema carries a definition generated from that
 storefront's typed configuration models (`make helm-values-schema`, which runs each
 storefront's generator in its own environment), because the storefront's loader does
 not refuse a secret in its public file, an unknown key, or a doubled spelling

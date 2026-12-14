@@ -11,22 +11,29 @@ credential at all.
 
 from __future__ import annotations
 
+import importlib
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import httpx
 import pytest
+from arkhai_api_client import AuthorityClient, AuthorityError
 from market_identity import canonical_json
 
 from .composition import (
     BASE_URL,
+    BUYER,
     GATED_SIGNER,
     START,
     STOREFRONT_SIGNER,
     Service,
     ServiceTransport,
+    compose,
+    configure,
     credit_request,
+    forget_modules,
     gated_client,
     seed_quota,
     send_signed,
@@ -122,3 +129,64 @@ def test_the_service_refuses_to_start_on_a_setting_that_is_not_a_positive_intege
 
     assert started.returncode != 0
     assert variable.split("__")[-1].lower() in started.stderr
+
+
+def test_the_service_refuses_to_start_on_a_credential_without_trusted_principals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """api-credits "A credential is configured without trusted principals": the
+    composition root, started in a process of its own with a readable
+    credential and a role naming no principal, exits at import, naming the
+    setting; the refusal is raised as the identity resolves, before the
+    application object is built, so nothing exists to serve a route. The other
+    ways of stating no principal are the unit tests'."""
+    configure(tmp_path, monkeypatch, with_identity=True, roles={"seller": []})
+
+    started = subprocess.run(
+        [sys.executable, "-c", "import apicredits_service.main"],
+        env=dict(os.environ),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert started.returncode != 0
+    assert "SiteIdentityError" in started.stderr
+    assert "trusted_principals" in started.stderr
+
+
+async def test_the_service_started_with_both_halves_answers_a_signed_request(service: Service) -> None:
+    """api-credits "Both halves are configured": the service composed with its
+    credential and trusted principals admits a seller's signed request and
+    signs its answer, which the canonical client verifies. The signed
+    authority's own suite exercises this composition throughout; this is the
+    scenario's one case beside the refusal."""
+    assert service.identity.signed_authentication_enabled()
+
+    listed = await seller_client(service.app).list_keys(owner_id=BUYER)
+
+    assert listed["keys"] == []
+
+
+async def test_the_service_started_with_neither_half_is_behind_the_admin_key_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """api-credits "Neither half is configured": with no credential and no
+    principal the service starts behind the shared admin-key gate, which
+    refuses the unsigned client presenting no key and answers the one
+    presenting the configured key."""
+    monkeypatch.setenv("APICREDITS_STOREFRONT_ADMIN_KEY", "development-admin-key")
+    main = compose(tmp_path, monkeypatch, with_identity=False)
+    try:
+        label = importlib.import_module("apicredits_service.config").ISSUANCE_LABEL
+        transport = httpx.ASGITransport(app=main.app)
+        keyless = AuthorityClient(BASE_URL, label=label, transport=transport)
+        keyed = AuthorityClient(BASE_URL, "development-admin-key", label=label, transport=transport)
+        with pytest.raises(AuthorityError) as refused:
+            await keyless.get_system_status()
+        status = await keyed.get_system_status()
+    finally:
+        forget_modules()
+
+    assert refused.value.status_code == 401
+    assert "time" in status

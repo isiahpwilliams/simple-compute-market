@@ -26,10 +26,12 @@ read through `scripts/release_components.py`:
 
 - `distributions`: every published wheel, by key, source path and distribution name, in
   dependency order;
-- `images`: the five release images — `registry`, `storefront`, `provisioning`,
-  `bare-metal-storefront`, `frp-grant-admission` — each by its published name, which is
-  the tag stem in `arkhai:<name>-<rev9>`, and its local build name (`provisioning` is
-  built as `compute-provisioning`);
+- `images`: the seven release images — `registry`, `storefront`, `provisioning`,
+  `bare-metal-storefront`, `frp-grant-admission`, and `apicredits-service` and
+  `apicredits-storefront`, which the chart's API-credits aliases deploy — each by its
+  published name, which is the tag stem in `arkhai:<name>-<rev9>`, and its local build
+  name (`provisioning` is built as `compute-provisioning`); the API-credits sample
+  app, which only the local release runs, is not one;
 - `chart`: the deployment chart's directory, `helm/`;
 - `binaries`: the `market` binary, with its build target and output path;
 - `development_images`: dev-env and the e2e-tests image, which a release candidate's

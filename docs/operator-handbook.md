@@ -698,6 +698,29 @@ optional `openapi_url`, and its configured offer names it as `service`. Every fa
 is served is the route's; a configured offer states only what the storefront sells it
 for, and one stating a served fact is refused.
 
+Under Helm, state an API-credit provider's routes as the `api-credits-authority`
+alias's `routes` value, a map from each `route_id` to the rest of its route; the
+chart renders the document from it, mounts it at
+`/etc/arkhai/routes/route-definitions.yaml`, and sets `route_definitions_path`:
+
+```yaml
+api-credits-authority:
+  routes:
+    weather-quota:
+      pool_id: default
+      capacity: {units: "50000"}   # a decimal string; the document carries 50000
+      endpoint: {base_url: "https://api.provider.example"}
+      resource: {kind: api_credits.route.v1, service: weather-api}
+```
+
+Write `capacity.units` as a string of decimal digits: the chart writes it into
+the document as a bare integer, so the loader reads that exact integer however
+large. A changed route replaces the authority's pod, which applies the document
+at its start. Withdraw a route with `enabled: false`, never by removing it from
+the map: an overlay setting a route to `null`, or a `helm rollback` to values
+without it, drops it from the document, and the authority keeps serving it as it
+last applied it.
+
 - **An entry replaces the route it names whole.** A route the document does not
   name is kept; a route is never deleted, and is withdrawn by
   `enabled: false`, which closes its listing and keeps every key sold on it.

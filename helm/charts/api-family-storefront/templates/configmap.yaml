@@ -1,0 +1,14 @@
+{{/*
+The public storefront document, storefront.json, mounted beside the optional
+Secret overlay, storefront.secrets.toml, at /etc/arkhai/; the storefront merges
+the two at startup, the overlay winning.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "api-family-storefront.configMapName" . }}
+  labels:
+    {{- include "api-family-storefront.labels" . | nindent 4 }}
+data:
+  storefront.json: |
+    {{- include "api-family-storefront.configDocument" . | nindent 4 }}

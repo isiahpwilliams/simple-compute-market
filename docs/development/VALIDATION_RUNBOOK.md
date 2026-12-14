@@ -212,6 +212,20 @@ make test-render
 cd ..
 ```
 
+Some render checks read a chart's rendered configuration with its service's own
+loader, through the project environment its root `make init-<project>` target
+creates, and print a `skip:` line naming the interpreter when it is absent;
+`helm/scripts/test-render.sh` finds each under its project's `.venv`. For the
+API-credits charts these are the storefront's and the service's:
+
+```bash
+make init-apicredits-storefront   # APICREDITS_STOREFRONT_PYTHON
+make init-apicredits-service      # APICREDITS_SERVICE_PYTHON
+```
+
+Helm validation refuses to start without each such environment, naming its
+target, reinstalls each before it renders, and fails its render step on any skip.
+
 Helm's official binaries are served from `get.helm.sh`. An environment that cannot
 reach it can use a redistribution such as the npm package `helm-binary-linux`, which
 ships one binary with no install scripts. Such a copy is unverified and may be an
@@ -804,6 +818,18 @@ kubectl get secret simple-market-service-storefront-arkhai \
   -n default \
   -o jsonpath='{.data.storefront\.secrets\.toml}' | grep -q .
 ```
+
+To run API credits here, enable `api-credits-registry`, `api-credits-authority`
+and `api-credits-storefront` in the overlay with their configuration — the
+authority's `config.trusted_principals` and `routes`, the storefront's `config` —
+and create the Secrets they name, taking `helm/local-values.yaml` and `make
+helm-topology-secrets` as the worked example; leave `api-credits-sample-app` off,
+since it is local-only. In the example, the API-credits storefront signs with the
+same development key the compute registry signs with (Anvil account 3), which
+the authority trusts as its seller; give each role its own key instead, so the
+authority trusts no registry's signer. Then add `${RELEASE}-api-credits-registry`,
+`${RELEASE}-api-credits-storefront` and `${RELEASE}-api-credits-authority`, in that
+order, to the restart loop below.
 
 Deploy the current dev overlay as-is first. This proves images, Helm values,
 secret mounts, and service wiring before real provisioning is enabled.

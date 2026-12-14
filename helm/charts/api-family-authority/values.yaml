@@ -1,0 +1,97 @@
+# The authority of one api-family domain -- the service that keeps its keys,
+# grants and quota ledger and signs as its site -- instantiated per domain under
+# an alias of the umbrella chart (helm/Chart.yaml). Each alias states the
+# domain's image, commands and port, which have no default here; a release
+# naming none is refused, naming the value.
+
+global:
+  imageRepository: ""
+
+image:
+  repository: ""
+  name: arkhai
+  # The domain's service image, such as `apicredits-service`.
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+commands:
+  # The domain's migration command, run from the application's image as the
+  # pod's one init container, before the application, which refuses a database
+  # the command has not migrated.
+  migrate: []
+  # The domain's serve command, without its port: the chart appends
+  # `--port <port>`, so the container, its probes and the Service share one.
+  serve: []
+
+# The port the service listens on.
+port: null
+
+# The site's signing credential: one key of an existing Secret, mounted as the
+# file /run/secrets/arkhai/<alias>/credential, which the chart names in the
+# profile as site_signing_key_file. A release naming no Secret is refused.
+# Signing needs trusted principals too (config.trusted_principals), and a
+# service holding a credential without any refuses to start.
+identity:
+  credentialSecret:
+    name: ""
+    key: credential
+
+# The service's own configuration, rendered, with its null keys removed, as the
+# profile config-production.yml in the chart's ConfigMap, mounted under the
+# configuration directory; the pod's environment carries only CONFIG_DIRECTORY
+# and ACTIVE_PROFILES. The service validates it at startup, so the chart types
+# none of it but refuses, in any spelling: site_signing_key_file and
+# route_definitions_path, which the chart derives from its mounts;
+# database_url, which the image's environment outranks, so a stated value would
+# be ignored; and storefront_admin_key and storefront_admin_key_file, the
+# shared-secret gate a signing deployment never uses.
+config: {}
+
+# The provider's routes, keyed by route identity so an overlay changes one
+# route alone. Each entry is a route of the route-definitions document but for
+# its `route_id`, which is its key; the chart renders the document's `routes`
+# list from them into its ConfigMap, mounts it read-only and names it as
+# route_definitions_path, and the authority applies it at its start. No routes
+# render no document, mount or path.
+#
+# capacity.units is a string of decimal digits, as every integer that may
+# exceed 2^53 is in a values file; the document carries it as a bare integer.
+#
+# The authority keeps a route the document stops naming. Withdraw a route with
+# `enabled: false`; setting it to null only drops it from the document, and the
+# authority keeps serving it as it was.
+#
+# routes:
+#   weather-quota:
+#     pool_id: default
+#     capacity: {units: "100"}
+#     enabled: true
+#     endpoint: {base_url: "http://sample-app:8085"}
+#     resource: {kind: api_credits.route.v1, service: weather-api}
+routes: {}
+
+# The authority is internal: its callers are the domain's storefront and gated
+# application, never a buyer.
+service:
+  type: ClusterIP
+
+# The service's SQLite database, at /app/data, where the image's environment
+# names it. The data volume is a ReadWriteOnce PVC and the Deployment uses the
+# Recreate strategy, so two pods never write the database at once.
+persistence:
+  enabled: true
+  # Annotates the PVC helm.sh/resource-policy: keep, so `helm uninstall` leaves
+  # the volume and a reinstall recovers its state; false lets an uninstall
+  # delete it, so the next deploy starts from nothing.
+  retainOnUninstall: true
+  storageClass: ""
+  size: 1Gi
+  accessMode: ReadWriteOnce
+  # A pre-existing PVC to mount instead of creating one.
+  existingClaim: ""
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

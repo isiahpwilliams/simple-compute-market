@@ -189,6 +189,93 @@ api-credits-registry:
     existingClaim: ""
 
 # ---------------------------------------------------------------------------
+# API-credits authority: the API-credit service, the domain's authority, as the
+# api-family authority chart under the domain's alias
+# (helm/charts/api-family-authority). Off by default. A release enabling it
+# states the service's `config` (its trusted_principals among them) and
+# `routes`; the chart derives the credential's and the route document's paths.
+# ---------------------------------------------------------------------------
+api-credits-authority:
+  enabled: false
+
+  # The API-credit service image; a deployment names its release's tag or
+  # digest in its own values.
+  image:
+    repository: ""
+    name: arkhai
+    tag: apicredits-service
+    digest: ""
+    pullPolicy: IfNotPresent
+  commands:
+    # The service's migration, the pod's one init container.
+    migrate: ["apicredits-service-migrate"]
+    # The service itself; the chart appends `--port <port>`.
+    serve: ["uvicorn", "apicredits_service.main:app", "--host", "0.0.0.0"]
+  # The port the service's image listens on.
+  port: 8082
+  identity:
+    # An existing Secret holding the service's signing credential, mounted for
+    # the service to sign its responses with.
+    credentialSecret:
+      name: arkhai-api-credits-service-identity
+      key: credential
+
+# ---------------------------------------------------------------------------
+# API-credits storefront: the API-credit seller's storefront, as the
+# api-family storefront chart under the domain's alias
+# (helm/charts/api-family-storefront). Off by default. A release enabling it
+# states the storefront's `config`: its credits service, capacity site and
+# registry by the release's Service names, which the chart does not derive.
+# ---------------------------------------------------------------------------
+api-credits-storefront:
+  enabled: false
+
+  # The API-credit storefront image; a deployment names its release's tag or
+  # digest in its own values.
+  image:
+    repository: ""
+    name: arkhai
+    tag: apicredits-storefront
+    digest: ""
+    pullPolicy: IfNotPresent
+  commands:
+    # The storefront's migration, the pod's one init container.
+    migrate: ["apicredits-storefront-migrate"]
+    # The storefront itself; the chart appends `--port <port>`.
+    serve: ["apicredits-storefront", "serve", "--host", "0.0.0.0"]
+    # The payments check the payments-check test pod runs; the chart appends
+    # `--account <tests.paymentsAccount>`.
+    checkPayments: ["apicredits-storefront", "check-payments"]
+  # The port the storefront's image listens on.
+  port: 8000
+  # The storefront's SQLite database, under the chart's persistence mount.
+  databaseFile: storefront.db
+  identity:
+    # An existing Secret holding the storefront's signing credential, injected
+    # as ARKHAI_IDENTITY_CREDENTIAL.
+    credentialSecret:
+      name: arkhai-api-credits-identity
+      key: credential
+
+# ---------------------------------------------------------------------------
+# api-credits-sample-app subchart
+# The API-credit sample gated app, the gated application the API-credits
+# authority's local route registers, for a local release only:
+# helm/local-values.yaml enables it, and no release values do. Its Service is
+# `sample-app` on port 8085 in every release, so a namespace runs one.
+# ---------------------------------------------------------------------------
+api-credits-sample-app:
+  enabled: false
+  # Restated from the subchart's defaults so that every image tag the release can
+  # deploy is set here, where a change's validation suffixes each one.
+  image:
+    repository: ""
+    name: arkhai
+    tag: apicredits-sample-app
+    digest: ""
+    pullPolicy: IfNotPresent
+
+# ---------------------------------------------------------------------------
 # storefront subchart
 # ---------------------------------------------------------------------------
 storefront:

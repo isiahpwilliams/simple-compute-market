@@ -43,6 +43,15 @@ request digest, then repeats authoritative key and quota checks. Possession of
 the operator credential is the issuance trust boundary; a second token or
 mechanism-verification protocol is not introduced.
 
+The service verifies signed requests when it holds both a site signing
+credential and trusted principals. With neither, it falls back to its shared
+admin-key gate, which admits every request when no admin key is configured, the
+unconfigured local development case. A credential without trusted principals
+would land in that open gate while its operator believed it signed, so the
+service refuses to start, naming `trusted_principals`, rather than serve. The
+refusal is the service's, not a chart's, so it holds under Compose and Helm
+alike.
+
 The storefront's quota snapshot is advisory. It can prevent obviously infeasible negotiation and may place a temporary hold, but issuance must commit a live hold or reserve again at the authority. This repeats the same principle used by physical capacity: publication and negotiation views are not admission locks.
 
 ## Commercial and usage identity
@@ -154,8 +163,8 @@ packaged command, `apicredits-service-migrate`, applies the authority
 library's migration chain before the application starts; the application only
 checks the database against the chain, refusing one the command has not
 migrated, and then runs the library's initialization of the profile's pool.
-The service runs only under Compose, so the command runs before the
-application in one container. The chain's floor is this service's, marketplace
+Under Compose the command runs before the application in one container; under
+Helm the api-family authority chart runs it as its one init container. The chain's floor is this service's, marketplace
 0.3.0, declared by its root; the floor and the order in which the storefront
 and service upgrade are `deployment-state`'s
 ["The baseline and adoption"](../deployment-state/architecture.md#the-baseline-and-adoption).

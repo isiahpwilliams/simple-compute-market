@@ -56,8 +56,6 @@ def _tags(commands: str) -> list[str]:
 # --- IMAGE_SUFFIX ---------------------------------------------------------------
 
 ROOT_IMAGE_TARGETS = {
-    "build-apicredits-service": ["arkhai:apicredits-service"],
-    "build-apicredits-storefront": ["arkhai:apicredits-storefront"],
     "build-apicredits-sample-app": ["arkhai:apicredits-sample-app"],
     # The lane doubles, built through tools/Makefile.
     "build-tools": ["arkhai:payments-lane-double", "arkhai:mediation-lane-double",
@@ -104,6 +102,8 @@ def _commit() -> str:
 @pytest.mark.parametrize("target, image", [
     ("build-frp-grant-admission", "arkhai:frp-grant-admission"),
     ("build-bare-metal-storefront", "arkhai:bare-metal-storefront"),
+    ("build-apicredits-service", "arkhai:apicredits-service"),
+    ("build-apicredits-storefront", "arkhai:apicredits-storefront"),
 ])
 def test_a_release_image_the_root_builds_is_tagged_with_its_commit_unless_suffixed(
         target: str, image: str) -> None:
@@ -550,7 +550,7 @@ def test_topology_secrets_creates_the_namespace_only_when_absent(tmp_path: Path,
 
 def test_topology_secrets_writes_the_payments_key_into_each_storefronts_overlay(tmp_path: Path) -> None:
     """Each storefront's runtime Secret's overlay states the payments lane
-    double's seller token as `[Settlement.arkhai_payments].api_key`, beside its
+    double's seller token as its payments section's `api_key`, beside its
     wallet key, and no Secret carries the token on its own."""
     stored = tmp_path / "secrets"
     _fake_kubectl(tmp_path, tmp_path / "kubectl.log", namespaces=NAMESPACE, secrets=stored)
@@ -566,12 +566,56 @@ def test_topology_secrets_writes_the_payments_key_into_each_storefronts_overlay(
     assert created.returncode == 0, created.stderr
     with (REPO_ROOT / "tools/payments-lane-double/fixtures/accounts.toml").open("rb") as handle:
         token = tomllib.load(handle)["accounts"]["seller"]["token"]
-    for secret in ("arkhai-bob-runtime", "arkhai-bare-metal-storefront-runtime"):
+    # The API-credits storefront's overlay is spelled as its Compose overlay is.
+    for secret, settlement, wallet in (
+        ("arkhai-bob-runtime", "Settlement", "Wallet"),
+        ("arkhai-bare-metal-storefront-runtime", "Settlement", "Wallet"),
+        ("arkhai-api-credits-runtime", "settlement", "wallet"),
+    ):
         overlay = tomllib.loads((stored / secret / "storefront.secrets.toml").read_text())
-        assert overlay["Settlement"] == {"arkhai_payments": {"api_key": token}}, secret
-        assert overlay["Wallet"]["private_key"].startswith("0x"), secret
+        assert overlay[settlement] == {"arkhai_payments": {"api_key": token}}, secret
+        assert overlay[wallet]["private_key"].startswith("0x"), secret
     holding = {path.parent.name for path in stored.glob("*/*") if token in path.read_text()}
-    assert holding == {"arkhai-bob-runtime", "arkhai-bare-metal-storefront-runtime"}
+    assert holding == {"arkhai-bob-runtime", "arkhai-bare-metal-storefront-runtime", "arkhai-api-credits-runtime"}
+
+
+def test_topology_secrets_gives_the_api_credits_domain_its_development_credentials(tmp_path: Path) -> None:
+    """The API-credits storefront signs and settles as Anvil account 3, the
+    account its Compose stacks pin, and the registry alias signs as account 4;
+    the authority and the sample app sign with the committed Ed25519
+    credentials the Compose stacks mount, and the sample app's Secret holds no
+    administrator key. The API-credit deal's end-to-end profile steps the
+    storefront as its administrator, account 3 again."""
+    stored = tmp_path / "secrets"
+    log = tmp_path / "kubectl.log"
+    _fake_kubectl(tmp_path, log, namespaces=NAMESPACE, secrets=stored)
+    # Development values only: cast answers each derivation with the published
+    # key of the Anvil account it names, never for a public network.
+    _executable(tmp_path, "cast", 'case "$2 $6" in\n'
+                '  "private-key 3") echo 0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6;;\n'
+                '  "private-key 4") echo 0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a;;\n'
+                "  private-key*) echo 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80;;\n"
+                "  address*) echo 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266;;\n"
+                "esac\n")
+
+    created = _make("topology-secrets", "CHANGE=pilot", path=tmp_path)
+
+    assert created.returncode == 0, created.stderr
+    identities = REPO_ROOT / "dev-env" / "identities"
+    assert (stored / "arkhai-api-credits-identity" / "credential").read_text() == (
+        "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6")
+    assert (stored / "arkhai-api-credits-registry-identity" / "credential").read_text() == (
+        "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a")
+    overlay = tomllib.loads((stored / "arkhai-api-credits-runtime" / "storefront.secrets.toml").read_text())
+    assert overlay["wallet"] == {"private_key": "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"}
+    assert (stored / "arkhai-api-credits-service-identity" / "credential").read_bytes() == (
+        identities / "api-credits-service.ed25519").read_bytes()
+    assert {path.name for path in (stored / "arkhai-api-credits-sample-app").iterdir()} == {"credential"}
+    assert (stored / "arkhai-api-credits-sample-app" / "credential").read_bytes() == (
+        identities / "api-credits-gated-app.ed25519").read_bytes()
+    secret = yaml.safe_load((stored / "arkhai-e2e-credentials" / "config-e2e-secret.yml").read_text())
+    assert secret["api_credits"] == {
+        "storefront_admin_credential": "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"}
 
 
 def _cast_answering_account_zero(tmp_path: Path) -> None:
@@ -746,7 +790,8 @@ def test_topology_secrets_holds_every_credential_the_helm_lane_time_parties_name
              if key.endswith(("_credential_setting", "_key_setting"))}
     assert lane_time["mode"] == "wall"
     assert named == {"seller.admin_credential", "provisioning.admin_credential",
-                     "buyer.marketplace_credential", "registry.admin_key"}
+                     "buyer.marketplace_credential", "registry.admin_key",
+                     "api_credits.storefront_admin_credential"}
     assert all(_dotted(secret, path) for path in named), named
     profile = local["registry"]["secretProfile"]
     admin_env = (stored / profile["secretName"] / f"config-{profile['profile']}.env").read_text()

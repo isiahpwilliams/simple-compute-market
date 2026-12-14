@@ -3,7 +3,8 @@
 #
 #   release 1  arkhai-node-operator      values.yaml + local-values.yaml
 #              (`make -C helm deploy-local`): the registry, Bob's VM storefront,
-#              its provisioning service, and dev-env's Anvil.
+#              its provisioning service, dev-env's Anvil, and the API-credits
+#              domain (its registry, authority, storefront and sample app).
 #   release 2  arkhai-bare-metal-seller  values.yaml + local-values.yaml + this
 #              file: the dedicated bare-metal storefront and its own provisioning
 #              service, publishing to release 1's registry.
@@ -84,6 +85,18 @@ storefront:
 validate-contracts:
   enabled: false
 e2e-tests:
+  enabled: false
+# Release 1 runs the API-credits domain, which local-values.yaml enables for
+# both releases; this release runs none of it. Its sample app's Service,
+# `sample-app`, is not release-scoped, and a second domain here would be a
+# second storefront selling the same authority's routes.
+api-credits-registry:
+  enabled: false
+api-credits-authority:
+  enabled: false
+api-credits-storefront:
+  enabled: false
+api-credits-sample-app:
   enabled: false
 
 bare-metal-storefront:

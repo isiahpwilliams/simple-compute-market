@@ -14,10 +14,11 @@
 # payments configuration in local-values.yaml and bare-metal-release-values.yaml
 # trusts and authenticates with; Bob's credential toward the mediation lane
 # double, the dispute authority release 1's registry recommends, from his
-# Compose secret overlay; and each storefront's introduction custody keyset, a
+# Compose secret overlay; each storefront's introduction custody keyset, a
 # Tink keyset generated once and committed in its Compose secret overlay, and
 # the registries' one, committed as the secret profile their Compose stacks
-# layer.
+# layer; and the API-credit service's and its gated application's Ed25519
+# credentials, committed under dev-env/identities/ for the Compose stacks.
 #
 # Inputs:
 #   NAMESPACE                          the namespace both releases run in, created
@@ -31,6 +32,13 @@
 #   DEV_ACCOUNT_REGISTRY_ADMIN         release 1's registry administrator key (6)
 #   DEV_ACCOUNT_BARE_METAL_STOREFRONT  release 2's storefront principal and wallet (8)
 #   DEV_ACCOUNT_BARE_METAL_PROVISIONING release 2's provisioning signer (9)
+#   DEV_ACCOUNT_API_CREDITS_STOREFRONT release 1's API-credits storefront's
+#                                      principal, administrator and wallet (3)
+#   DEV_ACCOUNT_API_CREDITS_REGISTRY   release 1's API-credits registry signer (4)
+#   API_CREDITS_SERVICE_CREDENTIAL_FILE the API-credit service's committed
+#                                      Ed25519 credential, the authority's
+#   API_CREDITS_GATED_APP_CREDENTIAL_FILE the sample app's committed Ed25519
+#                                      credential
 #   PAYMENTS_LANE_CA_FILE              the lane doubles' committed lane CA, the
 #                                      storefronts' CA bundle
 #   PAYMENTS_LANE_ENV                  the double's lane_env.py, which prints its
@@ -71,9 +79,12 @@ require() {
 require NAMESPACE DEV_MNEMONIC DEV_ACCOUNT_PROVISIONING DEV_ACCOUNT_BUYER DEV_ACCOUNT_BOB \
     DEV_ACCOUNT_REGISTRY DEV_ACCOUNT_PROVISIONING_ADMIN DEV_ACCOUNT_REGISTRY_ADMIN \
     DEV_ACCOUNT_BARE_METAL_STOREFRONT \
-    DEV_ACCOUNT_BARE_METAL_PROVISIONING PAYMENTS_LANE_CA_FILE \
+    DEV_ACCOUNT_BARE_METAL_PROVISIONING DEV_ACCOUNT_API_CREDITS_STOREFRONT \
+    DEV_ACCOUNT_API_CREDITS_REGISTRY PAYMENTS_LANE_CA_FILE \
     PAYMENTS_LANE_ENV BOB_COMPOSE_SECRETS_FILE BARE_METAL_COMPOSE_SECRETS_FILE \
-    REGISTRY_CUSTODY_PROFILE_FILE STOREFRONT_CA_BUNDLE_FILE TEST_VOLUMES TEST_VOLUME_SIZE
+    REGISTRY_CUSTODY_PROFILE_FILE STOREFRONT_CA_BUNDLE_FILE \
+    API_CREDITS_SERVICE_CREDENTIAL_FILE API_CREDITS_GATED_APP_CREDENTIAL_FILE \
+    TEST_VOLUMES TEST_VOLUME_SIZE
 
 for tool in cast kubectl python3; do
     if ! command -v "$tool" >/dev/null 2>&1; then
@@ -82,7 +93,8 @@ for tool in cast kubectl python3; do
     fi
 done
 for file in PAYMENTS_LANE_CA_FILE PAYMENTS_LANE_ENV BOB_COMPOSE_SECRETS_FILE \
-    BARE_METAL_COMPOSE_SECRETS_FILE REGISTRY_CUSTODY_PROFILE_FILE; do
+    BARE_METAL_COMPOSE_SECRETS_FILE REGISTRY_CUSTODY_PROFILE_FILE \
+    API_CREDITS_SERVICE_CREDENTIAL_FILE API_CREDITS_GATED_APP_CREDENTIAL_FILE; do
     if [ ! -r "${!file}" ]; then
         echo "ERROR: $file (${!file}) is not a readable file" >&2
         exit 1
@@ -128,7 +140,7 @@ fi
 
 echo "Development Secrets in namespace $NAMESPACE (never for a public network):"
 
-# Both releases' storefronts' payments key: the payments lane double's seller
+# Every storefront's payments key: the payments lane double's seller
 # token, which each storefront's secrets overlay states as
 # [Settlement.arkhai_payments].api_key. lane_env.py reads it from the double's
 # committed account directory, so the overlays cannot drift from it. It is
@@ -294,12 +306,36 @@ EOF
 apply arkhai-provisioning-runtime "config-provisioning-secrets.yml=$work/config-provisioning-secrets.yml"
 echo "  arkhai-provisioning-runtime: mock provisioning's (an empty profile)"
 
+# Release 1's API-credits domain: the registry alias's signer, the storefront's
+# signer and its secrets overlay -- the wallet key Alkahest settles with and the
+# payments key, in the spelling of its Compose overlay,
+# dev-env/identities/api-credits.storefront.secrets.toml -- and the committed
+# Ed25519 credentials the authority and the sample app sign with, each under the
+# key its chart mounts. The sample app's Secret holds no administrator key: the
+# authority verifies its signed requests and reads none.
+credential arkhai-api-credits-registry-identity "$DEV_ACCOUNT_API_CREDITS_REGISTRY"
+credential arkhai-api-credits-identity "$DEV_ACCOUNT_API_CREDITS_STOREFRONT"
+cat >"$work/api-credits.storefront.secrets.toml" <<EOF
+[wallet]
+private_key = "$(key "$DEV_ACCOUNT_API_CREDITS_STOREFRONT")"
+
+[settlement.arkhai_payments]
+api_key = "$payments_token"
+EOF
+apply arkhai-api-credits-runtime "storefront.secrets.toml=$work/api-credits.storefront.secrets.toml"
+echo "  arkhai-api-credits-runtime: [wallet].private_key, Anvil account $DEV_ACCOUNT_API_CREDITS_STOREFRONT, and [settlement.arkhai_payments].api_key, the double's seller token"
+apply arkhai-api-credits-service-identity "credential=$API_CREDITS_SERVICE_CREDENTIAL_FILE"
+echo "  arkhai-api-credits-service-identity: $API_CREDITS_SERVICE_CREDENTIAL_FILE"
+apply arkhai-api-credits-sample-app "credential=$API_CREDITS_GATED_APP_CREDENTIAL_FILE"
+echo "  arkhai-api-credits-sample-app: $API_CREDITS_GATED_APP_CREDENTIAL_FILE"
+
 # Release 1's Helm tests: the e2e-tests chart's deal test, whose
 # config-e2e-secret.yml the registry smoke test also layers for the buyer's
 # credential, and the buyer CLI's profile credential. The end-to-end session's
 # lane_time parties (local-values.yaml's e2e-tests.config) name the
 # administrator credentials here by key: Bob's, provisioning's, and the
-# registry's administrator key.
+# registry's administrator key. The API-credit deal steps the API-credits
+# storefront's loops as its administrator, the storefront's own account.
 cat >"$work/config-e2e-secret.yml" <<EOF
 buyer:
   marketplace_credential: "$(key "$DEV_ACCOUNT_BUYER")"
@@ -313,9 +349,11 @@ provisioning:
   authority_identifier: "$(address "$DEV_ACCOUNT_PROVISIONING")"
 registry:
   admin_key: "$registry_admin_key"
+api_credits:
+  storefront_admin_credential: "$(key "$DEV_ACCOUNT_API_CREDITS_STOREFRONT")"
 EOF
 apply arkhai-e2e-credentials "config-e2e-secret.yml=$work/config-e2e-secret.yml"
-echo "  arkhai-e2e-credentials: buyer $DEV_ACCOUNT_BUYER, seller $DEV_ACCOUNT_BOB, provisioning admin $DEV_ACCOUNT_PROVISIONING_ADMIN and service $DEV_ACCOUNT_PROVISIONING, registry admin key $DEV_ACCOUNT_REGISTRY_ADMIN"
+echo "  arkhai-e2e-credentials: buyer $DEV_ACCOUNT_BUYER, seller $DEV_ACCOUNT_BOB, provisioning admin $DEV_ACCOUNT_PROVISIONING_ADMIN and service $DEV_ACCOUNT_PROVISIONING, registry admin key $DEV_ACCOUNT_REGISTRY_ADMIN, API-credits storefront admin $DEV_ACCOUNT_API_CREDITS_STOREFRONT"
 credential arkhai-buyer-profile-credential "$DEV_ACCOUNT_BUYER"
 
 # Both releases' storefronts' CA bundle, the committed lane CA, which

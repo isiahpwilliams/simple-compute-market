@@ -1,0 +1,18 @@
+{{/*
+The service's profile, config-production.yml, and, where there are routes, the
+route-definitions document, route-definitions.yaml, which the authority applies
+at its start, before it reports healthy.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "api-family-authority.configMapName" . }}
+  labels:
+    {{- include "api-family-authority.labels" . | nindent 4 }}
+data:
+  config-production.yml: |
+    {{- include "api-family-authority.profile" . | nindent 4 }}
+  {{- if include "api-family-authority.routes" . | fromJson }}
+  route-definitions.yaml: |
+    {{- include "api-family-authority.routeDocument" . | nindent 4 }}
+  {{- end }}

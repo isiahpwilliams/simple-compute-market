@@ -23,7 +23,7 @@ GIT_NAME   ?= simple-compute-market
 FOUNDRY_VERSION := v1.5.1
 DIST_DIR := ${CURDIR}/.dist
 
-.PHONY: helm-values-schema review-wheelhouse review-wheelhouse-scope build build-dev build-seller build-apicredits-service build-apicredits-storefront build-apicredits-sample-app build-inference-service build-inference-storefront build-inference-gateway build-inference-model-stub dist-inference-model-stub test test-core test-compute-provisioning-contracts test-compute-provisioning-client test-compute-provisioning test-compute-provisioning-ansible test-provisioning test-provisioning-iac test-registry test-kits dist dist-release dist-ci dist-ci-kits dist-storefront-client dist-policy dist-compute-provisioning-contracts dist-compute-provisioning-client dist-compute-provisioning dist-compute-provisioning-service dist-compute-provisioning-ansible dist-compute-provisioning-service dist-kits dist-registry-client dist-registry dist-identity dist-core dist-arkhai-core-buyer dist-arkhai-core-storefront dist-alkahest dist-config dist-clean init init-prerequisites init-submodules init-zero-tier init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry push-runtime-artifacts push-images push-dev-image check-packaging check-release-components check-workflow-credentials check-market-binary check-release-versions check-release-record check-uv-setup check-locks check-uv-version check-python-version check-build-requirements check-project-layout lock
+.PHONY: helm-values-schema review-wheelhouse review-wheelhouse-scope build build-dev build-seller build-apicredits-service build-apicredits-storefront build-apicredits-sample-app build-inference-service build-inference-storefront build-inference-gateway build-inference-model-stub dist-inference-model-stub test test-core test-compute-provisioning-contracts test-compute-provisioning-client test-compute-provisioning test-compute-provisioning-ansible test-provisioning test-provisioning-iac test-registry test-kits dist dist-release dist-ci dist-ci-kits dist-storefront-client dist-policy dist-compute-provisioning-contracts dist-compute-provisioning-client dist-compute-provisioning dist-compute-provisioning-service dist-compute-provisioning-ansible dist-compute-provisioning-service dist-kits dist-registry-client dist-registry dist-identity dist-core dist-arkhai-core-buyer dist-arkhai-core-storefront dist-alkahest dist-config dist-clean init init-prerequisites init-submodules init-zero-tier init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront push-runtime-artifacts push-images push-dev-image check-packaging check-release-components check-workflow-credentials check-market-binary check-release-versions check-release-record check-uv-setup check-locks check-uv-version check-python-version check-build-requirements check-project-layout lock
 .PHONY: check-architecture check-architecture-layers check-architecture-scope check-architecture-dependencies check-architecture-kinds check-architecture-change architecture-report
 .PHONY: test-release-tooling test-deployment-packaging test-registry-client test-registry-postgres test-e2e-unit
 .PHONY: test-frp-grant-admission test-frp-grant-admission-frp test-frp-grant-admission-floor build-frp-grant-admission
@@ -409,8 +409,8 @@ build-e2e-bare-metal: build-e2e-base ## Build the bare-metal end-to-end lane's i
 		build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
 
 build-e2e-apicredits: build-e2e-base ## Build the API-credit end-to-end lane's images
-	$(MAKE) -j5 $(call e2e_release_builds,build-registry) build-apicredits-service \
-		build-apicredits-storefront build-apicredits-sample-app build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
+	$(MAKE) -j5 $(call e2e_release_builds,build-registry build-apicredits-service build-apicredits-storefront) \
+		build-apicredits-sample-app build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
 
 # The native Ansible gate's image: only the provisioning image and the wheels it
 # installs, since the gate composes no stack, so no dev chain and no test image.
@@ -518,15 +518,26 @@ test-provisioning-iac-native: ## Run family and VM IaC native Ansible tests in t
 	docker run --rm --network none -e ANSIBLE_LOG_PATH=/dev/null \
 		$(PROVISIONING_IMAGE) bash /opt/provisioning/compute/iac/scripts/image_syntax_gate.sh
 
-# API-credits domain images (item 6). Built from the repo root so each
+# API-credits domain images. Built from the repo root so each
 # Dockerfile's `COPY .dist/` + `COPY domains/` resolve. The api-credits
 # registry reuses arkhai:registry (built by build-registry) with a
-# different filter-spec mounted at runtime.
+# different filter-spec mounted at runtime. The service's and the storefront's
+# images are release images: each records the wheelhouse's digest, which a
+# missing declared wheel refuses, and a build with no suffix writes the
+# revision tag a push reads.
 build-apicredits-service:
-	docker build --ulimit nofile=65536:65536 -f domains/apicredits/service/Dockerfile -t arkhai:apicredits-service$(IMAGE_SUFFIX) .
+	digest=$$(python3 scripts/wheelhouse_digest.py) && \
+	docker build --ulimit nofile=65536:65536 -f domains/apicredits/service/Dockerfile \
+		--build-arg WHEELHOUSE_DIGEST=$$digest \
+		-t arkhai:apicredits-service$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:apicredits-service arkhai:apicredits-service-$(GIT_SUFFIX))
 
 build-apicredits-storefront:
-	docker build --ulimit nofile=65536 -f domains/apicredits/storefront/Dockerfile -t arkhai:apicredits-storefront$(IMAGE_SUFFIX) .
+	digest=$$(python3 scripts/wheelhouse_digest.py) && \
+	docker build --ulimit nofile=65536 -f domains/apicredits/storefront/Dockerfile \
+		--build-arg WHEELHOUSE_DIGEST=$$digest \
+		-t arkhai:apicredits-storefront$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:apicredits-storefront arkhai:apicredits-storefront-$(GIT_SUFFIX))
 
 build-apicredits-sample-app:
 	docker build --ulimit nofile=65536:65536 -f domains/apicredits/sample-app/Dockerfile -t arkhai:apicredits-sample-app$(IMAGE_SUFFIX) .
@@ -574,10 +585,10 @@ build-tools: ## Build the lane doubles' images
 #Init should complete all deployment times set up steps required prior to your standalone run statements
 #The less of these the better but sometimes you get things like helm repo add or terraform init that can't be avoided.
 # `make init` builds the internal wheels and resolves dependencies for the buyer,
-# both storefronts, and the registry. Each project's Makefile owns its own venv;
-# we just delegate so a fresh clone has one entry point. Run `make build`
-# separately for Docker images.
-init: init-prerequisites init-submodules init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry
+# both storefronts, the registry, and the API-credit service and storefront. Each project's
+# Makefile owns its own venv; we just delegate so a fresh clone has one entry
+# point. Run `make build` separately for Docker images.
+init: init-prerequisites init-submodules init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront
 
 # The uv installed here is the repository's minimum (scripts/check_uv_version.py):
 # init's reinit refuses an older one.
@@ -610,6 +621,18 @@ init-bare-metal-storefront: dist-ci
 
 init-arkhai-core-registry: dist-ci
 	cd core/registry && make init
+
+# The api-family authority chart's render check loads its rendered profile and
+# route document with this environment's service; without it the check skips,
+# which validation fails.
+init-apicredits-service: dist-ci
+	cd domains/apicredits/service && make install
+
+# The api-family storefront chart's render check loads its rendered
+# storefront.json with this environment's storefront and startup refusal;
+# without it the check skips, which validation fails.
+init-apicredits-storefront: dist-ci
+	cd domains/apicredits/storefront && make init
 
 deploy-compose:
 	docker compose up
@@ -727,6 +750,7 @@ build-candidate: ## Build the market binary, the chart's package, and the releas
 	$(MAKE) build-market-binary
 	$(MAKE) dist-helm
 	$(MAKE) -j4 build-registry build-storefront build-bare-metal-storefront build-provisioning build-frp-grant-admission
+	$(MAKE) -j4 build-apicredits-service build-apicredits-storefront
 	$(MAKE) build-dev-env
 	$(MAKE) build-test-image
 

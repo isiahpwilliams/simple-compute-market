@@ -1934,6 +1934,38 @@ outside the plan as the section built it, and proven as the note at section
   only as the credit dimension"; `test_stage.py` asserts the stage's claim
   equals it. `arkhai-api` is 0.4.0 in this change, so no further bump.
 
+Notes (section 11, the triage of pre-closeout review 44, against `0680e455d`):
+one fix, outside the plan as the section built it.
+- 44 F1 (blocking): 38 F1's guard counted an amount's coefficient digits, not
+  the places they occupy, so `1e-90` (one digit) and a declared `1E+80` were
+  admitted; a reserve of `1e-90` against `tokens: 5` committed its hold and
+  then raised `Inexact` computing what it left, and every later snapshot of the
+  site raised, answered 500. On the owner's decision (alternative (a)):
+  `market_site.exact.carried` bounds every amount by the places its digits
+  occupy — an integer part of at most 78 digits, at most 18 fractional digits —
+  and is the one check `_to_decimal`, `_to_decimal_nonneg`, `_requested_units`
+  (legacy single-quantity claims) and `_declared_amount` call, an amount beyond
+  it refused (`invalid_amount` for a declaration, a `ValueError` naming the
+  bound for a claim; 422 at the routes) with nothing written; the context is
+  100 digits; both reserve paths compute what they leave (`_available_after`)
+  before writing anything, an `ArithmeticError` refused. `arkhai-kit-site`
+  stays 0.15.1, the change's one bump, unreleased, so its floors and its
+  dependents' locks are as 38 F1 left them (`check-version-bumps` refused a
+  second bump to 0.15.2). D10 records the decision.
+  Library integration (`kit/site`, `test_ledger.py`): "a declared capacity
+  beyond the bound is refused where it is read" and "a claim beyond the bound
+  is refused and the site still reads", each over `2**300`, `1E+79`, `1e-90`
+  and `1E-19`; "a legacy quantity beyond the bound is refused"; "amounts at the
+  bound are held without rounding" (2^256 − 1 less 10^-18 fits 2^256 − 2 and
+  not 2^256 − 1); "a reserve whose sums cannot be carried writes nothing" (the
+  bound patched off, a `1e-120` claim refused with nothing held). Unit
+  (`test_declarations.py`): a dimension beyond the bound is refused, one within
+  it declared. A non-integral amount is stored as a float at rest, as before,
+  so the exactness the change states is for integral amounts; a declared
+  `Decimal` within the bound whose float is beyond it (only an in-process
+  caller can pass one, as JSON and YAML numbers arrive as floats) is refused
+  when it is read back, before `register_resource` commits — left as it is.
+
 ## 12. The gate ports carry values exactly
 
 Delivers exact TypeScript and Rust ports (D11); implements api-family scenario "A gate
@@ -2296,6 +2328,64 @@ engineering-guidance-intake Codex link; `after-functional-change` and
 `check-packaging` passed, `openspec validate --strict` found the change valid,
 and `make check-repository` passed every check.
 
+Notes (the triage of pre-closeout review 44, against `0680e455d`): the
+round's fix is 44 F1 (section 11's note), and two that concern no section:
+- 44 F2: `kit/site`'s exactness and its bound were stated by no `site-capacity`
+  requirement while D10 said the capability took no delta. A `site-capacity`
+  delta modifies "Multidimensional capacity accounting" to state the bound, the
+  exactness of integral amounts within it and the refusal with nothing written,
+  with two scenarios; the proposal names `site-capacity` among its capabilities,
+  its Impact and its knowledge to promote; D10 is corrected; 15.9 gains the
+  companion's destination and the delta's merge.
+- 44 F3: the `local` waiver's condition as 38 F5 restated it, "touches
+  domains/bare_metal only through dependency pins, versions and locks", is
+  still recorded only here; it holds at this fix too, which changes nothing
+  under domains/bare_metal, the bare-metal storefront and provisioning adapter
+  taking the fixed `kit/site` through the 0.15.1 their locks already name. The restated
+  waiver is the orchestrating session's to append to the workflow log beside
+  seq 31, before this fix's validation.
+
+Evidence, each suite through its `make test` against the rebuilt wheelhouse, at
+the fix's final sources (the dependents' suites first ran under a second bump to
+0.15.2, which `check-version-bumps` refused; the fast ones ran again under
+0.15.1, as the last paragraph records): `kit/site` 499 passed (library integration and unit); the
+authority 304 passed (library integration); the API-credits service 165 passed
+and the inference service 62 passed (application integration); the VM
+storefront 747 passed, the bare-metal storefront 788 passed and buyer 88
+passed; `domains/compute/delivery` 147 passed and `kit/fulfillment` 215 passed.
+`change-workflow run test-before` at `0680e455d`: `test_ledger.py` 11 failed,
+181 passed — the exponent-form declarations and claims and the legacy quantity
+are not refused there (six did not raise, one returned no match), the at-bound
+and defence cases raise `Inexact`, and the two `2**300` cases are refused under
+the old message; `test_declarations.py` 4 failed, 19 passed.
+
+The fresh-context check of the fix's diff against `0680e455d` found, fixed: the
+delta stated exactness for every amount within the bound, while a non-integral
+one is stored as a float (now stated for integral amounts); a legacy
+single-quantity claim never reached the bound (now checked in
+`_requested_units`, with a case); D10 named `invalid_amount` for a claim's
+refusal, which is a declaration's code; the at-bound case asserted only that
+the site read (now that what is left fits 2^256 − 2 and not 2^256 − 1); and an
+import out of order. Declined: a declared `Decimal` within the bound whose float
+at rest is beyond it is refused when read back rather than where it is read
+(section 11's note). It found the rest compliant: `carried` on zero, uint256's
+maximum, the bound's edges, exponent forms, trailing zeros, NaN and infinities;
+every amount the arithmetic reads goes through it; both reserve paths refuse
+before writing, the resize leaving the superseded reservation held; no
+dimension arithmetic outside `market_site.exact`; and only `kit/site` changed
+and carries the change's one bump.
+
+`change-workflow run pre-commit` first refused a second bump of `kit/site` to
+0.15.2 (`check-version-bumps`: one bump per change), so the fix stays in the
+unreleased 0.15.1; run again, it ended with the host's known failures only:
+`validate-local` at `test-bare-metal-iac` (the Linux-only bare-metal
+provisioning suites, the `local` waiver's reason) and the skills check at the
+engineering-guidance-intake Codex link; `after-functional-change` and
+`check-packaging` passed, `openspec validate --strict` found the change valid,
+and `make check-repository` passed every check. After it, the authority 304,
+the API-credits service 165, the inference service 62, the bare-metal buyer 88
+and `kit/site` 499 passed again against the rebuilt 0.15.1 wheel.
+
 ## 15. Closeout
 
 Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
@@ -2367,8 +2457,11 @@ edit returns the change to implementation.
       - `docs/operator-handbook.md`, a new "The authority's exact-amount migration"
         under "Upgrading an API-credit pair to routes": the upgrade rebuilds the
         authority's amount columns and takes the backup the migrations require (D10).
+      - `openspec/specs/site-capacity/architecture.md`, "Private accounting": the
+        ledger's exact decimal context, and why an amount is bounded by the places
+        its digits occupy rather than by its count of digits (D10; 44 F1, F2).
       - The spec deltas merge by the archive (15.12) into
-        `openspec/specs/{inference,api-family,negotiation-protocol,deal-lifecycle,settlement-configuration,test-compatibility}/spec.md`;
+        `openspec/specs/{inference,api-family,negotiation-protocol,deal-lifecycle,settlement-configuration,test-compatibility,site-capacity}/spec.md`;
         after it, reword the `inference` Purpose's "rate card" and the api-family
         scenario title "Metering reads the accepted card" to the accepted terms, which
         no delta can rename.

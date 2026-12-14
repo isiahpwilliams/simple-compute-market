@@ -458,16 +458,31 @@ composition root names; the `capacity`/`dimensions` JSON is the ledger's source 
 truth, and its values serialize as Python integers, exact at any magnitude
 (`kit/site/src/market_site/ledger.py`). The ledger computes with them exactly too:
 its dimension sums and differences, and the projection digest's normalization, run
-in an 80-digit decimal context that traps `Inexact`
+in a 100-digit decimal context that traps `Inexact`
 (`kit/site/src/market_site/exact.py`), where the default context's 28 significant
 digits would round a dimension past 10^28, ten billion tokens at eighteen decimals,
-when a reservation is subtracted from it. A declared capacity or claimed amount
-spanning more than 80 digits is refused where it is read, and a result the context
-still cannot carry raises rather than rounds. This makes `kit/site` a patch release, 0.15.1, which
-only makes the compute sites' arithmetic more exact; nothing migrates. Rejected:
+when a reservation is subtracted from it. Every declared capacity and claimed amount
+is bounded where it is read by the places its digits occupy, not by how many digits
+it has: an integer part of at most 78 digits, so any uint256 value, and at most 18
+fractional digits, so an amount spans at most 96 digits and any sum or difference
+of such amounts fits the context. An amount beyond the bound — `2**300`, or an
+exponent form such as `1e-90` or `1E+79` — is refused, a declaration as
+`invalid_amount` and a claim with a `ValueError` naming the bound, each 422 at the
+routes, with nothing written. A reserve also computes what it leaves before it
+writes its hold, refusing a result the context still cannot carry, so no claim
+leaves a hold that breaks the site's later snapshots. This makes `kit/site` a patch
+release, 0.15.1, which only makes the compute sites' arithmetic more exact and
+refuses amounts no composition claims; nothing migrates. A non-integral amount is
+stored as a float at rest, as before, so the exactness is for integral amounts,
+which every credit and token dimension is. Rejected:
 narrowing the exactness requirement to 28 significant digits (a ceiling inside the
 denomination the change serves); computing a credit resource's availability in
-`RouteLedger` with Python integers (a second copy of the kit's arithmetic). (38 F1)
+`RouteLedger` with Python integers (a second copy of the kit's arithmetic) (38 F1);
+bounding an amount by its count of digits (admits `1e-90`, whose difference from an
+ordinary capacity the context cannot carry, and whose hold then broke every later
+snapshot); only computing before the hold is written (a probe still matches a claim
+its reserve refuses, and a declaration the context cannot carry is admitted);
+only the bound (nothing catches a case it misses) (44 F1).
 The api-family authority's quota
 composition holds credits only as a dimension: it names a mirror dimension it never
 declares, so its buckets carry no `total_units` and its reservations no mirrored
@@ -487,8 +502,10 @@ commits cannot diverge from the claim the issuance makes. (38 F2) This follows f
 undeclared mirror, `available_units` reads nothing for a credit resource. A row whose `dimensions` or `capacity` is null is read through the mirror
 (`ledger.py`, the fallbacks to `{mirror: units}`), so the plan proves from the
 released schema's fixture that every released authority's quota rows carry them
-before the mirror is renamed. No compute site migrates, and `site-capacity` takes
-no delta. Rejected: widening the mirrors to `TEXT` (a released-schema rebuild at
+before the mirror is renamed. No compute site migrates. `site-capacity` takes a
+delta for the ledger's exactness and its bound, which every compute site composing
+`kit/site` gets, and no other: the credit dimension is the authority's composition,
+not the capability's. (44 F2) Rejected: widening the mirrors to `TEXT` (a released-schema rebuild at
 every compute site for a value no compute site holds); keeping `INTEGER` mirrors
 that carry credits with a bound (caps an 18-decimal purchase at about 9.2 tokens).
 (03 F6)

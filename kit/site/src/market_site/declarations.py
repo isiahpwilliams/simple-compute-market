@@ -20,13 +20,14 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from .exact import EXACT_DIMENSIONS, carried
+from .exact import BOUND, carried
 
 NonEmptyText = Annotated[str, StringConstraints(min_length=1)]
 
 
 def _declared_amount(value: Any) -> Decimal:
-    """One dimension's declared total: a finite, non-negative number.
+    """One dimension's declared total: a finite, non-negative number within
+    the bound ``carried`` holds every amount to.
 
     A string is refused even when it spells a number, so ``"8"`` in a
     document is an error rather than a quantity.
@@ -44,8 +45,8 @@ def _declared_amount(value: Any) -> Decimal:
         )
     if not carried(amount):
         raise PydanticCustomError(
-            "invalid_amount", "must span at most {digits} digits, got {value}",
-            {"digits": EXACT_DIMENSIONS.prec, "value": repr(value)},
+            "invalid_amount", "must have {bound}, got {value}",
+            {"bound": BOUND, "value": repr(value)},
         )
     return amount
 

@@ -56,7 +56,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .declarations import CapacityDeclaration
 from .deliverable_hosts import DeliverableHosts, declaration_has_usable_host
-from .exact import EXACT_DIMENSIONS, carried, minus, plus
+from .exact import BOUND, carried, minus, plus
 from .events import (
     CapacityReleasedDetails,
     EventRecorder,
@@ -314,6 +314,8 @@ def _requested_units(
         raise ValueError(f"{key} must be an integer, got {raw!r}") from exc
     if requested < 1:
         raise ValueError(f"{key} must be >= 1, got {requested}")
+    if not carried(Decimal(requested)):
+        raise ValueError(f"{key} must have {BOUND}, got {raw!r}")
     return requested
 
 
@@ -330,9 +332,7 @@ def _to_decimal(value: Any, *, label: str) -> Decimal:
     if amount <= 0:
         raise ValueError(f"{label} must be > 0, got {amount}")
     if not carried(amount):
-        raise ValueError(
-            f"{label} spans more than {EXACT_DIMENSIONS.prec} digits, got {value!r}"
-        )
+        raise ValueError(f"{label} must have {BOUND}, got {value!r}")
     return amount
 
 
@@ -396,10 +396,28 @@ def _to_decimal_nonneg(value: Any, *, label: str) -> Decimal:
     if amount < 0:
         raise ValueError(f"{label} must be >= 0, got {amount}")
     if not carried(amount):
-        raise ValueError(
-            f"{label} spans more than {EXACT_DIMENSIONS.prec} digits, got {value!r}"
-        )
+        raise ValueError(f"{label} must have {BOUND}, got {value!r}")
     return amount
+
+
+def _available_after(
+    available: Mapping[str, Decimal], requested: Mapping[str, Decimal]
+) -> dict[str, Decimal]:
+    """What a resource has left in each dimension once ``requested`` is held.
+
+    A reserve computes it before it writes the hold, so a claim whose sums the
+    exact context cannot carry refuses the reserve with nothing written.
+    """
+    try:
+        return {
+            key: minus(available.get(key, Decimal(0)), requested.get(key, Decimal(0)))
+            for key in set(available) | set(requested)
+        }
+    except ArithmeticError as exc:
+        raise ValueError(
+            "the claim's dimensions cannot be held exactly against the "
+            f"resource's available capacity: {exc!r}"
+        ) from exc
 
 
 def _resource_capacity(
@@ -1345,6 +1363,7 @@ class CapacityLedgerService:
             if match is None:
                 return None
             resource, available = match
+            available_after = _available_after(available, requested)
             hold_expires_at = None
             if ttl_seconds is not None:
                 hold_expires_at = (
@@ -1386,10 +1405,6 @@ class CapacityLedgerService:
                 )
             )
             db.commit()
-            available_after = {
-                key: minus(available.get(key, Decimal(0)), requested.get(key, Decimal(0)))
-                for key in set(available) | set(requested)
-            }
             payload = self._match_payload(resource, available_after, requested)
             payload["capacity_reservation_id"] = reservation.capacity_reservation_id
             payload["settlement_resource_id"] = reservation.settlement_resource_id
@@ -2026,6 +2041,7 @@ class CapacityLedgerService:
                 db.rollback()
                 return None
             resource, available = match
+            available_after = _available_after(available, requested)
 
             hold_expires_at = None
             if ttl_seconds is not None:
@@ -2077,10 +2093,6 @@ class CapacityLedgerService:
                 )
             )
             db.commit()
-            available_after = {
-                key: minus(available.get(key, Decimal(0)), requested.get(key, Decimal(0)))
-                for key in set(available) | set(requested)
-            }
             payload = self._match_payload(resource, available_after, requested)
             payload["capacity_reservation_id"] = new_reservation.capacity_reservation_id
             payload["settlement_resource_id"] = new_reservation.settlement_resource_id

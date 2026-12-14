@@ -56,6 +56,8 @@ through a JSON number; and the buyer scales prices through a float.
   a publication clause carries to the mechanism that compiles it.
 - `test-compatibility`: the inference deal's materialization carries the
   selected option's price.
+- `site-capacity`: dimension accounting is exact at uint256 magnitudes, and a
+  declared or claimed amount beyond its bound is refused with nothing written.
 
 ## Non-Goals
 
@@ -89,7 +91,9 @@ through a JSON number; and the buyer scales prices through a float.
   gateway and buyer plugin; the api family's purchase shape, contracts, issuance
   digest and evidence, authority and its migrations, gate ports and buying
   library; the authority's and the Arkhai-payments stage's quota claims, which
-  hold credits as a ledger dimension, leaving `kit/site`'s schema unchanged.
+  hold credits as a ledger dimension, leaving `kit/site`'s schema unchanged;
+  `kit/site`'s dimension arithmetic, exact in a 100-digit context, and the bound
+  its declared and claimed amounts are refused beyond.
 - Wire: an inference listing's prices move into each option's `price.usage`;
   quantities and balances beyond 2^53-1 become decimal-digit text, values within
   it unchanged.
@@ -107,8 +111,8 @@ through a JSON number; and the buyer scales prices through a float.
 ## Permanent documentation impact
 
 - [x] Existing subsystem specification — `inference`, `api-family`,
-      `negotiation-protocol`, `deal-lifecycle`, `settlement-configuration` and
-      `test-compatibility`; at promotion, the `inference` Purpose's "rate card"
+      `negotiation-protocol`, `deal-lifecycle`, `settlement-configuration`,
+      `test-compatibility` and `site-capacity`; at promotion, the `inference` Purpose's "rate card"
       and the api-family scenario title "Metering reads the accepted card",
       which a delta cannot rename, are reworded to the accepted terms; the
       `inference` and `api-family` companions.
@@ -150,7 +154,9 @@ through a JSON number; and the buyer scales prices through a float.
   within range — `openspec/specs/api-family/spec.md` and its companion.
 - D10: storage holds any uint256 value, the one-step rebuild's contract, and
   credits held as a quota-ledger dimension — `openspec/specs/api-family/spec.md`
-  and its companion; the upgrade in `docs/operator-handbook.md`.
+  and its companion; the upgrade in `docs/operator-handbook.md`; the ledger's
+  exact arithmetic and its bound — `openspec/specs/site-capacity/spec.md`, and
+  why the bound counts places, not digits, in the `site-capacity` companion.
 - D11: the gate ports and the buyer compute exactly —
   `openspec/specs/api-family/spec.md`.
 - D12: the filter specification's version 3 and `option_asset` —

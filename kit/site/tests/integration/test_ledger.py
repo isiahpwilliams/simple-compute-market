@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 from injected_time import InjectedTime
@@ -1612,23 +1613,94 @@ def test_a_dimension_past_28_digits_is_held_and_judged_exactly(
     assert rest is not None and rest["available"]["tokens"] == 0
 
 
-def test_an_amount_spanning_more_than_80_digits_is_refused(
+def _register_tokens(ledger: CapacityLedgerService, tokens) -> None:
+    ledger.register_resource(host_id="kvm4",
+        resource_id="compute-kvm4-001",
+        total_units=1,
+        resource_subtype="h200",
+        attributes={"gpu_model": "H200", "region": "us-west"},
+        capacity={"gpu_count": 1, "tokens": tokens},
+        pool_id="default",
+    )
+
+
+def _tokens_available(ledger: CapacityLedgerService):
+    row = next(row for row in ledger.snapshot() if row["resource_id"] == "compute-kvm4-001")
+    return row["available"]["tokens"]
+
+
+BEYOND_THE_BOUND = [
+    pytest.param(2**300, id="an-integer-past-78-digits"),
+    pytest.param(Decimal("1E+79"), id="an-exponent-past-78-integer-digits"),
+    pytest.param(1e-90, id="a-float-past-18-fractional-digits"),
+    pytest.param(Decimal("1E-19"), id="an-exponent-past-18-fractional-digits"),
+]
+
+
+@pytest.mark.parametrize("amount", BEYOND_THE_BOUND)
+def test_a_declared_capacity_beyond_the_bound_is_refused_where_it_is_read(
+    ledger: CapacityLedgerService, amount,
+):
+    """A declared capacity is bounded by the places its digits occupy, not by
+    how many digits it has, and one beyond the bound registers nothing."""
+    with pytest.raises(ValueError, match="78 integer digits and 18 fractional digits"):
+        _register_tokens(ledger, amount)
+    assert all(row["resource_id"] != "compute-kvm4-001" for row in ledger.snapshot())
+
+
+@pytest.mark.parametrize("amount", BEYOND_THE_BOUND)
+def test_a_claim_beyond_the_bound_is_refused_and_the_site_still_reads(
+    ledger: CapacityLedgerService, amount,
+):
+    """A claimed amount beyond the bound is refused by probe and reserve alike,
+    nothing is held, and every later snapshot reads as before."""
+    _register_tokens(ledger, 5)
+    claim = {"offering_mode": "vm", "dimensions": {"tokens": amount}}
+    with pytest.raises(ValueError, match="78 integer digits and 18 fractional digits"):
+        ledger.probe(claim=claim)
+    with pytest.raises(ValueError, match="78 integer digits and 18 fractional digits"):
+        ledger.reserve(placement_key="placement-bound", claim=claim, deal_ref={"escrow_uid": "0xbound"},)
+    assert ledger.list_reservations() == []
+    assert _tokens_available(ledger) == 5
+
+
+def test_a_legacy_quantity_beyond_the_bound_is_refused(
     ledger: CapacityLedgerService,
 ):
-    """A declared capacity or a claimed amount the exact context cannot carry is
-    refused where it is read, rather than failing the site's later reads."""
-    with pytest.raises(ValueError, match="80 digits"):
-        ledger.register_resource(host_id="kvm4",
-            resource_id="compute-kvm4-001",
-            total_units=1,
-            resource_subtype="h200",
-            attributes={"gpu_model": "H200", "region": "us-west"},
-            capacity={"gpu_count": 1, "tokens": 2**300},
-            pool_id="default",
-        )
-    assert all(row["resource_id"] != "compute-kvm4-001" for row in ledger.snapshot())
-    with pytest.raises(ValueError, match="80 digits"):
-        ledger.probe(claim={"offering_mode": "vm", "dimensions": {"tokens": 2**300}})
+    """A legacy single-quantity claim is held to the same bound."""
+    _register_tokens(ledger, 5)
+    with pytest.raises(ValueError, match="78 integer digits and 18 fractional digits"):
+        ledger.probe(claim={"offering_mode": "vm", "gpu_count": 2**300})
+
+
+def test_amounts_at_the_bound_are_held_without_rounding(
+    ledger: CapacityLedgerService,
+):
+    """A capacity of 2^256 − 1 less a claim of 10^-18 spans 96 digits, which
+    the exact context carries: the reserve holds it, what is left fits
+    2^256 − 2 and not 2^256 − 1, and the site still reads."""
+    _register_tokens(ledger, 2**256 - 1)
+    reserved = ledger.reserve(placement_key="placement-at-bound", claim={"offering_mode": "vm", "dimensions": {"tokens": Decimal("1E-18")}}, deal_ref={"escrow_uid": "0xatbound"},)
+    assert reserved is not None
+    assert len(ledger.list_reservations()) == 1
+    assert ledger.probe(claim={"offering_mode": "vm", "dimensions": {"tokens": 2**256 - 1}}) is None
+    assert ledger.probe(claim={"offering_mode": "vm", "dimensions": {"tokens": 2**256 - 2}}) is not None
+    assert _tokens_available(ledger) is not None
+
+
+def test_a_reserve_whose_sums_cannot_be_carried_writes_nothing(
+    ledger: CapacityLedgerService, monkeypatch,
+):
+    """Were a claim the context cannot subtract exactly to pass the bound, the
+    reserve computes what it leaves before writing the hold, so it is refused
+    with nothing held and the site's later reads are unaffected."""
+    _register_tokens(ledger, 5)
+    monkeypatch.setattr("market_site.ledger.carried", lambda value: True)
+    claim = {"offering_mode": "vm", "dimensions": {"tokens": 1e-120}}
+    with pytest.raises(ValueError, match="cannot be held exactly"):
+        ledger.reserve(placement_key="placement-inexact", claim=claim, deal_ref={"escrow_uid": "0xinexact"},)
+    assert ledger.list_reservations() == []
+    assert _tokens_available(ledger) == 5
 
 
 def test_dimension_claim_rejected_when_secondary_dimension_does_not_fit(

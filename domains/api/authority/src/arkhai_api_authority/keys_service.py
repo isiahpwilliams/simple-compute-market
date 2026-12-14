@@ -125,7 +125,7 @@ def _within_domain(balance: int) -> int:
 def _held_credits(reservation: Mapping[str, Any]) -> int | None:
     """The credits a reservation holds, read from its dimensions, or None where it holds none."""
     held = (reservation.get("dimensions") or {}).get(CREDIT_DIMENSION)
-    if held is None or isinstance(held, bool) or held != int(held):
+    if held is None or held != int(held):
         return None
     return int(held)
 

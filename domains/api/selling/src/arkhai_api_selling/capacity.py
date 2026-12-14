@@ -73,7 +73,7 @@ def available_credits(row: Mapping[str, Any]) -> int | None:
     if not isinstance(available, Mapping):
         return None
     value = available.get(CREDIT_DIMENSION)
-    if value is None or isinstance(value, bool):
+    if value is None:
         return None
     return int(value)
 

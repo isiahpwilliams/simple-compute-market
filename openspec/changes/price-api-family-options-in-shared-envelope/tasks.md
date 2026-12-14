@@ -1613,7 +1613,7 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
       charged against its resource since 0.3.0. Renaming the mirror changes
       nothing for such a row, which carries its `dimensions`; and the site
       ledger's `Decimal` arithmetic rounds a dimension past 10^28.
-- [ ] 11.2 The authority's quota composition names a mirror dimension it never
+- [x] 11.2 The authority's quota composition names a mirror dimension it never
       declares, so its buckets carry no `total_units` and its reservations no mirrored
       units; the authority and the Arkhai-payments stage's purchase-time hold claim and
       read credits through `dimensions` and `capacity`; `kit/site` is unchanged (D10).
@@ -1661,7 +1661,7 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
       reserves quota" (the authority's own reservation and a purchase-time hold
       written in the stage's claim shape, each holding `{"units": 10^20}`, the
       resource's `capacity` and `available` exact, `value`/`available_units`
-      absent, `total_units` NULL and every reservation's `units` 0);
+      null, `total_units` NULL and every reservation's `units` 0);
       `test_routes.py` "a route's credits are declared only as its credit
       dimension", and in `TestTheSitesCapacityDeclaration` a legacy-scalar
       declaration declaring `{"units": 10^20}`, one disagreeing with its
@@ -1699,7 +1699,11 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
       the API-credits storefront raises `arkhai-api-selling>=0.9.0` and
       `arkhai-api-selling-arkhai-payments>=0.1.1`, since an authority that
       mirrors no credits needs both readers.
-- [ ] 11.4 (Added after design review 28; D10, "The released API-credits storefront
+
+      Checked as it stands, after design settled the return (the section's
+      notes, "Settled by design"): no code changed for it; the suites of
+      11.3's note pass again on a rebuilt wheelhouse.
+- [x] 11.4 (Added after design review 28; D10, "The released API-credits storefront
       is owed none of these readers".) Pin what the authority does not do for the
       released scalar readers. In `domains/api/authority/tests/integration/test_routes.py`
       (library integration, a real `RouteLedger`):
@@ -1711,9 +1715,43 @@ rows are read". Touches `domains/api/authority/src/arkhai_api_authority/routes.p
       No compatibility path is added. The released storefront's requests are
       refused at admission, as the handbook's "Upgrading an API-credit pair to
       routes" says.
-- [ ] 11.3 Verification point: `make -C domains/api test` and `make -C
+
+      Done: `test_routes.py` `TestTheScalarReadings` (library integration,
+      the real `RouteLedger` over the migrated SQLite the fixture composes):
+      a route's row in the ledger's `snapshot()`, what the site's snapshot
+      route serves, carries `capacity` and `available` as `{"units": 100}`
+      and no `available_units`; and a `reserve` whose claim names `units`
+      and no `dimensions` answers `None`, writes no reservation, and leaves
+      the route's credits available. At 11.1's commit (`test-before --at
+      b98c04994`), before the ledger stopped mirroring credits, both fail on
+      their assertions (the row carried a scalar; the claim reserved), as do
+      three of the four section 11 route cases before them (the legacy-scalar
+      declaration, the credit-dimension declaration and the refused
+      `mirror_dimension`); the disagreeing-scalar case passes there, the kit
+      refusing such a declaration alike.
+
+      Added with it, from the section's fresh-context check:
+      `test_keys_service.py` "a hold of other credits conflicts with the
+      purchase" (library integration: a hold of 199 credits named for a
+      purchase of 200 is refused `fulfillment_conflict`, the hold left
+      reserved and 801 credits available), the one case where the credits
+      alone differ. It passes at 11.1's commit too, where the scalar mirror
+      caught the same mismatch, so it guards the dimension read rather than
+      showing a change. The `bool` guards on the credits `_held_credits` and
+      `capacity.available_credits` read were removed: the ledger writes and
+      reports credits only as integers, so no test could reach them.
+- [x] 11.3 Verification point: `make -C domains/api test` and `make -C
       domains/apicredits test`. End-to-end: `e2e_credits_deal` and
       `e2e_credits_payment_deal` (quota reserved and released per purchase).
+
+      Done, after design settled the return, on a wheelhouse rebuilt from
+      this branch (`make dist`): the vocabulary 127 passed, the authority
+      302 (with 11.4's two cases; 303 once the hold case above was added, the suites below passing again), selling 387, selling-arkhai-payments 10;
+      `make -C domains/apicredits test` whole (domain 27, service 164,
+      storefront 305, buyer 74, sample app 13) and `make -C
+      domains/inference test` whole (domain 215, service 62, storefront 131,
+      buyer 29, gateway 40). End-to-end, as below, not run here. The note
+      that follows is the run before the return, kept as it was.
 
       Run, not checked (returned to design): the vocabulary 127 passed; on the rebuilt wheels, the authority
       300, selling 387, selling-arkhai-payments 10; `make -C domains/apicredits
@@ -1839,6 +1877,20 @@ So the snapshot reports no `available_units` for a credit resource, and a
 `units`-only claim stays refused. The resolution adds no code. 11.4 pins that
 behaviour, then 11.2 and 11.3 are checked as they stand. The `most_available` row
 in `openspec/changes/README.md` stays unowned, as recorded.
+
+Done after the return: 11.4's two cases added, 11.2 and 11.3 checked on the
+work in progress as committed, with no change of behaviour. The wheelhouse in this
+checkout predated the work in progress's last edits, so `make dist` rebuilt it
+before the suites ran.
+
+The section's fresh-context check, declined: that `register_resource` counting
+a legacy `total_units` as credits breaks the base ledger's promise of a scalar
+mirror is what D10 settles as 11.2 builds it (28 F1's triage), and the refusal
+of a disagreeing scalar keeps the kit's own rule; the `mirror_dimension`
+refusal stays among the route cases, the ledger's integration tests, where the
+composition lives; and `test_stage.py` keeps its hand-written runtime double,
+the file's convention and a seam the stage takes. `design.md`'s promotion
+record still reads "Filled at closeout", which is closeout's.
 
 ## 12. The gate ports carry values exactly
 

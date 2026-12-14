@@ -514,3 +514,32 @@ class TestTheSitesCapacityDeclaration:
     def test_a_ledger_composed_with_its_own_mirror_dimension_is_refused(self, authority: Authority):
         with pytest.raises(TypeError, match="mirror_dimension"):
             RouteLedger(authority.session_factory, mirror_dimension="units")
+
+
+class TestTheScalarReadings:
+    """A credit resource is read and claimed through its credit dimension alone.
+
+    The ledger mirrors no dimension a route declares, so the scalar availability
+    and the scalar claim, which read and write that mirror, carry no credits.
+    """
+
+    def test_a_credit_resources_snapshot_row_carries_its_dimensions_and_no_scalar(self, authority: Authority):
+        authority.routes.register(route())
+
+        (row,) = [r for r in authority.ledger.snapshot() if r["resource_id"] == "weather"]
+
+        assert (row["capacity"], row["available"]) == ({"units": 100}, {"units": 100})
+        assert row.get("available_units") is None
+
+    def test_a_claim_naming_units_and_no_dimensions_reserves_nothing(self, authority: Authority):
+        authority.routes.register(route())
+
+        held = authority.ledger.reserve(
+            placement_key="scalar:acceptance",
+            claim={"offering_mode": PROFILE.offering_mode, "resource_id": "weather", "units": 5},
+            deal_ref={"escrow_uid": "scalar", "negotiation_id": "scalar"},
+        )
+
+        assert held is None
+        assert authority.rows("SELECT * FROM capacity_reservations") == []
+        assert authority.declaration("weather")["available"] == {"units": 100}

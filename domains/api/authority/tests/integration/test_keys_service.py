@@ -344,6 +344,27 @@ def test_quota_hold_is_bound_to_purchase(service, ledger):
     assert ledger.snapshot()[0]["available"]["units"] == 999
 
 
+def test_a_hold_of_other_credits_conflicts_with_the_purchase(service, ledger):
+    hold = ledger.reserve(
+        placement_key="0xcredits:hold",
+        claim={"offering_mode": PROFILE.offering_mode, "dimensions": {"units": 199}},
+        deal_ref={"negotiation_id": "0xcredits"},
+        ttl_seconds=900,
+    )
+    with pytest.raises(IssuanceError) as caught:
+        _issue(
+            service,
+            negotiation_id="0xcredits",
+            quantity=200,
+            key_mode="new",
+            capacity_reservation_id=hold["capacity_reservation_id"],
+            **BUYER,
+        )
+    assert caught.value.reason == "fulfillment_conflict"
+    assert ledger.get_reservation(hold["capacity_reservation_id"])["state"] == "reserved"
+    assert ledger.snapshot()[0]["available"]["units"] == 801
+
+
 def test_expired_hold_replaced_and_replay_does_not_commit_twice(service, ledger):
     hold = ledger.reserve(
         placement_key="neg-expired:hold",

@@ -1516,3 +1516,24 @@ edit returns the change to implementation.
       and states the within-range form as the JSON integer a released reader
       parses rather than relative to the requirement. The index row links the
       archive directory.
+
+      Closeout review 56's fixes, on the owner's word:
+      - 56 F1: the operator handbook's "The authority's exact-amount migration"
+        says the log names the resource, not the hold, and that the operator
+        re-declares the capacity or releases a hold against it beyond the bound;
+        `_log_capacity_beyond_bound` names only `backing_resource_id`.
+      - 56 F2: `domains/inference/storefront/tests/unit/test_materialization.py`'s
+        module docstring names the accepted card and the option the key was sold
+        under, as its source module's does, in place of a rate card. A docstring
+        alone, outside the plan's sections.
+      - Evidence: the unit suite `tests/unit/test_materialization.py` of
+        `domains/inference/storefront` passed (4). `change-workflow run pre-commit`
+        passed every check but the skills check, as 15.11 records; `make
+        check-repository` closed "OK: every check of
+        price-api-family-options-in-shared-envelope passed", and `openspec
+        validate --specs --strict` 33 passed. A fresh-context check of the diff
+        against `a16d7fe6f` found both edits true to the code (`ledger.py`'s log
+        and `_stored_beyond_bound`, the ledger tests of both repairs, the
+        materialization tests) and to `comments.md`, and the diff limited to the
+        two files; it noted the handbook still gives no way to find the hold,
+        which the log does not name, and nothing was changed for that.

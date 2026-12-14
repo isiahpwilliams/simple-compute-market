@@ -2026,8 +2026,9 @@ capacity or claimed amount beyond its bound — an integer part of more than 78
 digits, or more than 18 fractional digits — naming the bound. A resource an
 earlier version stored beyond it is offered, admitted against and assigned by
 nothing, and logged as `capacity declaration … stores a capacity or holds an
-amount beyond …`; re-declare its capacity within the bound, or release the hold
-the log names, and it is offered again.
+amount beyond …`. The log names the resource, not the hold: re-declare its
+capacity within the bound, or, where a hold against it lies beyond the bound,
+release that hold, and it is offered again.
 
 ### What the upgrade from v0.3.0 changes
 

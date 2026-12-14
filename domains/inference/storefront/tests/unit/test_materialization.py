@@ -1,4 +1,4 @@
-"""The delivery's public materialization: the accepted card and the rate card it pins."""
+"""The delivery's public materialization: the accepted card and the option the key was sold under."""
 
 from __future__ import annotations
 

@@ -38,7 +38,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-client"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "arkhai-api-contracts" },
@@ -56,7 +56,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arkhai-api-contracts", specifier = ">=0.6.0" },
+    { name = "arkhai-api-contracts", specifier = ">=0.7.0" },
     { name = "arkhai-injected-time", specifier = ">=0.1.0" },
     { name = "arkhai-kit-identity", specifier = ">=0.6.0" },
     { name = "httpx", specifier = ">=0.27" },

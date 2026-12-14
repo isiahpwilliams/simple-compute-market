@@ -1492,8 +1492,8 @@ def _verifying_authority(verify_answers):
     httpx.Response(200, text="upstream down"),
     httpx.Response(200, json={"valid": "false", "status": "revoked", "balance": 100}),
     httpx.Response(200, json={"status": "active", "balance": 100}),
-    httpx.Response(200, json={"valid": True, "status": "active", "balance": "100"}),
-], ids=["transport", "5xx", "text", "string-valid", "no-valid", "string-balance"])
+    httpx.Response(200, json={"valid": True, "status": "active", "balance": "100.0"}),
+], ids=["transport", "5xx", "text", "string-valid", "no-valid", "fractional-balance"])
 async def test_a_verification_without_a_readable_answer_is_unavailable(answer):
     client = _verifying_authority([answer])
 
@@ -1524,8 +1524,8 @@ async def test_an_unavailable_verification_is_503_and_records_nothing():
 
 @pytest.mark.parametrize("answer", [
     {"ok": "false", "balance": 10},
-    {"ok": True, "balance": 10, "consumed": "1"},
-], ids=["string-ok", "string-consumed"])
+    {"ok": True, "balance": 10, "consumed": "1e0"},
+], ids=["string-ok", "exponent-consumed"])
 async def test_a_consume_with_mistyped_fields_is_unavailable(answer):
     client, batch_answers = _scripted_authority([httpx.Response(200, json=answer)])
     batch_answers.append(httpx.Response(200, json={"results": [answer]}))

@@ -19,7 +19,8 @@ from arkhai_api.issuance import issuance_request, issuance_result_model
 from arkhai_api_client import ADMIN_KEY_HEADER, AuthorityClient, AuthorityError, SyncAuthorityClient
 from arkhai_api_client import client as module
 from arkhai_api_contracts import operations
-from arkhai_api_contracts.models import IssuanceLabel, KeyDisposition, RouteDocument
+from arkhai_api.issuance import issuance_request_model
+from arkhai_api_contracts.models import AdjustRequest, IssuanceLabel, KeyDisposition, RouteDocument
 from arkhai_api_contracts.routes import ADMIN_ROLE, AUTHORITY_ROUTES, SELLER_ROLE, route
 
 LABEL = IssuanceLabel("example")
@@ -366,3 +367,36 @@ def test_an_identity_a_signed_request_cannot_carry_is_refused_by_name(route_id):
         module._route_put(route_id, _ROUTE, 10.0)
 
     assert refused.value.route_id == route_id and repr(route_id) in str(refused.value)
+
+
+# Amounts beyond the canonical integer domain
+
+
+def test_a_signed_request_beyond_the_canonical_integer_domain():
+    issuance = _request(quantity=10**20)
+    for call in (module._issue(issuance, 30.0), module._key_adjust("k1", -(10**20), "rollback:s1", 10.0)):
+        prepared = _prepared(call)
+        assert _stated(prepared, prepared.content) is not None
+    issued = module._issue(issuance, 30.0).body
+    adjusted = module._key_adjust("k1", -(10**20), "rollback:s1", 10.0).body
+    assert (issued["quantity"], adjusted["delta"]) == ("100000000000000000000", "-100000000000000000000")
+    # The authority's wire models read the bodies exactly, the request's digest holding.
+    assert issuance_request_model(LABEL).model_validate(issued) == issuance
+    assert AdjustRequest.model_validate(adjusted).delta == -(10**20)
+
+
+def test_a_body_within_range_signs_byte_identically():
+    # Within 2^53 - 1 the amounts stay JSON integers, as the authority's
+    # released readers parse them.
+    assert canonical_json(module._key_adjust("k1", -3, "rollback:s1", 10.0).body) == (
+        b'{"delta":-3,"reason":"rollback:s1"}'
+    )
+    assert module._issue(ISSUANCE, 30.0).body["quantity"] == 2
+
+
+def test_a_rollback_reads_a_quantity_in_either_form_exactly():
+    assert module._rollback_target({"key_id": "k1", "quantity": "100000000000000000000"})[1] == 10**20
+    assert module._rollback_target({"key_id": "k1", "quantity": 5})[1] == 5
+    for refused in ("1.5", True, " 5"):
+        with pytest.raises(ValueError):
+            module._rollback_target({"key_id": "k1", "quantity": refused})

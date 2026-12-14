@@ -20,7 +20,7 @@ from pydantic import (
     model_serializer,
 )
 
-from arkhai_api.amounts import Amount, PositiveAmount, SignedAmount
+from arkhai_api.amounts import Amount, PositiveAmount, SignedAmount, read_amount
 from arkhai_api.issuance import (
     ACCEPTED_TERMS_FIELDS,
     ADDRESS_FIELDS,
@@ -69,6 +69,7 @@ __all__ = [
     "issuance_request_model",
     "issuance_response_model",
     "issuance_result_model",
+    "read_amount",
 ]
 
 

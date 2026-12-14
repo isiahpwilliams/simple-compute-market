@@ -10,7 +10,7 @@ description = "Inference gateway: the family gateway in front of a model server,
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "arkhai-api-gateway>=0.1.0",
-    "arkhai-api-gate[signed]>=0.2.0",
+    "arkhai-api-gate[signed]>=0.3.0",
     "arkhai-inference-domain>=0.4.0",
     "arkhai-core-storefront-client>=0.27.0",
     # The process's time source, which the gate signs by.

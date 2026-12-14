@@ -52,7 +52,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-gate"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "arkhai-injected-time" },
@@ -82,7 +82,7 @@ provides-extras = ["signed"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "arkhai-api-contracts", specifier = ">=0.5.0" },
+    { name = "arkhai-api-contracts", specifier = ">=0.7.0" },
     { name = "arkhai-kit-identity" },
     { name = "pytest", specifier = ">=8.0.0" },
     { name = "pytest-asyncio", specifier = ">=0.23.0" },

@@ -186,7 +186,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-client"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api-contracts" },
@@ -195,7 +195,7 @@ dependencies = [
     { name = "httpx" },
 ]
 wheels = [
-    { path = "arkhai_api_client-0.2.0-py3-none-any.whl" },
+    { path = "arkhai_api_client-0.3.0-py3-none-any.whl" },
 ]
 
 [[package]]

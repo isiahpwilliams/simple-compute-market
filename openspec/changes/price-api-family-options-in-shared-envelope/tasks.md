@@ -1319,15 +1319,79 @@ gate (D8, D9); implements api-family "Quantities and balances are exact beyond 2
 (signed bodies, readers). Touches `domains/api/client/src/arkhai_api_client/client.py`
 and `domains/api/gate/src/arkhai_api_gate/` (`signing.py`, `client.py`).
 
-- [ ] 9.1 The storefront client's issuance and adjust bodies and the gate's verify,
+- [x] 9.1 The storefront client's issuance and adjust bodies and the gate's verify,
       consume and batched consume bodies serialize values through section 8's rule
       before signing; the gate's `_whole` and every response reader accept both forms
       (D8, D9). Verify with `domains/api/gate/tests/test_signing.py`,
       `test_client.py`, `test_contract_parity.py` and the client's
       `domains/api/client/tests/unit/` cases ("A signed request beyond the canonical
       integer domain"; a body within range signs byte-identically).
-- [ ] 9.2 Verification point: the suites of 9.1 (unit) and `make -C domains/api test`.
+
+      Done: the storefront client's issuance body was already the request's
+      JSON-mode dump, canonical by section 8; its adjust body is now
+      `AdjustRequest`'s, and its rollback reads the issuance's quantity through
+      `read_amount`, which the contracts' models module re-exports, since the
+      client's allowlist admits the contracts and not the vocabulary. The
+      gate depends on httpx and the time source alone, so it spells the rule
+      locally in `client.py`, as it spells its routes: `_wire_amount` writes the
+      consume amount and every batched item's amount, and `_whole` reads a JSON
+      integer or digit text within the uint256 domain, refusing anything else
+      as an unreadable answer. The gate's arithmetic was already Python
+      integers. Unit (gate, the authority a verifying double behind
+      `MockTransport`): `test_client.py` "A signed request beyond the canonical
+      integer domain" (a 10^19 consume and batch signed with text amounts and
+      verified by the double, text balances and charge read exactly), the
+      bytes a within-range consume sends and signs
+      (`{"amount":2,"idempotency_key":"i"}`), a balance that is no amount read
+      as unavailable; `test_contract_parity.py` (a 10^20 consume body read by
+      `ConsumeRequest`, a `ConsumeOutcome` answer read exactly, and the local
+      rule equal to `write_amount` at 0, ±(2^53 − 1), ±2^53, ±10^20 and
+      2^256 − 1); two `test_gate.py` cases that used digit text as their
+      unreadable value use `"100.0"` and `"1e0"`. `test_signing.py` takes no
+      case: `AuthoritySigning.sign` canonicalizes the body object it is given,
+      which the client builds. Unit (client): `test_request_binding.py` the
+      same scenario for an issuance of 10^20 and an adjustment of −10^20, each
+      signed and verified and its body read back exactly by
+      `issuance_request_model` and `AdjustRequest`, a within-range adjust
+      body canonicalizing to `{"delta":-3,"reason":"rollback:s1"}`, and a
+      rollback reading either form. That the authority reads them exactly in
+      process is section 10's. Against the round's base both new signing cases fail at signing
+      (`CanonicalizationError`, the integer beyond the domain), as do the
+      gate's 2^256 balance case and the client's rollback refusals.
+      `arkhai-api-gate` and `arkhai-api-client` take 0.3.0. The dependents a
+      gate or client before them would break against the authority's text
+      values take the new floors where this change bumps them: the selling
+      library `arkhai-api-client>=0.3.0`, the inference gateway service and
+      `arkhai-api-gateway` (0.1.1) `arkhai-api-gate>=0.3.0`; the API-credits
+      and inference service roots raise theirs in section 10, which bumps
+      them.
+- [x] 9.2 Verification point: the suites of 9.1 (unit) and `make -C domains/api test`.
       End-to-end: `e2e_credits_deal` (signed consumes within range, unchanged).
+
+      Done: the gate 140 passed and the client 63 (unit and its integration),
+      `arkhai-api-gateway` 50;
+      `make -C domains/api test` 127. Composing them, on the rebuilt wheels:
+      selling 385, the API-credits storefront 305 and service 158, and `make -C
+      domains/inference test` whole (domain 215, service 62, storefront 131,
+      buyer 29, gateway 40). End-to-end: `e2e_credits_deal`, as planned; not
+      run here.
+
+Notes (section 9): `change-workflow run pre-commit` ended with the host's known
+failures only (`validate-local` at `test-bare-metal-iac`, the skills check at the
+engineering-guidance-intake Codex link); `check-packaging` and `make
+check-repository` passed. The fresh-context check found the client importing the
+vocabulary its allowlist does not name (`make check-architecture` refused it
+too; the client reads through the contracts' re-export instead), no dependent's
+floor raised (raised where this change bumps the dependent, the service roots
+left to section 10), the gate's dev floor on the contracts below the amount
+types (raised to 0.7.0), the gate's local rule comparing the value rather than
+its magnitude (now its magnitude, held to the family's by a parity case), the
+writer a public name (now private), a byte assertion over a body the test
+built rather than the one sent (now the sent bytes), and notes overstating the
+client's case and `test_signing.py`; all fixed. Declined: driving the client's
+rollback reading through the public `rollback_issuance` with a transport
+double, since the file's other cases bind its private call builders the same
+way and the reading is a pure function.
 
 ## 10. The authority: exact storage, guard and responses
 

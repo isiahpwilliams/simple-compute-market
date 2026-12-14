@@ -446,8 +446,13 @@ UNREADABLE = [
     (200, {"error": "insufficient_credits", "balance": 1}),
     (408, {"error": "request_timeout"}),
     (429, {"error": "rate_limited"}),
+    (409, {"code": "request_in_progress", "detail": "The authenticated request is still in progress"}),
+    (409, {"code": "exact_retry_outcome_unknown", "detail": "The request's attempt ended without a recorded outcome"}),
 ]
-UNREADABLE_IDS = ["5xx", "not-an-object", "string-ok", "a-refusal-answered-200", "408", "429"]
+UNREADABLE_IDS = [
+    "5xx", "not-an-object", "string-ok", "a-refusal-answered-200", "408", "429",
+    "request-in-progress", "exact-retry-outcome-unknown",
+]
 
 
 @pytest.mark.parametrize(("status", "body"), [
@@ -484,7 +489,9 @@ async def test_a_settle_without_a_readable_answer_is_unavailable(status: int, bo
     (409, {"error": "", "balance": 1}),
     (400, "not an object"),
     (409, {**HELD, **SETTLED}),
-], ids=["404-detail", "422-detail", "empty-reason", "not-an-object", "a-refusal-saying-ok"])
+    (409, {"detail": "Request ID was reused with changed signed content"}),
+    (409, {"code": ["request_in_progress"]}),
+], ids=["404-detail", "422-detail", "empty-reason", "not-an-object", "a-refusal-saying-ok", "changed-reuse", "a-listed-code"])
 async def test_a_refusal_naming_no_reason_is_a_refused_call_not_an_unanswered_one(status: int, body: Any) -> None:
     client = _answering(status, body)
 

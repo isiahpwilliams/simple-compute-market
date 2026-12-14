@@ -24,6 +24,7 @@ from arkhai_api_contracts.routes import SERVICE_ROLE, route
 from arkhai_api_gate import client, signing
 from arkhai_api_gate.config import GateConfig
 from arkhai_api_gate.gate import Reservation, TokenGate
+from market_identity.wire import RefusalCode
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
@@ -68,6 +69,13 @@ def test_the_refusal_reasons_are_the_declared_ones():
         refusals.REQUEST_MISMATCH,
         refusals.REQUEST_SETTLED,
     ), "[reserve/settle] refusal reasons"
+
+
+def test_the_admission_codes_read_as_unanswered_are_the_admission_cores():
+    assert client._NOT_ANSWERED_CODES == {
+        RefusalCode.REQUEST_IN_PROGRESS.value,
+        RefusalCode.EXACT_RETRY_OUTCOME_UNKNOWN.value,
+    }
 
 
 def test_the_parsed_results_carry_the_declared_response_fields():

@@ -218,8 +218,10 @@ class VerifyResponse(BaseModel):
         return omit_unset(handler(self), ACCEPTED_TERMS_FIELDS)
 
 
-# A metered request's identity on its key, as the caller names it.
-RequestId = Annotated[str, StringConstraints(min_length=1, max_length=255)]
+# A metered request's identity on its key, as the caller names it: a safe
+# opaque reference, the family's form, which every domain's usage record can
+# carry, so no identity is held that its settle could not record.
+RequestId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,254}$")]
 
 
 class ReserveRequest(BaseModel):

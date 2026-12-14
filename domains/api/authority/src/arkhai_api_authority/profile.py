@@ -117,8 +117,9 @@ class Metering:
     """A metering domain's admission: its usage contribution and the authority's settings for it.
 
     ``hold_seconds`` is how long a usage hold stands on the authority's clock;
-    ``report_retention_days`` is how long a usage report is kept, without
-    limit when ``None``.
+    ``report_retention_days`` is how long after it is recorded a usage
+    report is kept, without limit when ``None``, and never until its reader
+    has read it.
     """
 
     usage: UsageContribution

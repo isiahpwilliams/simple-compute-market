@@ -59,6 +59,7 @@ from arkhai_api_authority.models import (
     RouteEndpointRecord,
     UsageHold,
     UsageReport,
+    UsageReportRead,
 )
 from arkhai_api_authority.profile import AuthorityConfig, Metering
 
@@ -82,6 +83,10 @@ MUTATION_LOCK = threading.RLock()
 RECENT_USAGE = 20
 
 _SECONDS_PER_DAY = 86_400
+
+# The usage reports' one reader: the ``seller`` role, the one storefront an
+# authority sells through.
+_REPORT_READER = "seller"
 
 
 class IssuanceError(Exception):
@@ -1195,10 +1200,13 @@ class KeysService:
     def list_usage_reports(self, *, after: int = 0, limit: int = 100) -> dict[str, Any]:
         """The reports after position ``after``, in order, at most ``limit``, and the position to read after next.
 
-        Positions are dense, so a reader finding one missing knows the
-        retention pruned it.
+        Reading after a position acknowledges every report up to it, at most
+        the last one stored, so the retention prunes it only from then on: a
+        report its reader has not read is still owed and kept. Positions are
+        dense, so a reader finding one missing knows it was pruned.
         """
         with self._lock, self._session_factory() as db:
+            self._record_read(db, min(int(after), self._last_position(db)))
             rows = (
                 db.query(UsageReport)
                 .filter(UsageReport.position > int(after))
@@ -1206,6 +1214,7 @@ class KeysService:
                 .limit(int(limit))
                 .all()
             )
+            db.commit()
             return {
                 "reports": [{"position": int(row.position), "evidence": str(row.evidence)} for row in rows],
                 "next": int(rows[-1].position) if rows else int(after),
@@ -1247,15 +1256,30 @@ class KeysService:
         return 0 if last is None else int(last[0])
 
     @staticmethod
-    def _prune_reports(db: Session, metering: Metering, now: int) -> None:
-        """Delete the reports older than the retention.
+    def _record_read(db: Session, through: int) -> None:
+        """Record that the reader has read every report up to ``through``; the record never moves back."""
+        read = db.get(UsageReportRead, _REPORT_READER)
+        if read is None:
+            db.add(UsageReportRead(reader=_REPORT_READER, read_through=max(through, 0)))
+        elif through > read.read_through:
+            read.read_through = through
 
-        Pruning runs only as a settle stores a report recorded ``now``, so the
-        last position always remains and the next one follows it.
+    @staticmethod
+    def _prune_reports(db: Session, metering: Metering, now: int) -> None:
+        """Delete the reports older than the retention that the reader has read.
+
+        A report not yet read is still owed to the reader, so it is kept
+        whatever its age. Pruning runs only as a settle stores a report
+        recorded ``now``, so the last position always remains and the next one
+        follows it.
         """
         if metering.report_retention_days is None:
             return
+        read = db.get(UsageReportRead, _REPORT_READER)
+        if read is None:
+            return
         db.query(UsageReport).filter(
+            UsageReport.position <= read.read_through,
             UsageReport.recorded_at_unix < now - metering.report_retention_days * _SECONDS_PER_DAY,
         ).delete(synchronize_session="fetch")
 

@@ -1706,6 +1706,21 @@ async def test_a_lost_settle_answer_is_sent_again_unchanged_and_the_authority_s_
     assert authority.calls("settle") == [{"request_id": "req-1", "usage": {"units": 4}}] * 2
 
 
+async def test_a_settle_answered_still_in_progress_is_sent_again_until_the_authority_answers_it():
+    # The first attempt's answer is lost while it is still running, so the
+    # admission core answers the repeat as in progress; that answers nothing
+    # of the settle, and a later repeat is answered from the recorded report.
+    in_progress = (409, {"code": "request_in_progress", "detail": "The authenticated request is still in progress"})
+    authority = MeteredAuthority(settle=[LOST, in_progress, (200, {**SETTLED, "duplicate": True})])
+    gate = TokenGate(_metered_cfg(), authority.client())
+    assert isinstance(await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10}), Reservation)
+
+    settled = await gate.settle("req-1", {"units": 4})
+
+    assert settled == SettleResult(ok=True, balance=96, charge=4, debited=4, position=1, duplicate=True)
+    assert authority.calls("settle") == [{"request_id": "req-1", "usage": {"units": 4}}] * 3
+
+
 async def test_a_settle_never_answered_is_sent_the_configured_number_of_times_pausing_between_them():
     authority = MeteredAuthority(settle=[LOST])
     paused: list[float] = []

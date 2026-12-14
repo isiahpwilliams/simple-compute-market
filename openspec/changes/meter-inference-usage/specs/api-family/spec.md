@@ -256,7 +256,10 @@ usage admitted beyond it is the provider's loss and is charged to no one.
 
 An authority whose service root composes a domain's usage contribution MUST
 serve, to the `service` role, a reserve and a settle for a key, each naming a
-request identity and the caller's expected service and resource. A reserve MUST
+request identity and the caller's expected service and resource. A request
+identity MUST be a safe opaque reference — a letter or digit, then up to 254
+letters, digits, `.`, `_`, `:` or `-` — and a call naming another form MUST be
+refused as unreadable, with nothing written. A reserve MUST
 be refused for an unknown, out-of-scope or revoked key as a consume is, and
 MUST carry a usage bound, which the authority prices with the domain's charge
 derivation over the price the key's first grant pins; it MUST hold that amount
@@ -370,9 +373,10 @@ debited, at most the charge, and MUST serve its reports to the `seller` role
 in the order of their positions after a given position, a page at a time.
 Positions MUST be dense and assigned so that no report commits behind one a
 reader has seen. The report table's retention MUST be configured, with no limit
-unless one is set. An authority sells through one storefront, whose identity
-and its rotation identity are the `seller` role's, so the read serves every
-report to that storefront.
+unless one is set, and MUST NOT prune a report the storefront has not read: a
+read after a position acknowledges every report up to it. An authority sells
+through one storefront, whose identity and its rotation identity are the
+`seller` role's, so the read serves every report to that storefront.
 
 #### Scenario: The storefront reads reports after its position
 
@@ -380,6 +384,14 @@ report to that storefront.
   have settled since
 - **THEN** it receives reports 42, 43 and 44, each signed by the authority,
   in that order
+
+#### Scenario: A report not yet read outlives its retention
+
+- **WHEN** the storefront has read reports after position 41, and reports
+  41 and 42 are both older than the configured retention when a later
+  request settles
+- **THEN** report 41 is pruned and report 42 is kept until the storefront
+  reads past it
 
 ### Requirement: The gate reserves and settles metered requests
 
@@ -389,7 +401,9 @@ measured usage, each passing the bound or the usage to the authority as opaque
 JSON. A reserve the authority refuses `insufficient_credits` MUST yield the
 gate's `402` carrying the refusal's `balance`, `available` and `required`
 beside the purchase pointer. A settle the authority does not answer MUST be
-retried a bounded number of times under the same request identity. The family MUST NOT provide a
+retried a bounded number of times under the same request identity; an answer
+that the repeated request is still in progress, or ended with no recorded
+outcome, answers nothing of the settle. The family MUST NOT provide a
 gateway library: a composition that fronts a service forwards through its own
 code and admits through the gate.
 
@@ -405,6 +419,13 @@ code and admits through the gate.
 - **WHEN** the authority's answer to a settle is lost
 - **THEN** the gate sends the settle again with the same request identity and
   the key is charged once
+
+#### Scenario: A repeated settle is answered as still in progress
+
+- **WHEN** the authority answers a repeated settle that the request's first
+  attempt is still in progress
+- **THEN** the gate sends the settle again, within its bound, rather than
+  taking the answer as a refusal
 
 ### Requirement: A storefront keeps a commercial ledger of reported usage
 

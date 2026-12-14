@@ -638,6 +638,7 @@ def test_a_pruned_position_is_seen_as_missing(clock):
     key_id = _key(keys, 100)
     _settle(keys, key_id, "req-old-1", 1)
     _settle(keys, key_id, "req-old-2", 1)
+    keys.list_usage_reports(after=2, limit=10)
     clock.set(T + 86_400 + 1)
 
     _settle(keys, key_id, "req-new", 1)
@@ -646,12 +647,66 @@ def test_a_pruned_position_is_seen_as_missing(clock):
     assert [report["position"] for report in page["reports"]] == [3]
 
 
+def test_a_report_not_yet_read_is_kept_past_its_retention(clock):
+    keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
+    key_id = _key(keys, 100)
+    for index in range(3):
+        _settle(keys, key_id, f"req-old-{index}", 1)
+    keys.list_usage_reports(after=1, limit=1)
+    clock.set(T + 10 * 86_400)
+
+    _settle(keys, key_id, "req-new", 1)
+
+    page = keys.list_usage_reports(after=0, limit=10)
+    assert [report["position"] for report in page["reports"]] == [2, 3, 4]
+
+
+def test_reports_are_kept_past_their_retention_while_none_has_been_read(clock):
+    keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
+    key_id = _key(keys, 100)
+    _settle(keys, key_id, "req-old", 1)
+    clock.set(T + 10 * 86_400)
+
+    _settle(keys, key_id, "req-new", 1)
+
+    assert [report["position"] for report in keys.list_usage_reports(after=0, limit=10)["reports"]] == [1, 2]
+
+
+def test_a_read_after_the_last_position_acknowledges_no_later_report(clock):
+    keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
+    key_id = _key(keys, 100)
+    _settle(keys, key_id, "req-1", 1)
+    assert keys.list_usage_reports(after=100, limit=10) == {"reports": [], "next": 100}
+    _settle(keys, key_id, "req-2", 1)
+    clock.set(T + 10 * 86_400)
+
+    _settle(keys, key_id, "req-3", 1)
+
+    assert [report["position"] for report in keys.list_usage_reports(after=0, limit=10)["reports"]] == [2, 3]
+
+
+def test_an_earlier_read_does_not_move_the_read_position_back(clock):
+    keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
+    key_id = _key(keys, 100)
+    _settle(keys, key_id, "req-1", 1)
+    _settle(keys, key_id, "req-2", 1)
+    keys.list_usage_reports(after=2, limit=10)
+    keys.list_usage_reports(after=0, limit=10)
+    clock.set(T + 10 * 86_400)
+
+    _settle(keys, key_id, "req-3", 1)
+
+    assert [report["position"] for report in keys.list_usage_reports(after=0, limit=10)["reports"]] == [3]
+
+
 def test_positions_continue_past_every_pruned_report(clock):
     keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
     key_id = _key(keys, 100)
     _settle(keys, key_id, "req-1", 1)
+    keys.list_usage_reports(after=1, limit=10)
     clock.set(T + 10 * 86_400)
     _settle(keys, key_id, "req-2", 1)
+    keys.list_usage_reports(after=2, limit=10)
     clock.set(T + 20 * 86_400)
 
     settled = _settle(keys, key_id, "req-3", 1)
@@ -664,6 +719,7 @@ def test_a_request_whose_report_was_pruned_is_still_settled_once(clock):
     keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
     key_id = _key(keys, 100)
     _settle(keys, key_id, "req-1", 2)
+    keys.list_usage_reports(after=1, limit=10)
     clock.set(T + 2 * 86_400)
     _settle(keys, key_id, "req-2", 1)
 

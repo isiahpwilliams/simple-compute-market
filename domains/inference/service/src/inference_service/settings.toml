@@ -62,8 +62,9 @@ route_definitions_path = ""
 # the meter as a duration where the authority meters; set above each route's
 # longest generation.
 hold_seconds = 600
-# Days a signed usage report is kept, a positive whole number; unset keeps
-# every report. Documented here for discoverability only:
+# Days after it is recorded a signed usage report is kept, a positive whole
+# number; unset keeps every report. A report the storefront has not read is
+# kept whatever its age. Documented here for discoverability only:
 #   metering.report_retention_days
 # As environment variables:
 #   INFERENCE_METERING__HOLD_SECONDS

@@ -54,7 +54,9 @@ D17–D19 are the owner's own decisions from their handoff, stated as proposed
 decisions. The triage of design review 03 amended D1–D5, D7–D9, D11 and D14–D16
 on the same delegation; each amendment names its finding, `03 F<n>`. The
 triage of design review 06 amended D4, D5 and D7–D9 on the same delegation,
-each amendment naming its finding, `06 F<n>`.
+each amendment naming its finding, `06 F<n>`. The triage of implementation
+review 18 amended D3, D6, D7, D9 and D15 on the same delegation, each amendment
+naming its finding, `18 F<n>`.
 
 ### D1 — The meter is the upstream the deployment's own ingress forwards to
 
@@ -172,7 +174,10 @@ records and signs the usage report, the amount debited in it (D7), in one
 transaction. A charge beyond what it may debit is the provider's loss (D17),
 and the report states both figures (03 F1).
 
-A request identity names one request on one key (03 F3):
+A request identity names one request on one key (03 F3). It is a safe opaque
+reference, the family's form, which every domain's usage record can carry, so
+no hold is made under an identity its settle could not record; another form is
+refused as unreadable (18 F4). Each operation treats it as follows:
 
 - **Reserve.** An unknown or out-of-scope key is refused as a consume's is,
   and so is a revoked one: revocation stops new requests. A reserve repeated
@@ -338,7 +343,9 @@ The Python bearer gate gains `reserve(verified, request_id, bound)` and
 `settle(request_id, usage)`, the bound and the usage passed as opaque JSON so
 the gate stays free of any domain. A settle the authority does not answer is
 retried a bounded number of times; one still unsettled is the provider's loss
-when its hold lapses. `domains/api/gateway` and its distribution are removed,
+when its hold lapses. The admission core's answer that a repeat's first attempt
+is still in progress, or ended with no recorded outcome, answers nothing of the
+settle, so it is retried too (18 F1). `domains/api/gateway` and its distribution are removed,
 and the inference request and usage parsing moves under `domains/inference`
 (D14).
 
@@ -390,8 +397,16 @@ Positions are assigned under the authority's write lock, so none commits
 behind one a reader has seen, and densely, so a reader that finds one missing
 knows it was pruned. The report table's retention is configured
 (`metering.report_retention_days`), with no limit by default: reports are
-evidence a reader may need indefinitely, and an operator who sets a limit sets
-it above the storefront's read lag (03 F12).
+evidence a reader may need indefinitely (03 F12). A report the storefront has
+not read is still owed to it, so the retention never prunes it, as
+`persistence.md`, "State kept for notification or audit is retained by time",
+requires of a row still owed: the authority records the highest position the
+`seller` has read after, at most its last report's, since a read after a
+position acknowledges every report up to it, and prunes only reports at or below
+that position and past their age (18 F2). Rejected: the age limit alone, with
+the operator setting it above the storefront's read lag (a storefront down
+longer than the retention loses reports for good); an exception to the rule
+(the read names its position, so the authority knows what is owed).
 
 An authority sells through one storefront in version 1, as the stack and the
 lane compose it: its `seller` role trusts that storefront's identity and at
@@ -468,8 +483,10 @@ were live and whenever a top-up was issued (03 F1), unless a report was
 refused or its position recorded as a gap: the authority debited it and the
 ledger charged nothing, so `remaining` stays above `balance` by that debit for
 good (06 F2). Neither happens in a correct deployment — a refusal shows a
-defect in the authority or a price mismatch, a gap a retention set below the
-storefront's read lag — and the operator finds both among the ledger's
+defect in the authority or a price mismatch, and a gap a report pruned before
+the storefront read it, which the retention never does (D7, 18 F2), so a gap
+shows a storefront that lost its position (restored from an older backup, say)
+and read after it again — and the operator finds both among the ledger's
 entries. A buyer's key read shows the two figures and not the cause in version
 1: passing the reports, refused ones included, to the buyer is the unowned
 buyer's-record row's (D7). An API-credits key carries no `ledger`.
@@ -542,9 +559,16 @@ settings.
 
 ### D15 — Compatibility
 
-The authority's holds and usage-report tables are created by migrations
-appended to its released chain, additive, so an API-credits database gains two
-empty tables and `consume` and `verify` are unchanged for its keys; the
+The authority's holds, usage-report and report-read tables are created by
+migrations appended to its released chain, additive, so an API-credits
+database gains three empty tables. A further migration rebuilds `grant_terms`
+with its request charge nullable, copying every row unchanged, so a grant may
+pin terms and no charge (D11); like the exact-amounts rebuild before it, it
+runs on a database no other version of the service has open, and an older image
+refuses the migrated database as ahead. The family's issuance request admits
+terms without a charge for every domain, which API credits, whose storefront
+pins a charge on every grant, never sends. `consume` and `verify` are
+unchanged for API-credits keys (18 F3); the
 `metered_key` refusal reaches only keys of a domain that meters, which no
 release carries, and so does the usage evidence's `debited` field. The gate takes a minor
 version bump for its new operations. The gateway library, the gateway

@@ -73,7 +73,11 @@ Each metered step also asserts:
 
 - `verify_calls`, `reserve_calls` and `settle_calls` — the calls to the
   service the step triggered. A settle whose answer is lost is sent again,
-  and one never answered is sent `config.settle_attempts` times in all,
+  and so is one the service answers `409` with the `code`
+  `request_in_progress` or `exact_retry_outcome_unknown`, the admission
+  core's answer to a repeat whose first attempt is still running or ended
+  unrecorded, which answers nothing of the settle; one never answered is
+  sent `config.settle_attempts` times in all,
   `config.settle_retry_seconds` apart (0 in the trace); one the service
   refuses is not sent again.
 - `sent` — the exact bodies, in order, the step sent to `reserve` and
@@ -89,7 +93,9 @@ lapse: its request is released, sending nothing, and the next bound, which
 the scripted service holds once the earlier holds have lapsed, is held on
 the service's word alone, since the gate keeps no hold of its own. Last, a
 settle the service never answers is sent `config.settle_attempts` times
-and left unsettled.
+and left unsettled, and a settle whose answer is lost and whose repeat the
+service answers as still in progress is sent again and answered from the
+recorded report.
 
 ## The scripted service
 

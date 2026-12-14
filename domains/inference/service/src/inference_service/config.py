@@ -23,10 +23,11 @@ _dynaconf = load_settings_source()
 
 
 class MeteringSettings(BaseModel):
-    """How long a usage hold stands, and how long a usage report is kept.
+    """How long a usage hold stands, and how long after it is recorded a usage report is kept.
 
     ``hold_seconds`` is 600 unless stated; ``report_retention_days`` keeps
-    every report when unset. Each is a whole number of at least one; a key
+    every report when unset, and never prunes one the storefront has not
+    read. Each is a whole number of at least one; a key
     the section does not name is refused.
     """
 

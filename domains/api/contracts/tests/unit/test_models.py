@@ -408,7 +408,11 @@ def test_a_reserve_and_a_settle_omit_an_unset_scope_and_carry_their_object_as_gi
     }
 
 
-@pytest.mark.parametrize("request_id", ["", "x" * 256])
+@pytest.mark.parametrize(
+    "request_id",
+    ["", "x" * 256, "req 1", "-req-1", "req/1", "req\n1", "req-1\n"],
+    ids=["empty", "too-long", "a-space", "a-leading-dash", "a-slash", "a-newline", "a-trailing-newline"],
+)
 def test_a_metered_request_without_a_usable_identity_is_refused(request_id):
     with pytest.raises(ValidationError):
         models.ReserveRequest(request_id=request_id, bound={})

@@ -63,6 +63,15 @@ CALL_REFUSED = "call_refused"
 # and a rate limit, which something on the path may answer for the authority.
 _NOT_ANSWERED = frozenset({408, 429})
 
+# The admission core's codes for an exact retry of a signed request whose
+# first attempt still holds its lease, or ended with no recorded outcome:
+# neither answers the call, so whether it was applied is unknown. A later
+# repeat may pass a lease the first attempt has released; an outcome left
+# unknown stays so, and a settle ends `CREDITS_UNAVAILABLE` once its
+# attempts are spent. `tests/test_contract_parity.py` holds them equal to
+# the core's.
+_NOT_ANSWERED_CODES = frozenset({"request_in_progress", "exact_retry_outcome_unknown"})
+
 #: The path and signed operation of each route this client calls, spelled
 #: locally so the gate depends on httpx alone. The authority signs over its
 #: own declarations, so any drift fails verification;
@@ -559,7 +568,9 @@ class TokensClient:
         under ``error`` -- `CALL_REFUSED` where it names none. ``None`` for any
         other answer, which says nothing of whether the call was applied, a
         ``408`` or ``429`` among them: a timeout or a limit on the path, which
-        a repeat may pass."""
+        a repeat may pass; and the admission core's answer to a repeat whose
+        first attempt is still in progress or ended unrecorded, named by its
+        ``code``."""
         resp = await self._post(path, body, call)
         if 400 <= resp.status_code < 500 and resp.status_code not in _NOT_ANSWERED:
             try:
@@ -567,6 +578,9 @@ class TokensClient:
             except ValueError:
                 data = {}
             data = data if isinstance(data, dict) else {}
+            code = data.get("code")
+            if isinstance(code, str) and code in _NOT_ANSWERED_CODES:
+                return None
             reason = data.get("error")
             return False, (data if isinstance(reason, str) and reason else {**data, "error": CALL_REFUSED})
         data = resp.json() if resp.content else {}

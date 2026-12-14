@@ -12,7 +12,8 @@
     "authenticated_requests_0001_replay_table",
     "20261213_001_exact_amounts",
     "20261214_001_metering",
-    "20261214_002_optional_request_charge"
+    "20261214_002_optional_request_charge",
+    "20261214_003_usage_report_reads"
   ],
   "tables": {
     "api_keys": {
@@ -1303,6 +1304,38 @@
         }
       ],
       "sql": "CREATE TABLE usage_holds (\n        key_id VARCHAR NOT NULL,\n        request_id VARCHAR NOT NULL,\n        service VARCHAR,\n        resource_id VARCHAR,\n        bound TEXT NOT NULL,\n        amount TEXT NOT NULL,\n        deadline_unix INTEGER NOT NULL,\n        PRIMARY KEY (key_id, request_id),\n        FOREIGN KEY(key_id) REFERENCES api_keys (key_id)\n    )",
+      "triggers": []
+    },
+    "usage_report_reads": {
+      "columns": [
+        {
+          "default": null,
+          "name": "reader",
+          "not_null": true,
+          "primary_key": 1,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "read_through",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": [],
+      "indexes": [
+        {
+          "columns": [
+            "reader"
+          ],
+          "name": "sqlite_autoindex_usage_report_reads_1",
+          "origin": "pk",
+          "sql": null,
+          "unique": true
+        }
+      ],
+      "sql": "CREATE TABLE usage_report_reads (\n        reader VARCHAR NOT NULL,\n        read_through INTEGER NOT NULL,\n        PRIMARY KEY (reader)\n    )",
       "triggers": []
     },
     "usage_reports": {

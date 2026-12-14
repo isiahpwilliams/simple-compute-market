@@ -13,7 +13,9 @@ which a repeat returns whatever the route's has become.
 A metering domain's admission keeps two more tables. ``usage_holds`` keeps
 the open usage holds alone: a settle deletes the usage hold it closes, and a
 lapsed one is deleted when its key is next reserved or settled. ``usage_reports`` keeps
-each settled request's signed report under a dense position.
+each settled request's signed report under a dense position, and
+``usage_report_reads`` the position its reader has read through, so the retention
+prunes no report still owed to it.
 
 Every balance, quantity, consumed amount and pinned charge is stored as
 decimal-digit text and read as a Python integer, exact at any magnitude the
@@ -177,6 +179,21 @@ class UsageReport(Base):
     __table_args__ = (
         UniqueConstraint("key_id", "request_id", name="uq_usage_report_request"),
     )
+
+
+class UsageReportRead(Base):
+    """The position a reader of the usage reports has read through.
+
+    A read after a position acknowledges every report up to it, so a report
+    past its retention is pruned only once its reader has read it. The
+    authority serves its reports to one reader, its ``seller``, so one row is
+    kept, under that role's name.
+    """
+
+    __tablename__ = "usage_report_reads"
+
+    reader = Column(String, primary_key=True)
+    read_through = Column(Integer, nullable=False)
 
 
 class GrantAddress(Base):

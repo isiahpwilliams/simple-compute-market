@@ -272,6 +272,18 @@ _OPTIONAL_REQUEST_CHARGE_DDL = """
 """
 
 
+# The position the usage reports' reader has read through, so a report past its
+# retention is pruned only once it has been read. No row until the first read,
+# so an authority whose reports are never read prunes none.
+_USAGE_REPORT_READS_DDL = """
+    CREATE TABLE usage_report_reads (
+        reader VARCHAR NOT NULL,
+        read_through INTEGER NOT NULL,
+        PRIMARY KEY (reader)
+    )
+"""
+
+
 def _create_authority_baseline(connection: Connection) -> None:
     for statement in _AUTHORITY_BASELINE_DDL:
         connection.exec_driver_sql(statement)
@@ -309,6 +321,11 @@ def _make_request_charge_optional(connection: Connection) -> None:
     )
     connection.exec_driver_sql("DROP TABLE grant_terms")
     connection.exec_driver_sql("ALTER TABLE grant_terms__optional_charge RENAME TO grant_terms")
+
+
+def _create_usage_report_reads(connection: Connection) -> None:
+    """Create ``usage_report_reads``, empty; with no row, no report has been read."""
+    connection.exec_driver_sql(_USAGE_REPORT_READS_DDL)
 
 
 def _store_amounts_exactly(connection: Connection) -> None:
@@ -362,6 +379,11 @@ without a charge; every row is copied unchanged, so every pinned charge stays as
 it was. Like the amounts rebuild, it runs on a database no other version of the
 service has open."""
 
+USAGE_REPORT_READS: Migration[Connection] = Migration(
+    "20261214_003_usage_report_reads", _create_usage_report_reads
+)
+"""The position the usage reports' reader has read through, additive and empty."""
+
 
 def authority_chain(*, service: str, command: str, floor: Floor) -> Chain[Connection]:
     """The chain for one service root; refusals name ``service`` and ``command``.
@@ -382,6 +404,7 @@ def authority_chain(*, service: str, command: str, floor: Floor) -> Chain[Connec
             EXACT_AMOUNTS,
             METERING,
             OPTIONAL_REQUEST_CHARGE,
+            USAGE_REPORT_READS,
         ),
         floor=floor,
     )

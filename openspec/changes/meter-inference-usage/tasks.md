@@ -331,6 +331,42 @@ and "The authority signs each usage report and serves them by position". Touches
       charge recorded otherwise, a migration of its own. Reserve answers a
       repeat with the hold's remaining seconds, so a meter retrying a reserve
       learns its true deadline.
+      Triage of implementation review 18, outside the plan:
+      - 18 F2: the authority records the highest position its `seller` has
+        read after, capped at its last report and never moving back, in
+        `usage_report_reads` (`UsageReportRead`), created by
+        `20261214_003_usage_report_reads` appended to the chain; the read is
+        recorded under the authority's lock in `list_usage_reports`'s
+        transaction, and `_prune_reports` deletes only reports at or below it
+        and past their age, so a report the storefront has not read is kept
+        whatever its age (`persistence.md`, "State kept for notification or
+        audit is retained by time"). Library integration
+        (`tests/integration/test_metering.py`): a report not yet read kept past
+        its retention, none pruned while nothing is read, a read after the last
+        position acknowledging no later report, an earlier read not moving the
+        position back; the pruning cases now read first. Library integration
+        (`tests/integration/test_migrations.py`): the chain ends in the
+        migration, a database holding reports gains the table empty, an image
+        without it refuses the database as ahead; the API-credit service's
+        floor adoption ends with the table empty, its schema baseline
+        rewritten with `--write`. Against `HEAD` before the fix
+        (`test-before --at HEAD`): the three new metering cases fail, and the
+        migrations file fails at collection (`USAGE_REPORT_READS` absent).
+        The re-settle after pruning noted in 3.5 remains for a report read and
+        then pruned, which needs a settle repeated a retention after the first.
+      - 18 F4: `RequestId` in the contracts is the safe-reference form
+        `^[A-Za-z0-9][A-Za-z0-9._:-]{0,254}$`, the issuance vocabulary's, a
+        subset of what the inference usage record carries. Unit
+        (`domains/api/contracts/tests/unit/test_models.py`): a space, a leading
+        dash, a slash, a newline and a trailing newline refused for reserve and
+        settle; against `HEAD` those five cases fail. The route-level `422` is
+        9.2's, where the binding validates through the models.
+      Evidence: `make -C domains test-api` passed every suite (vocabulary 129,
+      contracts 166, client 68, authority 379, selling 401, the kits 50, 10,
+      101, 36 and 10, gate 229 before the fresh-context fixes and 232 after,
+      gateway 50, the TypeScript and Rust gates); `make -C domains
+      test-apicredits` (27, 172, 313, 75, 13) and `make -C domains
+      test-inference` (244, 84, 139, 29, 40) passed against the rebuilt wheels.
 
 ## 3a. The authority keeps a grant's accepted terms without a per-request charge
 
@@ -938,6 +974,49 @@ and `domains/api/gate-ports/conformance/README.md`.
       - Carrying the reserve's send instant in the `Reservation`. Taking it
         before `gate.reserve` is safe, and the handoff says to.
 
+      Triage of implementation review 18, outside the plan:
+      - 18 F1: `TokensClient._answer` reads a `4xx` whose `code` is the
+        admission core's `request_in_progress` or
+        `exact_retry_outcome_unknown` as unanswered, so a settle repeat that
+        meets its first attempt's lease is sent again within the budget;
+        every other reasonless `4xx`, the codeless changed-reuse `409` among
+        them, stays `call_refused`. Unit: `test_client.py` (both codes
+        unanswered for reserve and settle; changed reuse and a non-string
+        `code` refused), `test_gate.py`
+        (`test_a_settle_answered_still_in_progress_is_sent_again_until_the_authority_answers_it`:
+        lost, in progress, then the recorded duplicate, three sends),
+        `test_contract_parity.py` (the two codes equal to the core's
+        `RefusalCode`), and `metered.json`'s new steps (a fourth bound held,
+        its settle lost, answered in progress, then answered from the recorded
+        report), with `settle_attempts` now 3, so the never-answered settle is
+        sent three times; `test_metered_conformance.py` replays it and fails a
+        trace stating two sends of the in-progress settle. The conformance
+        README documents the coded `409`. Against `HEAD` before the fix the
+        four client cases and the gate case fail; the trace is a fixture, so
+        `test-before` replays `HEAD`'s own. Gate suite: 232 passed.
+      - 18 F3 (plan and design edits, no code): section 8's scope and 8.1 gain
+        the signed issuance evidence's validator (`arkhai-api`); 9.2 gains the
+        unreadable request identity's `422` (18 F4); 12.2's retention text
+        follows 18 F2; 13.9 gains the api-family companion's limit for a grant
+        pinning terms and no charge, and `contract-conformance.md`'s metered
+        trace; 13.10 names that guidance edit; D15 names the `grant_terms`
+        rebuild.
+      Fresh-context check of the triage's fixes: fixed a non-string `code`
+      raising `TypeError` out of the settle, the settings texts measuring the
+      retention from the read rather than the record, a verbless sentence in
+      D9, the new delta scenario's "read through" (the code acknowledges a
+      report by a read after it), the client comment overstating what a repeat
+      answers, a trace scripting an in-progress answer to a first attempt, the
+      missing parity of the two codes, and the delta's gate sentence naming
+      only the in-progress answer. Declined: none.
+      `change-workflow run pre-commit meter-inference-usage`: after-functional-change
+      and `make check-packaging` passed; `make test` stopped at the bare-metal
+      infrastructure-as-code suite, Linux-only, before the suites above, which
+      ran directly; the index, tasks, spec-index, decisions, change-names,
+      task-references and guidance checks, `openspec validate --strict` and
+      `make check-repository` passed; the skills check failed as before this
+      change.
+
 ## 6. The OpenAI parsing in the domain package
 
 Delivers `arkhai_inference.openai`: a request's model, stream flag and pre-flight
@@ -1024,10 +1103,17 @@ issuance projection names the served model and pins the accepted terms" (as sect
 1 folds it) and "A listing publishes no image rate the meter cannot count". Touches
 `domains/inference/storefront/src/inference_storefront/issuance.py` and the
 request-priced guard (`rate_card_guard.py` as the pricing change leaves it), package
-`arkhai-inference-storefront`.
+`arkhai-inference-storefront`; and the family's signed issuance evidence,
+`domains/api/src/arkhai_api/evidence.py`, package `arkhai-api` (18 F3).
 
 - [ ] 8.1 The projection pins the selected option's price and no request charge
-      (D11). Verify with the storefront's issuance tests under
+      (D11). The signed issuance evidence (`IssuanceEvidenceBodyV1`) admits a
+      terms digest with no request charge and refuses a charge without one, as
+      section 3a left the issuance request; section 3a's handoff found it
+      refusing the pairing the projection issues (18 F3). `arkhai-api` stands one
+      step above the landing branch, so no bump unless the landing branch has
+      moved. Verify with `domains/api/tests/unit/` (unit) for the evidence, and
+      with the storefront's issuance tests under
       `domains/inference/storefront/tests/` (unit) and the application-integration
       case "A token-priced option with no request rate is bought" in
       `domains/inference/storefront/tests/integration/` (issuance succeeds and the
@@ -1083,7 +1169,8 @@ and the other files `git grep -i gateway` names outside `openspec/`.
       report read; a reserve without a scope refused `scope_required` ("A caller
       names no scope"); a consume on an inference key refused `metered_key`; a
       report that verifies with `verify_inference_usage_evidence` against the
-      service's principal. Give reserve and settle, `rerun` routes, the
+      service's principal; a reserve and a settle whose request identity is not a
+      safe opaque reference refused `422` with nothing held (18 F4). Give reserve and settle, `rerun` routes, the
       double-dispatch proof `docs/guidance/engineering/implementation.md`, "Route
       contracts and their HTTP binding", asks of one, in
       `domains/inference/service/tests/integration/test_double_dispatch.py`
@@ -1186,7 +1273,8 @@ procedure in the handbook. Touches `docs/development/DEPLOYMENT_AND_CONFIG.md` a
       definitions", under "Definition documents": the meter's `[[routes]]` against
       the registered routes, `continuous_usage`, and setting
       `metering.hold_seconds` above each route's longest generation, with
-      `metering.report_retention_days` above the storefront's read lag (D2, D5, D7).
+      `metering.report_retention_days` pruning only reports the storefront has
+      read (D2, D5, D7, 18 F2).
       Verify with `make check-doc-citations CHANGE=meter-inference-usage`.
 - [ ] 12.3 Verification point: `make check-doc-citations CHANGE=meter-inference-usage`
       and `change-workflow run pre-commit meter-inference-usage`. End-to-end: none;
@@ -1251,7 +1339,11 @@ edit returns the change to implementation.
         "The gateway" removed, "A buyer's key reads" (the `ledger` — D9), a new
         "Usage reports and the commercial ledger" after "The gate" (D7, D8, D17), and
         "Current limits" (renewal deferred — D10; one storefront per authority —
-        D7).
+        D7; a grant pinning its terms and no per-request charge beside the
+        unpinned grant — D11, 18 F3).
+      - `docs/guidance/repository/contract-conformance.md`, "Cross-language
+        contract conformance": `metered.json` beside `session.json`, replayed by
+        the Python gate alone (D6, 18 F3).
       - `docs/development/TESTING.md`, "One part, zoomed in": the inference lane's
         meter and the metered trace (D6).
       - The spec deltas merge by the archive (13.12) into
@@ -1262,9 +1354,10 @@ edit returns the change to implementation.
         named, as the proposal records.
       None of the touched capabilities has an `index.md`; `make check-spec-index
       CHANGE=meter-inference-usage`.
-- [ ] 13.10 **Guidance placement.** The plan adds no guidance edit; confirm the
-      change made none, or read each against the layer test and adjacency and
-      record the reading; then `make check-guidance` and `change-workflow check
+- [ ] 13.10 **Guidance placement.** The plan adds one guidance edit,
+      `contract-conformance.md`'s metered trace (13.9, 18 F3); read it, and any
+      other the change made, against the layer test and adjacency and record the
+      reading; then `make check-guidance` and `change-workflow check
       guidance`.
 - [ ] 13.11 **Documentation citations.** `make check-doc-citations
       CHANGE=meter-inference-usage` and `make check-citations

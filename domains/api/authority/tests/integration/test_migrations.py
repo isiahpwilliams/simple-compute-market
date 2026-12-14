@@ -51,6 +51,7 @@ from arkhai_api_authority.migrations import (
     METERING,
     OPTIONAL_REQUEST_CHARGE,
     ROUTES,
+    USAGE_REPORT_READS,
 )
 from arkhai_api_authority.models import ApiKey, Base, CreditGrant
 
@@ -66,6 +67,7 @@ _AUTHORITY_TABLES = (
     "grant_addresses",
     "usage_holds",
     "usage_reports",
+    "usage_report_reads",
 )
 _UNKNOWN_ID = "20991231_001_from_a_newer_image"
 
@@ -129,7 +131,7 @@ def _behind(path: Path) -> Path:
 
 
 class TestTheChain:
-    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_amounts_metering_and_the_optional_charge(
+    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_amounts_metering_the_optional_charge_and_the_report_reads(
         self,
     ):
         assert CHAIN.migrations == (
@@ -142,6 +144,7 @@ class TestTheChain:
             EXACT_AMOUNTS,
             METERING,
             OPTIONAL_REQUEST_CHARGE,
+            USAGE_REPORT_READS,
         )
 
     def test_each_root_names_its_own_service_and_command(self):
@@ -616,4 +619,53 @@ class TestTheOptionalRequestCharge:
             engine.dispose()
 
         assert OPTIONAL_REQUEST_CHARGE.id in str(startup.value)
+        assert path.read_bytes() == before
+
+
+class TestTheUsageReportReads:
+    """The usage reports' read position is a table of its own, empty beside every existing row."""
+
+    def test_a_database_with_reports_gains_the_table_empty(self, tmp_path):
+        path = _before(tmp_path / "authority.db", USAGE_REPORT_READS)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            "VALUES ('k1', 'hash', 'active', '5', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            "INSERT INTO usage_reports (position, key_id, request_id, usage, charge, debited, evidence, recorded_at_unix) "
+            "VALUES (1, 'k1', 'req-1', '{}', '1', '1', '{}', 0)",
+        )
+
+        _migrated(path)
+
+        connection = sqlite3.connect(path)
+        try:
+            reads = connection.execute("SELECT count(*) FROM usage_report_reads").fetchone()
+            reports = connection.execute("SELECT position, request_id FROM usage_reports").fetchall()
+        finally:
+            connection.close()
+        assert reads == (0,)
+        assert reports == [(1, "req-1")]
+        assert check_database(_engine(path), CHAIN).compatible
+        assert USAGE_REPORT_READS.id in _recorded(path)
+
+    def test_an_image_without_it_refuses_the_database_as_ahead(self, tmp_path):
+        path = _migrated(tmp_path / "authority.db")
+        before = path.read_bytes()
+        earlier = Chain(
+            service=CHAIN.service,
+            command=CHAIN.command,
+            baselines=CHAIN.baselines,
+            migrations=CHAIN.migrations[: CHAIN.migrations.index(USAGE_REPORT_READS)],
+            floor=CHAIN.floor,
+        )
+
+        engine = _engine(path)
+        try:
+            assert check_database(engine, earlier).state is CheckState.AHEAD
+            with pytest.raises(IncompatibleDatabase) as startup:
+                require_migrated(engine, earlier)
+        finally:
+            engine.dispose()
+
+        assert USAGE_REPORT_READS.id in str(startup.value)
         assert path.read_bytes() == before

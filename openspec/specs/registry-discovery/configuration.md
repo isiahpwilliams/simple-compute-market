@@ -47,14 +47,16 @@ on `retention` is introduction custody's disclosure of
 settings, are [buyer compute RFQs' configuration](../buyer-compute-rfqs/configuration.md).
 
 The umbrella chart enables the compute registry by default and keeps the
-`api-credits-registry` alias disabled. Enabling the alias instantiates the same
-schema-opaque registry chart a second time. The compute instance selects
-`/app/filter-spec.yaml` (`compute.market`); the API-credits instance selects
-`/app/filter-spec-apicredits.yaml` (`api_credits`). Both specifications are
+`api-credits-registry` and `inference-registry` aliases disabled. Enabling an alias
+instantiates the same schema-opaque registry chart once more. The compute instance selects
+`/app/filter-spec.yaml` (`compute.market`), the API-credits instance
+`/app/filter-spec-apicredits.yaml` (`api_credits`), and the inference instance
+`/app/filter-spec-inference.yaml` (`inference`), with RFQs off, since that schema derives
+none. All three specifications are
 packaged in the registry image, but each process loads exactly one. Identity,
 credential Secret, descriptor, `secretProfile`, Service, and PVC values are
 instance-local. `global.registryIdentity` configures
-the compute storefront's trust pin and does not constrain the alias signer.
+the compute storefront's trust pin and does not constrain an alias's signer.
 
 ## Account issuers
 

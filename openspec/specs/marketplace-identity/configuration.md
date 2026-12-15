@@ -82,8 +82,8 @@ key. Each authority reads them where its other settings live:
 |---|---|---|
 | Registry | Its profile env file or environment, `AUTHENTICATED_REQUESTS__RECORDED_OUTCOME_RETENTION_SECONDS` and `AUTHENTICATED_REQUESTS__REPLAY_PRUNE_INTERVAL_SECONDS` | `config.authenticatedRequests.recordedOutcomeRetentionSeconds` and `.replayPruneIntervalSeconds` in the registry chart, rendered into its ConfigMap only where stated |
 | Provisioning service | Its layered settings, or `PROVISIONING_AUTHENTICATED_REQUESTS__…` | `config.authenticated_requests` in the provisioning chart, rendered into its profile only where stated |
-| API-credits service | Its layered settings, or `APICREDITS_AUTHENTICATED_REQUESTS__…` | `config.authenticated_requests` in the api-family authority chart's alias, passed through into its profile |
-| VM, bare-metal and API-credit storefronts | The `[authenticated_requests]` section of the storefront's settings, its keys in any letter case | An agent's `config.authenticated_requests` in the storefront chart, and `config.authenticated_requests` in the bare-metal-storefront chart and in the api-family storefront chart's alias, each key in any letter case |
+| API-credits and inference services | Its layered settings, or `APICREDITS_AUTHENTICATED_REQUESTS__…` and `INFERENCE_AUTHENTICATED_REQUESTS__…` respectively | `config.authenticated_requests` in the domain's alias of the api-family authority chart, passed through into its profile |
+| VM, bare-metal, API-credit and inference storefronts | The `[authenticated_requests]` section of the storefront's settings, its keys in any letter case | An agent's `config.authenticated_requests` in the storefront chart, and `config.authenticated_requests` in the bare-metal-storefront chart and in each domain's alias of the api-family storefront chart, each key in any letter case |
 
 The provisioning, storefront and bare-metal-storefront charts' values schemas,
 and the umbrella chart's under `helm/` for the registry and the provisioning

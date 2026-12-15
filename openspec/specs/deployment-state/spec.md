@@ -29,7 +29,10 @@ registry service. Each enabled instance MUST select exactly one filter
 specification and MUST have independent authority identity, credential Secret,
 descriptor, authentication, Service, persistence, and workload coordinates.
 Disabling an optional instance MUST emit no resource for that instance and MUST
-preserve the existing compute-registry render.
+preserve the existing compute-registry render. Each instance's Helm smoke test MUST
+read that instance, at its own Service and pinned to the identity it signs as, and
+rendering MUST be refused where a release names another test profile that would take the
+place of the one stating them.
 
 The compute-family instance MUST select its filter specification by the schema
 identity naming the family rather than one domain within it, since that
@@ -51,11 +54,32 @@ querying it MUST move together.
 - **THEN** only the existing compute registry resources are emitted and they
   select the `compute.market` filter specification
 
+#### Scenario: The inference registry is enabled
+
+- **WHEN** an operator enables the umbrella chart's inference registry instance, which is
+  off by default
+- **THEN** it renders its own workload, Service, PVC and signer Secret reference, selects
+  the inference filter specification, and has RFQs off, since the inference schema derives
+  none
+
 #### Scenario: Registry identities differ
 
 - **WHEN** two registry aliases configure different authority principals
 - **THEN** each registry process uses its own identity and credential Secret
   without requiring either to equal an umbrella-global identity
+
+#### Scenario: A registry's smoke test runs in a release of several
+
+- **WHEN** a release enables several registry instances and an operator runs its Helm
+  tests
+- **THEN** each instance's smoke test reads that instance's own Service and verifies its
+  answers against that instance's own authority, scheme and identifier
+
+#### Scenario: A release names a smoke test profile the chart's own would displace
+
+- **WHEN** a release's smoke test profiles or its test credential's profile are named
+  `registry`, as the profile the registry chart renders for its smoke test is
+- **THEN** rendering is refused, naming the values that may state one
 
 ### Requirement: Explicit persistence ownership
 Each service MUST own its database and migration history; cross-service identifiers MUST cross APIs/events rather than relational foreign keys between service databases.
@@ -80,7 +104,7 @@ Each stateful service — compute provisioning, the VM storefront, the bare-meta
 - **THEN** startup fails with an actionable schema-drift error and does not mutate the schema
 
 #### Scenario: A service has no separate deployment step for migrations
-- **WHEN** a stateful service has no Kubernetes chart, such as either inference service, which run only under Compose
+- **WHEN** a stateful service runs where its deployment gives migrations no step of their own, as under Compose
 - **THEN** its migration command still runs before its application, as the command followed by the application in one container, and its application refuses a database behind its chain rather than migrating in-process
 
 #### Scenario: Provisioning migration runs under different configuration
@@ -116,7 +140,7 @@ Each stateful service — compute provisioning, the VM storefront, the bare-meta
 - **THEN** its startup seeds the `default` resource pool after the startup check passes, and its migrations wrote no pool
 
 #### Scenario: An inference service is deployed
-- **WHEN** the inference storefront or the inference service is deployed
+- **WHEN** the inference storefront or the inference service is deployed, under Compose or by its chart alias
 - **THEN** `inference-storefront-migrate` or `inference-service-migrate` runs before its application, which checks its database, issues no DDL, and refuses one its chain did not build
 
 ### Requirement: Shared Dynaconf bootstrap preserves consumer policy
@@ -892,10 +916,14 @@ A chart MUST NOT hold a service back with init containers that wait for or valid
 external dependencies, such as a registry, a chain, or a site, and a service MUST NOT
 wait for one, or refuse to start because one is unreachable, in its own startup. The only
 init container a chart runs for a service is that service's own migration, which acts on
-its own state. The service MUST start while a dependency is unreachable, report the
-dependency as degraded in its status while its process health check answers, and recover
-without a restart when the dependency answers. A chart whose service starts slowly MUST
-give it a startup probe, so that a slow start is not judged by its liveness probe.
+its own state. The service MUST start while a dependency is unreachable, and recover
+without a restart when the dependency answers. Until then it MUST report the dependency as
+degraded in its status while its process health check answers, or, where it can serve
+nothing without the dependency, report itself not ready through its health route, naming
+the dependency, while its process stays up. A chart whose service starts slowly MUST
+give it a startup probe, so that a slow start is not judged by its liveness probe. A
+service whose health route reports a dependency MUST be given startup and liveness probes
+that do not read that route, so that the dependency's outage restarts nothing.
 
 #### Scenario: The VM storefront starts before its registry and chain
 
@@ -934,6 +962,18 @@ give it a startup probe, so that a slow start is not judged by its liveness prob
 - **WHEN** the registry chart is rendered
 - **THEN** its Deployment carries exactly one init container, the registry's migration
   command from the application's image over the registry's data volume
+
+#### Scenario: The inference meter chart renders
+
+- **WHEN** the inference meter chart is rendered
+- **THEN** its Deployment carries no init container, its startup and liveness probes check
+  that its port accepts a connection, and its readiness probe reads `/health`
+
+#### Scenario: The inference meter starts before its authority
+
+- **WHEN** the inference meter's pod starts while its authority is unreachable
+- **THEN** it keeps running without a restart and is not ready, its `/health` naming the
+  routes it cannot read, and it becomes ready once the authority answers
 
 ### Requirement: Helm test pods carry no workload selector labels
 
@@ -1065,7 +1105,7 @@ The storefront, bare-metal storefront and api-family storefront charts MUST offe
 
 ### Requirement: A storefront's secrets reach it through its secret overlay
 
-A storefront's payments key, dispute credentials and wallet key MUST reach it as settings in its secret overlay (`storefront.secrets.toml`, or the API-credit storefront's secret layer), which a deployment supplies from a Secret, never as an environment variable its configuration names and never in a chart's public `config`. The storefront charts MUST offer no option that exposes a payments key as an environment variable, and their values schema MUST refuse in `config`, in any spelling and as null, the payments key `[Settlement.arkhai_payments].api_key`, the variable reference `[Settlement.arkhai_payments].api_key_env`, and every `[[DisputeCredential]]` entry.
+A storefront's payments key, dispute credentials and wallet key MUST reach it as settings in its secret overlay (`storefront.secrets.toml`), which a deployment supplies from a Secret, never as an environment variable its configuration names and never in a chart's public `config`. The storefront charts MUST offer no option that exposes a payments key as an environment variable, and their values schema MUST refuse in `config`, in any spelling and as null, the payments key `[Settlement.arkhai_payments].api_key`, the variable reference `[Settlement.arkhai_payments].api_key_env`, and every `[[DisputeCredential]]` entry.
 
 #### Scenario: A storefront is configured for payments
 
@@ -1094,12 +1134,12 @@ A storefront's payments key, dispute credentials and wallet key MUST reach it as
 
 ### Requirement: The local release rehearses a deployment's payments interface
 
-The local Helm release MUST configure payments through the same values a deployment supplies — the agent's payments configuration, the runtime secret overlay and the CA bundle option — and MUST NOT use `development_auth`. Its deploy target MUST enable the payments double's and the mediation double's subcharts, which release values never enable, once per namespace, and the local deployment MUST supply the seller token in each storefront's runtime secret overlay, the VM storefront's dispute credential for the mediation double its registry recommends in that storefront's overlay, with its `ca_bundle_path` naming the file the chart mounts the CA bundle as, and the CA ConfigMap from the committed development fixtures by default, through its out-of-band step for local Secrets rather than through chart values. Each double's subchart MUST take its server certificate and key from a named existing Secret when one is given.
+The local Helm release MUST configure payments, for each storefront that composes Arkhai payments, through the same values a deployment supplies — the agent's payments configuration, the runtime secret overlay and the CA bundle option — and MUST NOT use `development_auth`. Its deploy target MUST enable the payments double's and the mediation double's subcharts, which release values never enable, once per namespace, and the local deployment MUST supply the seller token in each such storefront's runtime secret overlay, the VM storefront's dispute credential for the mediation double its registry recommends in that storefront's overlay, with its `ca_bundle_path` naming the file the chart mounts the CA bundle as, and the CA ConfigMap from the committed development fixtures by default, through its out-of-band step for local Secrets rather than through chart values. Each double's subchart MUST take its server certificate and key from a named existing Secret when one is given.
 
 #### Scenario: The local release is deployed
 
 - **WHEN** the local deploy target installs the release
-- **THEN** the payments double and the mediation double run, the storefronts are configured for payments through the deployment-facing values, the VM storefront's secret overlay holds its credential for the mediation double with the chart's CA file as its `ca_bundle_path`, the release's Helm tests check Bob's mediation configuration against the mediation double, and no storefront uses development authentication
+- **THEN** the payments double and the mediation double run, the storefronts that compose Arkhai payments are configured for them through the deployment-facing values, the VM storefront's secret overlay holds its credential for the mediation double with the chart's CA file as its `ca_bundle_path`, the release's Helm tests check Bob's mediation configuration against the mediation double, and no storefront uses development authentication
 
 #### Scenario: A deployment supplies its own TLS
 
@@ -1111,9 +1151,15 @@ The local Helm release MUST configure payments through the same values a deploym
 - **WHEN** the local deployment's out-of-band step copies the VM storefront's dispute credential from its Compose secret overlay
 - **THEN** the copy's `ca_bundle_path` is the file the storefront chart mounts the CA bundle as, not the Compose stack's path
 
+#### Scenario: The local release runs a storefront without payments
+
+- **WHEN** the local release runs the inference storefront, which settles through Alkahest
+  alone
+- **THEN** it is given no payments section, seller token, CA bundle or payments check
+
 ### Requirement: A storefront checks its payments access from its own container
 
-Each storefront CLI MUST offer `check-payments --account <id>`, which loads the storefront's configuration as the running storefront does, reads the named account's balance through the payments kit with the storefront's own key and configured trust, prints one JSON outcome containing no credential, and exits nonzero naming the failing step: configuration, credential, transport, or the service's refusal code. The storefront charts MUST offer a Helm test that runs it directly, not through the storefront's entrypoint, with the storefront's image, configuration and secrets mounts, identity credential, and CA bundle mount, rendered from the same chart definitions as the storefront Deployment, and without the storefront's data volume, health probes, or network-overlay capabilities and device.
+The CLI of each storefront that composes Arkhai payments MUST offer `check-payments --account <id>`, which loads the storefront's configuration as the running storefront does, reads the named account's balance through the payments kit with the storefront's own key and configured trust, prints one JSON outcome containing no credential, and exits nonzero naming the failing step: configuration, credential, transport, or the service's refusal code. The storefront charts MUST offer, for such a storefront, a Helm test that runs it directly, not through the storefront's entrypoint, with the storefront's image, configuration and secrets mounts, identity credential, and CA bundle mount, rendered from the same chart definitions as the storefront Deployment, and without the storefront's data volume, health probes, or network-overlay capabilities and device.
 
 #### Scenario: The storefront can reach its payments service
 
@@ -1673,7 +1719,7 @@ A static check MUST refuse `"injected"` as any party's time source in committed 
 #### Scenario: The local release is validated
 
 - **WHEN** pre-review validation runs its scenarios against the local Helm release
-- **THEN** the session reads the status of the release's storefront, provisioning service and registry and finds each on wall time, and the scenarios set no time
+- **THEN** the session reads the status of every storefront, provisioning service and registry the release runs and finds each on wall time, and the scenarios set no time
 
 ### Requirement: The VM storefront chart ships a production example offering on-demand and spot
 
@@ -1850,8 +1896,8 @@ values" requires.
 
 #### Scenario: A Helm release runs an api-family authority
 
-- **WHEN** the local Helm release runs the API-credits authority with its mounted route
-  document and its storefront
+- **WHEN** the local Helm release runs an api-family domain's authority, API credits' or
+  inference's, with its mounted route document and its storefront
 - **THEN** the storefront's start is not ordered after the authority's, and it publishes
   the routes' listings once the authority answers
 
@@ -1903,8 +1949,9 @@ be answered as the earlier service answered it.
 The umbrella chart MUST deploy an api-family domain's storefront and authority from
 one storefront chart and one authority chart for the family, each instantiated per domain
 under an alias that names the domain's image, migrate and serve commands, and port, and
-each alias MUST be switchable off on its own. The API-credits domain MUST be deployable
-this way, its aliases off by default.
+each alias MUST be switchable off on its own. The API-credits and inference domains MUST be
+deployable this way, their aliases off by default, each differing from the other in values
+alone.
 
 The storefront chart MUST render the agent's `config` into `storefront.json` as "A
 storefront chart passes service configuration through" requires of a single agent,
@@ -1929,8 +1976,8 @@ does not migrate again.
 
 Each role MUST deploy with the `Recreate` strategy over its own volume, with
 `enableServiceLinks: false`, behind a ClusterIP Service by default, and the charts MUST NOT
-render an Ingress. A release's published images MUST include the images the API-credits aliases
-deploy.
+render an Ingress. A release's published images MUST include the images the API-credits and
+inference aliases deploy.
 
 #### Scenario: An operator installs API credits
 
@@ -1940,10 +1987,18 @@ deploy.
   reads `storefront.json` and its overlay, the authority reads its profile and signs with
   the mounted credential, and no Ingress renders
 
+#### Scenario: An operator installs inference
+
+- **WHEN** a release enables the inference registry, authority and storefront aliases and
+  the inference meter with their configuration and the Secrets they name
+- **THEN** each role runs from its own image, the authority and the storefront after their
+  own migrations, the authority registers the release's routes, and no Ingress renders
+
 #### Scenario: The defaults are rendered
 
 - **WHEN** the umbrella chart is rendered with its default values
-- **THEN** nothing of the API-credits authority or storefront renders
+- **THEN** nothing of the API-credits or inference authority or storefront renders, nor of
+  the inference registry or meter
 
 #### Scenario: Public storefront configuration states a secret
 
@@ -1964,8 +2019,8 @@ deploy.
 
 #### Scenario: A storefront's rendered configuration is loaded
 
-- **WHEN** the API-credits storefront's rendered `storefront.json` is loaded with the
-  storefront's own loader and startup refusal
+- **WHEN** the API-credits or inference storefront's rendered `storefront.json` is loaded
+  with that storefront's own loader and startup refusal
 - **THEN** the storefront accepts it
 
 #### Scenario: The local release completes a deal
@@ -1975,6 +2030,14 @@ deploy.
 - **THEN** a buyer discovers the listing, buys a key, consumes it to exhaustion, tops it
   up and consumes again, and the stage needing injected time reports blocked on the
   wall-time release
+
+#### Scenario: The local release completes an inference deal
+
+- **WHEN** the local release runs inference with its meter in front of a model stub and the
+  inference deal scenario runs against it
+- **THEN** a buyer discovers the listing, buys a key and calls the model through the meter,
+  a request bounded past the key's allowance is refused, the buyer tops the key up and
+  calls again, and the stage needing injected time reports blocked on the wall-time release
 
 ### Requirement: An api-family authority chart registers routes from its values
 
@@ -2034,13 +2097,126 @@ its authority is unreachable and derives its listings once it answers.
 - **THEN** the storefront starts and answers its health check, and publishes the routes'
   listings once the authority answers, without a restart
 
+### Requirement: The inference meter deploys as a stateless service
+
+The umbrella chart MUST deploy the inference metering service from a chart of its own, off
+by default and switchable off on its own. The chart MUST render a ClusterIP Service by
+default, no init container, no persistent volume and no Ingress, MUST update by rolling
+replacement, and MUST set `enableServiceLinks: false`. The service's image MUST be among a
+release's published images.
+
+The chart MUST render its `config` into a profile file mounted at `CONFIG_DIRECTORY`, with
+hex identifiers kept strings, and the pod's environment MUST carry only `CONFIG_DIRECTORY`
+and `ACTIVE_PROFILES`. It MUST mount the signing credential from a deployment-supplied
+Secret and set `authority.identity_credential_file` to the mounted file. Its values schema
+MUST refuse under `config`, in any spelling, `routes`, `authority.identity_credential_file`
+and `time.control_token`, the last two also as one joined key, which the meter's loader reads
+as the nested setting. It MUST require a stated `authority` to be a mapping or `null`, since
+the chart writes into it, and MUST otherwise leave `config` untyped. The chart MUST write
+the derived path into the `authority` section in whatever spelling `config` states it, and
+MUST refuse a `config` stating that section in two spellings. Rendering MUST be refused,
+naming the missing value, for a release that enables the meter without its credential
+Secret or without a route.
+
+The chart MUST take the meter's routes as a map from each route's identity to the rest of
+the route and render them as the profile's `routes` list, each carrying its key as
+`route_id`. Where an entry names a Secret key holding its model server's credential, the
+chart MUST mount it and set the route's `upstream_credential_file` to the mounted file. Its
+values schema MUST refuse an entry stating `route_id` or `upstream_credential_file`, in any
+spelling, and rendering MUST be refused, naming the route, where its Secret reference lacks
+its name or its key. A change to the rendered configuration MUST change the checksum the
+Deployment carries.
+
+A stopping pod MUST wait a drain delay, a chart value, before its process is told to stop,
+so that it has left the Service when its port closes. Its termination grace period MUST be
+a chart value whose default exceeds the inference authority's default usage hold by more
+than the drain delay's default, so that a replaced pod finishes the requests it is serving
+and, while the authority answers, their settles. The chart MUST accept a replica count of
+0, so that an operator can drain the meter before restarting the authority.
+
+The chart's Helm test MUST read the meter's `/health` and, where a release's values name
+served models, MUST fail naming each one the meter's `/v1/models` does not list.
+
+#### Scenario: A release configures a route with a credential
+
+- **WHEN** a release states one route with its model server's base URL and the Secret key
+  holding its credential
+- **THEN** the profile lists that route with its identity, the credential mounts, and the
+  route's `upstream_credential_file` names the mounted file
+
+#### Scenario: A route names no credential
+
+- **WHEN** a release states a route with no credential Secret
+- **THEN** the profile's route sets no `upstream_credential_file` and nothing mounts for it
+
+#### Scenario: An overlay changes one route
+
+- **WHEN** an overlay states another base URL for one route
+- **THEN** that route renders with it, and every other route renders as before
+
+#### Scenario: An overlay removes a route
+
+- **WHEN** an overlay sets one route to `null`
+- **THEN** the profile lists every route but that one
+
+#### Scenario: A release states a derived or secret setting
+
+- **WHEN** a release's meter `config` states `routes`, `authority.identity_credential_file`
+  or `time.control_token`, or a route states `route_id` or `upstream_credential_file`, each
+  in any spelling
+- **THEN** rendering is refused naming the key
+
+#### Scenario: A release spells the authority section otherwise
+
+- **WHEN** a release's meter `config` states its authority settings under `Authority`
+- **THEN** the derived credential path renders in that section, and no second section
+  renders beside it
+
+#### Scenario: A route's Secret reference is incomplete
+
+- **WHEN** a route's credential Secret reference has no name, no key, or an empty one
+- **THEN** rendering is refused naming the route
+
+#### Scenario: The meter names no credential or no route
+
+- **WHEN** a release enables the meter without naming its credential Secret, or with no
+  route
+- **THEN** rendering fails naming the missing value
+
+#### Scenario: The meter's rendered configuration is loaded
+
+- **WHEN** the meter's rendered profile is loaded with the meter's own loader
+- **THEN** the loader accepts it and reads the routes the release stated
+
+#### Scenario: A meter is replaced while it serves a stream
+
+- **WHEN** a release update replaces a meter pod that is serving a stream, and the
+  authority answers throughout
+- **THEN** the pod finishes the stream and settles it at the authority before it stops,
+  within its termination grace period
+
+#### Scenario: The meter is drained before its authority restarts
+
+- **WHEN** a release sets the meter's replica count to 0 while a pod is serving a stream
+- **THEN** that pod finishes the stream and settles it before it stops, and no meter pod
+  replaces it
+
+#### Scenario: A meter's route is not registered
+
+- **WHEN** a release names a served model for the Helm test and the authority registers no
+  route of the meter's serving it
+- **THEN** the meter is ready and its Helm test fails naming that model
+
 ## Evidence
 
 - Configurable registry endpoints and independently composed service stacks: core buyer registry configuration plus domain Compose and Helm manifests.
 - Service-owned persistence, each service's migration command and `--check`, and its startup check refusing absent, behind, ahead and unsupported databases: `provisioning/compute/service/tests/integration/test_database.py`; the family authority library's `domains/api/authority/tests/integration/test_migrations.py`, with `tests/integration/test_migrations.py` under `domains/apicredits/service` and `domains/inference/service` for each root's command; `test_migrate_command.py` and `test_store_open.py` under each storefront's `tests/integration/`; the registry's `core/registry/tests/integration/test_migrations.py` and `core/registry/tests/unit/test_migration_states.py`.
 - The shared engine — classification, refusal messages, atomic recording under every transaction control, adoption, the read-only check, and `schema_snapshot`: `kit/schema-migrations/tests/unit/` and `kit/schema-migrations/tests/integration/`.
 - Each chain reproducing its v0.3.0 floor fixture, adoption keeping rows, and the migrations after the baseline: `test_migration_chain.py` under `provisioning/compute/service/tests/integration/` and the VM, bare-metal and API-credit storefronts' `tests/integration/`, beside each of those services' `tests/fixtures/v0_3_0_floor/`; the family storefront chain the inference storefront composes: `domains/api/selling/tests/integration/test_migrations.py`; the shared storefront baselines against the bare-metal floor: `domains/bare_metal/storefront/tests/integration/test_shared_baselines.py`; deal servicing's store-open schema: `kit/deal-servicing/tests/integration/test_servicing_schema.py`.
-- The migration init containers: `helm/charts/provisioning/tests/test_render.py`, `helm/charts/storefront/tests/test_render.py`, `helm/charts/bare-metal-storefront/tests/test_render.py`, and `helm/charts/registry/tests/test_render.py`.
+- The migration init containers: `helm/charts/provisioning/tests/test_render.py`, `helm/charts/storefront/tests/test_render.py`, `helm/charts/bare-metal-storefront/tests/test_render.py`, `helm/charts/registry/tests/test_render.py`, and, for each api-family domain's storefront and authority, `helm/charts/api-family-storefront/tests/test_render.py` and `helm/charts/api-family-authority/tests/test_render.py`.
+- The api-family domains' charts and aliases: the two family charts' `test_render.py`, each reading its rendered configuration with both domains' own loaders; `helm/tests/test_api_credit_aliases.py` and `helm/tests/test_inference_aliases.py`; and both local releases in `helm/tests/test_release_topology.py`, which also holds each registry's smoke test to its own instance.
+- The inference meter's chart — its profile, routes, credentials, probes, drain and grace period, refusals and Helm test, and its profile read with the meter's own loader: `helm/charts/inference-meter/tests/test_render.py`.
+- A stopped meter finishing the stream it serves and settling it, and a meter starting unready and recovering while its authority is away: `domains/inference/meter-service/tests/integration/test_shutdown.py` and `test_readiness.py`.
 - Migration reading no operational configuration, the same database migrated under two configurations to equal schema and rows: `provisioning/compute/service/tests/integration/test_migration_reads_no_configuration.py`, `domains/apicredits/service/tests/integration/test_migrations.py`, each storefront's `test_migrate_command.py`, and `core/registry/tests/integration/test_migrations.py`.
 - The provisioning chart's `configFiles` rendered, mounted, and named in the profile, exact content and names, and refused names: `helm/charts/provisioning/tests/test_render.py`.
 - Wheel-directory dependency resolution without parent-path UV sources: package `pyproject.toml` files and package Makefiles using `--find-links`.

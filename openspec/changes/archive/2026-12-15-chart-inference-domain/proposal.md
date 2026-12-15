@@ -106,7 +106,10 @@ but for its registry's smoke test, which gains a profile of its own.
 - [x] `openspec/specs/inference/exceptions.md` — the meter's exception to the shared
       rule on an unreachable dependency.
 - [x] `openspec/specs/inference/architecture.md`,
-      `openspec/specs/buyer-compute-rfqs/configuration.md` and
+      `openspec/specs/buyer-compute-rfqs/configuration.md`,
+      `openspec/specs/marketplace-identity/configuration.md`,
+      `openspec/specs/storefront-publication/configuration.md`,
+      `openspec/specs/registry-discovery/configuration.md` and
       `docs/guidance/repository/local-clusters.md` — statements the domain's charts and
       its registry without RFQs made inaccurate.
 
@@ -178,4 +181,4 @@ The paths this change creates:
 
 ## Status
 
-Design settled; sections 1–8 implemented, validated and reviewed. Closeout remains.
+Implemented, validated, reviewed and closed out.

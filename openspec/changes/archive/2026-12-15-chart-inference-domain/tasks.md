@@ -30,18 +30,13 @@ helper. No file under `domains/inference/meter-service/src/` changes.
       it controls, never on a duration (`test-determinism.md`). Break it once while
       writing it, by stopping the server without waiting for its requests, and
       confirm it fails.
-      Done. The stop is a real `SIGTERM`, raised in the test's process, where `uvicorn`
-      serves the meter on a loopback port in the test's event loop. The settle is held
-      on its way to the authority until `uvicorn` asks the meter to shut down, after
-      every connection has ended, and is found recorded once the server has stopped.
-      Broken two ways, it fails each time: a server forced to exit without waiting for
-      its requests has stopped before the settle, and a meter closing without waiting
-      for its work and its gates stops with nothing settled. Removing only the meter's
-      own wait, `Meter.idle`, does not fail this test, since the gate's `aclose` waits
-      for its calls to the authority too. `Meter.idle` alone covers a stop while the
-      meter reads a departed client's stream to its end, on a route without
-      `continuous_usage`, which the file's second test stops it in (review 12, F1;
-      "Implementation review 12" under section 8).
+      Done. The stop is a real `SIGTERM` to `uvicorn` in the test's own process; the
+      settle is held on its way to the authority until `uvicorn` asks the meter to shut
+      down, and is found recorded once the server has stopped. It fails against a server
+      forced to exit without waiting for its requests, and against a meter closing
+      without waiting for its work and its gates. `Meter.idle` alone covers a stop while
+      the meter reads a departed client's stream to its end, which the file's second
+      test stops it in (review 12, F1).
 - [x] 1.2 Verify: the meter's unit and integration suites (`make -C
       domains/inference/meter-service test`, after `make dist`), 1.1 being this
       section's application-integration case; then `change-workflow run pre-commit
@@ -49,33 +44,15 @@ helper. No file under `domains/inference/meter-service/src/` changes.
       End-to-end: none covers a stop during a stream, and none is owed (D11 rejects
       deleting the pod in Helm validation). `e2e_inference_deal` in the pipeline's
       inference lane runs the same, unchanged, service.
-      Done. Unit, library and application integration: the meter's suite, 101 passed,
-      1.1's test its one new case. The End-to-end lines above hold as written.
-      `change-workflow run pre-commit` did not pass on this machine, for reasons
-      outside the section: its `make validate-local` stops at the first failing suite,
-      so `make -k test` ran every suite instead. All pass but three, each of which needs
-      Linux where this ran on macOS, and none of which reads a file this section
-      changes: `domains/bare_metal/provisioning/iac` (`/proc/self/fdinfo`),
-      `domains/vms/provisioning/iac` (nine GPU-selection tests, `declare -A`, which
-      macOS's bash 3.2 lacks) and the end-to-end suite's unit tests
-      (`socket.AF_PACKET`, at collection, so none of them ran). The relock hook passed
-      and changed no lock. Of the closing checks, only the skills check failed: the
-      checkout has no `.agents/skills/engineering-guidance-intake`, which predates the
-      change.
-
-      Handoff:
-      - A check in a fresh context found no breach of layering, test level, placement
-        or packaging. Two imprecise comments and two overstated lines of 1.1's note
-        were corrected. Kept as they are: the stream is read over raw HTTP, as the
-        suite's others are, no typed client of the meter existing; and the test's own
-        `authority` fixture and event-driven server, near others in the suite but
-        differing in what they hold.
-      - Were the meter to wait for nothing, the last assertion would fail because the
-        held settle outlasts the stop, not because the test orders the two.
-      - When the test fails, its forced exit leaves the meter's route loader waiting,
-        which the event loop's close then cancels.
-      - The three suites above fail the same way for every section run on macOS; read
-        `make -k test`, not `validate-local`'s exit status, and the Linux pipeline's.
+      Done. The meter's suite passed, 1.1's test in it. On the macOS host, here and at
+      every later section that changes code, `change-workflow run pre-commit` fails for
+      two reasons outside the change. `make validate-local` stops at
+      `domains/bare_metal/provisioning/iac`, which needs Linux, as
+      `domains/vms/provisioning/iac` and the end-to-end suite's unit tests do; `make -k
+      test`, run whole in sections 1, 5, 6 and 7, passed every other suite. And the
+      skills check, which runs for documents too, reports no
+      link to the `engineering-guidance-intake` skill under `.codex/skills/`, an unowned
+      row of the change index that predates the change.
 
 ## 2. The meter's chart
 
@@ -105,12 +82,10 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       into the `authority` section under whatever spelling `config` gives it, as the
       family charts' helpers fold keys
       (`helm/charts/api-family-storefront/templates/_helpers.tpl`).
-      Done. One projected volume holds every credential, mounted at
-      `/run/secrets/arkhai/inference-meter`: the signing credential as `credential` and
-      each route's under `upstream/`. Two volumes would nest one mount inside another's
-      read-only Secret volume, where the container runtime cannot make the directory.
-      The schema types `authority`, where `config` states it, as a mapping or `null`,
-      since the chart writes into it; everything else of `config` stays untyped.
+      Done. One projected volume holds every credential (`design.md`, "What
+      implementation settled"). The schema types `authority`, where `config` states it,
+      as a mapping or `null`, since the chart writes into it; the rest of `config` stays
+      untyped.
 - [x] 2.2 Render `routes`, a map from each route's identity to the rest of its entry,
       as the profile's `routes` list (D5): each entry carries its key as `route_id`,
       every other key passes through, and an entry set to `null` is left out. Where
@@ -118,8 +93,7 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       `/run/secrets/arkhai/inference-meter/upstream/`, the file named by a hash of the
       route's identity, and set `upstream_credential_file` to it; where it names
       none, render neither.
-      Done. The hash is SHA-256, in hex. Routes render in the order of their
-      identities.
+      Done. The hash is SHA-256, in hex. Routes render in the order of their identities.
 - [x] 2.3 Refuse, each naming the value (D4, D5): by the values schema, in any
       spelling, `routes`, `authority.identity_credential_file` and
       `time.control_token` under `config`, and `route_id` and
@@ -128,28 +102,24 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       once `null` entries are removed; and a route's `credentialSecret` whose `name`
       or `key` is missing or empty, naming the route. The schema types the chart's own
       values and otherwise leaves `config` and a route's entry untyped.
-      Done. A route's incomplete `credentialSecret` is refused by the template, so the
-      message names the route and the missing field; the schema refuses any other key in
-      it. The two nested settings are refused under `config` as one joined key as well,
-      such as `time.control_token` or `time__control_token`: the meter's loader reads
-      either as the nested setting, so a token stated so took effect, and a stated
-      credential path replaced the mounted one's.
+      Done. The template refuses a route's incomplete `credentialSecret`, so the message
+      names the route and the missing field; the schema refuses any other key in it. The
+      two nested settings are refused as one joined key too (`design.md`, "What
+      implementation settled").
 - [x] 2.4 Write the Helm test pod (D4), labelled through the chart's own `testLabels`
       helper with no `app.kubernetes.io/name` (`helm-charts.md`, "Helm test pods
       carry no workload selector label"): it reads the Service's `/health`, and,
       where `tests.servedModels` names models, reads `/v1/models` and fails naming
       each one not listed.
-      Done. It runs in the meter's own image, whose Python reads the listing; the family
-      charts' `busybox` has no JSON reader.
+      Done. It runs in the meter's own image, whose Python reads the listing.
 - [x] 2.5 Add `inference-meter` to `helm/Chart.yaml`'s dependencies at its own
       version with an `enabled` condition, off in `helm/values.yaml` with its image
       `arkhai:inference-meter` and comments saying what each value is, and raise the
       umbrella to `0.10.0` (D4, D13; `package-versions.md`, "A version changes when
       its contents change"). It lands with the chart, since the umbrella renders
       every chart under `helm/charts/`.
-      Done. The umbrella names no default credential Secret, unlike the API-credits
-      aliases, so a release that names none is refused rather than left waiting on a
-      Secret nobody made.
+      Done. The umbrella names no default credential Secret for the meter, so a release
+      naming none is refused.
 - [x] 2.6 Write `helm/charts/inference-meter/tests/test_render.py` (standard library
       only, values passed as JSON, as `chart-render-tests.md`, "Writing one here",
       requires), called from `helm/scripts/test-render.sh` (D11): no init container,
@@ -166,13 +136,9 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       meter does: it passes with every named model listed and fails naming one that is
       not (scenario "A meter's route is not registered"). Break the credential mount
       and a route's mount once each while writing the test and confirm it fails.
-      Done: 24 tests, the umbrella's rendering of the chart, off and on, among them:
-      static configuration tests, but for the Helm test pod's, which runs the rendered
-      script against a stand-in for the meter on a loopback port, not the meter. Broken
-      six ways, each failing a test: no credential mount, no route's Secret in the volume,
-      a route's path not written, a replica count of 0 read as unset, a grace period of
-      610, and liveness asking `/health`. `test-render.sh` finds the file by its pattern,
-      so it needed no line to call it.
+      Done: 24 static configuration tests, the Helm test pod's running the rendered
+      script against a stand-in for the meter on a loopback port. Broken six ways, each
+      failing a test.
 - [x] 2.7 Load the rendered profile with the meter's own loader,
       `inference_meter_service.config`, through the interpreter
       `INFERENCE_METER_PYTHON` names, and read back the routes the values stated and
@@ -195,27 +161,10 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       End-to-end: none in the pipeline, which deploys no chart. The helm kind's render
       step runs these checks, and its `e2e_inference_deal` (section 7) buys through
       the deployed chart.
-      Done. Static configuration: `make -C helm test-render` passes with no check
-      skipped, on Helm 4.3.1 where `.helm-version` pins 4.3.0. Unit: the two tooling
-      files, 159 passed. The meter's suite, `test_readiness.py` in it, 101 passed. The
-      End-to-end lines above hold as written. `change-workflow run pre-commit` fails as
-      1.2 records and nowhere else: the macOS-only failure of
-      `domains/bare_metal/provisioning/iac`, which stops its run of the suites, and the
-      skills check. This section changes no Python package, so the suites past that stop
-      were not run again; those covering what it changes are the ones named here.
-
-      Handoff:
-      - A check in a fresh context found no breach of layering, packaging or
-        documentation placement. Fixed from it: the joined keys (2.3); a stand-in meter
-        that answered otherwise than the meter; two comments saying `/health` does not
-        answer, where it answers 503; the test server's poll interval; and two schema
-        refusals with no test. Nothing was declined.
-      - A release's values must name `identity.credentialSecret.name`, since the umbrella
-        gives none: the local release (section 5) states its own.
-      - A drained meter (`replicaCount: 0`) fails its Helm test, having no pod to answer.
-      - `docs/guidance/repository/chart-render-tests.md`, `helm-charts.md` and the
-        validation runbook's list of loader environments do not name this chart yet; the
-        documents are section 8's.
+      Done. `make -C helm test-render` passed with no check skipped; the two tooling
+      files and the meter's suite passed. `change-workflow run pre-commit` fails only as
+      1.2 records. A drained meter (`replicaCount: 0`) fails its Helm test, having no
+      pod to answer.
 
 ## 3. The inference registry, authority and storefront aliases
 
@@ -249,13 +198,10 @@ registry chart changes.
       with `config.filterSpecPath: /app/filter-spec-inference.yaml` and
       `config.rfqsEnabled: false`, its identity, descriptor, Service and persistence
       its own, as `api-credits-registry` states them.
-      Done. The registry's default identity is the inference stack's committed
-      development one, authority `inference-registry`. Each role names its own
-      credential Secret: `arkhai-inference-registry-identity`,
-      `arkhai-inference-service-identity` and, the storefront's,
-      `arkhai-inference-identity`. Outside the section's list, `helm/values.schema.json`
-      gains the registry alias: the registry chart has no schema of its own, so the
-      umbrella's types each instance.
+      Done. Each role names its own credential Secret:
+      `arkhai-inference-registry-identity`, `arkhai-inference-service-identity` and, the
+      storefront's, `arkhai-inference-identity`. `helm/values.schema.json` gains the
+      registry alias, since the registry chart has no schema of its own.
 - [x] 3.2 Write `helm/tests/test_inference_aliases.py`, beside
       `test_api_credit_aliases.py` and called from `test-render.sh`: the defaults
       render nothing of the three aliases or the meter; each enabled alone renders its
@@ -264,14 +210,11 @@ registry chart changes.
       pod; the registry renders its own workload, Service, PVC and signer Secret
       reference, the inference filter specification, and RFQs off; and all four
       enabled render ClusterIP Services and no Ingress (D2, D3, D8, D11).
-      Done: 8 tests (static configuration tests), and `test-render.sh` holds that each
-      alias's volume is kept on uninstall by default. A payments-check pod renders only where
-      a release names an account and a payments section, so its absence from a plain
-      render shows nothing; the test names both and holds that the chart refuses the
-      release for want of `commands.checkPayments`. Broken four ways, each failing a
-      test: RFQs on, a payments check stated, the authority on by default, and another
-      storefront's migrate command. `test_default_images.py` and `test_subchart_pins.py`
-      read every values file and dependency, so neither needed an edit.
+      Done: 8 static configuration tests, and `test-render.sh` holds each alias's volume
+      kept on uninstall by default. The payments check renders only where a release
+      names an account and a payments section, so the test names both and holds that the
+      chart refuses the release for want of `commands.checkPayments`. Broken four ways,
+      each failing a test.
 - [x] 3.3 Load the aliases' rendered configuration with the inference services' own
       loaders (D11), in the two family charts' `tests/test_render.py` beside their
       API-credit loader checks: the authority's profile and route document, a route
@@ -283,11 +226,8 @@ registry chart changes.
       `domains/inference/storefront/.venv`; the root `Makefile` gains
       `init-inference-service` and `init-inference-storefront`, which `init` runs; and
       `LOADER_ENVIRONMENTS` gains both, its tests covering them.
-      Done. The document's routes are read by the family's parser and each route's
-      resource by the inference domain's own model, and the profile's `metering` section
-      by the service's. The storefront's startup refusal resolves its signer, as the
-      API-credit storefront's does not, so the check gives it the committed development
-      credential `dev-env/identities/inference.identity.env`.
+      Done. The storefront's startup refusal resolves its signer, so the check gives it
+      the committed development credential `dev-env/identities/inference.identity.env`.
 - [x] 3.4 Verify: `make init-inference-service init-inference-storefront`, then `make -C
       helm test-render` with no inference check skipped, and the API-credits aliases'
       tests passing unchanged (static configuration tests); `make test-release-tooling
@@ -295,26 +235,9 @@ registry chart changes.
       (unit); then `change-workflow run pre-commit chart-inference-domain`.
       End-to-end: none in the pipeline, which deploys no chart. The helm kind's
       `e2e_inference_deal` (section 7) exercises the aliases deployed.
-      Done. Static configuration: `make -C helm test-render` passes with no check
-      skipped, the API-credits aliases' tests unchanged among them. Unit: the two tooling
-      files, 163 passed. The End-to-end lines above hold as written.
-      `change-workflow run pre-commit` fails as 2.8 records and nowhere else. No package
-      changed, so the suites its run stops before were not run again.
-
-      Handoff:
-      - A check in a fresh context found no breach of layering, test level, placement or
-        packaging. Fixed from it: the umbrella's schema, which typed every registry
-        instance but the new one; the retention check, which named none of the three
-        volumes; two test comments that claimed more than the tests do; the registry's
-        default identity, now said to be a development one; and a comment's wrapping.
-        Nothing was declined.
-      - The family charts' loader checks state the aliases' commands and ports again, as
-        their API-credits checks do, and nothing holds the two equal; 6.4's loading of
-        release 1's rendered configuration reads the aliases themselves.
-      - Section 6 moves the three volumes in `helm/scripts/test-render.sh` from
-        `check_retained` to `check_pvcs`, and drops the comment above it, once
-        `helm/local-values.yaml` enables the aliases with their volumes not kept; its
-        Touches list does not name that script.
+      Done. `make -C helm test-render` passed with no check skipped, the API-credits
+      aliases' tests unchanged; the two tooling files passed. `change-workflow run
+      pre-commit` fails only as 1.2 records.
 
 ## 4. The inference images are release images
 
@@ -334,11 +257,9 @@ Touches `manifests/release-components.json`, the root `Makefile`
       in `build-candidate`. Each build target writes its revision tag
       `arkhai:<name>-<rev9>` unless `IMAGE_SUFFIX` is set, and passes
       `WHEELHOUSE_DIGEST`, as `build-apicredits-service` does.
-      Done. `domains/inference/compose.yml` changed too, which the section's Touches
-      list does not name: it ran the three images by their bare tags, which
-      `scripts/release_images.py check` refuses for a declared image in release-image
-      mode, so each is named `arkhai:<local>${IMAGE_SUFFIX:-}`, as the other lanes'
-      Compose files name theirs.
+      Done. `domains/inference/compose.yml` changed too: each of the three is named
+      `arkhai:<local>${IMAGE_SUFFIX:-}`, which release-image mode requires of a declared
+      image.
 - [x] 4.2 Give the service's and the storefront's Dockerfiles `ARG WHEELHOUSE_DIGEST`
       before `.dist/` is copied in the builder stage, and the
       `org.arkhai.wheelhouse-digest` label in the final stage before its cross-stage
@@ -352,53 +273,24 @@ Touches `manifests/release-components.json`, the root `Makefile`
 - [x] 4.4 Extend the publication contract's test to ten wheelhouse images, and the
       build targets' to the three images' revision tags and to the lane's builds with
       and without `RELEASE_IMAGES=1`.
-      Done. The ten are nine release images and the test image; the tenth release
-      image, `frp-grant-admission`, installs no repository wheel. The inference lane
-      joins `LANES` in `test_release_images.py`, which holds what a lane builds, checks
-      and records with `RELEASE_IMAGES=1` and the suffix on its Compose files' release
-      images; the build targets' file holds the lane's own build. The two files holding
-      the declaration's rules state declarations of their own and needed no edit. At
-      section 3's commit the contract's test of the ten fails, and four of the build
-      targets'. The lane's cases pass there, where the three are not declared, and fail
-      when broken here: one image named bare in the Compose file fails two, and the
-      meter built for a candidate fails one.
+      Done. The ten wheelhouse images are nine release images and the test image; the
+      tenth release image, `frp-grant-admission`, installs no repository wheel. The
+      inference lane joins `LANES` in `test_release_images.py`, which holds what a lane
+      builds, checks and records with `RELEASE_IMAGES=1`.
 - [x] 4.5 Verify: `make check-release-components`, `make check-packaging`, and `make
       test-release-tooling` over the suites this section names (unit); the three images
       built from one wheelhouse, each carrying its digest's label; then
       `change-workflow run pre-commit chart-inference-domain`.
       End-to-end: `e2e_inference_deal` in the pipeline's inference lane, which builds
       and runs the three images.
-      Done. `make check-release-components` and `make check-packaging` pass. The five
-      tooling files: 241 passed, what this section adds to them static configuration
-      tests (Makefile dry runs and Compose renders), which the task calls unit. The
-      three images were built for linux/amd64 from one `make dist`, each labelled with
-      the digest `scripts/wheelhouse_digest.py` gives that wheelhouse; they were built
-      and inspected, not run, and built under an `IMAGE_SUFFIX`, so only dry runs show
-      their revision tags. The End-to-end line holds as written: that lane builds with
-      no suffix, so it writes those tags; it builds its own images, so nothing here or
-      in the pipeline runs the lane with `RELEASE_IMAGES=1`, which a release
-      candidate's validation does.
-      `change-workflow run pre-commit` fails as 1.2 records and nowhere else. Its run of
-      the suites stops before the tooling's, which read the declaration throughout, so
-      `make test-release-tooling` was run whole: 1626 passed, 22 skipped.
-      Outside the plan: `test_validate_slice.py`'s
-      `test_a_credential_helper_that_does_not_answer_is_named` gave a helper that exits
-      0.2 seconds of wall time to start, and failed about every third run on this host;
-      only its case of a helper that never answers keeps that budget.
-
-      Handoff:
-      - A check in a fresh context found no breach of layering, comments, documentation
-        placement or packaging. Fixed from it: the inference lane, absent from `LANES`,
-        so nothing held its Compose suffixes, and 4.4's note, which said that file
-        needed no edit; the lane's build test, cut to what `LANES` does not cover; and
-        4.5's note, silent that only dry runs show the revision tags. Declined: removing
-        the label test in the meter's own `tests/unit/test_dockerfile.py`, which the
-        publication contract's test now overlaps; it runs with the meter's suite, where
-        an edit to that Dockerfile is tested.
-      - `docs/guidance/repository/published-packages.md` still says seven release images;
-        8.4 corrects it. The section's images were built under an `IMAGE_SUFFIX` of the
-        change's own and removed, since the Docker daemon is shared and the bare tags may
-        be another stack's.
+      Done. `make check-release-components`, `make check-packaging` and the whole
+      release tooling suite passed. The three images were built for linux/amd64 from one
+      `make dist`, each labelled with that wheelhouse's digest; they were not run, and
+      only dry runs show their revision tags. Nothing here or in the pipeline runs the
+      lane with `RELEASE_IMAGES=1`, which a release candidate's validation does.
+      `change-workflow run pre-commit` fails only as 1.2 records. Outside the plan,
+      `test_a_credential_helper_that_does_not_answer_is_named` gives a helper that exits
+      a budget a slow start cannot exhaust.
 
 ## 5. The model stub's local-only chart
 
@@ -415,36 +307,21 @@ Touches `helm/charts/inference-model-stub/` (`Chart.yaml`, `values.yaml`,
       through `envFrom`, with a checksum annotation. The values file's comment says
       the image is never published and that the stub reads only its environment. Add
       it to `helm/Chart.yaml`, off in `helm/values.yaml`.
-      Done. The Service is named for the release, `<release>-inference-model-stub`: a
-      meter's route states its address, so nothing needs it fixed, as the sample app's
-      is. `settings` is a map of the stub's variables, empty by default, so a release
-      stating neither runs the stub on its own defaults; a name outside `MODEL_STUB_` is
-      refused, since `envFrom` would otherwise set any variable.
+      Done. The Service is named for the release, since a meter's route states its
+      address. `settings` is empty by default, so the stub runs on its own defaults; a
+      name outside `MODEL_STUB_` is refused, since `envFrom` would otherwise set any
+      variable.
 - [x] 5.2 Write its render test, called from `test-render.sh`: nothing renders by
       default; enabled, the Service selects the pod, both settings are in the
       ConfigMap, and a changed setting changes the checksum.
-      Done: 6 tests (static configuration tests), a `null` setting removed and a setting
-      outside the prefix refused among them. `test-render.sh` finds the file by its
-      path's pattern, so it needed no edit. Broken five ways, each failing a test: a
-      constant checksum, the Service's selector, the ConfigMap `envFrom` names, the
-      settings' values, and a probe's path.
+      Done: 6 static configuration tests. Broken five ways, each failing a test.
 - [x] 5.3 Verify: `make -C helm test-render` (static configuration tests); then
       `change-workflow run pre-commit chart-inference-domain`.
       End-to-end: none in the pipeline, whose inference lane runs the stub under
       Compose. The helm kind's `e2e_inference_deal` (section 7) calls it through the
       meter.
-      Done. Static configuration: `make -C helm test-render` passes with no check
-      skipped. The End-to-end line holds as written. `change-workflow run pre-commit`
-      fails as 1.2 records and nowhere else; its run stops at the first failing suite,
-      so `make -k test` was run whole, and only the three suites 1.2 names fail.
-
-      Handoff:
-      - A check in a fresh context found no breach of layering, test level, placement or
-        packaging. Fixed from it: two comments that claimed more than is so, and the
-        checksum test, which now reads the annotation from the pod template, where a
-        change to it rolls the pod. Nothing was declined.
-      - The test of the local release running the stub, and release 2 not, is section
-        6's, in `helm/tests/test_release_topology.py`.
+      Done. `make -C helm test-render` passed with no check skipped. `change-workflow
+      run pre-commit` and `make -k test` fail only as 1.2 records.
 
 ## 6. The local release runs inference
 
@@ -472,10 +349,10 @@ credential files), `helm/scripts/topology-secrets.sh`,
       storefront's and the registry's, and `tests.servedModels` naming the stub's
       model; and the stub with the lane's model and chunk delay.
       Done. The registry's principal and the two services' Secrets are the umbrella's
-      defaults; the release states the meter's Secret, `arkhai-inference-meter-identity`,
-      and the storefront's overlay, `arkhai-inference-runtime`. The meter's other
-      settings are its defaults, so it verifies a key for 30 seconds, not the Compose
-      stack's 3.
+      defaults; the release states the meter's Secret,
+      `arkhai-inference-meter-identity`, and the storefront's overlay,
+      `arkhai-inference-runtime`. The meter's other settings are its defaults, so it
+      verifies a key for 30 seconds, not the Compose stack's 3.
 - [x] 6.2 Switch the five off in `helm/bare-metal-release-values.yaml` (D9).
       Done.
 - [x] 6.3 `helm/scripts/topology-secrets.sh` writes, idempotently, the registry's, the
@@ -498,17 +375,9 @@ credential files), `helm/scripts/topology-secrets.sh`,
       `test_change_build_and_helm_targets.py` reads back each new Secret and that the
       overlay holds the wallet key alone.
       Done: nine tests in `test_release_topology.py`, one in `test_image_overlay.py`,
-      and one in the tooling's file. The lane's routes are YAML, which the standard
-      library does not read, so Helm reads them through a chart the test writes, each
-      capacity quoted first to keep its digits. The expected test templates are
-      unchanged, since the domain's pods render from templates other components already
-      use, so a test names the domain's four pods. `_secret_references` reads a projected
-      volume's Secrets too, which is how the meter mounts its own. The release's
-      configuration was broken ten ways — a capacity and a rate off by one unit, the
-      meter's pin, its market address, its served model, the stub's pause and model, the
-      storefront's principal, a second mechanism, and a shared account index — each
-      failing a test. Outside the section's list, `helm/scripts/test-render.sh` holds the
-      three volumes deleted with the local release, as section 3's handoff gave it.
+      one in the tooling's file. The release's configuration was broken ten ways, each
+      failing a test. `helm/scripts/test-render.sh` holds the three volumes deleted with
+      the local release.
 - [x] 6.5 Verify: `make -C helm test-render` with every loader environment present and no
       check skipped (static configuration tests); `make test-release-tooling
       TESTS=scripts/tests/test_change_build_and_helm_targets.py` (unit); then
@@ -517,30 +386,11 @@ credential files), `helm/scripts/topology-secrets.sh`,
       kind deploys release 1 and waits for every workload, the meter's readiness
       proving it read its authority's routes; that its own route is among them the
       scenario shows, since the kind does not run the health-test pods.
-      Done. Static configuration: `make -C helm test-render` passes with every loader
-      environment present and no check skipped. `make test-release-tooling` over the one
-      file: 68 passed, the new test running the script against a stand-in `kubectl` and
-      `cast`. The End-to-end lines are corrected above: the meter is ready once it has
-      read its authority's routes, whether or not its own is among them.
-      `change-workflow run pre-commit` fails as 1.2 records and nowhere else, and `make
-      -k test`, run whole, fails only in the three suites 1.2 names. Nothing here
-      deployed the release.
-
-      Handoff:
-      - A check in a fresh context found no breach of layering, placement or packaging.
-        Fixed from it: a render test that matched the secret writer's source lines, which
-        the tooling's test covers by running it; the End-to-end line on readiness, and
-        two comments repeating it; five docstrings that claimed more than their tests;
-        the stub's model, now held to the Compose file's; and the volume check's helper,
-        folded back into its one caller. Declined: sharing the loader probes with the
-        charts' own render tests, since each chart's test file stands alone.
-      - Section 7's lane-time party for the inference registry needs an administrator
-        key, so `inference-registry` must layer the registry's secret profile,
-        `arkhai-registry-runtime`, as `api-credits-registry` does; with RFQs off the
-        registry does not read the keyset beside it.
-      - Found here and fixed at review 12, F2: the smoke test a registry alias rendered
-        read the shared `helm` profile's registry, the compute one, and no credential to
-        sign with. The API-credits alias had it since before this change.
+      Done. `make -C helm test-render` passed with every loader environment present and
+      no check skipped; the tooling's file passed. `change-workflow run pre-commit` and
+      `make -k test` fail only as 1.2 records. The meter is ready once it has read its
+      authority's routes, whether or not its own is among them, which its Helm test
+      shows. Nothing here deployed the release.
 
 ## 7. The Helm release completes an inference deal
 
@@ -562,21 +412,18 @@ Touches `helm/local-values.yaml` (`e2e-tests.config`),
       marketplace credential into the scenario pod's secret profile, since the
       e2e-tests chart refuses it as a value. Add the inference storefront and registry
       to `lane_time.parties` as wall-time parties (D9).
-      Done. Beside the settings the scenario reads, the section states the storefront's
-      scheme and identifier, which its lane-time party names. Outside the section's
-      list, `inference-registry` layers the registry's secret profile, whose
-      administrator key its status route takes.
+      Done. The section also states the storefront's scheme and identifier, which its
+      lane-time party names, and `inference-registry` layers the registry's secret
+      profile, whose administrator key its status route takes.
 - [x] 7.2 Hold them in `helm/tests/test_release_topology.py`, as the API-credit deal's
       are held: each setting
       `e2e-tests/tests/e2e/roles/scenarios/inference/` reads is stated and is the
       release's own; the meter's market addresses equal the scenario's storefront and
       registry addresses, which a refusal for credit names; and each lane-time party
       resolves to its Service and pins.
-      Done: one test added, and the lane-time test extended. The seller's account test
-      of 6.4 now admits the end-to-end tests, which pin the account and step its
-      storefront and send no transaction from it. Seven values broken one at a time — the meter's address,
-      a pin, the pause, the model, a missing setting, a party's address, and the
-      registry's secret profile — each failed a test.
+      Done: one test added and the lane-time test extended. The seller's account test
+      admits the end-to-end tests, which step that account's storefront and send no
+      transaction from it. Seven values broken one at a time each failed a test.
 - [x] 7.3 Add `e2e_inference_deal` to `HELM_SCENARIOS` and `E2E_INFERENCE_MODULE` to
       `PIPELINE_MARKER_VARIABLES`, whose absence leaves the inference lane's scenario
       out of validation's account of the pipeline's scenarios, and correct the comment
@@ -595,28 +442,10 @@ Touches `helm/local-values.yaml` (`e2e-tests.config`),
       past the allowance refused, a top-up and a call again pass, and the stage needing
       injected time is a blocked skip, so the pod exits 0. In the pipeline's inference
       lane the same scenario runs whole.
-      Done. Static configuration: `make -C helm test-render` passes with every loader
-      environment present and no check skipped. Unit: the two tooling files, 220 passed.
-      `change-workflow run pre-commit` stops at the first of the suites 1.2 names and
-      fails its skills check as 1.2 records, and `make -k test`, run whole, fails only in
-      the three suites 1.2 names. The release was not deployed and the scenario did not run: the session's machine has a
-      cluster but neither Foundry's `cast`, which `topology-secrets` derives the
-      accounts with, nor this commit's images. That the deal completes against the
-      release rests on the helm kind's run.
-
-      Handoff:
-      - A check in a fresh context found no breach of layering, test level or packaging,
-        and reproduced the seven value breaks. Fixed from it: five comments that the
-        section made inaccurate, or that named too few lane-time parties, one of them
-        outside the section's list, in `e2e-tests`' `lane_time.py`; and the evidence
-        line above, which had been written before every suite had run.
-      - Section 8 owes three passages no task names, each made stale by this section or
-        before it: `DEPLOYMENT_AND_CONFIG.md`'s two lists of the lane-time parties, the
-        second saying each URL and pin is the `helm` profile's, and
-        `openspec/specs/buyer-compute-rfqs/configuration.md`'s "both local registry
-        instances read" of a secret profile three now mount.
-      - The `deployment-state` scenario "The local release is validated" named three of
-        the seven parties; the delta states it for all of them (review 12, F5).
+      Done. `make -C helm test-render` passed with no check skipped; the two tooling
+      files passed. `change-workflow run pre-commit` and `make -k test` fail only as 1.2
+      records. The session did not deploy the release or run the scenario, so the deal's
+      evidence is validation's helm kind (9.8).
 
 ## 8. The documents
 
@@ -635,10 +464,9 @@ Touches the files each task names.
       local-only chart (D9, D10); under "Migrations at startup", how the inference
       service and storefront migrate under Helm (D2); under "Current limits", the
       inference domain no longer chartless and the stub beside the sample app (D10).
-      Done. Beyond the list, as section 7's handoff gave them: the document's two lists
-      of the lane-time parties, and
+      Done, with the document's two lists of the lane-time parties, and
       `openspec/specs/buyer-compute-rfqs/configuration.md` on which local registries
-      layer the secret profile holding the development keyset.
+      layer the secret profile.
 - [x] 8.2 `docs/development/TESTING.md`, "4. System Integration Tests (End-to-End)": the
       Helm release serves `e2e_inference_deal`, and its lane-time parties gain the
       inference storefront and registry (D9, D11).
@@ -647,17 +475,16 @@ Touches the files each task names.
       Kubernetes App Bootstrap In Mock Mode": inference in the local release (D9,
       D11).
       Done. The bootstrap section says how to enable inference from the local release's
-      values, as it does for API credits.
+      values.
 - [x] 8.3 Decision gate: the owner answers the open question in `design.md`, whether
       the meter is an exception to declare against `deployment.md`, "A deployment does
       not wait on a service's dependencies". Put it to them before 8.4 writes D6 into
       the guidance, record the answer and its reason in `design.md`, and, where the
       answer is an exception, declare it where `rules.md`, "When an exception is
       expected", places one. The chart is the same under either answer.
-      Done. The answer, given by the orchestrating session under the owner's standing
-      delegation, is an exception of kind `overrides`, declared in the new
-      `openspec/specs/inference/exceptions.md`; D6 records it and its reason, and the open
-      question is gone.
+      Done. The orchestrating session, under the owner's standing delegation, answered
+      that it is an exception of kind `overrides`, declared in
+      `openspec/specs/inference/exceptions.md`; D6 records it and its reason.
 - [x] 8.4 `docs/guidance/repository/helm-charts.md`: under "A deployment does not wait on
       a service's dependencies", the meter's chart — no init container, startup and
       liveness on its port, readiness on `/health` — as 8.3's answer leaves it (D6);
@@ -685,114 +512,60 @@ Touches the files each task names.
       (D7). "Route definitions": the authority chart's `routes` map states an inference
       provider's routes too (D2). `docs/release-handbook.md`, "Running the lanes on a
       release candidate's images": the inference lane among them (D12).
-      Done. The handbook's example values were rendered through the umbrella chart. The
-      procedure restores the count in a release of its own, after the authority is ready:
-      restored in the same release, a new meter pod could read its routes from the
-      authority about to stop, and serve through its restart.
+      Done. The handbook's example values render through the umbrella chart. The
+      procedure restores the count in a release of its own (`design.md`, "What
+      implementation settled").
 - [x] 8.6 Verify: `make check-doc-citations CHANGE=chart-inference-domain` and `make
       check-guidance`; then `change-workflow run pre-commit chart-inference-domain`.
       End-to-end: none; this section changes documentation only.
-      Done. `make check-guidance` and `make check-doc-citations` pass; the latter reads
-      the specifications and the change's documents, and `make check-repository`'s
-      citation check the rest. `change-workflow run pre-commit`, which runs no suite for
-      documents alone, fails only its skills check, as 1.2 records. `make -C helm
-      test-render` passes, no chart or test having been edited.
-
-      Handoff:
-      - A check in a fresh context found no breach of layering, test level, placement or
-        packaging, and rendered the handbook's example. Fixed from it: the probes'
-        description, which took a running meter out of its Service in an outage it rides
-        out on the routes it last read; three statements that every storefront settles
-        payments, or every registry offers RFQs, which the inference ones do not, one of
-        them in `docs/guidance/repository/local-clusters.md`; two refusals of the meter's
-        chart left out; the drain, now linked from the two procedures that restart the
-        authority; and the companion's line on draining, stated as the operator's step.
-      - The triage of the design review kept 8.3's question for the owner. It was answered
-        under their standing delegation.
+      Done. `make check-guidance`, `make check-doc-citations` and `make -C helm
+      test-render` passed. `change-workflow run pre-commit` fails only its skills check,
+      as 1.2 records.
 
 ### Implementation review 12
 
-The triage's fixes, in one commit. F2 and F4 reach outside sections 1–8's lists: the
-registry chart, the end-to-end suite's registry smoke test and validation's check pods.
+The triage's fixes, in one commit. F2 and F4 reach outside sections 1–8's lists.
 
-- **F1** (section 1): `test_shutdown.py` gains a second case, a stop while the meter reads
-  a departed client's stream to its end.
-- **F2** (section 6): the registry chart, 0.4.1, gives each instance's smoke test a profile
-  of its own, its Service and signing identity, and the test takes the identity's scheme
-  from it. The local release names the development buyer's credential for both aliases,
-  without which their tests failed before reading any registry. The chart refuses
-  another smoke profile named `registry`, which would take its profile's place.
-- **F4** (sections 2 and 7): validation runs the meter's Helm test, and each registry's
-  smoke test, after the storefronts' checks.
-- **F5** (section 7), **F6** to **F8** (section 8): the delta's scenario, the handbook, the
-  Helm evidence guide, and the proposal and index row.
+- **F1** (section 1): `test_shutdown.py`'s second case, a stop while the meter reads a
+  departed client's stream to its end. It fails with `Meter.idle` made to wait for
+  nothing.
+- **F2** (section 6): the registry chart, 0.4.1, gives each instance's smoke test a
+  profile of its own, its Service and signing identity, the identity's scheme among them,
+  and refuses another smoke profile named `registry`. The local release names the
+  development buyer's credential for both aliases.
 - **F3**: no change to the record; 9.8 reads the attempt's log.
+- **F4** (sections 2 and 7): validation runs the meter's Helm test and each registry's
+  smoke test after the storefronts' checks.
+- **F5** (section 7), **F6** to **F8** (section 8): the delta's scenario on wall time, the
+  handbook, the Helm evidence guide, and the proposal and index row.
 
-Evidence:
-
-- **Application integration**: the meter's suite, 102 passed. With `Meter.idle` made to
-  wait for nothing, the new case fails every time, nothing settled as the server stops,
-  and the first case still passes.
-- **Static configuration**: `make -C helm test-render`, 307 ok and none skipped. Broken
-  three ways, the smoke profile's new test fails each time: another registry's address,
-  a fixed scheme, and the profile mounted but not layered.
-- **Unit**: the release tooling's suite whole, 1630 passed and 22 skipped. The end-to-end
-  suite's unit tests do not collect on macOS, as 1.2 records.
-- **Smoke**: the changed test, over the rendered profile with a loopback address, ran
-  against this checkout's registry serving the inference schema as a local process: it
-  passes, and fails with another identity pinned or with no credential, as the alias's
-  pod was rendered before. No pod ran: the next validation's `registry check` and `meter
-  check` are the first runs of either against a deployed release.
-- **`change-workflow run pre-commit`**: `after-functional-change` passed, exit 0.
-  `pre-commit-functional` failed, exit 2: packaging passed, and `make test` stopped at
-  the first suite 1.2 names, `domains/bare_metal/provisioning/iac`, so the suites after
-  it did not run there; those covering the fixes are the ones above. `pre-commit`
-  failed, exit 1, at the skills check alone, as 1.2 records.
-- **A check in a fresh context** found no breach of layering, test level, packaging or
-  versions. Fixed from it: a smoke profile another source names `registry`, now refused;
-  the evidence guide's list of warnings; the claim that an existing release renders
-  exactly as before; the credential's Secret and mount, now asserted; and comments that
-  claimed too much or were made stale. Nothing was declined.
+Evidence: the meter's suite, 102 passed (application integration); `make -C helm
+test-render`, 307 ok and none skipped, the smoke profile's test failing each of three ways
+it was broken (static configuration); the release tooling's suite, 1630 passed and 22
+skipped (unit); the registry smoke test against this checkout's registry as a local
+process, passing, and failing with another identity pinned or no credential (smoke).
+`change-workflow run pre-commit` fails only as 1.2 records.
 
 ### Pre-closeout review 19
 
 The triage's fixes, in one commit. Most reach outside sections 1–8's lists.
 
-- **F1** (section 6): an unset `registry.authority_scheme` reads as `eip191` again, as the
-  end-to-end README documents, so the registry smoke test runs under the `local` and
-  `docker` profiles. Review 12's F2 had made the setting mandatory. `settings.toml`'s own
-  default never loads: an unowned row.
+- **F1** (section 6): an unset `registry.authority_scheme` reads as `eip191`, so the
+  registry smoke test runs under the `local` and `docker` profiles, which F2 of review 12
+  had stopped. `settings.toml`'s own default never loads: an unowned row.
 - **F2** (section 7): a Docker Desktop node running containerd can run an earlier build of
   a change's images. Recorded as an unowned row; the Helm evidence guide says how an
-  attempt shows it, and the statements that such a node shares the daemon's images are
-  corrected. The development node holds an earlier build of this change's images, so
-  **they are removed from it before this commit's Helm validation**, which could
-  otherwise pass on the old end-to-end image.
+  attempt shows it. This change's earlier images were to be removed from the node before
+  validation 24.
 - **F3** (sections 2 and 8): the grace period's margin is "more than the drain", as the
   delta and the test have it; the proposal's status.
 
-Evidence:
-
-- **Unit**: `test_lane_identity_settings.py`, 9 passed. Against `636e0f290` with
-  `change-workflow run test-before`, its two new `local` and `docker` cases fail and the
-  stated `ed25519` one passes. The end-to-end suite's unit tests, without
-  `test_vm_guest_isolation.py`, which does not collect on macOS: 1721 passed, 2 failed on
-  that same module. The release tooling's suite whole, 1630 passed and 22 skipped.
-- **Smoke**: under the `local` profile, with no registry running, the registry smoke test
-  now gets past its fixture and fails on its requests. It was not run against a live
-  registry outside Helm; validation's `registry check` runs it on Helm.
-- **The evidence guide's procedure**, followed on validation 18's passing attempt: the
-  end-to-end image is the one built, 12 older ones are the same image, and `dev-env` is
-  the exception the guide names.
-- **`change-workflow run pre-commit`**: `after-functional-change` passed, exit 0.
-  `pre-commit-functional` failed, exit 2: packaging passed, and `make test` stopped at
-  `domains/bare_metal/provisioning/iac`, as 1.2 records. `pre-commit` failed, exit 1, at
-  the skills check alone, as 1.2 records.
-- **A check in a fresh context** found the code and tests sound. Fixed from it: the
-  guide's procedure, which would have refused a sound attempt for `dev-env` and misread
-  interleaved builds; four more statements that pods always start on the images just
-  built or that cleanup removes every copy; and this note's account of the paths touched.
-  Nothing was declined.
+Evidence: `test_lane_identity_settings.py`, 9 passed, its `local` and `docker` cases
+failing at `636e0f290`; the end-to-end suite's unit tests, 1721 passed and 2 failed, both
+on the module that does not collect on macOS; the release tooling's suite, 1630 passed and
+22 skipped (unit). The registry smoke test ran under the `local` profile with no registry
+up, past its fixture; its run against a live registry is validation's `registry check`.
+`change-workflow run pre-commit` fails only as 1.2 records.
 
 ## 9. Closeout
 
@@ -801,31 +574,66 @@ Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's part
 changes documentation only; a part needing a code edit returns the change to
 implementation.
 
-- [ ] 9.1 **Comment hygiene.** `change-workflow check change-names
+- [x] 9.1 **Comment hygiene.** `change-workflow check change-names
       chart-inference-domain`, `change-workflow check task-references
       chart-inference-domain`, and `make check-comment-hygiene`.
-- [ ] 9.2 **Import placement.** Every import sections 1–8 and their review rounds added
+      Done. All three checks passed. The comments the change added describe the current
+      system; none names a change, a review or a migration, or tells how the code came to
+      be.
+- [x] 9.2 **Import placement.** Every import sections 1–8 and their review rounds added
       is module-level, or its note records why not: `make check-local-imports
       CHANGE_BASE=<landing branch>`, the branch `change-workflow find --json
       chart-inference-domain` gives as `base`.
-- [ ] 9.3 **Documentation compliance.** Re-check D1–D15 against the placement rules and
+      Done. `make check-local-imports CHANGE_BASE=fork/feat/chart-api-family-domains`
+      passed: the checkout has no local branch of the landing branch's name, so the
+      check took its remote-tracking ref. Every import the change adds inside a function
+      gives its reason.
+- [x] 9.3 **Documentation compliance.** Re-check D1–D15 against the placement rules and
       the destinations 9.9 names; the delta and section 8's documents state current
       behaviour and record no decision history.
-- [ ] 9.4 **Narrative compression.** Shorten the notes of sections 1–8 and their review
+      Done. Each of D1–D15 is placed as `design.md`'s promotion record gives it:
+      description in a `docs/development/` document or a companion, rules in
+      `docs/guidance/repository/`, the specification or a capability's guidance,
+      procedures in the handbooks and the runbook. Section 8's documents and the delta
+      describe the current state, and the values they state — the drain, the grace
+      period, the hold, the replica count, the ports, the ten images — are the charts',
+      the authority's and the declaration's.
+- [x] 9.4 **Narrative compression.** Shorten the notes of sections 1–8 and their review
       rounds to what a later reader needs.
-- [ ] 9.5 **Roadmap currency.** In `docs/development/ROADMAP.md`, Goal 10, remove the gap
+      Done. Each note keeps its result, its evidence and its deferrals. The choices
+      implementation settled moved first to `design.md`, "What implementation settled";
+      the accounts of the fresh-context checks and the handoffs, which the code and the
+      documents hold, were dropped. 1.2's note is corrected: the link the skills check
+      misses is under `.codex/skills/`, not `.agents/skills/`.
+- [x] 9.5 **Roadmap currency.** In `docs/development/ROADMAP.md`, Goal 10, remove the gap
       row "The inference domain cannot be deployed with Helm" and absorb the result into
       the goal's current state. Name the update in the design-promotion record.
-- [ ] 9.6 **Campaign index currency.** This change's row in
+      Done. The gap row is removed, and Goal 10's current state says both api-family
+      domains deploy from the umbrella chart, the meter from a chart of its own, their
+      images release images, the local release completing a deal in each. Its note on a
+      hosted inference registry names the alias that deploys one.
+- [x] 9.6 **Campaign index currency.** This change's row in
       `openspec/changes/README.md`, status `in closeout`, its notes current; add the
       unowned row D10 names, the model stub reading its settings only from its
       environment; confirm the unowned rows on the meter's settle retry (D7) and on
       images recording no wheelhouse digest (D12) still hold as written. Run
       `change-workflow check index`. Name the update in the design-promotion record.
-- [ ] 9.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
+      Done. The row is `in closeout` with current notes; the model stub's row is added
+      beside the meter's settle retry. Both rows to confirm hold as written: the meter's
+      defaults are three attempts a second apart, and the images that row names carry no
+      digest label and are no release images. The dependency graph and every other row
+      are unchanged. `change-workflow check index` passed.
+- [x] 9.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
       CHANGE=chart-inference-domain`; `make check-agent-skills` only if the change
       touched `.agents/`, `.claude/` or `.codex/`.
-- [ ] 9.8 **End-to-end pipeline.** Record the latest passing validation's pipeline run,
+      Done. `change-workflow run pre-archive chart-inference-domain` ran the first two:
+      every packaging check passed, and the change owns no architecture row. The change
+      touched `.agents/evidence/helm.md`, so `make check-agent-skills` ran, and fails on
+      one problem that is not the change's: `.codex/skills/` has no link to the
+      `engineering-guidance-intake` skill. The skill came with `dc258332b`, which the landing branch holds, and the
+      gap is an unowned row of `openspec/changes/README.md`. The link is no path closeout
+      may write.
+- [x] 9.8 **End-to-end pipeline.** Record the latest passing validation's pipeline run,
       with `e2e_inference_deal` as the scenario exercising section 4's images, and the
       helm kind's run against release 1 — every inference workload ready, and
       `e2e_inference_deal` with its lane-time stage the one blocked skip it has — as the
@@ -835,7 +643,25 @@ implementation.
       shutdown rests on section 1's tests, its Helm test of served models on 2.6's and
       the kind's `meter check`, and each registry's smoke test on the kind's `registry
       check`.
-- [ ] 9.9 **Promotion.** Confirm section 8's documents and write the rest:
+      Done, from validation 24 (`reviews/24-validation.md`), passed at `d3a25643b`, the
+      commit closeout began from; the closeout commit differs from it only in
+      `openspec/` and `docs/`. No section owed a `ci` observation, and the owner waived
+      the local kind (log seq 20).
+      Pipeline run 49654861940 (`e2e.yml`) concluded success on every lane;
+      `e2e_inference_deal` ran whole in e2e-inference, 1 passed, on section 4's three
+      images.
+      The helm kind's attempt `20261215T214355.224139Z` passed every step: 15 workloads
+      ready, the inference registry, authority, storefront, meter and model stub among
+      them; `registry check` for each of the three registries; `meter check`; and the
+      scenario pod, 14 passed and 2 skipped. Its `scenarios.log` shows `e2e_inference_deal`
+      discovering the listing, buying a key, calling the model through the meter, refused
+      `402` past the allowance, topping the key up, calling again, and refused with a
+      second key for a model the meter does not serve and one the key is not sold for,
+      before the stage needing lane time skips as blocked. The other skip is
+      `e2e_credits_deal`'s same stage. The record found no stale image in the attempt.
+      As the task says, the meter's shutdown rests on section 1's tests, which no
+      deployed run exercises.
+- [x] 9.9 **Promotion.** Confirm section 8's documents and write the rest:
       `docs/development/ARCHITECTURE.md`, "Deployment topology", the metering service
       and the inference domain among the umbrella's selectable components (D2, D4); the
       delta merged into `openspec/specs/deployment-state/spec.md` by the archive below
@@ -848,11 +674,42 @@ implementation.
       `openspec/specs/storefront-publication/configuration.md`; complete `design.md`'s
       "Design promotion record" with each of D1–D15 and its location, D13–D15 having
       none. `make check-spec-index CHANGE=chart-inference-domain`.
-- [ ] 9.10 **Guidance placement.** `make check-guidance`; an exception 8.3 declared sits
+      Done. Section 8's documents are confirmed. Written: `ARCHITECTURE.md`,
+      "Deployment topology"; `marketplace-identity/configuration.md`'s two rows, which
+      named no inference service or storefront; `storefront-publication/configuration.md`'s
+      settlement interval, which had the family storefront chart pass API credits'
+      configuration alone; and, beyond the list,
+      `openspec/specs/registry-discovery/configuration.md`, which named one registry alias.
+      `openspec/specs/inference/architecture.md` says nothing of inference having no
+      chart, so it needed no correction. The promotion record is complete. No capability
+      the change touches has an `index.md`; `make check-spec-index` passed. The
+      specification and its "Evidence" section are 9.12's.
+- [x] 9.10 **Guidance placement.** `make check-guidance`; an exception 8.3 declared sits
       where the layer rules place it.
-- [ ] 9.11 **Documentation citations.** `make check-doc-citations
+      Done. `make check-guidance` passed. The exception sits beside the capability it
+      applies to, in `openspec/specs/inference/exceptions.md`; the chart, render-test,
+      migration, cluster and release rules span several systems and are in
+      `docs/guidance/repository/`; the configuration edits sit beside their
+      specifications. Nothing moved, and no placement needs a decision.
+- [x] 9.11 **Documentation citations.** `make check-doc-citations
       CHANGE=chart-inference-domain`, then `change-workflow openspec validate
       chart-inference-domain --strict`.
-- [ ] 9.12 **Archival.** `change-workflow openspec archive chart-inference-domain --yes`,
+      Done. Both passed.
+- [x] 9.12 **Archival.** `change-workflow openspec archive chart-inference-domain --yes`,
       merging the `deployment-state` delta; then read the merged specification against
       the shipped charts.
+      Done. Archived as `openspec/changes/archive/2026-12-15-chart-inference-domain/`. The
+      delta was not in the permanent specification, so it merged: one requirement added
+      and seven modified in `deployment-state`, each there once as the delta states it,
+      and nothing else changed. Read against the shipped charts, the specification was then
+      corrected where it lagged them:
+      - the registry chart refuses another smoke test profile named `registry`, a sentence
+        and a scenario;
+      - the meter chart refuses the two nested settings as one joined key, and requires a
+        stated `authority` to be a mapping or `null`;
+      - the scenario of a Helm release running an api-family authority names both domains;
+      - every storefront's secret overlay is `storefront.secrets.toml`.
+      Its "Evidence" section gains the api-family charts', the aliases' and the meter
+      chart's render tests and the meter's shutdown and readiness tests. The index row
+      links the archive, and `change-workflow run pre-commit` then validated every
+      specification strictly, failing at the skills check alone, as 9.7 records.

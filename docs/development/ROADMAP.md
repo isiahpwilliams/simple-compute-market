@@ -449,11 +449,13 @@ meters nothing: it consumes one configured fixed amount per admitted request, an
 domain's architecture companion records that variable-cost metering is not established
 there.
 
-The API-credits domain deploys from the umbrella chart over the api family's
-two role charts, one storefront chart and one authority chart, each
-instantiated per domain under an alias; its service and storefront images are
-release images, and the local Helm release completes an API-credit deal. The
-inference domain declares no alias of them.
+The API-credits and inference domains each deploy from the umbrella chart over the
+api family's two role charts, one storefront chart and one authority chart, each
+instantiated per domain under an alias, beside a registry alias serving the domain's
+schema; the metering service, which keeps no state, has a chart of its own. The images
+of each domain's service and storefront, and of the meter, are release images, and the
+local Helm release completes a deal in each domain, the inference one calling a model
+stub through the meter.
 
 What is reusable is real and specific. The settlement runtime, the negotiation
 runtime, the storefront composition seam (`kit/storefront`), the capacity/publication
@@ -478,14 +480,13 @@ goal's changes and their readiness.
 | An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
 | Inference settles only through Alkahest, so a buyer cannot pay by card | [`settle-inference-through-arkhai-payments`](../../openspec/changes/settle-inference-through-arkhai-payments/) |
 | The lane checks an unlisted model's refusal by a status the model stub shares, judges a streamed answer by a timed measure, and reads no balance through the buyer's key read, no usage report and no storefront ledger | [`strengthen-inference-end-to-end`](../../openspec/changes/strengthen-inference-end-to-end/) |
-| The inference domain cannot be deployed with Helm | [`chart-inference-domain`](../../openspec/changes/chart-inference-domain/) |
 | Becoming a seller requires a repository checkout, hand-written configuration, and manual identity generation, and a hand-assembled stack drifts as soon as its pinned versions move | [`package-inference-seller`](../../openspec/changes/package-inference-seller/) |
 | No multi-seller, concurrency, cancellation, lifecycle, late-usage, buyer-profile, or cross-language evidence; the per-domain deal path is not release-qualified | [`qualify-inference-market`](../../openspec/changes/qualify-inference-market/) |
 
 Two shapes are anticipated and unowned, by a scope decision of 2026-09-16
 that confined this campaign to the marketplace repository: an Arkhai-hosted
-inference registry beside the compute one (the API-credits registry's Helm
-alias is the pattern, so the change is small when opened); and webapp
+inference registry beside the compute one (the umbrella's `inference-registry`
+alias deploys one, so what is left is hosting it); and webapp
 integration of inference alongside API credits.
 External rating and billing platforms were evaluated during planning and are
 deliberately kept at the usage-record seam as optional seller-side adapters —

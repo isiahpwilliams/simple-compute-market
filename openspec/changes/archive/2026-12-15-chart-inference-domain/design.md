@@ -366,9 +366,61 @@ One round, two sessions, reviewed together:
 Rejected: a round each, which costs another review cycle for a chart the second session
 exercises; and one session, which is too much for one context.
 
+## What implementation settled
+
+- **One credentials volume.** The meter's signing credential and each route's share one
+  projected volume at `/run/secrets/arkhai/inference-meter`. With two, one would mount
+  inside the other's read-only Secret volume, where the container runtime cannot make the
+  directory.
+- **Joined keys are refused.** The meter's loader reads `time.control_token` or
+  `time__control_token`, stated as one key, as the nested setting, so the schema refuses
+  the two nested settings in that form too.
+- **The meter's Helm test runs in the meter's image**, whose Python reads the listing.
+  The umbrella names no default credential Secret for the meter, so a release naming none
+  is refused rather than left waiting on a Secret nobody made.
+- **The count is restored in a release of its own**, once the authority is ready.
+  Restored in the release that changes the authority, a new meter could read its routes
+  from the authority about to stop, and serve through its restart.
+- **The inference Compose file names its release images with `IMAGE_SUFFIX`**, which
+  release-image mode requires of a declared image.
+- **The registry aliases' smoke tests** read the shared profile's registry, the compute
+  one, before each instance had a profile of its own; the API-credits alias had this
+  since before this change. An unset scheme reads as `eip191`, as the end-to-end README
+  documents.
+
 ## Open Questions
 
 - Whether the maintainers' "authority and inventory" means an inventory deployed apart
   from the authority. It is revisited if they answer that it does. That answer reopens
   `inventory-api-family-routes`' D1, and a separate service would take a chart of its own
   in a change of its own.
+
+## Design promotion record
+
+| Accepted decision | Permanent location |
+|---|---|
+| D1 | `openspec/specs/deployment-state/architecture.md#independently-operated-topology` |
+| D2 | `openspec/specs/deployment-state/spec.md`, "An api-family domain deploys from the umbrella chart" and "Service-owned migration history" (archive); `docs/development/ARCHITECTURE.md#deployment-topology`; `docs/development/DEPLOYMENT_AND_CONFIG.md#kubernetes-configmap-and-secret-mounting` and `#storefront-agents-pass-through-configuration`; `docs/guidance/repository/migrations-at-startup.md`, its table of commands; `docs/operator-handbook.md#route-definitions`; `openspec/specs/marketplace-identity/configuration.md#signed-request-admission-settings`; `openspec/specs/storefront-publication/configuration.md#the-settlement-servicing-interval` |
+| D3 | `openspec/specs/deployment-state/spec.md`, "Schema-isolated registry composition" (archive); `docs/development/DEPLOYMENT_AND_CONFIG.md#kubernetes-configmap-and-secret-mounting`; `openspec/specs/registry-discovery/configuration.md`, its paragraph on the umbrella's registry aliases; `openspec/specs/buyer-compute-rfqs/configuration.md` |
+| D4 | `openspec/specs/deployment-state/spec.md`, "The inference meter deploys as a stateless service" (archive); `openspec/specs/deployment-state/architecture.md#independently-operated-topology`; `docs/development/ARCHITECTURE.md#deployment-topology`; `docs/development/DEPLOYMENT_AND_CONFIG.md#kubernetes-configmap-and-secret-mounting` |
+| D5 | `openspec/specs/deployment-state/spec.md`, "The inference meter deploys as a stateless service" (archive); `docs/development/DEPLOYMENT_AND_CONFIG.md#kubernetes-configmap-and-secret-mounting`; `docs/operator-handbook.md#install-the-meter-under-helm` |
+| D6 | `openspec/specs/deployment-state/spec.md`, "A deployment does not wait on a service's dependencies" (archive); `docs/guidance/repository/helm-charts.md#a-deployment-does-not-wait-on-a-services-dependencies`; `openspec/specs/inference/exceptions.md#exceptions-to-shared-guidance` |
+| D7 | `openspec/specs/deployment-state/spec.md`, "The inference meter deploys as a stateless service" (archive); `openspec/specs/deployment-state/architecture.md#independently-operated-topology`; `docs/operator-handbook.md#stopping-and-draining-the-meter`; the short settle retry, an unowned row of `openspec/changes/README.md` |
+| D8 | `openspec/specs/deployment-state/spec.md`, "The inference meter deploys as a stateless service" and "An api-family domain deploys from the umbrella chart" (archive); `docs/operator-handbook.md#install-the-meter-under-helm` |
+| D9 | `openspec/specs/deployment-state/spec.md`, "The local release rehearses a deployment's payments interface", "A storefront checks its payments access from its own container", "Committed configuration outside the lanes never injects time" and the scenario "The local release completes an inference deal" (archive); `docs/development/DEPLOYMENT_AND_CONFIG.md#release-topology`; `docs/guidance/repository/local-clusters.md` |
+| D10 | `docs/development/DEPLOYMENT_AND_CONFIG.md#release-topology` and `#current-limits`; `docs/guidance/repository/helm-charts.md#configuration-travels-through-mounted-files`; an unowned row of `openspec/changes/README.md` |
+| D11 | `docs/guidance/repository/chart-render-tests.md#where-they-live-and-how-they-run`; `docs/development/TESTING.md#4-system-integration-tests-end-to-end`; `docs/development/VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests` and `#20-kubernetes-app-bootstrap-in-mock-mode`; `openspec/specs/deployment-state/spec.md#evidence` |
+| D12 | `openspec/specs/deployment-state/spec.md`, the published-image clauses of the requirements D2 and D4 name (archive); `docs/guidance/repository/published-packages.md#what-a-release-comprises`; `docs/release-handbook.md#running-the-lanes-on-a-release-candidates-images` |
+| D13 | None: what compatibility this change owed is change history |
+| D14 | None: it names where the other decisions are recorded |
+| D15 | None: the implementation cadence is change history |
+| What implementation settled | `openspec/specs/deployment-state/spec.md`, the joined keys refused and the registry smoke test's own profile, corrected after the archive; the charts, their schemas and their tests, which hold the other choices; the operator handbook's draining procedure, which restores the count in a release of its own |
+
+Roadmap: `docs/development/ROADMAP.md#goal-10--sell-metered-inference-as-its-own-market-domain`
+loses its gap row for the inference domain's Helm deployment, the result absorbed into
+the goal's current state, and its note on a hosted inference registry names the alias.
+
+Change index: this change's row in Goal 10's campaign, `in closeout`, its notes current
+and its link the archived directory; the campaign's dependency graph unchanged, its
+dependent `package-inference-seller` released at archive cleanup; one unowned row added,
+the model stub's settings (D10).

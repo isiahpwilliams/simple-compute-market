@@ -25,9 +25,9 @@ Every stateful service migrates through the command and in the phase below.
 | VM storefront | `market-storefront-migrate` | init container per agent in `helm/charts/storefront`; before the storefront under Compose |
 | Bare-metal storefront | `bare-metal-storefront-migrate` | init container in `helm/charts/bare-metal-storefront`; before the storefront under Compose |
 | API-credit storefront | `apicredits-storefront-migrate` | init container in `helm/charts/api-family-storefront`, as the `api-credits-storefront` alias's migrate command; before the storefront under Compose |
-| Inference storefront | `inference-storefront-migrate` | before the storefront under Compose, and in its image's command |
+| Inference storefront | `inference-storefront-migrate` | init container in `helm/charts/api-family-storefront`, as the `inference-storefront` alias's migrate command; before the storefront under Compose, and in its image's command |
 | API-credit service | `apicredits-service-migrate` | init container in `helm/charts/api-family-authority`, as the `api-credits-authority` alias's migrate command; before the service under Compose, and in its image's command |
-| Inference service | `inference-service-migrate` | before the service under Compose, and in its image's command |
+| Inference service | `inference-service-migrate` | init container in `helm/charts/api-family-authority`, as the `inference-authority` alias's migrate command; before the service under Compose, and in its image's command |
 | Registry | `registry-migrate` | init container in `helm/charts/registry`, for each instance; before the registry under Compose, and in its image's command |
 
 Each service's `Makefile` has a `migrate` target running its command. Under

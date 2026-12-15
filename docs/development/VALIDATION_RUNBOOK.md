@@ -216,11 +216,15 @@ Some render checks read a chart's rendered configuration with its service's own
 loader, through the project environment its root `make init-<project>` target
 creates, and print a `skip:` line naming the interpreter when it is absent;
 `helm/scripts/test-render.sh` finds each under its project's `.venv`. For the
-API-credits charts these are the storefront's and the service's:
+api-family charts these are each domain's storefront's and service's, and for the
+metering service's chart the meter's:
 
 ```bash
 make init-apicredits-storefront   # APICREDITS_STOREFRONT_PYTHON
 make init-apicredits-service      # APICREDITS_SERVICE_PYTHON
+make init-inference-storefront    # INFERENCE_STOREFRONT_PYTHON
+make init-inference-service       # INFERENCE_SERVICE_PYTHON
+make init-inference-meter         # INFERENCE_METER_PYTHON
 ```
 
 Helm validation refuses to start without each such environment, naming its
@@ -830,6 +834,18 @@ the authority trusts as its seller; give each role its own key instead, so the
 authority trusts no registry's signer. Then add `${RELEASE}-api-credits-registry`,
 `${RELEASE}-api-credits-storefront` and `${RELEASE}-api-credits-authority`, in that
 order, to the restart loop below.
+
+To run inference here, enable `inference-registry`, `inference-authority`,
+`inference-storefront` and `inference-meter` with their configuration and Secrets, from
+the same worked example — the meter's `config`, `routes` and
+`identity.credentialSecret.name` besides what the API-credits components take — and leave
+`inference-model-stub` off, since it is local-only: each of the meter's routes names a
+model server of your own as `upstream_base_url`, and each route's registered address is
+the meter's public one. Then add `${RELEASE}-inference-registry`,
+`${RELEASE}-inference-storefront`, `${RELEASE}-inference-authority` and
+`${RELEASE}-inference-meter`, in that order, to the restart loop below; on a cluster
+serving buyers, drain the meter before the authority restarts
+([the operator handbook's "The inference meter"](../operator-handbook.md#the-inference-meter)).
 
 Deploy the current dev overlay as-is first. This proves images, Helm values,
 secret mounts, and service wiring before real provisioning is enabled.

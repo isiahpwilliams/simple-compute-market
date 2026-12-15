@@ -28,8 +28,9 @@ deployment whose state must survive reinstalling.
 
 **A local release configures a service through the values a deployment uses**
 ([`deployment.md`](../engineering/deployment.md#a-local-release-configures-a-service-through-the-values-a-deployment-uses)):
-the local release's storefronts settle payments through the same configuration, CA
-bundle, and Secret overlay a deployment uses, never `development_auth`, as
+the local release's storefronts that compose Arkhai payments settle them through the
+same configuration, CA bundle, and Secret overlay a deployment uses, never
+`development_auth`, as
 [`DEPLOYMENT_AND_CONFIG.md`, "Release topology"](../../development/DEPLOYMENT_AND_CONFIG.md#release-topology)
 describes.
 

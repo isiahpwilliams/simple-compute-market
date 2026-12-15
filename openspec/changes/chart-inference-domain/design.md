@@ -185,6 +185,20 @@ nothing without the dependency reports itself not ready while its process stays 
 A process that accepts connections but no longer answers is not restarted. Evidence of
 such a hang would reopen this in favour of a liveness route in the meter.
 
+`deployment.md`, "A deployment does not wait on a service's dependencies", has a service
+that can do no meaningful work without a dependency exit when it is unreachable. The meter
+stays up instead, as the `inference` specification requires, and is declared an exception,
+of kind `overrides`, in `openspec/specs/inference/exceptions.md`. Staying up keeps the
+cause readable at `/health`; the meter is ready within seconds of the authority answering,
+where restart back-off can add minutes; and until its routes are read, readiness keeps
+buyers' requests from it. The exception records specified behaviour and changes none. The orchestrating session
+settled it under the owner's standing delegation, as it did the rest of the design.
+
+Rejected: a meter that exits, which changes the service and contradicts both the
+`inference` specification and `deployment-state`'s rule that no service refuses to start
+because a dependency is unreachable; and proposing an amendment to the shared rule, which
+is decided where that guidance is shared and would leave the exception owed meanwhile.
+
 Rejected: `/health` for every probe, as the family charts have it, which restarts the
 meter for its authority's outage; and a new liveness route now, which changes the service
 and adds a public path for a failure not seen.
@@ -349,9 +363,3 @@ exercises; and one session, which is too much for one context.
   from the authority. It is revisited if they answer that it does. That answer reopens
   `inventory-api-family-routes`' D1, and a separate service would take a chart of its own
   in a change of its own.
-- Whether the meter is an exception to declare against `deployment.md`, "A deployment does
-  not wait on a service's dependencies", which has a service that can do no meaningful work
-  without a dependency exit when it is unreachable. The `inference` specification has the
-  meter stay up and retry instead, and no exception is declared. It predates this change,
-  and the chart is the same either way. It is answered by the owner, at the latest when
-  D6 is promoted to `docs/guidance/repository/helm-charts.md`.

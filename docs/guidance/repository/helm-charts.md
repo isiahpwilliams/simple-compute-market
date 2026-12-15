@@ -19,9 +19,10 @@ the application Deployment and the Helm test pods alike: a ConfigMap
 rendered from the chart's `values.yaml` mounts at `CONFIG_DIRECTORY` as a
 `config-<profile>.yml` file, a Secret holding its own `config-<profile>.yml`
 key mounts beside it, and a pod sets only `ACTIVE_PROFILES` and
-`CONFIG_DIRECTORY`. The local-only `api-credits-sample-app` chart does not yet meet
-the rule, which is deferred work: the family gate it runs reads its settings only
-from its environment, so the chart delivers them through `envFrom`.
+`CONFIG_DIRECTORY`. Two local-only charts do not yet meet
+the rule, which is deferred work: `api-credits-sample-app`, whose family gate, and
+`inference-model-stub`, whose stub, read their settings only
+from the environment, so each chart delivers them through `envFrom`.
 
 ## A deployment does not wait on a service's dependencies
 
@@ -37,6 +38,14 @@ storefront charts and the api-family authority chart give their container a
 ([`kubernetes.md`](../engineering/kubernetes.md#a-startup-probe-on-a-process-check)),
 so an api-family storefront starts and serves while its authority is absent, and no
 release orders it after the authority.
+The inference metering service's chart runs no init container, since the meter keeps
+no state to migrate. The meter can serve nothing until it has read its routes from its
+authority, and its one health route says so, so the chart's startup and liveness
+probes check only that its port accepts a connection, and readiness alone reads
+`/health`. An outage of the authority keeps a starting meter out of its Service until
+its routes are read, leaves a running one ready on the routes it last read, and
+restarts neither. That a starting meter stays up rather than exiting is an exception the
+[inference capability declares](../../../openspec/specs/inference/exceptions.md).
 Each storefront
 chart's render tests, and the authority chart's, assert that no `wait-for-`
 container renders, that exactly one init container does — the service's migration

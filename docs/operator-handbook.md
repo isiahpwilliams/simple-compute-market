@@ -699,7 +699,8 @@ is served is the route's; a configured offer states only what the storefront sel
 for, and one stating a served fact is refused.
 
 Under Helm, state an API-credit provider's routes as the `api-credits-authority`
-alias's `routes` value, a map from each `route_id` to the rest of its route; the
+alias's `routes` value, and an inference provider's as `inference-authority`'s, a map
+from each `route_id` to the rest of its route; the
 chart renders the document from it, mounts it at
 `/etc/arkhai/routes/route-definitions.yaml`, and sets `route_definitions_path`:
 
@@ -716,7 +717,8 @@ api-credits-authority:
 Write `capacity.units` as a string of decimal digits: the chart writes it into
 the document as a bare integer, so the loader reads that exact integer however
 large. A changed route replaces the authority's pod, which applies the document
-at its start. Withdraw a route with `enabled: false`, never by removing it from
+at its start, so drain an inference provider's meter first
+([Stopping and draining the meter](#stopping-and-draining-the-meter)). Withdraw a route with `enabled: false`, never by removing it from
 the map: an overlay setting a route to `null`, or a `helm rollback` to values
 without it, drops it from the document, and the authority keeps serving it as it
 last applied it.
@@ -818,6 +820,108 @@ routes:
   several choices would be charged more than it produced. Leave it unset there,
   and for a server that does not know the option: the meter then reads an
   abandoned stream to its end, and charges the whole of it.
+
+#### Install the meter under Helm
+
+Enable the umbrella chart's `inference-meter`, name the Secret holding its signing
+credential, and state its configuration as `config` and its routes as the `routes` map,
+from each `route_id` to the rest of its entry:
+
+```yaml
+inference-meter:
+  enabled: true
+  identity:
+    credentialSecret: {name: inference-meter-identity, key: credential}
+  config:
+    authority:
+      service_url: http://<release>-inference-authority:8086
+      principals:
+        - {scheme: ed25519, identifier: "<the inference service's public key>"}
+    market:
+      storefront_url: https://storefront.provider.example
+      registry_url: https://registry.example
+  routes:
+    llama-8b-quota:
+      upstream_base_url: http://vllm-llama-8b:8000/v1
+      continuous_usage: true
+      credentialSecret: {name: vllm-llama-8b-key, key: api-key}   # optional
+  tests:
+    servedModels: [llama-8b]
+```
+
+The chart mounts each credential and writes its path, so state neither
+`identity_credential_file` nor `upstream_credential_file`. A changed entry replaces the
+meter's pods, and an entry set to `null` is no longer served. Name a model in
+`tests.servedModels` once its route is registered and enabled: `helm test` then fails
+naming one the meter does not list, as it does for a mistyped `route_id`, which the meter
+passes over while reporting itself healthy.
+
+The meter's Service is inside the cluster alone, and the chart renders no Ingress. What
+you put in front of it must:
+
+- **pass a streamed answer on as it arrives**, never buffering it, or the buyer sees
+  nothing until the generation ends;
+- **wait as long as `metering.hold_seconds`** for an answer, and between two parts of
+  one, since a request may run and a stream may stay silent that long;
+- **close its connection to the meter when the buyer closes theirs**, which is how the
+  meter learns to stop a generation;
+- **never repeat a request**: each one the meter receives is held and charged by itself;
+- **pass the path, the `Authorization` header and the body unchanged**, with a body limit
+  no smaller than the longest prompt you sell. Buyers need only the paths beneath `/v1`.
+
+Register the public address, with its `/v1`, as each route's `endpoint.base_url`: it is
+what a buyer is given with a key. The inference service needs no public address.
+
+#### Stopping and draining the meter
+
+A stopping pod waits `drainSeconds`, 10 by default, while the cluster takes it out of the
+Service, then finishes the requests it is serving and reports their usage. It is given
+`terminationGracePeriodSeconds` for all of it, 660 by default: the inference service's
+hold of 600 seconds, the drain, and 50 seconds to read a request and verify its key. A
+pod leaves as soon as it has finished. **Raise the grace period by as much as you raise
+`metering.hold_seconds`**: a pod killed sooner reports nothing for the requests it was
+serving, and you are not paid for them.
+
+**Drain the meter before anything that restarts the inference service**: an upgrade of
+its image, a change to its `config`, or a change to its `routes`. The inference service
+is down while its pod is replaced, and the meter gives up reporting a request's usage
+after about two seconds of refused connections. To drain it:
+
+1. Stop the meter, in a release of the chart and values already installed that changes
+   nothing else, and wait for its pods to finish, which takes up to the grace period:
+
+   ```bash
+   helm upgrade <release> <chart> --values <your values> \
+     --set inference-meter.replicaCount=0
+   kubectl wait --for=delete pod --timeout=15m \
+     --selector app.kubernetes.io/instance=<release>,app.kubernetes.io/name=inference-meter
+   ```
+
+   Give the wait a `--timeout` longer than `terminationGracePeriodSeconds`, and go on
+   only once it has succeeded.
+
+2. Make the change, keeping the meter at 0, and wait for the inference service:
+
+   ```bash
+   helm upgrade <release> <chart> --values <your changed values> \
+     --set inference-meter.replicaCount=0
+   kubectl rollout status deployment/<release>-inference-authority
+   ```
+
+3. Restore the meter:
+
+   ```bash
+   helm upgrade <release> <chart> --values <your changed values>
+   kubectl rollout status deployment/<release>-inference-meter
+   ```
+
+Draining costs buyers the service: every request is refused from the first step until the
+meter is ready again. Skipping it costs you: each request whose usage falls due while the
+inference service is down is served and never charged, and its credits stay held from the
+buyer until the hold lapses. `helm test` fails while the meter is at 0, having no pod to
+ask.
+
+#### Holds and usage reports
 
 Two settings of metered usage are the inference service's, not the meter's:
 
@@ -1964,7 +2068,9 @@ For each service, in its own deployment:
    earlier release wrote, are replaced by the baseline's without running the
    baselines, and the migrations after the baseline are applied. If the migration fails, the application does not start;
    the init container's or the container's log names the migration that failed,
-   and the migrations before it stay applied.
+   and the migrations before it stay applied. Drain the inference meter before
+   deploying the inference service
+   ([Stopping and draining the meter](#stopping-and-draining-the-meter)).
 4. **Verify** with `--check`, which now exits 0, and the service's health.
 5. **For compute provisioning, pin or adopt its hosts.** The upgrade marks every
    host it holds pending adoption; check system status's

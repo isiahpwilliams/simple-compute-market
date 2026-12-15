@@ -409,7 +409,8 @@ configuration names, each entry giving what the authority does not hold: the mod
 server's private address, its credential, and whether it reports usage continuously.
 Everything else is read from the authority's routes as `service`, at the start and on
 a period, so a route withdrawn there stops being served and a served fact is stated
-once. It answers `503` until it has first read them. A request's `model` names its
+once. It answers `503` until it has first read them, and stays up meanwhile rather than
+exiting ([this capability's exceptions](exceptions.md)). A request's `model` names its
 route, and an unlisted one is refused `404` before anything is verified. Each route has
 a gate of its own, scoped to the route, so a key sold for one model is refused for
 another at the authority and not by a check the meter could forget.

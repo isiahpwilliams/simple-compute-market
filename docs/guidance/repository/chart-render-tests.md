@@ -82,7 +82,8 @@ gives obtaining one).
   profile mounts but not its signer credential, over the application's data
   volume, and that the application container states its own command; in the
   umbrella with the `api-credits-registry` alias enabled both instances render the
-  same, and with it disabled nothing of the alias renders. It also asserts the
+  same, and with it disabled nothing of the alias renders; the `inference-registry`
+  alias is `helm/tests/test_inference_aliases.py`'s. It also asserts the
   account issuers: the default renders `REGISTRY_ACCOUNT_ISSUERS='[]'`; the umbrella
   rendered with an issuer carries its key in plain text in exactly one document, the
   registry's ConfigMap, whose profile line decodes to the entry as given, the issuer
@@ -116,13 +117,38 @@ gives obtaining one).
   1's as the umbrella and `helm/local-values.yaml` render it. `test-render.sh` sets
   each when `domains/apicredits/service/.venv` or
   `domains/apicredits/storefront/.venv` exists (`make init-apicredits-service`,
-  `make init-apicredits-storefront`); without it each reports a skip.
+  `make init-apicredits-storefront`); without it each reports a skip. The same two
+  tests load the inference aliases' renders with the inference service's and
+  storefront's own loaders, through `INFERENCE_SERVICE_PYTHON` and
+  `INFERENCE_STOREFRONT_PYTHON`, which `test-render.sh` sets when
+  `domains/inference/service/.venv` or `domains/inference/storefront/.venv` exists
+  (`make init-inference-service`, `make init-inference-storefront`).
+- `helm/tests/test_inference_aliases.py` asserts the umbrella's inference aliases: the
+  defaults render nothing of the domain; each component enabled alone renders its own
+  role and no other; the storefront alias refuses a payments check, naming
+  `commands.checkPayments`, which it does not state; the registry alias serves the
+  inference schema with RFQs off; and the domain enabled whole renders ClusterIP
+  Services and no Ingress.
+- `helm/charts/inference-meter/tests/test_render.py` asserts of the metering service's
+  chart no init container and no volume claim; startup and liveness probes on the port
+  and readiness alone on `/health`; the drain before the meter is told to stop, and a
+  default grace period longer than the hold the authority's `settings.toml` states by
+  at least the drain; a `replicaCount` of 0; each credential's derived path together
+  with its mount; each refusal, in another spelling too; and the Helm test requiring
+  each model `tests.servedModels` names. Through `INFERENCE_METER_PYTHON`, which
+  `test-render.sh` sets when `domains/inference/meter-service/.venv` exists (`make
+  init-inference-meter`), it loads the rendered profile with the meter's own loader;
+  without it that check reports a skip.
 - `helm/charts/api-credits-sample-app/tests/test_render.py` asserts the sample app
   off by default; enabled, its Service `sample-app` on 8085 selecting its pod; its
   settings in a ConfigMap read through `envFrom`, each `_FILE` setting with its
   `subPath` mount and Secret volume; the credentials, the port and the time source
   refused as settings; a release naming no credential Secret refused; and the local
   release running it, the bare-metal release not.
+- `helm/charts/inference-model-stub/tests/test_render.py` asserts the model stub off by
+  default; enabled, one pod behind its Service; its settings in a ConfigMap read through
+  `envFrom`, a change to one rolling the pod and a `null` removing one; and a setting
+  outside the stub's prefix refused.
 - `helm/tests/test_release_topology.py` asserts, over both topology releases,
   that no Pod annotated `helm.sh/hook: test` carries all of any Deployment's
   `matchLabels` or any Service's selector — every test pod carries
@@ -155,8 +181,9 @@ gives obtaining one).
   `CONFIG_DIRECTORY` and `ACTIVE_PROFILES` in the pod environment, layers a
   `secretProfile` after it, and refuses the retired `auth.*KeySecret` values
   naming `secretProfile`; its exact set of a registry's rendered settings includes
-  `REGISTRY_ACCOUNT_ISSUERS`, `[]` for each registry of release one, and
-  `REGISTRY_RFQS_ENABLED`, `true`, with nothing mounted for introduction custody.
+  `REGISTRY_ACCOUNT_ISSUERS`, `[]`, and `REGISTRY_RFQS_ENABLED`, `true`, for release
+  one's `registry` and `api-credits-registry`, with nothing mounted for introduction
+  custody.
   Through the
   interpreter `REGISTRY_PYTHON` names, which `test-render.sh` sets when
   `core/registry/.venv` exists, it loads the rendered profile with the registry's
@@ -174,15 +201,26 @@ gives obtaining one).
   them, resolve to the release's Services. Through `APICREDITS_SERVICE_PYTHON` it
   derives the Ed25519 pins from the committed credentials under
   `dev-env/identities/`; without it that check reports a skip.
+- `helm/tests/test_release_topology.py` asserts the same of the inference domain in
+  release 1: its components and test pods, none in release 2; each Service name and
+  pinned principal; the inference deal's settings, every `INFERENCE` setting its
+  scenario reads; and its storefront and registry among the `lane_time` parties. Beyond
+  that it holds the routes and offers equal to the inference lane's files but for
+  addresses, the meter serving the first route alone; the storefront to Alkahest alone,
+  with no payments section, CA bundle or payments check; and the storefront's account
+  named by no component but the storefront, its authority and the end-to-end tests. Through the three inference interpreters above
+  it derives the Ed25519 pins and loads release 1's rendered configuration with each
+  service's own loader; without one its checks report a skip.
 - Release tooling (`make test-release-tooling`) reads back the secret overlays
-  `topology-secrets` writes: the seller payments key in each storefront's
-  runtime overlay, the API-credits storefront's with its wallet key, Bob's `[[DisputeCredential]]` equal to his Compose
+  `topology-secrets` writes: the seller payments key in the
+  runtime overlay of each storefront composing Arkhai payments, the API-credits storefront's with its wallet key, Bob's `[[DisputeCredential]]` equal to his Compose
   secret overlay's but for its `ca_bundle_path`, which names the storefront
   chart's CA file (`storefront.caBundleFile`) rather than the Compose mount, and
   the registry's secret profile carrying the Compose stacks' custody keyset line
   beside its administrator key, the API-credits signers and committed Ed25519
-  credentials, and the end-to-end secret's API-credits storefront administrator
-  credential
+  credentials, the inference storefront's signer and its overlay, which holds the
+  wallet key alone, with the domain's committed Ed25519 credentials, and the end-to-end
+  secret's API-credits storefront administrator and inference seller credentials
   (`scripts/tests/test_change_build_and_helm_targets.py`).
 
 ## Writing one here

@@ -12,8 +12,9 @@ Each stack's configuration is in committed overlay, profile and secret-overlay f
 
 One umbrella release may instantiate the schema-opaque registry service more than
 once. The primary `registry` instance selects the compute filter specification;
-the optional `api-credits-registry` alias selects the API-credit specification.
-The alias changes Kubernetes resource identity, while instance-local values
+the optional `api-credits-registry` and `inference-registry` aliases select the
+API-credit and inference specifications.
+An alias changes Kubernetes resource identity, while instance-local values
 keep signer authority, credential reference, descriptor, API-key posture, and
 SQLite volume independent. `global.registryIdentity` remains a compute
 storefront trust input rather than a shared signer constraint on every
@@ -21,13 +22,27 @@ registry.
 
 The api-family roles follow the same pattern: one storefront chart and one
 authority chart for the family, each instantiated per domain under an alias that
-states its image, its commands and its port, so a second domain adds values, not
-templates, and each role is switched on or off alone. The charts expose ClusterIP
+states its image, its commands and its port, so a domain adds values, not
+templates, and each role is switched on or off alone. API credits and inference are
+each deployed this way. A domain's routes are its inventory, held in its authority, so
+no inventory service stands beside it. The charts expose ClusterIP
 Services and render no Ingress, so a deployment's own ingress fronts the
 storefront and the authority stays internal. The authority's routes are a map
 keyed by `route_id`, so an overlay changes one route without restating the
 others, and a route's `capacity.units` is a decimal string the chart writes as a
-bare integer, so no quantity passes through Helm's float. How each chart renders
+bare integer, so no quantity passes through Helm's float.
+
+The inference metering service has a chart of its own, since it keeps no state. It has
+no database, migration or volume claim, and several replicas may serve at once, because
+each request's reserve and settle is made at the authority. Its `routes` are a map too,
+naming each route's model server, which neither the authority nor a buyer learns. What a
+request used is known only to the pod that served it until it settles, so a stopping pod
+is given as long as the authority holds credits. The authority runs one writer, so it is
+down while it is replaced, and usage falling due then goes uncharged unless the operator
+drained the meter first
+([the operator handbook's "Stopping and draining the meter"](../../../docs/operator-handbook.md#stopping-and-draining-the-meter)).
+
+How each chart renders
 and mounts its configuration is
 [`DEPLOYMENT_AND_CONFIG.md`](../../../docs/development/DEPLOYMENT_AND_CONFIG.md#kubernetes-configmap-and-secret-mounting).
 

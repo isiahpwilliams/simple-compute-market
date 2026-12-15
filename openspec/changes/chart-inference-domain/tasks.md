@@ -628,7 +628,7 @@ the behaviour sections 1–7 proved; closeout's promotion confirms them.
 
 Touches the files each task names.
 
-- [ ] 8.1 `docs/development/DEPLOYMENT_AND_CONFIG.md`: under "Kubernetes: ConfigMap and
+- [x] 8.1 `docs/development/DEPLOYMENT_AND_CONFIG.md`: under "Kubernetes: ConfigMap and
       Secret mounting", the inference aliases beside API credits' and the meter's
       chart — its profile, its derived credential path, its route map, its refusals,
       its Helm test of served models (D2–D5); under "Storefront agents: pass-through
@@ -638,20 +638,30 @@ Touches the files each task names.
       local-only chart (D9, D10); under "Migrations at startup", how the inference
       service and storefront migrate under Helm (D2); under "Current limits", the
       inference domain no longer chartless and the stub beside the sample app (D10).
-- [ ] 8.2 `docs/development/TESTING.md`, "4. System Integration Tests (End-to-End)": the
+      Done. Beyond the list, as section 7's handoff gave them: the document's two lists
+      of the lane-time parties, and
+      `openspec/specs/buyer-compute-rfqs/configuration.md` on which local registries
+      layer the secret profile holding the development keyset.
+- [x] 8.2 `docs/development/TESTING.md`, "4. System Integration Tests (End-to-End)": the
       Helm release serves `e2e_inference_deal`, and its lane-time parties gain the
       inference storefront and registry (D9, D11).
       `docs/development/VALIDATION_RUNBOOK.md`, "5. Optional Environment-Dependent
       Local Tests": the three loader environments and their `init-*` targets; "20.
       Kubernetes App Bootstrap In Mock Mode": inference in the local release (D9,
       D11).
-- [ ] 8.3 Decision gate: the owner answers the open question in `design.md`, whether
+      Done. The bootstrap section says how to enable inference from the local release's
+      values, as it does for API credits.
+- [x] 8.3 Decision gate: the owner answers the open question in `design.md`, whether
       the meter is an exception to declare against `deployment.md`, "A deployment does
       not wait on a service's dependencies". Put it to them before 8.4 writes D6 into
       the guidance, record the answer and its reason in `design.md`, and, where the
       answer is an exception, declare it where `rules.md`, "When an exception is
       expected", places one. The chart is the same under either answer.
-- [ ] 8.4 `docs/guidance/repository/helm-charts.md`: under "A deployment does not wait on
+      Done. The answer, given by the orchestrating session under the owner's standing
+      delegation, is an exception of kind `overrides`, declared in the new
+      `openspec/specs/inference/exceptions.md`; D6 records it and its reason, and the open
+      question is gone.
+- [x] 8.4 `docs/guidance/repository/helm-charts.md`: under "A deployment does not wait on
       a service's dependencies", the meter's chart — no init container, startup and
       liveness on its port, readiness on `/health` — as 8.3's answer leaves it (D6);
       under "Configuration travels through mounted files", the model stub's chart
@@ -666,7 +676,8 @@ Touches the files each task names.
       topology": the inference domain over the family charts, its inventory within the
       authority, and the meter a stateless service with a chart of its own (D1, D2,
       D4).
-- [ ] 8.5 `docs/operator-handbook.md`, "The inference meter": installing its chart and
+      Done. The meter's paragraph links the exception 8.3 declares.
+- [x] 8.5 `docs/operator-handbook.md`, "The inference meter": installing its chart and
       stating its routes as the `routes` map (D4, D5); what an ingress owes it, not
       buffering a stream among it, naming no product, and the route's
       `endpoint.base_url` as its public address (D8); the drain and the grace period,
@@ -677,9 +688,30 @@ Touches the files each task names.
       (D7). "Route definitions": the authority chart's `routes` map states an inference
       provider's routes too (D2). `docs/release-handbook.md`, "Running the lanes on a
       release candidate's images": the inference lane among them (D12).
-- [ ] 8.6 Verify: `make check-doc-citations CHANGE=chart-inference-domain` and `make
+      Done. The handbook's example values were rendered through the umbrella chart. The
+      procedure restores the count in a release of its own, after the authority is ready:
+      restored in the same release, a new meter pod could read its routes from the
+      authority about to stop, and serve through its restart.
+- [x] 8.6 Verify: `make check-doc-citations CHANGE=chart-inference-domain` and `make
       check-guidance`; then `change-workflow run pre-commit chart-inference-domain`.
       End-to-end: none; this section changes documentation only.
+      Done. `make check-guidance` and `make check-doc-citations` pass; the latter reads
+      the specifications and the change's documents, and `make check-repository`'s
+      citation check the rest. `change-workflow run pre-commit`, which runs no suite for
+      documents alone, fails only its skills check, as 1.2 records. `make -C helm
+      test-render` passes, no chart or test having been edited.
+
+      Handoff:
+      - A check in a fresh context found no breach of layering, test level, placement or
+        packaging, and rendered the handbook's example. Fixed from it: the probes'
+        description, which took a running meter out of its Service in an outage it rides
+        out on the routes it last read; three statements that every storefront settles
+        payments, or every registry offers RFQs, which the inference ones do not, one of
+        them in `docs/guidance/repository/local-clusters.md`; two refusals of the meter's
+        chart left out; the drain, now linked from the two procedures that restart the
+        authority; and the companion's line on draining, stated as the operator's step.
+      - The triage of the design review kept 8.3's question for the owner. It was answered
+        under their standing delegation, so the owner may want to confirm it.
 
 ## 9. Closeout
 

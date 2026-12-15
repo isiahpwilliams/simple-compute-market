@@ -596,7 +596,12 @@ reported as not run against Helm. The release serves the API-credit deal,
 pins its components sign as, and the storefront administrator's credential is the
 `e2e-secret` profile's. It discovers, buys a key, consumes to exhaustion, tops the
 key up and consumes again, then reports its lane-time stage, an hour forward,
-blocked: the release runs on wall time.
+blocked: the release runs on wall time. It serves the inference deal,
+`e2e_inference_deal`, against its inference domain the same way, its settings the
+profile's `inference` section and the seller's credential the `e2e-secret` profile's: it
+discovers, buys a key, calls through the metering service, is refused a request past the
+free allowance, tops the key up and calls again, and reports its own lane-time stage
+blocked.
 
 After the scenario pod, validation runs every storefront payments-check test pod
 the release's hooks render (`helm get hooks`, each pod named
@@ -715,18 +720,19 @@ buyer watches its deal — has no `[time]` table and reads the harness's own sou
 
 A run is on injected or wall time throughout, and the session reads the status of
 every party its profile names and fails naming one on the other. The local Helm
-release's validation names its storefront, provisioning service and registry, and
-its API-credits storefront and registry, on wall time (not the doubles or the
-sample app, whose control token no Secret its pods mount carries, nor the
-API-credits authority, whose configuration there names no administrator):
+release's validation names its compute storefront, provisioning service and registry, and
+its API-credits and inference storefronts and registries, on wall time (not the doubles,
+the sample app or the inference meter, whose control token no Secret its pods mount
+carries, nor the API-credits and inference authorities, whose configurations there name
+no administrator):
 `helm/local-values.yaml` states a `lane_time` section under `e2e-tests.config`,
 which the e2e-tests chart passes through whole as the `e2e-tests` profile its deal
 and scenarios pods layer, its parties keyed by name. A party field written
 `<field>_setting` names the setting the harness reads its value from, in any
 profile: each compute party's URL and pins are named by the shared `helm` profile's
 settings the chart derives (`url_setting: seller.api_url`, for one), each
-API-credits party's by the `e2e-tests` profile's `api_credits` settings, and, that
-profile being a ConfigMap, each credential by the key of the `e2e-secret` profile
+API-credits or inference party's by the `e2e-tests` profile's `api_credits` or
+`inference` settings, and, that profile being a ConfigMap, each credential by the key of the `e2e-secret` profile
 that holds it (`admin_credential_setting: seller.admin_credential`). A run whose
 profile has no `lane_time` section, a hosted target's, reads no status and has no
 lane time. A stage reaches an instant through `LaneTime.reach`: an injected run

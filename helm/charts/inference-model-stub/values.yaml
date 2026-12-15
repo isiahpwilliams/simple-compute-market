@@ -1,0 +1,37 @@
+# The inference model stub (e2e-tests/model-stub): an OpenAI-style server of one
+# model, whose replies depend only on the prompt and whose reported usage is
+# fixed. It stands in for a seller's own model server, for a local release only.
+#
+# Its image is never published: a local build supplies it, so no release values
+# enable the chart.
+#
+# The stub reads its settings only from its environment, so this chart renders
+# them into a ConfigMap the container reads through `envFrom`. That falls short
+# of configuration travelling through mounted files; teaching the stub a
+# configuration file is deferred work.
+
+global:
+  imageRepository: ""
+
+image:
+  repository: ""
+  name: arkhai
+  tag: inference-model-stub
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# The stub's settings, keyed by variable name, each value a string rendered into
+# the ConfigMap as given; a `null` removes one, and the stub's own default then
+# applies:
+#
+#   MODEL_STUB_MODEL                the one model it serves
+#   MODEL_STUB_CHUNK_DELAY_SECONDS  how long it waits between streamed chunks
+#
+# A name outside the stub's prefix is refused, since `envFrom` would otherwise
+# set any variable of the container's, such as PATH.
+settings: {}
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

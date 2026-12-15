@@ -51,6 +51,10 @@ dependencies:
     version: "0.1.0"
     repository: "file://charts/inference-meter"
     condition: inference-meter.enabled
+  - name: inference-model-stub
+    version: "0.1.0"
+    repository: "file://charts/inference-model-stub"
+    condition: inference-model-stub.enabled
   - name: storefront
     version: "0.5.1"
     repository: "file://charts/storefront"

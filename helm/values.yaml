@@ -424,6 +424,23 @@ inference-meter:
     pullPolicy: IfNotPresent
 
 # ---------------------------------------------------------------------------
+# inference-model-stub subchart
+# A stand-in for the model server an inference seller runs behind the meter, for
+# a local release only: no release values enable it, and its image is never
+# published.
+# ---------------------------------------------------------------------------
+inference-model-stub:
+  enabled: false
+  # Restated from the subchart's defaults so that every image tag the release can
+  # deploy is set here, where a change's validation suffixes each one.
+  image:
+    repository: ""
+    name: arkhai
+    tag: inference-model-stub
+    digest: ""
+    pullPolicy: IfNotPresent
+
+# ---------------------------------------------------------------------------
 # storefront subchart
 # ---------------------------------------------------------------------------
 storefront:

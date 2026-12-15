@@ -407,21 +407,43 @@ Touches `helm/charts/inference-model-stub/` (`Chart.yaml`, `values.yaml`,
 `values.schema.json`, `templates/`, `tests/test_render.py`), `helm/Chart.yaml`,
 `helm/values.yaml`, `helm/scripts/test-render.sh`.
 
-- [ ] 5.1 Write the chart, version `0.1.0`, on `api-credits-sample-app`'s pattern: one
+- [x] 5.1 Write the chart, version `0.1.0`, on `api-credits-sample-app`'s pattern: one
       Deployment of `arkhai:inference-model-stub` with `enableServiceLinks: false` and
       probes on `/health`, behind its own ClusterIP Service on port 8000; its settings
       `MODEL_STUB_MODEL` and `MODEL_STUB_CHUNK_DELAY_SECONDS` in a ConfigMap read
       through `envFrom`, with a checksum annotation. The values file's comment says
       the image is never published and that the stub reads only its environment. Add
       it to `helm/Chart.yaml`, off in `helm/values.yaml`.
-- [ ] 5.2 Write its render test, called from `test-render.sh`: nothing renders by
+      Done. The Service is named for the release, `<release>-inference-model-stub`: a
+      meter's route states its address, so nothing needs it fixed, as the sample app's
+      is. `settings` is a map of the stub's variables, empty by default, so a release
+      stating neither runs the stub on its own defaults; a name outside `MODEL_STUB_` is
+      refused, since `envFrom` would otherwise set any variable.
+- [x] 5.2 Write its render test, called from `test-render.sh`: nothing renders by
       default; enabled, the Service selects the pod, both settings are in the
       ConfigMap, and a changed setting changes the checksum.
-- [ ] 5.3 Verify: `make -C helm test-render` (static configuration tests); then
+      Done: 6 tests (static configuration tests), a `null` setting removed and a setting
+      outside the prefix refused among them. `test-render.sh` finds the file by its
+      path's pattern, so it needed no edit. Broken five ways, each failing a test: a
+      constant checksum, the Service's selector, the ConfigMap `envFrom` names, the
+      settings' values, and a probe's path.
+- [x] 5.3 Verify: `make -C helm test-render` (static configuration tests); then
       `change-workflow run pre-commit chart-inference-domain`.
       End-to-end: none in the pipeline, whose inference lane runs the stub under
       Compose. The helm kind's `e2e_inference_deal` (section 7) calls it through the
       meter.
+      Done. Static configuration: `make -C helm test-render` passes with no check
+      skipped. The End-to-end line holds as written. `change-workflow run pre-commit`
+      fails as 1.2 records and nowhere else; its run stops at the first failing suite,
+      so `make -k test` was run whole, and only the three suites 1.2 names fail.
+
+      Handoff:
+      - A check in a fresh context found no breach of layering, test level, placement or
+        packaging. Fixed from it: two comments that claimed more than is so, and the
+        checksum test, which now reads the annotation from the pod template, where a
+        change to it rolls the pod. Nothing was declined.
+      - The test of the local release running the stub, and release 2 not, is section
+        6's, in `helm/tests/test_release_topology.py`.
 
 ## 6. The local release runs inference
 

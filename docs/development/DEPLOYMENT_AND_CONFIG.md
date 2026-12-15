@@ -481,7 +481,7 @@ of whose headers gives the command it belongs to:
 | `compose.bare-metal-local.yml` | the bare-metal registry's and site's profiles, identities and definition documents; the storefront's development `storefront.toml`, secret overlay, address book and lane CA; the buyer service and Mailpit |
 | `compose.inference-local.yml` | the inference services' identities; the inference service's route-definitions document, `domains/inference/routes.inference.yaml`, whose route is the meter's address; the storefront's `storefront.toml` and secret overlay; the inference registry's profile; the meter's signing credential and its profiles, `dev-env/inference-meter/`, of which it layers `inference-stack`, then the one naming the model server it forwards to; the inference buyer service |
 | `compose.payments-double.yml` | the payments lane double, run by every end-to-end lane and never by the full local stack; both lane doubles on injected time (`PAYMENTS_LANE_DOUBLE_TIME_SOURCE`, `MEDIATION_LANE_DOUBLE_TIME_SOURCE`) |
-| `compose.inference-lane.yml` | the inference lane's own bindings: its route-definitions document, `domains/inference/routes.inference.lane.yaml`, over the development stack's; a compute-schema and an API-credit-schema registry of the lane's own, which its schema-filter scenario routes discovery away from; the lane profile on all three registries; the model stub's streaming pace |
+| `compose.inference-lane.yml` | the inference lane's own bindings: its route-definitions document, `domains/inference/routes.inference.lane.yaml`, over the development stack's; a compute-schema and an API-credit-schema registry of the lane's own, which its schema-filter scenario routes discovery away from; the storefront's lane configuration and the lane CA; the lane profile on all three registries; the model stub's streaming pace |
 | `compose.vms-lane.yml`, `compose.apicredits-lane.yml` | each lane's own bindings: its payment storefront's lane configuration and the lane CA, and the registry profile recommending the double's pinned dispute authority; the VM lane also runs the account lane double, `account-double`, on injected time (`ACCOUNT_LANE_DOUBLE_TIME_SOURCE`) with no host port, and layers the registry profile pinning it as an account issuer, `config-account-lane.env`, on both its registries; the API-credit lane also runs a compute-schema registry of its own, which the credits scenario routes discovery away from and the full local stack never runs, since VM's registry fills that role there |
 | the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, the inference service's `INFERENCE_TIME__SOURCE`, its lane `admin` principal, and the meter's profiles `lane-time` and `lane-control`, its `time.source` and its control token. The full local stack stays on wall time |
 
@@ -493,8 +493,9 @@ storefront's secret overlay (`*.storefront.secrets.toml`, holding its wallet key
 for each compute storefront, its introduction custody keyset, a Tink keyset
 generated once and committed, which the lanes need since a storefront composing
 contact exchange refuses to start without one; and, for the payment storefronts,
-its payments `api_key` and Bob's `[[DisputeCredential]]`, which only a lane
-configuration enabling payments uses);
+its payments `api_key` — the inference storefront's among them, in
+`inference.storefront.secrets.toml` — and Bob's `[[DisputeCredential]]`, which only
+a lane configuration enabling payments uses);
 `dev-env/registry/` for the registry profiles, one `config-<registry>.env` per
 registry, `config-introduction-custody.env`, the secret profile every stack layers
 next on each registry offering RFQs, every one but `inference-registry`, carrying introduction custody's public development keyset,
@@ -514,6 +515,14 @@ storefront reads a lane copy of its configuration with the payments section —
 `domains/apicredits/storefront/storefront.credits.lane.toml` — in place of the
 full stack's `storefront.bob.toml` and `storefront.credits.toml`; the bare-metal
 lane's `domains/bare_metal/storefront/storefront.dev.toml` carries it itself.
+The inference lane's `domains/inference/storefront/storefront.inference.lane.toml`
+replaces the full stack's `storefront.inference.toml`, whose
+`[Settlement.arkhai_payments]` is off: the lane's enables it against the payments
+double, with its key in the secret overlay alone, and differs in its offers too, one
+selling by card. Neither file states `payment_reconciliation_interval`, so the passes
+that advance card purchases and read their reversals run every 30 seconds, the
+default, unless a lane scenario holds them. The payments settings themselves are in
+[`settlement-configuration`'s "Settlement consumer configuration and cutover"](../../openspec/specs/settlement-configuration/configuration.md#settlement-consumer-configuration-and-cutover).
 Every value is a well-known development value never for a public network;
 [`dev-env/identities/README.md`](../../dev-env/identities/README.md) says which
 file each lane uses.

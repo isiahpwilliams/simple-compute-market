@@ -510,7 +510,10 @@ project of its own:
   configuration states a configured offer for that route's service. Both deals buy the listing derived
   from it and assert the delivered base URL is the route's address;
   `e2e_credits_deal` also steps the storefront's derivation and reads that the
-  listing states no address.
+  listing states no address. `e2e_credits_payment_deal` ends with the seller's refund
+  of the held payment, which cancels the credits left unspent: the key's balance is
+  zero and the sample app refuses it `402`. Its storefront's loops are held, so the
+  cancellation is the refund request's own.
 - **Inference lane** (`make -C e2e-tests test-e2e-inference`): the inference registry,
   service, metering service, model stub, and storefront, compute-schema and
   API-credit-schema registries of the lane's own that discovery is routed away from,
@@ -526,7 +529,7 @@ project of its own:
   a top-up is admitted; a completion is streamed, without the usage the meter asked
   for and the client did not; a key bought under another listing is refused `403`; and
   a request answered after an hour of lane time is charged once. The stub answers with
-  a digest of the prompt, so the scenario asserts exact responses. No step reads a
+  a digest of the prompt, so the scenario asserts exact responses. No step of it reads a
   usage report or the storefront's ledger. The gate operations the meter admits and
   settles through are pinned apart from the lane, by the metered conformance trace the
   Python gate's own suite replays
@@ -538,11 +541,21 @@ project of its own:
   meter's own configuration. The storefront's lane configuration states a configured
   offer for each, so both listings are derived from one derivation pass the scenario
   steps before discovery; it asserts the delivered base URL is the meter's, and the
-  key bought under the other route is the one refused there.
+  key bought under the other route is the one refused there. Lane setup runs the
+  storefront's `check-payments`, and the first route's offer also
+  sells by card, in USD/6. The `e2e_inference_payment_deal` scenario, its storefront's
+  loops held, buys a key by card through the buyer CLI as a wallet-free buyer, calls
+  the model, tops the key up with a second purchase and calls again.
+  `market inference keys` then keeps the key's usage reports, and
+  `market inference dispute` files a case on the first purchase. The scenario makes the
+  operator's decision at the mediation double, a whole reversal of that purchase, which
+  leaves the key's balance as it was; one stepped `payment-reconciliation` cycle then
+  cancels that purchase's unused allowance alone, the ledger states it, and the
+  second purchase's allowance still answers a request.
 
 Each lane also runs the payments double and the mediation double
 (`compose.payments-double.yml`): its payment storefront — Bob, the bare-metal
-storefront, the credits storefront — settles against the first, and the lane's
+storefront, the credits storefront, the inference storefront — settles against the first, and the lane's
 registries recommend the second as the dispute authority every payment deal
 names; see [Private Service Dependencies](#private-service-dependencies). The
 VM lane also runs six dispute controls scenarios, each on its own deal, that
@@ -570,7 +583,7 @@ shared `/test/jobs/*` routes. None of them is mounted outside the mock profile.
 What a mock prints by default is
 [`lane-doubles.md`, "A mock's default output"](../guidance/repository/lane-doubles.md#a-mocks-default-output).
 
-`make -C e2e-tests test-e2e` runs the three in turn, taking each stack down
+`make -C e2e-tests test-e2e` runs the four in turn, taking each stack down
 before the next, because every stack names its chain container `anvil` and
 publishes fixed host ports.
 
@@ -1110,8 +1123,8 @@ target runs the runner under `ACTIVE_PROFILES=docker,payments-lane,<lane>-lane`
 double's target, receipt identity, fee policy, CA bundle path, accounts and the
 buyer's credentials, and `config-<lane>-lane.yml` what differs by lane — the
 seller's marketplace credential, in the bare-metal lane its price and dispute
-window, and in the inference lane, which has no payment scenario, the compute and
-API-credit registries and the stream pause its overlay declares — Dynaconf merging
+window, and in the inference lane the compute and API-credit registries and the
+stream pause its overlay declares — Dynaconf merging
 each section key by key, and the lane's `lane_time` section: the run's time mode
 and every party the lane runs, with what the lane-time fixture reaches each by
 (`e2e-tests/tests/e2e/roles/helpers/lane_time.py`). Unset, the runner runs under `docker` alone and

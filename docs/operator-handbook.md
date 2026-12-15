@@ -1473,6 +1473,51 @@ where the authority publishes them. An `arkhai.mediation.v1` authority's descrip
 names the `contact` where its people are reached. This handbook restates none of
 them.
 
+### A reversed API-family purchase
+
+An API-credit or inference purchase paid through `arkhai.payments.v1` may be reversed
+by a dispute ruling or by your own refund. The storefront acts on your refund within
+the refund request. It learns of a ruling, and finishes a refund it could not act on,
+by reading the payment authority's record of up to 100 purchases that have not paid
+out, the least recently read first, every `payment_reconciliation_interval`. What it
+does depends on how much was returned:
+
+| Reversal | What the storefront does |
+|---|---|
+| The whole payment, at once or in parts | Cancels the allowance that purchase left unspent on its key, once, and records it. Allowance the key holds from other purchases stays, and the key stays active, so a top-up funds it as before. Where issuance had not started, it issues nothing; where issuance was under way, it cancels once the credits are issued |
+| Part of the payment | Nothing: the ruling set the money, and the key keeps its whole allowance |
+
+Read what a reversal came to in the storefront's stage event log, as its
+administrator:
+
+```text
+GET /api/v1/system/events?negotiation_id=<negotiation-id>
+```
+
+| Event | What it records |
+|---|---|
+| `reversal_cancelled` | The unused allowance was cancelled; `cancelled` in its `data` is the credits, zero when none were left. Spending is drawn from a key's oldest purchase first, and credits held for a request under way count as spent |
+| `reversal_nothing_issued` | The payment was reversed with no credits issued for it, so there was nothing to cancel |
+
+Each names the payment authority's record of the reversal as `reference`. When neither
+is there for a payment you know was wholly reversed, run a pass with
+`POST /api/v1/admin/lifecycle/payment-reconciliation/run-cycle` and read again: its
+answer counts the reads it attempted and those that failed (`reversals_attempted`,
+`reversals_failed`), and the storefront's log says why one failed. A failed read is
+tried again on a later pass. A purchase whose issuance is still under way has no event
+until it ends, and no failed read. A purchase you had refunded before the storefront's
+database was migrated to record reversals is never read, so its credits stay on the
+key. The log is best effort: a storefront stopped as it acted
+on a reversal can have cancelled the allowance and lost the event. An inference buyer
+reads what was cancelled on a key as `cancelled` in its ledger, with
+`market inference keys`; API credits keeps no ledger.
+
+The cancelled credits are not for sale again by themselves: the quota the purchase
+committed stays committed. To sell them again, raise the route's `capacity.units` by
+the cancelled amount, in its route document or with `PUT /api/v1/routes/{route_id}`
+at the API-credit or inference service, as [Route definitions](#route-definitions)
+says. The contract is the [`api-family` specification](../openspec/specs/api-family/spec.md).
+
 ## Introduction custody on a storefront
 
 A VM or bare-metal storefront composing `contact-exchange.v1` holds each revealed

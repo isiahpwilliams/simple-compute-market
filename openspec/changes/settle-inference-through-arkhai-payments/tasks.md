@@ -841,15 +841,22 @@ places a stack's configuration in `DEPLOYMENT_AND_CONFIG.md`, a lane in
 `docs/development/DEPLOYMENT_AND_CONFIG.md`, `docs/development/TESTING.md` and
 `docs/operator-handbook.md`.
 
-- [ ] 12.1 In `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack
+- [x] 12.1 In `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack
       composition": the inference storefront's `[Settlement.arkhai_payments]`, its
       payments key in the secrets overlay, and `payment_reconciliation_interval`
       (D7).
-- [ ] 12.2 In `docs/development/TESTING.md`, "4. System Integration Tests
+      Done. It states what the stack and the lane bind and links the settings
+      themselves, which `settlement-configuration`'s `configuration.md` holds. The
+      lane overlay's row gains the storefront configuration and CA it binds.
+- [x] 12.2 In `docs/development/TESTING.md`, "4. System Integration Tests
       (End-to-End)": the inference lane's entry gains `check-payments` and
       `e2e_inference_payment_deal`, and the API-credit lane's entry gains the
       refund's cancellation (D14).
-- [ ] 12.3 In `docs/operator-handbook.md`, a new "A reversed API-family purchase",
+      Done. The same document's other statements of the lanes follow: the storefronts
+      that settle against the payments double, the lanes `test-e2e` runs, which it
+      counted as three, and the inference lane's profile, which it said serves no
+      payment scenario.
+- [x] 12.3 In `docs/operator-handbook.md`, a new "A reversed API-family purchase",
       after "What each dispute outcome shows". It explains that the storefront
       cancels a wholly reversed purchase's unused allowance and records it, that a
       partial reverse changes no allowance, and that the cancelled grant's quota
@@ -857,10 +864,23 @@ places a stack's configuration in `DEPLOYMENT_AND_CONFIG.md`, a lane in
       says where the seller reads what a reversal came to: the storefront's stage
       event log, `GET /api/v1/system/events` filtered by `negotiation_id`, as
       `reversal_cancelled` or `reversal_nothing_issued` (D5, 09 F5).
-- [ ] 12.4 Verification point: `make check-doc-citations
+      Done. A route's quota resource is refused at the capacity route, so the increase
+      is written as the route's `capacity.units`. The section also says that a
+      refund cancels within its own request, what a reversal during issuance and a
+      refund from before the reversal record show, how to step the pass and read its
+      counts, that the event log is best effort, and that only an
+      inference key's ledger shows its buyer the figure, since API credits keeps none.
+- [x] 12.4 Verification point: `make check-doc-citations
       CHANGE=settle-inference-through-arkhai-payments` and `change-workflow run
       pre-commit settle-inference-through-arkhai-payments`. End-to-end: none; the
       section is documentation only.
+      The citation check passes, and pre-commit fails only at the skills check, as in
+      the sections before. Its inert paths run no suite. End-to-end as planned: none.
+
+Handoff: three permanent capability documents still describe the inference storefront
+as settling through Alkahest alone, or omit it: `test-compatibility`'s companion and
+the `configuration.md` of `settlement-configuration` and of `storefront-publication`.
+13.9 names each.
 
 ## 13. Closeout
 
@@ -931,8 +951,13 @@ to implementation.
         case-filing path (D2, D10, D12).
       - `openspec/specs/settlement-configuration/`: `[inference].payer_account` beside
         `[vms]` and `[apicredits]` in `architecture.md`, "Registration and
-        ownership", and in `configuration.md` (D8). `spec.md` needs no change: the
+        ownership", and in `configuration.md` (D8), where "The storefront payments
+        check" also gains `inference-storefront check-payments` and "Dispute authority
+        preferences" the inference roles (D7, D8). `spec.md` needs no change: the
         inference specification states the setting.
+      - `openspec/specs/storefront-publication/configuration.md`, "The acceptance
+        hold": replace "the inference storefront settles through Alkahest alone and
+        composes no hold" with what its payments stage composes (D7).
       - `openspec/specs/deal-lifecycle/architecture.md`, "Current limits": replace
         "Reversal consequences for already-issued credits are unspecified" (D2,
         D12).

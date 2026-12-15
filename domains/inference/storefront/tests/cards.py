@@ -47,6 +47,34 @@ def clause(request: str = "3", *, asset: str = ASSET, **rates: str) -> dict[str,
     }
 
 
+#: The account a payment clause pays, and the account of the dispute authority its option names.
+PAYEE = "22222222-2222-4222-8222-222222222222"
+DISPUTE_ACCOUNT = "33333333-3333-4333-8333-333333333333"
+#: A payment option's usage rates, in cents: $0.075 a million prompt tokens, $0.30 a million completion tokens.
+CARD_USAGE = [
+    {"per": "million_prompt_tokens", "value": "7.5"},
+    {"per": "million_completion_tokens", "value": "30"},
+]
+
+
+def payment_clause(**terms: Any) -> dict[str, Any]:
+    """One Arkhai payments clause: a cent a credit, with its usage rates, and ``terms`` in place of its own."""
+    return {
+        "mechanism": "arkhai.payments.v1",
+        "asset": "USD/2",
+        "rate": "1",
+        "per": "credit",
+        "usage": CARD_USAGE,
+        "mechanism_input": {
+            "payee_account": PAYEE,
+            "asset": "USD/2",
+            "window": "P7D",
+            "dispute_window_seconds": 1_296_000,
+        },
+        **terms,
+    }
+
+
 def option(request: str = "3", *, asset: str = ASSET, **rates: str) -> dict[str, Any]:
     """A settlement option as a listing publishes it, priced as ``clause`` prices it."""
     price = {

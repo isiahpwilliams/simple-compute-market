@@ -22,7 +22,7 @@ from arkhai_api_selling.evidence_store import (
 )
 from arkhai_api_selling.lifecycle import ContributedLoop, StorefrontLoops, usage_ledger_loop
 from arkhai_api_selling.listings import OfferSettlementTerms
-from arkhai_api_selling.offers import Offers, read_offers
+from arkhai_api_selling.offers import Offers, read_offers, stated_clauses
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from arkhai_api_selling.publication import QuotaPublication, RegistryPublication
 from arkhai_api_selling.route_services import (
@@ -36,6 +36,7 @@ from arkhai_api_selling.route_services import (
 from arkhai_api_selling.system import SystemService
 from arkhai_api_selling.usage_ledger import UsageLedger
 from arkhai_api_selling_alkahest.stage import AlkahestSellerStage
+from arkhai_api_selling_arkhai_payments.stage import ArkhaiPaymentsSellerStage
 from arkhai_inference.label import INFERENCE_LABEL
 from arkhai_inference.listings import INFERENCE_KIND, INFERENCE_OFFERING_MODE
 from arkhai_inference.routes import INFERENCE_ROUTE_KIND
@@ -112,7 +113,8 @@ def get_sqlite_client() -> StorefrontSQLiteClient:
     return _sqlite_client
 
 
-def _registry_client() -> MultiRegistryClient:
+def registry_client() -> MultiRegistryClient:
+    """A client over the configured registries, signing as the storefront."""
     signer = resolved_marketplace_signer
     if signer is None:
         raise RuntimeError("storefront marketplace signer is not initialized")
@@ -139,7 +141,7 @@ def _registry_publication() -> RegistryPublication:
         enabled=config.settings.enable_registry_discovery,
         registry_urls=tuple(config.settings.registry.urls),
         storefront_url=config.BASE_URL_OVERRIDE,
-        client_factory=_registry_client,
+        client_factory=registry_client,
         publisher=_registry_publisher,
     )
 
@@ -176,10 +178,31 @@ def alkahest_stage(**collaborators: Any) -> AlkahestSellerStage:
     return AlkahestSellerStage(SELLING_CONTRIBUTIONS, **{**defaults, **collaborators})
 
 
+def payments_stage(**collaborators: Any) -> ArkhaiPaymentsSellerStage:
+    """This storefront's Arkhai payments entry, with any of ``collaborators`` in place of its own."""
+    defaults: dict[str, Any] = {
+        "fulfils_through_capacity": True,
+        "offered_clauses": lambda: stated_clauses(
+            config.offers_settings(), config.publication_defaults_settings()
+        ),
+        "capacity": QUOTA_CAPACITY,
+        "hold_ttl_seconds": lambda: float(config.settings.get("capacity.hold_ttl_seconds", 0) or 0),
+        "composition": lambda: resolved_settlement_composition,
+        "sqlite_client": lambda: resolved_sqlite_client,
+        "reconciliation_interval": lambda: config.seconds_setting("payment_reconciliation_interval", 30),
+        "stage_event": stage_event,
+    }
+    return ArkhaiPaymentsSellerStage(SELLING_CONTRIBUTIONS, **{**defaults, **collaborators})
+
+
 ALKAHEST_STAGE = alkahest_stage()
-#: Alkahest is the only mechanism inference settles through; startup refuses a
-#: configured priority naming any other (``startup_refusal``).
-SELLER_STAGES = SettlementStageTable({ALKAHEST_STAGE.mechanism: ALKAHEST_STAGE})
+PAYMENTS_STAGE = payments_stage()
+#: The mechanisms inference settles through; startup refuses a configured
+#: priority naming any other (``startup_refusal``).
+SELLER_STAGES = SettlementStageTable({
+    ALKAHEST_STAGE.mechanism: ALKAHEST_STAGE,
+    PAYMENTS_STAGE.mechanism: PAYMENTS_STAGE,
+})
 
 
 def _site_projections() -> SiteProjectionState:

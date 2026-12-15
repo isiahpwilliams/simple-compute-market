@@ -17,10 +17,9 @@
 # lane's network, and reuses the committed signer credential of the registry it
 # stands in for: well-known development values that must never be used on a
 # public network; see dev-env/identities/README.md, "The inference stack".
-# Inference settles through Alkahest alone, so nothing pays through the payments
-# double; the lane runs both doubles so its registries recommend the mediation
-# double as the dispute authority, as every lane's do. Paths are relative to the
-# repository root.
+# The storefront settles card purchases against the payments double, and its
+# registries recommend the mediation double as the dispute authority, as every
+# lane's do. Paths are relative to the repository root.
 #
 # Every party runs injected time, set by the lane-time fixture; the model stub
 # reads no time a party checks. The full local stack stays on wall time.
@@ -43,10 +42,17 @@ services:
       - ./domains/inference/routes.inference.lane.yaml:/etc/arkhai/routes.yaml:ro
 
   inference-storefront:
+    depends_on:
+      payments-double:
+        condition: service_healthy
     volumes:
-      # The storefront's configuration with the lane's injected time, in place
-      # of the full stack's.
+      # The storefront's configuration with payments and the lane's injected
+      # time, in place of the full stack's. Its payments key is in the secret
+      # overlay compose.inference-local.yml mounts.
       - ./domains/inference/storefront/storefront.inference.lane.toml:/etc/arkhai/storefront.toml:ro
+      # The lane CA, at the ca_bundle_path the lane configuration names: the
+      # only authority its payments client trusts for the double.
+      - ./tools/lane-double-controls/tls/lane-ca.pem:/run/lane-doubles/lane-ca.pem:ro
 
   # The stack's meter profiles over the stub, then the lane's injected time and
   # the secret profile holding its time control's token.

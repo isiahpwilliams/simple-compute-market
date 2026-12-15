@@ -13,9 +13,11 @@ from arkhai_api_selling.settlement_composition import (
 )
 from core_storefront.stage_log import stage_event
 from market_alkahest import AlkahestChainProbe
+from market_arkhai_mediation.contract import INTERFACE as MEDIATION_INTERFACE
 from market_core import MarketDomainContract
 from market_identity import Signer
 from market_settlement_runtime import SettlementConfigurationRegistry
+from market_storefront_kit.dispute_configuration import RegistryDisputePolicy
 
 from inference_storefront.container import ALKAHEST_STAGE, SELLER_STAGES, SELLING_CONTRIBUTIONS
 from inference_storefront.services.credits_service_client import get_credits_service_client
@@ -73,7 +75,8 @@ def build_inference_settlement_composition(
     failure_policy: Any,
     chain_probe: AlkahestChainProbe | None = None,
 ) -> SellingSettlementComposition:
-    """The selling library's settlement composition over this storefront's resources."""
+    """The selling library's settlement composition over this storefront's resources,
+    with the dispute authorities its registries recommend."""
     return build_selling_settlement_composition(
         contributions=SELLING_CONTRIBUTIONS,
         stages=SELLER_STAGES,
@@ -91,4 +94,6 @@ def build_inference_settlement_composition(
         worker_id=f"inference-storefront:{storefront_config.AGENT_ID}",
         servicing_interval_seconds=storefront_config.settlement_servicing_interval(),
         on_event=record_servicing_event,
+        disputes=RegistryDisputePolicy.from_document(storefront_config.settings.as_dict()),
+        dispute_interfaces=frozenset({MEDIATION_INTERFACE}),
     )

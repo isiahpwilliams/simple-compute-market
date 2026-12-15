@@ -30,7 +30,7 @@ identities = [
 address     = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 private_key = "" # stated in the secret overlay, storefront.secrets.toml
 
-# Alkahest is the only mechanism this storefront composes; naming another
+# This storefront composes alkahest.v1 and arkhai.payments.v1; naming another
 # here refuses startup.
 [settlement]
 schema_version = 1
@@ -41,6 +41,14 @@ enabled = true
 address_books = { anvil = "/app/alkahest_anvil_addresses.json" }
 release_models = ["recipient"]
 trusted_oracle_addresses = []
+
+[settlement.arkhai_payments]
+enabled = false
+# Enabling payments also requires service_url, Ed25519 service_identity,
+# fee_bps, root [[Dispute]] preferences (or registry recommendations), the
+# mechanism in `priority`, and a payment clause in an offer. The key is
+# `api_key` in the secret overlay, which already states the payments double's
+# development token; with payments off it is unused. Never store a key here.
 
 [chains.anvil]
 rpc_url  = "ws://anvil:8545"
@@ -100,6 +108,13 @@ display_name      = "Arkhai stub instruct"
 # (the token's 18 decimals), with its own usage rates in that token's base
 # units, at which the authority charges each request what it used. This offer
 # prices the request alone, one base unit each, and its tokens at nothing.
+#
+# With payments enabled above, a clause beside it sells the same model by card:
+# one cent a credit, a purchase made once and held through its dispute window,
+# at $0.075 a million prompt tokens and $0.30 a million completion tokens. A
+# clause whose mechanism is disabled refuses its offer, so it is stated only once
+# payments is on.
+#   { mechanism = "arkhai.payments.v1", asset = "USD/2", rate = "1", per = "credit", usage = [{ per = "million_prompt_tokens", value = "7.5" }, { per = "million_completion_tokens", value = "30" }], mechanism_input = { payee_account = "00000000-0000-4000-8000-0000000000b2", asset = "USD/2", window = "P7D", dispute_window_seconds = 1296000 } },
 settlement_clauses = [
   { mechanism = "alkahest.v1", asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", rate = "0.000000000000000001", per = "credit", usage = [{ per = "million_prompt_tokens", value = "0" }, { per = "million_completion_tokens", value = "0" }, { per = "request", value = "1" }], mechanism_input = { chain = "anvil", escrow_kind = "erc20_escrow_obligation_default" } },
 ]

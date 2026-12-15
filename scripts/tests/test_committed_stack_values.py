@@ -55,7 +55,7 @@ STACKS = {
     "bare-metal": ("compose.bare-metal.yml", "compose.dev.yml", "compose.payments-double.yml",
                    "compose.bare-metal-local.yml"),
     "inference": ("compose.inference.yml", "compose.inference-local.yml",
-                  "compose.inference-lane.yml"),
+                  "compose.payments-double.yml", "compose.inference-lane.yml"),
     "full": ("docker-compose.yml", "compose.vms-local.yml", "compose.apicredits-local.yml",
              "compose.inference-local.yml"),
 }
@@ -292,6 +292,7 @@ _PAYMENTS_KEYS = {
     "bob.storefront.secrets.toml": "Settlement",
     "bare-metal.storefront.secrets.toml": "Settlement",
     "api-credits.storefront.secrets.toml": "settlement",
+    "inference.storefront.secrets.toml": "settlement",
 }
 
 

@@ -20,6 +20,7 @@ from arkhai_api_buying.keys import read_storefront_keys
 from arkhai_api_contracts.models import OwnerKeysResponse
 from arkhai_api_selling.migrations import migrate_storefront_database
 from arkhai_inference.negotiation.terms import INFERENCE_PROVISION_KIND, INFERENCE_PROVISION_VERSION
+from market_arkhai_payments.fixtures import FakePaymentsClient
 from market_identity import Ed25519Signer, TrustedIdentitySet
 from storefront_client import StorefrontClient
 from storefront_client.settlement_routes import SETTLE
@@ -92,8 +93,14 @@ class Parties:
 
 
 @asynccontextmanager
-async def running(monkeypatch, chain: ScriptedChain, authority: ScriptedAuthority) -> AsyncIterator[Parties]:
-    """The app through its lifespan, over the scripted chain and authority."""
+async def running(
+    monkeypatch,
+    chain: ScriptedChain,
+    authority: ScriptedAuthority,
+    payments: FakePaymentsClient | None = None,
+) -> AsyncIterator[Parties]:
+    """The app through its lifespan, over the scripted chain and authority, and
+    ``payments`` in place of its payments service where the configuration services one."""
 
     async def no_startup_tasks(*, domain: Any) -> None:
         return None
@@ -102,6 +109,7 @@ async def running(monkeypatch, chain: ScriptedChain, authority: ScriptedAuthorit
     quota = NegotiableQuotaSite({"svc-quota": 42})
     monkeypatch.setattr(container.QUOTA_CAPACITY, "runtime", lambda factory: quota)
     monkeypatch.setattr(container.ALKAHEST_STAGE, "_verify_escrow", chain.verify_escrow)
+    monkeypatch.setattr(container.PAYMENTS_STAGE, "_client_for_owner", payments)
     monkeypatch.setattr(credits_service_client, "_client", authority.client())
     migrate_storefront_database(CHAIN, storefront_config.settings.get("db_path"))
     served = app(

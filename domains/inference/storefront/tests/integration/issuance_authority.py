@@ -1,9 +1,10 @@
 """A scripted inference authority behind the storefront's real authority client.
 
 Mocked only at its HTTP boundary, so the recorded request is the one the client
-puts on the wire. It commits every issuance and answers an owner's keys from
-what it issued; a consumption, a top-up, a moved route and a fault are each a
-control a scenario programs. Every key and address is a deterministic
+puts on the wire. It commits every issuance, answers an owner's keys from
+what it issued, and cancels a grant at the amount a scenario says it left
+unused; a consumption, a top-up, a moved route and a fault are each a control a
+scenario programs. Every key and address is a deterministic
 development value.
 """
 
@@ -18,6 +19,8 @@ from urllib.parse import unquote
 import httpx
 from arkhai_api.issuance import issuance_request_model, issuance_result_model
 from arkhai_api_client import AuthorityClient
+from arkhai_api_contracts.models import GrantCancellation
+from arkhai_api_contracts.refusals import GRANT_NOT_FOUND
 from arkhai_inference.label import INFERENCE_LABEL
 from market_core import SettlementEvidence
 from market_identity import Ed25519Signer
@@ -31,6 +34,7 @@ IssuanceResult = issuance_result_model(INFERENCE_LABEL)
 # The route's address, as the authority resolves it at issuance.
 ROUTE_ADDRESS = "http://inference-meter.test:8090/v1"
 
+_CANCEL_GRANT = re.compile(r"/api/v1/grants/(?P<grant>[^/]+)/cancel")
 _OWNER_KEYS = re.compile(r"/api/v1/owners/(?P<owner>[^/]+)/keys")
 
 
@@ -47,6 +51,11 @@ class ScriptedAuthority:
         self.route_address = ROUTE_ADDRESS
         self.owners_read: list[str] = []
         self.fault: httpx.Response | Exception | None = None
+        #: What each grant left unused, as the authority would derive it at its cancellation.
+        self.unused: dict[str, int] = {}
+        #: Each cancellation it was sent: the grant, and the request's reason and reference.
+        self.cancellations: list[tuple[str, dict[str, Any]]] = []
+        self._cancelled: dict[str, int] = {}
         self._keys: dict[str, dict[str, Any]] = {}
         self._usage_at = 1_790_000_100
 
@@ -54,8 +63,11 @@ class ScriptedAuthority:
         owner_read = _OWNER_KEYS.fullmatch(request.url.path)
         if request.method == "GET" and owner_read is not None:
             return self._owner_keys(unquote(owner_read["owner"]))
-        assert (request.method, request.url.path) == ("POST", "/api/v1/issuance")
         body = json.loads(request.content)
+        cancelled = _CANCEL_GRANT.fullmatch(request.url.path)
+        if request.method == "POST" and cancelled is not None:
+            return self._cancel(unquote(cancelled["grant"]), body)
+        assert (request.method, request.url.path) == ("POST", "/api/v1/issuance")
         self.requests.append(body)
         issued = IssuanceRequest.model_validate(body)
         result = IssuanceResult(
@@ -90,6 +102,21 @@ class ScriptedAuthority:
         key["balance"] -= amount
         self._usage_at += 60
         key["recent_usage"].insert(0, {"amount": amount, "occurred_at": _iso(self._usage_at)})
+
+    def _cancel(self, grant: str, body: dict[str, Any]) -> httpx.Response:
+        """The grant's cancellation, once: a repeat answers the first one's amount."""
+        self.cancellations.append((grant, body))
+        issued = next((sent for sent in self.requests if sent["fulfillment_id"] == grant), None)
+        if issued is None:
+            return httpx.Response(404, json={"error": GRANT_NOT_FOUND, "detail": "no such grant"})
+        key_id = issued["key"].get("key_id") or "ik_new"
+        key = self._keys[key_id]
+        if grant not in self._cancelled:
+            self._cancelled[grant] = self.unused[grant]
+            key["balance"] -= self._cancelled[grant]
+        return httpx.Response(200, json=GrantCancellation(
+            key_id=key_id, fulfillment_id=grant, cancelled=self._cancelled[grant], balance=key["balance"],
+        ).model_dump(mode="json"))
 
     def top_up(self, key_id: str, amount: int) -> None:
         """A later purchase topped ``key_id`` up by ``amount`` units."""

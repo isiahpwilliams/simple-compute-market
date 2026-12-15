@@ -47,6 +47,7 @@ from market_alkahest import (
     ProbedChain,
     json_rpc_call,
 )
+from market_arkhai_payments import payments_livemode
 from market_capacity_publication import SiteProjectionState
 from market_core import MarketDomainContract
 from market_settlement_runtime import SettlementJobCoordinator
@@ -387,8 +388,14 @@ async def _start_inference_services(
     loops = loop_controller()
     _container.STOREFRONT_LOOPS.register_steps(loops)
     _container.resolved_loop_controller = loops
-    # This storefront services no Arkhai payments section.
-    announce_time_source(injected_time.installed(), payments_livemode=False, logger=logger)
+    await services.settlement_composition.disputes.refresh(
+        _container.registry_client if settings.enable_registry_discovery else None
+    )
+    announce_time_source(
+        injected_time.installed(),
+        payments_livemode=payments_livemode(settlement_config_mapping()),
+        logger=logger,
+    )
     logger.info("[STARTUP] Singletons initialized")
     await _startup_tasks(domain=services.domain)
     logger.info("[STARTUP] Background tasks started")

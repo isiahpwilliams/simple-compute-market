@@ -26,6 +26,9 @@ enable_registry_discovery = true
 negotiation_timeout_seconds   = 1800
 negotiation_watchdog_interval = 60
 settlement_servicing_interval_seconds = 30
+# Seconds between passes that advance accepted payment deals and read their
+# reversals, while Arkhai payments is serviced.
+payment_reconciliation_interval = 30
 
 # Public marketplace identity. The credential is supplied only through
 # ARKHAI_IDENTITY_CREDENTIAL and is never loaded into Dynaconf.
@@ -37,9 +40,17 @@ identifier = ""
 identities = []
 [Settlement]
 schema_version = 1
-# Alkahest is the only mechanism this storefront composes; a priority naming
-# any other refuses startup.
+# This storefront composes alkahest.v1 and arkhai.payments.v1; a priority
+# naming any other refuses startup.
 priority = []
+
+[Settlement.arkhai_payments]
+enabled = false
+# Public policy: service_url, Ed25519 service_identity and fee_bps.
+# Dispute preferences are root [[Dispute]] entries, beside the authorities the
+# registries recommend; the seller's account comes from the publication clause.
+# The storefront's key is api_key in its secret overlay, never in this file.
+# development_auth = true is an alternative for a loopback development service.
 
 [wallet]
 # Sensitive — populated by Secret overlay in k8s, by local file otherwise.

@@ -484,7 +484,7 @@ a once-only purchase" for inference. Touches
 `domains/inference/storefront/storefront.inference.lane.toml` and
 `dev-env/identities/inference.storefront.secrets.toml`.
 
-- [ ] 7.1 Compose `payments_stage()` beside the Alkahest stage in `SELLER_STAGES`,
+- [x] 7.1 Compose `payments_stage()` beside the Alkahest stage in `SELLER_STAGES`,
       as API credits' container does. The settlement composition passes a
       `RegistryDisputePolicy` with `MEDIATION_INTERFACE`, and the configuration
       gains `[Settlement.arkhai_payments]` and `payment_reconciliation_interval`
@@ -495,11 +495,22 @@ a once-only purchase" for inference. Touches
       `domains/inference/storefront/tests/unit/test_import_boundaries.py` and
       `domains/inference/storefront/tests/unit/test_settlement_composition.py`.
       Verify with those (unit, application integration).
-- [ ] 7.2 Add `check-payments` to the storefront's CLI, as
+      Done as planned. `test_startup_refusal.py` (application integration) refuses
+      `contact` by name and starts with both mechanisms; `test_import_boundaries.py`
+      (unit) forbids API credits alone; `test_settlement_composition.py` (unit)
+      holds the stage table to both stages and the wheel to their two distributions.
+      The dispute policy and the mediation interface are proven by a new
+      `test_registry_dispute_authorities.py` (application integration): startup reads
+      the registry's recommended authority, and the payment option names it. The
+      storefront imports `arkhai-kit-arkhai-payments` and
+      `arkhai-kit-arkhai-mediation` directly, so `published-packages.md`'s row gains
+      all three.
+- [x] 7.2 Add `check-payments` to the storefront's CLI, as
       `domains/apicredits/storefront/src/apicredits_storefront/cli.py` has it (D7).
       Verify with a new `test_cli_check_payments.py` in
       `domains/inference/storefront/tests/unit/` (unit).
-- [ ] 7.3 Write the payment clause in the example and lane configurations: `USD/2`
+      Done as planned: 6 cases (unit), the real kit check over a mocked transport.
+- [x] 7.3 Write the payment clause in the example and lane configurations: `USD/2`
       at one base unit per credit, with usage rates, as D9's example gives it. Add
       the payments key to the development secrets overlay. In
       `domains/inference/storefront/tests/integration/test_startup_refusal.py`,
@@ -511,9 +522,45 @@ a once-only purchase" for inference. Touches
       - "A buyer pays by card": the key is issued only after the signed receipt is
         verified;
       - a ruling's whole reverse of the purchase cancels its unused allowance.
-- [ ] 7.4 Verification point: `make -C domains test-inference-storefront` and `make
+      `test_payment_settlement.py` holds the three cases (application integration):
+      the listing's `USD/2` option with its usage rates and its dispute authority; no
+      issuance before payment nor on a receipt another key signed, then the key, base
+      URL and served model name; and the ruling's whole reverse, driven through the
+      `payment-reconciliation` cycle, cancelling the purchase's grant once.
+      `test_startup_refusal.py` refuses `recurring` and `period`, each stated by an
+      offer and by the defaults.
+      Two differences from the plan. **The lane's clause is in `USD/6`, not `USD/2`**,
+      with D9's rates scaled: the payments lane double answers `unsupported_asset` to
+      anything else, as the service it mirrors does, so it was not widened. **The
+      example's clause is a comment**: the full local stack runs no payments service,
+      so its payments section is disabled, and a clause whose mechanism is disabled
+      refuses its whole offer.
+- [x] 7.4 Verification point: `make -C domains test-inference-storefront` and `make
       check-packaging`. End-to-end: section 11's `e2e_inference_payment_deal`;
       `e2e_inference_deal`, unchanged.
+      Both pass: the storefront's suite is 165 tests, unit and application
+      integration. `make check-architecture` and `make check-version-bumps` against
+      `feat/compose-inference-domain-stack` pass, as do the scripts' tests of the
+      committed stack values, the lanes' Compose files and the publish matrix. Of the
+      end-to-end harness's unit tests only the two lane-hold checks fail, on macOS's
+      missing `AF_PACKET`, as in section 6. No stack was run.
+
+Pulled forward from 11.1, so the lane starts at this commit: the lane storefront's
+payments configuration, its wait for the payments double and its lane CA mount
+(`compose.inference-lane.yml`), with the inference stack's entries in
+`test_committed_stack_values.py`, `test_lane_time_profiles.py` and
+`dev-env/identities/README.md`. The comments that said inference settles through
+Alkahest alone are reworded with it: `compose.payments-double.yml`, the lane's in
+`e2e-tests/Makefile`, `config-inference-lane.yml`, and `.github/workflows/e2e.yml`,
+which the plan does not name.
+
+Outside the plan: `deterministic-tests.md`'s row of storefront loops, which said the
+inference storefront runs no `payment-reconciliation`.
+
+Handoff: a payment option in the lane is `USD/6`, so section 11's scenario buys in
+`USD/6`. `deal_parties.running` takes a `FakePaymentsClient`, and `ScriptedAuthority`
+cancels a grant at the amount the scenario puts in `unused`. A card delivery's bearer
+secret is `tenant_credentials["secret"]`.
 
 ## 8. The inference buyer pays by card
 

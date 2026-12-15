@@ -394,9 +394,7 @@ e2e-apicredits-logs:
 
 # Inference lane: the inference registry, service, meter, model stub, and
 # storefront, the lane's own compute and API-credit registries, the lane doubles,
-# and the dev chain; see compose.inference-lane.yml. Inference settles through
-# Alkahest alone, so no scenario pays through the payments double; the lane runs
-# both doubles so its registries recommend the dispute authority every lane does.
+# and the dev chain; see compose.inference-lane.yml.
 E2E_INFERENCE_PROJECT := simple-market-inference
 E2E_INFERENCE_COMPOSE := -p $(E2E_INFERENCE_PROJECT) -f compose.inference.yml \
 	-f compose.inference-local.yml -f compose.payments-double.yml -f compose.inference-lane.yml

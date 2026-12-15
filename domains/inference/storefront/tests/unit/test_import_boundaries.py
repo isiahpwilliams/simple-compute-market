@@ -1,4 +1,4 @@
-"""The storefront imports no sibling domain or other settlement mechanism.
+"""The storefront imports nothing of its sibling domain, API credits.
 
 Modules are parsed rather than imported so ``TYPE_CHECKING`` and local imports count.
 """
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import inference_storefront
 
-_FORBIDDEN = ("arkhai_apicredits", "apicredits_", "arkhai_api_selling_arkhai_payments", "market_arkhai_payments")
+_FORBIDDEN = ("arkhai_apicredits", "apicredits_")
 
 
 def _imported_modules(path: Path) -> set[str]:
@@ -23,7 +23,7 @@ def _imported_modules(path: Path) -> set[str]:
     return modules
 
 
-def test_no_module_imports_api_credits_or_fiat_payments() -> None:
+def test_no_module_imports_api_credits() -> None:
     root = Path(inference_storefront.__file__).parent
     offending = {
         f"{path.relative_to(root)}: {module}"

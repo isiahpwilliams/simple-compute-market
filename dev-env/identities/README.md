@@ -356,7 +356,8 @@ profiles, which restate the doubles' values too:
 control token, the payments accounts and the buyer's payments token, and the
 dispute authority's account and record key and the buyer's mediation token; and
 each `config-<lane>-lane.yml` the seller credential of the lane's storefront, its
-key in `bob.identity.env` or `api-credits.identity.env`; `config-vms-lane.yml` also
+key in `bob.identity.env`, `api-credits.identity.env` or `inference.identity.env`;
+`config-vms-lane.yml` also
 the account double's issuer, client and control token, from which the VM lane's
 buyer writes its `[Account]`.
 `tools/payments-lane-double/tests/integration/test_lane_env.py`,
@@ -368,7 +369,7 @@ The lane values that are not the double's:
 | Value | Where | Role |
 |---|---|---|
 | 32 bytes of `0xb1`, as unpadded base64url | `buyer_marketplace_credential` in `e2e-tests/config/config-payments-lane.yml` | the payment scenarios' wallet-free Ed25519 buyer marketplace seed |
-| `bob.identity.env`, `api-credits.identity.env` | this directory, restated in each `config-<lane>-lane.yml` | the seller credential a payment scenario refunds with: each lane storefront's own key, in its own scheme |
+| `bob.identity.env`, `api-credits.identity.env`, `inference.identity.env` | this directory, restated in each `config-<lane>-lane.yml` | the seller credential each lane's payments settings hold, which a payment scenario that refunds signs with: each lane storefront's own key, in its own scheme |
 
 The full local stack mounts the same secret overlays. There the storefront
 configurations leave payments off, and its registries recommend no dispute

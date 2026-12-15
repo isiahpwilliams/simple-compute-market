@@ -156,8 +156,9 @@ E2E_MODULE ?= e2e_vm_payment_deal or e2e_vm_payment_purchase or e2e_vm_recurring
 # The API-credit lane's scenarios. The payment deal runs against the lane's
 # payments double.
 E2E_APICREDITS_MODULE ?= e2e_credits_deal or e2e_credits_payment_deal
-# The inference lane's scenario.
-E2E_INFERENCE_MODULE ?= e2e_inference_deal
+# The inference lane's scenarios. The payment deal runs against the lane's
+# payments and mediation doubles.
+E2E_INFERENCE_MODULE ?= e2e_inference_deal or e2e_inference_payment_deal
 # The bare-metal lane's scenarios. `e2e_bare_metal_deal` is in neither lane: it
 # needs a real whole host to SSH into, which the pipeline never has.
 # `e2e_bare_metal_rate_dispute`'s six rows each file a case on a whole-host
@@ -284,8 +285,8 @@ docker compose $(1) up -d --wait \
 	}
 endef
 
-# The VM, bare-metal and API-credit lanes run the payments lane double
-# (compose.payments-double.yml), and their payment storefronts settle against it. Once the stack is up, each storefront
+# Every lane runs the payments lane double (compose.payments-double.yml), and its
+# payment storefront settles against it. Once the stack is up, that storefront
 # checks its payments access from its own container -- its configuration, its CA
 # mount and its secret overlay's key -- by an authenticated read of the seller's
 # own balance at the double, and a failed check fails the lane by name before any
@@ -406,6 +407,7 @@ test-e2e-inference:
 	cd .. && $(MAKE) build-e2e-inference RELEASE_IMAGES=$(RELEASE_IMAGES)
 	cd .. && $(call e2e_up,$(E2E_INFERENCE_COMPOSE))
 	$(call e2e_record_release_images,inference,$(E2E_INFERENCE_COMPOSE))
+	cd .. && $(call e2e_check_payments,$(E2E_INFERENCE_COMPOSE),inference-storefront,inference-storefront)
 	$(MAKE) test-buyer-machine NETWORK=$(E2E_INFERENCE_PROJECT)_default BUYER_MODULE="$(E2E_INFERENCE_MODULE)" \
 		RUNNER_PROFILES=docker,payments-lane,inference-lane
 

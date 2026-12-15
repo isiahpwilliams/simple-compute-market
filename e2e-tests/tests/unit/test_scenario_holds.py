@@ -227,6 +227,7 @@ def test_each_lane_conftest_holds_through_the_helpers():
             "event_delivery_held", "capacity_reservation_watchdog_held", "registry_loops_held",
         }),
         ("apicredits", {"storefront_loops_held"}),
+        ("inference", {"storefront_loops_held"}),
     ):
         conftest = ROLES / "scenarios" / lane / "conftest.py"
         tree = ast.parse(conftest.read_text(), filename=str(conftest))

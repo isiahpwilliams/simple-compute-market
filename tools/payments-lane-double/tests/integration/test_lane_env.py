@@ -44,6 +44,7 @@ _LANE_SELLERS = {
     "config-vms-lane.yml": "bob.identity.env",
     "config-apicredits-lane.yml": "api-credits.identity.env",
     "config-bare-metal-lane.yml": "bob.identity.env",
+    "config-inference-lane.yml": "inference.identity.env",
 }
 
 

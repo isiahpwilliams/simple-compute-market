@@ -100,6 +100,7 @@ wrapper:
 ```bash
 make -C e2e-tests test-e2e-vm           # VM scenarios
 make -C e2e-tests test-e2e-apicredits   # e2e_credits_deal, e2e_credits_payment_deal
+make -C e2e-tests test-e2e-inference    # e2e_inference_deal, e2e_inference_payment_deal
 make -C e2e-tests test-e2e-bare-metal   # bare-metal publication, introduction, mock deal
 
 # One marker against a stack a lane target brought up:

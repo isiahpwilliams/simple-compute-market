@@ -238,15 +238,23 @@ _LANE_STOREFRONTS = (
     ("domains/apicredits/storefront/storefront.credits.lane.toml", "settlement",
      "compose.apicredits-lane.yml", "credits-storefront",
      "domains/apicredits/storefront/storefront.credits.toml"),
+    # It also differs from its stack profile in its offers; test_lane_time_profiles.py
+    # holds the two.
+    ("domains/inference/storefront/storefront.inference.lane.toml", "settlement",
+     "compose.inference-lane.yml", "inference-storefront", None),
 )
-# Every registry a lane's storefronts publish to or its buyers discover through,
-# and the overlay that sets its lane profiles.
+# The registries a lane's storefronts publish to or its buyers discover through
+# that take their descriptor from a profile, and the overlay that sets their lane
+# profiles. The inference lane's compute and API-credit registries, which the schema
+# filter passes over, take theirs from the overlay's variables;
+# scripts/tests/test_lane_compose.py holds the profiles they layer.
 _LANE_REGISTRIES = (
     ("compose.vms-lane.yml", "registry"),
     ("compose.vms-lane.yml", "registry-b"),
     ("compose.bare-metal-local.yml", "bare-metal-registry"),
     ("compose.apicredits-lane.yml", "api-credits-registry"),
     ("compose.apicredits-lane.yml", "compute-registry"),
+    ("compose.inference-lane.yml", "inference-registry"),
 )
 # Variables a storefront would read its payments trust or key from; the lanes
 # configure both instead.
@@ -336,22 +344,31 @@ def test_each_lane_registry_layers_the_lane_profile(overlay, service):
     assert not {key for key in environment if key.startswith("REGISTRY_")}
 
 
-def test_the_api_credit_lane_listing_pays_the_double_seller_account():
+def _credit_clauses() -> list[dict]:
+    return _toml("domains/apicredits/storefront/storefront.credits.lane.toml")["pricing"]["settlements"]
+
+
+def _inference_clauses() -> list[dict]:
+    offers = _toml("domains/inference/storefront/storefront.inference.lane.toml")["offers"]
+    return [clause for offer in offers for clause in offer["settlement_clauses"]]
+
+
+@pytest.mark.parametrize("clauses", [_credit_clauses, _inference_clauses])
+def test_an_api_family_lane_listing_pays_the_double_seller_account(clauses):
     accounts = _toml(_DOUBLE / "fixtures/accounts.toml")
-    pricing = _toml("domains/apicredits/storefront/storefront.credits.lane.toml")["pricing"]
-    (clause,) = [item for item in pricing["settlements"] if item["mechanism"] == _PAYMENTS]
+    (clause,) = [item for item in clauses() if item["mechanism"] == _PAYMENTS]
 
     assert clause["asset"] == clause["mechanism_input"]["asset"] == accounts["asset"]
     assert clause["mechanism_input"]["payee_account"] == accounts["accounts"]["seller"]["account"]
 
 
 # Each lane's runner profile, the identity file its storefront signs with, and
-# what only that lane's payment scenario reads. The inference lane has no
-# payment scenario; its profile is checked on its own below.
+# what only that lane's payment scenario reads.
 _RUNNER_LANES = {
     "vms-lane": ("bob.identity.env", set()),
     "apicredits-lane": ("api-credits.identity.env", set()),
     "bare-metal-lane": ("bob.identity.env", {"COMPUTE_HOURLY_GROSS", "DISPUTE_WINDOW"}),
+    "inference-lane": ("inference.identity.env", set()),
 }
 
 
@@ -385,16 +402,13 @@ def test_a_lane_runner_loads_a_complete_payments_section(lane):
     assert payments["SELLER_MARKETPLACE_CREDENTIAL"] == credential
 
 
-def test_the_inference_lane_profile_adds_only_inference_settings():
-    """The inference lane's profile states what its overlay alone declares, the
-    lane's time and no payments setting, and the runner merges it into the
-    `inference` section."""
+def test_the_inference_lane_profile_restates_what_its_overlay_declares():
+    """The inference lane's profile states what its overlay alone declares, its
+    seller's key and the lane's time, and the runner merges its `inference`
+    section over the defaults."""
     config = _REPO_ROOT / "e2e-tests/config"
     profile = yaml.safe_load((config / "config-inference-lane.yml").read_text(encoding="utf-8"))
-    assert set(profile) == {"inference", "lane_time"}
-    assert _runner_payments("docker,payments-lane,inference-lane") == _runner_payments(
-        "docker,payments-lane"
-    )
+    assert set(profile) == {"inference", "payments", "lane_time"}
     loaded = settings_module._load_bootstrap({
         "CONFIG_DIRECTORY": str(config), "ACTIVE_PROFILES": "docker,payments-lane,inference-lane",
     }).settings["INFERENCE"]

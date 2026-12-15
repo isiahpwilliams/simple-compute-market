@@ -766,7 +766,7 @@ Delivers the inference lane's payment proof (D14). Touches `e2e-tests/Makefile`,
 scenario module, `test_inference_payment_deal.py`, in
 `e2e-tests/tests/e2e/roles/scenarios/inference/`.
 
-- [ ] 11.1 Run `e2e_check_payments` for the inference storefront in
+- [x] 11.1 Run `e2e_check_payments` for the inference storefront in
       `test-e2e-inference`, as the API-credit lane does. Add
       `e2e_inference_payment_deal` to `E2E_INFERENCE_MODULE`. Reword the lane's
       comment in `e2e-tests/Makefile` and the header of
@@ -775,7 +775,18 @@ scenario module, `test_inference_payment_deal.py`, in
       (D14). Verify with `scripts/tests/test_lane_compose.py` and
       `e2e-tests/tests/unit/test_domain_stack_configuration.py` (unit), where they
       cover the lane.
-- [ ] 11.2 Add `e2e_inference_payment_deal`, registered in
+      Done, over the storefront half section 7 pulled forward. The runner's profile
+      gains the seller's key alone, which the payments helper requires of every lane;
+      the rest is the shared payments profile's, and the buyer's configuration is the
+      scenario's own. Both suites hold the lane's storefront, profile and card clause
+      to the double's fixtures. The end-to-end one holds `inference-registry`'s profile
+      alone, since the lane's other two registries take their descriptors from the
+      overlay; `test_lane_compose.py` holds all three. `test_scenario_holds.py` holds
+      the lane's new hold fixture, and
+      `test_lane_compose.py` now holds every lane's target to checking its storefront's
+      payments access after the stack is up and before its scenarios. These are static
+      configuration tests, and `test_lane_env.py` holds the seller's key to its file.
+- [x] 11.2 Add `e2e_inference_payment_deal`, registered in
       `e2e-tests/pyproject.toml` (D14). The scenario:
       1. buys a key in `USD/2` through `market inference buy`;
       2. uses it through the meter, then tops it up with a second purchase;
@@ -790,10 +801,35 @@ scenario module, `test_inference_payment_deal.py`, in
       Verify by running the inference lane locally as
       `docs/development/VALIDATION_RUNBOOK.md` runs a lane, or record that
       validation's pipeline evidence stands for it.
-- [ ] 11.3 Verification point: the unit suites of 11.1 and the inference lane.
+      Done, in `USD/6` rather than `USD/2`, the one asset the payments double admits
+      (7.3). Six stages, with the storefront's loops held. Every request before
+      the ruling is charged to the first purchase, so after its reversal the balance is
+      exactly what the second bought, and the key still answers, charged to the second.
+      The ruling and the cancellation are read apart: the balance is unchanged until
+      the reconciliation cycle is stepped. Without the lane's own doubles the module is
+      blocked before it buys.
+      Run locally against this section's code (system): the two inference scenarios
+      together, 7 passed, and the payment scenario alone on a fresh stack, 6 passed,
+      each after `check-payments`. The stack ran under a Compose project and image tags
+      of the change's own, removed since, and through the lane's Compose files and
+      runner target rather than `test-e2e-inference` itself; the dev chain's image was
+      one already built, as in section 6. Validation's pipeline run remains the lane's
+      evidence on its own runner.
+- [x] 11.3 Verification point: the unit suites of 11.1 and the inference lane.
       End-to-end: `e2e_inference_payment_deal`, added here; `e2e_inference_deal`,
       unchanged. Helm: the inference chart is `chart-inference-domain`'s, and no
       `HELM_SCENARIOS` entry serves either scenario.
+      The unit suites pass but for two lane-hold checks, which fail on macOS's missing
+      `AF_PACKET`, as in section 6. `e2e_inference_deal` keeps its stages and assertions; what it shares
+      with the new scenario moved to the lane's `conftest.py`. End-to-end as planned.
+      Pre-commit's `make test` stops, as before, at the bare-metal IaC suite, which
+      reads Linux's `/proc`, so the suites after it were not run by it. Beside the
+      files listed, the lane's documents name the scenario and the seller's key:
+      `dev-env/identities/README.md`, the two end-to-end READMEs, and the workflow
+      step's name.
+
+Handoff: `TESTING.md`'s account of the lane profiles still says the inference lane has
+no payment scenario; 12.2 rewrites it with the lane's entry.
 
 ## 12. Configuration and operation
 
@@ -900,6 +936,10 @@ to implementation.
       - `openspec/specs/deal-lifecycle/architecture.md`, "Current limits": replace
         "Reversal consequences for already-issued credits are unspecified" (D2,
         D12).
+      - `openspec/specs/test-compatibility/architecture.md`: "The in-lane payments
+        double", the inference lane among those that run one; "Current limits", the
+        API-credit and inference lanes' payment scenarios hold their storefront's loops
+        (D14).
       - `docs/development/ARCHITECTURE.md`, "Settlement servicing": a whole
         reversal cancels the purchase's unused allowance, a partial reverse leaves
         it, and the ruling sets the money (D2, D12).

@@ -165,7 +165,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.5.1   # matches FOUNDRY_VERSION in the Makefile
-      - name: Build inference stack + run the inference e2e scenario
+      - name: Build inference stack + run the inference e2e scenarios
         run: make -C e2e-tests test-e2e-inference
       - name: Collect compose logs
         if: always()

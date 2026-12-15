@@ -397,6 +397,10 @@ PAYMENT_LANES = {
         "bare-metal-storefront", "domains/bare_metal/storefront/storefront.dev.toml",
         "Settlement", ("bare-metal-registry",),
     ),
+    "inference": (
+        "inference-storefront", "domains/inference/storefront/storefront.inference.lane.toml",
+        "settlement", ("inference-registry", "compute-registry", "api-credits-registry"),
+    ),
 }
 
 
@@ -479,11 +483,12 @@ def test_the_full_stack_runs_no_payments_double() -> None:
     for name, configuration in (
         ("bob-storefront", "domains/vms/storefront/storefront.bob.toml"),
         ("credits-storefront", "domains/apicredits/storefront/storefront.credits.toml"),
+        ("inference-storefront", "domains/inference/storefront/storefront.inference.toml"),
     ):
         mounts = _mounts(services[name])
         assert mounts["/etc/arkhai/storefront.toml"] == str(REPO_ROOT / configuration), name
         assert str(LANE_CA) not in mounts.values(), name
-    for name in ("registry", "registry-b", "api-credits-registry"):
+    for name in ("registry", "registry-b", "api-credits-registry", "inference-registry"):
         assert "payments-lane" not in services[name]["environment"]["ACTIVE_PROFILES"], name
 
 
@@ -550,6 +555,25 @@ def test_a_lane_target_names_only_its_files_and_runner_profiles(target: str) -> 
         assert stopped.returncode == 0, stopped.stderr
         assert "docker compose -p simple-market-" in stopped.stdout
         assert "--env-file" not in stopped.stdout
+
+
+@pytest.mark.parametrize(
+    ("lane", "storefront", "command"),
+    [
+        ("vm", "bob-storefront", "market-storefront"),
+        ("bare-metal", "bare-metal-storefront", "bare-metal-storefront"),
+        ("apicredits", "credits-storefront", "apicredits-storefront"),
+        ("inference", "inference-storefront", "inference-storefront"),
+    ],
+)
+def test_each_lane_checks_its_storefront_s_payments_access_before_its_scenarios(
+    lane: str, storefront: str, command: str
+) -> None:
+    produced = _dry_run(f"test-e2e-{lane}")
+    assert produced.returncode == 0, produced.stderr
+    check = produced.stdout.index(f"exec -T {storefront}")
+    assert f"{command} check-payments --account" in produced.stdout[check:]
+    assert produced.stdout.index("up -d --wait") < check < produced.stdout.index(": test-buyer-machine ")
 
 
 def test_the_inference_lane_target_names_only_its_files() -> None:

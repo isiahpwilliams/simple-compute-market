@@ -19,7 +19,7 @@ Touches `domains/inference/meter-service/tests/integration/`: a new
 `test_shutdown.py`, and `meter.py` or `authority.py` beside it where the test needs a
 helper. No file under `domains/inference/meter-service/src/` changes.
 
-- [ ] 1.1 Write
+- [x] 1.1 Write
       `domains/inference/meter-service/tests/integration/test_shutdown.py`: run the
       meter under `uvicorn`, as its image's command does, against the suite's
       in-process authority and a model server the test holds mid-stream; stop the
@@ -30,13 +30,51 @@ helper. No file under `domains/inference/meter-service/src/` changes.
       it controls, never on a duration (`test-determinism.md`). Break it once while
       writing it, by stopping the server without waiting for its requests, and
       confirm it fails.
-- [ ] 1.2 Verify: the meter's unit and integration suites (`make -C
+      Done. The stop is a real `SIGTERM`, raised in the test's process, where `uvicorn`
+      serves the meter on a loopback port in the test's event loop. The settle is held
+      on its way to the authority until `uvicorn` asks the meter to shut down, after
+      every connection has ended, and is found recorded once the server has stopped.
+      Broken two ways, it fails each time: a server forced to exit without waiting for
+      its requests has stopped before the settle, and a meter closing without waiting
+      for its work and its gates stops with nothing settled. Removing only the meter's
+      own wait, `Meter.idle`, does not fail this test, since the gate's `aclose` waits
+      for its calls to the authority too. `Meter.idle` alone covers a stop while the
+      meter reads a departed client's stream to its end, on a route without
+      `continuous_usage`; no test stops the meter there, and neither scenario asks it.
+- [x] 1.2 Verify: the meter's unit and integration suites (`make -C
       domains/inference/meter-service test`, after `make dist`), 1.1 being this
       section's application-integration case; then `change-workflow run pre-commit
       chart-inference-domain`.
       End-to-end: none covers a stop during a stream, and none is owed (D11 rejects
       deleting the pod in Helm validation). `e2e_inference_deal` in the pipeline's
       inference lane runs the same, unchanged, service.
+      Done. Unit, library and application integration: the meter's suite, 101 passed,
+      1.1's test its one new case. The End-to-end lines above hold as written.
+      `change-workflow run pre-commit` did not pass on this machine, for reasons
+      outside the section: its `make validate-local` stops at the first failing suite,
+      so `make -k test` ran every suite instead. All pass but three, each of which needs
+      Linux where this ran on macOS, and none of which reads a file this section
+      changes: `domains/bare_metal/provisioning/iac` (`/proc/self/fdinfo`),
+      `domains/vms/provisioning/iac` (nine GPU-selection tests, `declare -A`, which
+      macOS's bash 3.2 lacks) and the end-to-end suite's unit tests
+      (`socket.AF_PACKET`, at collection, so none of them ran). The relock hook passed
+      and changed no lock. Of the closing checks, only the skills check failed: the
+      checkout has no `.agents/skills/engineering-guidance-intake`, which predates the
+      change.
+
+      Handoff:
+      - A check in a fresh context found no breach of layering, test level, placement
+        or packaging. Two imprecise comments and two overstated lines of 1.1's note
+        were corrected. Kept as they are: the stream is read over raw HTTP, as the
+        suite's others are, no typed client of the meter existing; and the test's own
+        `authority` fixture and event-driven server, near others in the suite but
+        differing in what they hold.
+      - Were the meter to wait for nothing, the last assertion would fail because the
+        held settle outlasts the stop, not because the test orders the two.
+      - When the test fails, its forced exit leaves the meter's route loader waiting,
+        which the event loop's close then cancels.
+      - The three suites above fail the same way for every section run on macOS; read
+        `make -k test`, not `validate-local`'s exit status, and the Linux pipeline's.
 
 ## 2. The meter's chart
 

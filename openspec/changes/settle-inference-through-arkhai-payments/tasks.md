@@ -968,13 +968,30 @@ to implementation.
       settles only through Alkahest, so a buyer cannot pay by card". Absorb its
       result into the goal's current state: a card purchase that is once only and
       held through its dispute window, a buyer's case carrying its usage reports,
-      and a whole reversal cancelling the purchase's unused allowance. Name the
-      update in the design-promotion record.
+      and a whole reversal cancelling the purchase's unused allowance. Then correct
+      what the change makes false or incomplete in the other goals (27 F1):
+      - Goal 8's gap row "Servicing API-credit disputes": narrow it to the seller's
+        half still missing — evidence store, `watch` and respondent — for API
+        credits and inference alike. Remove from it the missing buyer filing path,
+        the undecided effect of a reversing ruling on issued credits, and the
+        statement that the buyer client offers no filing.
+      - Goal 8's gap row "No buyer command files a dispute case on a running deal":
+        limit it to the compute domains, since the api family's `dispute` files
+        one.
+      - Goal 8's current state, "Every pipeline run settles the once-only payment
+        scenarios": add inference.
+      - Goal 5's current state: the inference storefront among those that carry the
+        acceptance hold and ship it at 0, and, beside the API-credit storefront,
+        among those that do not cap its duration.
+      - Goal 6's current state: inference among the compositions that register both
+        `alkahest.v1` and `arkhai.payments.v1`.
+
+      Name the updates in the design-promotion record.
 - [ ] 13.6 **Campaign index currency.** In `openspec/changes/README.md`, set this
       change's row to status `in closeout` and rewrite its notes. Remove
       `meter-inference-usage`'s unowned row on the buyer's record of a usage report,
       which D10 closes. Keep the unowned row on a cancelled grant's committed quota
-      (03 F8) and the one on a filing's size (21 F2). Leave the goal's graph lines unchanged, since dependents are released
+      (03 F8) and the one on what a filing carries (21 F2, 27 F2). Leave the goal's graph lines unchanged, since dependents are released
       at archive cleanup. Run `make check-change-index`, and name the update in the
       design-promotion record.
 - [ ] 13.7 **Packaging.** Run `make check-packaging`, then `make
@@ -994,8 +1011,9 @@ to implementation.
           delivery starts and why a failed one does not hold it up, the
           whole-or-partial rule, the reversal record and the stage events it reports,
           the refund's cancellation, the once-only clause check and the `dispute`
-          command, with its sync before a new filing and what a storefront that
-          gives no reports costs it (D1, D2, D5, D9, D10, 21 F1);
+          command, with its sync before a new filing, the pages and seconds that
+          sync is bounded by, and what a storefront that gives no reports costs it
+          (D1, D2, D5, D9, D10, 21 F1, 27 F2);
         - the table of distributions: the `contracts` row's storefront routes and
           models, which the usage-report read joins (D10);
         - "A buyer's key reads": the `cancelled` amount of the key read's `ledger`
@@ -1020,17 +1038,33 @@ to implementation.
         inference specification states the setting.
       - `openspec/specs/storefront-publication/configuration.md`, "The acceptance
         hold": replace "the inference storefront settles through Alkahest alone and
-        composes no hold" with what its payments stage composes (D7).
+        composes no hold" with what its payments stage composes (D7), and add the
+        inference storefront to the section's next paragraph, which names the
+        API-credit storefront alone as holding for Arkhai payments deals only and at
+        the configured value (27 F1).
+      - `openspec/specs/storefront-publication/architecture.md`, "Arkhai payment
+        options": inference among the domains whose publication composes
+        `arkhai.payments.v1` clauses (D7), and "its roles compose no watch or buyer
+        case filing" reduced to the watch, for API credits and inference (D10,
+        27 F1).
+      - `openspec/specs/market-composition/architecture.md`, "Agreement-based payment
+        composition": inference among the sellers that load the mandate and verify
+        the receipt before they issue (D7, 27 F1).
       - `openspec/specs/deal-lifecycle/architecture.md`, "Current limits": replace
         "Reversal consequences for already-issued credits are unspecified" (D2,
-        D12).
+        D12), and reduce the sentence before it to the evidence, watch and
+        respondent that API-credit and inference roles do not compose, since their
+        buyers file cases (D10, 27 F1).
       - `openspec/specs/test-compatibility/architecture.md`: "The in-lane payments
         double", the inference lane among those that run one; "Current limits", the
         API-credit and inference lanes' payment scenarios hold their storefront's loops
         (D14).
       - `docs/development/ARCHITECTURE.md`, "Settlement servicing": a whole
         reversal cancels the purchase's unused allowance, a partial reverse leaves
-        it, and the ruling sets the money (D2, D12).
+        it, and the ruling sets the money (D2, D12). "Capacity reservation", step 2:
+        the bare-metal storefront alone places no hold; the inference storefront
+        places one for an Arkhai payments deal where its operator configures it (D7,
+        27 F1).
       - `docs/development/DEPLOYMENT_AND_CONFIG.md` and
         `docs/development/TESTING.md`, as section 12 wrote them (D7, D14).
       - The archive (13.12) merges the spec deltas into
@@ -1053,4 +1087,17 @@ to implementation.
 - [ ] 13.12 **Archival.** Run `change-workflow openspec archive
       settle-inference-through-arkhai-payments -y`, which merges the deltas. Then
       read each permanent `spec.md` it touched against the shipped code, and fix
-      there any text that falls short of the code.
+      there any text that falls short of the code. Four requirements no delta
+      carries name VM, bare metal and API credits where inference does the same; read
+      each against the code and add inference (27 F1):
+      - `openspec/specs/settlement-servicing/spec.md`, "Negotiation-scoped payment
+        settlement converges";
+      - `openspec/specs/storefront-publication/spec.md`, "Payment publication
+        discloses mandate policy";
+      - `openspec/specs/buyer-orchestration/spec.md`, "Payment buyers preserve
+        accepted state";
+      - `openspec/specs/test-compatibility/spec.md`, "The in-lane payments double
+        mirrors the service and proves its engine's surface", its scenario "A lane's
+        once-only payment scenario runs" included.
+
+      Then run `change-workflow openspec validate --specs --strict`.

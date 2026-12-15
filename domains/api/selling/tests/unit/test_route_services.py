@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -39,6 +40,7 @@ from arkhai_api_selling.route_services import (
     SystemRoutes,
 )
 from arkhai_api_selling.publication import ResumeRefused
+from arkhai_api_selling.usage_ledger import LedgerFigures, UsageLedger
 from tests.bundles import BUYER, CLAIMANT, EXAMPLE, STRANGER, accepted_agreement
 
 CLAIMANT_SIGNER = Ed25519Signer(bytes(range(2, 34)))
@@ -776,6 +778,20 @@ async def test_a_buyers_read_answers_the_authoritys_keys_for_the_signer_unchange
     assert authority.owners == [BUYER]
 
 
+async def test_a_metering_storefront_adds_each_keys_ledger_beside_the_balance_it_relays():
+    ledger = AsyncMock(spec=UsageLedger)
+    ledger.figures.return_value = {"inf_7Qx2mL": LedgerFigures(purchased=2_000_000, charged=762)}
+    answered = _owner_keys(1_999_000)
+
+    answer = await KeyRoutes(authority=lambda: _Authority(answered), usage_ledger=ledger).list(BUYER)
+
+    (key,) = answered["keys"]
+    assert answer.model_dump(mode="json") == {
+        "keys": [{**key, "ledger": {"purchased": 2_000_000, "charged": 762, "remaining": 1_999_238}}]
+    }
+    ledger.figures.assert_awaited_once_with(["inf_7Qx2mL"])
+
+
 async def test_the_route_keeps_nothing_so_each_read_is_the_authoritys_at_that_read():
     authority = _Authority(_owner_keys(10))
     routes = KeyRoutes(authority=lambda: authority)
@@ -788,7 +804,7 @@ async def test_the_route_keeps_nothing_so_each_read_is_the_authoritys_at_that_re
 
     assert (first.keys[0].balance, second.keys[0].balance) == (10, 7)
     assert refused.status_code == 503
-    assert vars(routes) == {"_authority": routes._authority}
+    assert vars(routes) == {"_authority": routes._authority, "_usage_ledger": None}
 
 
 def _unparsable() -> Exception:

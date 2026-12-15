@@ -172,6 +172,8 @@ async def test_a_buyer_reads_its_key_after_a_purchase_and_the_authoritys_balance
 
     (key,) = bought.keys
     assert (key.key_id, key.status, key.balance) == ("ak_new", "active", delivered_balance)
+    # API credits meter no usage, so the storefront states no ledger.
+    assert key.ledger is None
     (issued,) = authority.requests
     assert key.scope is not None and key.route is not None
     assert (key.scope.service, key.scope.resource_id) == (issued.service, issued.resource_id)

@@ -71,14 +71,18 @@ class LedgerEntry:
 
 @dataclass(frozen=True)
 class LedgerFigures:
-    """One key's figures in base units: what its purchases placed on it and what reported usage was charged."""
+    """One key's figures in base units: what its purchases placed on it and what reported usage was charged.
+
+    Nothing remains of a key charged more than it was sold, as one an operator
+    raised the balance of can be: an adjustment is no purchase.
+    """
 
     purchased: int
     charged: int
 
     @property
     def remaining(self) -> int:
-        return self.purchased - self.charged
+        return max(self.purchased - self.charged, 0)
 
 
 class UsageLedgerRepository:
@@ -263,6 +267,11 @@ class UsageLedger:
         if path is None:
             raise LifecycleRouteError(503, "storefront persistence is not initialized")
         return UsageLedgerRepository(path, self._contributions)
+
+    async def figures(self, key_ids: Sequence[str]) -> dict[str, LedgerFigures]:
+        """Each key's figures as the ledger stands, read without asking the authority."""
+        repository = self.repository()
+        return await asyncio.to_thread(lambda: {key_id: repository.figures(key_id) for key_id in key_ids})
 
     async def step(self) -> Mapping[str, Any]:
         """Read every report after the ledger's position and record each, a page at a time.

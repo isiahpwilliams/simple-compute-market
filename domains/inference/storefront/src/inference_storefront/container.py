@@ -321,7 +321,7 @@ SETTLE_ROUTES = SettleRoutes(
     coordinator=lambda: resolved_settlement_coordinator,
     signer=lambda: resolved_marketplace_signer,
 )
-KEY_ROUTES = KeyRoutes(authority=_authority_client)
+KEY_ROUTES = KeyRoutes(authority=_authority_client, usage_ledger=USAGE_LEDGER)
 
 resolved_market_domain: "MarketDomainContract | None" = None
 resolved_sqlite_client: "StorefrontSQLiteClient | None" = None

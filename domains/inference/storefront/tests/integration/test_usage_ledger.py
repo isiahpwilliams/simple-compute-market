@@ -3,24 +3,24 @@
 Application integration: the storefront through its lifespan, its timers not
 started, and the inference service composed by its own container, the
 storefront reaching the service through its own authority client. A buyer purchases a key through the storefront, the meter's requests
-are reserved and settled through the gate's client, and the administrator runs
-the ledger's loop one cycle. Only the chain, the quota site and the registries
+are reserved and settled through the gate's client, the administrator runs the
+ledger's loop one cycle, and the buyer reads its key before and after. Only the chain, the quota site and the registries
 are scripted, as ``deal_parties`` composes them.
 """
 
 from __future__ import annotations
 
 import pytest
-from arkhai_api_selling.usage_ledger import LedgerFigures
+from arkhai_api_contracts.models import KeyLedger
 
 from inference_storefront import container
 from tests.integration.deal_parties import (
-    BUYER_SIGNER,
     QUANTITY,
     Parties,
     ScriptedChain,
     offered_listing,
     open_negotiation,
+    read_keys,
     running,
     settle,
 )
@@ -58,20 +58,26 @@ async def test_a_running_services_reports_are_read_into_the_ledger(
         before = await parties.admin.admin_run_lifecycle_cycle("usage-ledger")
         debited = [await authority.meter(key_id, f"req-{n}", USAGE, scope=SCOPE) for n in (1, 2)]
 
+        (unread,) = (await read_keys(parties)).keys
         read = await parties.admin.admin_run_lifecycle_cycle("usage-ledger")
+        (key,) = (await read_keys(parties)).keys
         again = await parties.admin.admin_run_lifecycle_cycle("usage-ledger")
 
         ledger = container.USAGE_LEDGER.repository()
-        figures, entries = ledger.figures(key_id), ledger.entries()
-        (key,) = await authority.keys(BUYER_SIGNER.identity)
+        entries = ledger.entries()
 
     assert debited == [7, 7]
     assert (before["charged"], before["position"]) == (0, 0)
     assert (read["charged"], read["refused"], read["gaps"], read["position"]) == (2, 0, 0, 2)
     assert (again["charged"], again["position"]) == (0, 2)
-    assert figures == LedgerFigures(purchased=QUANTITY, charged=14)
     assert [(entry.request_id, entry.charged, entry.derived_charge) for entry in entries] == [
         ("req-1", 7, 7), ("req-2", 7, 7),
     ]
-    # With every report read and none refused, the two parties agree.
-    assert figures.remaining == key.balance
+    # The buyer reads the authority's balance at once, and the ledger as the
+    # storefront last read the reports; with every report read and none
+    # refused, the two parties agree.
+    assert (unread.balance, unread.ledger) == (
+        QUANTITY - 14, KeyLedger(purchased=QUANTITY, charged=0, remaining=QUANTITY)
+    )
+    assert key.ledger == KeyLedger(purchased=QUANTITY, charged=14, remaining=QUANTITY - 14)
+    assert (key.key_id, key.balance) == (key_id, key.ledger.remaining)

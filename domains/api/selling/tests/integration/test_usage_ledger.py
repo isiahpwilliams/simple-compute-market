@@ -335,6 +335,17 @@ async def test_a_keys_purchases_count_each_delivery_but_a_failed_one(db_path):
     assert ledger.repository().figures(KEY) == LedgerFigures(purchased=PURCHASED + 500, charged=10)
 
 
+async def test_nothing_remains_of_a_key_charged_past_its_purchases(db_path):
+    """An operator's adjustment lets a key spend more than it was sold, and is no purchase."""
+    ledger = _ledger(db_path, StubbedReports(_report(1, "req-1", charge=PURCHASED + 10)))
+
+    await ledger.step()
+
+    figures = (await ledger.figures([KEY, "ek_unsold"]))
+    assert (figures[KEY].charged, figures[KEY].remaining) == (PURCHASED + 10, 0)
+    assert figures["ek_unsold"] == LedgerFigures(purchased=0, charged=0)
+
+
 async def test_amounts_past_64_bits_are_summed_exactly(db_path):
     large = 2 * (2**200 + 1)
     ledger = _ledger(

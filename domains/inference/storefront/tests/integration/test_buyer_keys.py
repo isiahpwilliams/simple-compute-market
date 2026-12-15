@@ -16,23 +16,21 @@ from typing import Any
 
 import httpx
 import pytest
-from arkhai_api_buying.keys import read_storefront_keys
-from arkhai_api_contracts.models import OwnerKeysResponse
-from market_identity import Ed25519Signer, TrustedIdentitySet
+from arkhai_api_contracts.models import KeyLedger
+from market_identity import Ed25519Signer
 from market_identity.records import principal_text
 from storefront_client.client import StorefrontClientError
-from storefront_client.settlement_routes import SETTLE
 
-from tests.integration.conftest import SELLER_SIGNER
 from tests.integration.deal_parties import (
     BUYER_SIGNER,
-    BUYER_WALLET,
     QUANTITY,
     Parties,
     ScriptedChain,
     offered_listing,
     open_negotiation,
+    read_keys,
     running,
+    settle,
 )
 from tests.integration.issuance_authority import ESCROW_UID, ROUTE_ADDRESS, ScriptedAuthority
 
@@ -40,33 +38,10 @@ from tests.integration.issuance_authority import ESCROW_UID, ROUTE_ADDRESS, Scri
 OTHER_SIGNER = Ed25519Signer(bytes.fromhex("12" * 32))
 
 
-async def read_keys(parties: Parties, signer: Ed25519Signer = BUYER_SIGNER) -> OwnerKeysResponse:
-    return await read_storefront_keys(
-        "http://seller",
-        signer=signer,
-        publishers=TrustedIdentitySet(identities=(SELLER_SIGNER.identity,)),
-        transport=httpx.ASGITransport(app=parties.app),
-    )
-
-
 async def purchase(parties: Parties) -> None:
     listing = await offered_listing(parties)
     opened = await open_negotiation(parties, listing)
-    await parties.buyer.authenticated_request(
-        "POST",
-        SETTLE.path(ESCROW_UID),
-        role=SETTLE.role,
-        operation=SETTLE.operation,
-        resource=ESCROW_UID,
-        body={
-            "negotiation_id": opened["negotiation_id"],
-            "buyer_principal": BUYER_SIGNER.identity.model_dump(mode="json"),
-            "buyer_evm_address": BUYER_WALLET,
-            "chain_name": "anvil",
-        },
-    )
-    settled = await parties.admin.wait_for_settlement(ESCROW_UID, timeout=10)
-    assert settled.ready
+    await settle(parties, opened)
 
 
 async def test_a_buyer_reads_its_key_after_a_purchase_and_the_authoritys_balance_at_each_read(
@@ -93,6 +68,11 @@ async def test_a_buyer_reads_its_key_after_a_purchase_and_the_authoritys_balance
         (3, "2026-09-21T14:16:00+00:00")
     ]
     assert [k.balance for k in topped_up.keys] == [2 * QUANTITY - 3]
+    # The ledger counts this storefront's purchases and the usage reported to
+    # it; the balance moved at the authority alone, with no report.
+    assert [k.ledger for k in topped_up.keys] == [
+        KeyLedger(purchased=QUANTITY, charged=0, remaining=QUANTITY)
+    ]
     # Each read asked the authority for the signer's own principal, as written.
     assert authority.owners_read == [principal_text(BUYER_SIGNER.identity)] * 3
 

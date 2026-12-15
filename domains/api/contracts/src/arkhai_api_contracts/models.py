@@ -54,6 +54,7 @@ __all__ = [
     "KeyRoute",
     "KeyScope",
     "KeyUsage",
+    "KeyLedger",
     "OwnerKey",
     "OwnerKeysResponse",
     "ReserveOutcome",
@@ -376,13 +377,30 @@ class KeyUsage(BaseModel):
     occurred_at: str
 
 
+class KeyLedger(BaseModel):
+    """What a metered key's purchases and reported usage come to in its storefront's commercial ledger.
+
+    ``charged`` sums what the authority reported it debited, and ``remaining``
+    is what the purchases leave after it, or zero where more was charged than
+    purchased.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    purchased: Amount
+    charged: Amount
+    remaining: Amount
+
+
 class OwnerKey(BaseModel):
     """One key an owner holds: its balance, its scope, its route, and its recent consumptions.
 
     ``scope`` is null where the grant that created the key records no service
     or no resource; ``route`` is null where the scope is, or its resource has
     no endpoint record or no declaration. ``recent_usage`` holds the key's
-    newest consumptions, newest first.
+    newest consumptions, newest first. ``balance`` is the authority's figure;
+    ``ledger`` is the storefront's own beside it, stated only for a key of a
+    domain that meters usage, and no authority states one.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -393,6 +411,12 @@ class OwnerKey(BaseModel):
     scope: KeyScope | None
     route: KeyRoute | None
     recent_usage: list[KeyUsage]
+    ledger: KeyLedger | None = None
+
+    # Unannotated: a return annotation would replace the published serialisation schema.
+    @model_serializer(mode="wrap")
+    def _omit_unset_ledger(self, handler: SerializerFunctionWrapHandler):
+        return omit_unset(handler(self), ("ledger",))
 
 
 class OwnerKeysResponse(BaseModel):

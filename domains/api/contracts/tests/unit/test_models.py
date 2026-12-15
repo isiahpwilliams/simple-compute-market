@@ -300,6 +300,19 @@ def test_an_owners_balance_and_usage_beyond_2_53_are_read_exactly_and_written_as
     assert read.model_dump(mode="json") == key
 
 
+def test_a_metered_keys_ledger_is_read_exactly_and_a_key_with_none_states_none():
+    ledger = {"purchased": "100000000000000000000", "charged": 762, "remaining": "99999999999999999238"}
+    metered = {**OWNER_KEYS["keys"][0], "ledger": ledger}
+
+    read = models.OwnerKey.model_validate(metered)
+
+    assert (read.ledger.purchased, read.ledger.charged, read.ledger.remaining) == (10**20, 762, 10**20 - 762)
+    assert read.model_dump(mode="json") == metered
+    unmetered = models.OwnerKey.model_validate(OWNER_KEYS["keys"][0])
+    assert unmetered.ledger is None
+    assert "ledger" not in unmetered.model_dump(mode="json")
+
+
 def test_a_key_with_no_scope_states_no_scope_and_no_route():
     unscoped = {**OWNER_KEYS["keys"][1], "scope": None, "route": None}
 
@@ -325,11 +338,23 @@ def test_a_consumption_carrying_its_idempotency_key_is_refused():
         {"route": {"base_url": "https://llm2.provider.example/v1", "enabled": "true"}},
         {"scope": {"service": "llama-3.1-8b-instruct"}},
     ],
-    ids=["unknown-field", "balance-as-fractional-text", "balance-as-boolean", "enabled-as-text", "partial-scope"],
+    ids=[
+        "unknown-field", "balance-as-fractional-text", "balance-as-boolean", "enabled-as-text", "partial-scope",
+    ],
 )
 def test_a_key_the_model_does_not_declare_is_refused(change):
     with pytest.raises(ValidationError):
         models.OwnerKey.model_validate({**OWNER_KEYS["keys"][0], **change})
+
+
+@pytest.mark.parametrize(
+    "ledger",
+    [{"purchased": 10, "charged": 4}, {"purchased": 10, "charged": 11, "remaining": -1}],
+    ids=["partial", "negative"],
+)
+def test_a_ledger_without_a_remaining_amount_is_refused(ledger):
+    with pytest.raises(ValidationError, match=r"ledger\.remaining"):
+        models.OwnerKey.model_validate({**OWNER_KEYS["keys"][0], "ledger": ledger})
 
 
 @pytest.mark.parametrize("field", ["scope", "route", "recent_usage"])

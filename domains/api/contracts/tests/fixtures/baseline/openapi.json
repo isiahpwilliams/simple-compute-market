@@ -686,6 +686,61 @@
         "title": "KeyDisposition",
         "type": "object"
       },
+      "KeyLedger": {
+        "additionalProperties": false,
+        "description": "What a metered key's purchases and reported usage come to in its storefront's commercial ledger.\n\n``charged`` sums what the authority reported it debited, and ``remaining``\nis what the purchases leave after it, or zero where more was charged than\npurchased.",
+        "properties": {
+          "charged": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Charged"
+          },
+          "purchased": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Purchased"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Remaining"
+          }
+        },
+        "required": [
+          "purchased",
+          "charged",
+          "remaining"
+        ],
+        "title": "KeyLedger",
+        "type": "object"
+      },
       "KeyListResponse": {
         "properties": {
           "keys": {
@@ -798,7 +853,7 @@
       },
       "OwnerKey": {
         "additionalProperties": false,
-        "description": "One key an owner holds: its balance, its scope, its route, and its recent consumptions.\n\n``scope`` is null where the grant that created the key records no service\nor no resource; ``route`` is null where the scope is, or its resource has\nno endpoint record or no declaration. ``recent_usage`` holds the key's\nnewest consumptions, newest first.",
+        "description": "One key an owner holds: its balance, its scope, its route, and its recent consumptions.\n\n``scope`` is null where the grant that created the key records no service\nor no resource; ``route`` is null where the scope is, or its resource has\nno endpoint record or no declaration. ``recent_usage`` holds the key's\nnewest consumptions, newest first. ``balance`` is the authority's figure;\n``ledger`` is the storefront's own beside it, stated only for a key of a\ndomain that meters usage, and no authority states one.",
         "properties": {
           "balance": {
             "anyOf": [
@@ -817,6 +872,16 @@
           "key_id": {
             "title": "Key Id",
             "type": "string"
+          },
+          "ledger": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeyLedger"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "recent_usage": {
             "items": {

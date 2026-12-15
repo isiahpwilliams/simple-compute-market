@@ -3,7 +3,8 @@
 Each storefront the buyer's delivery runs for the domain record is asked once
 for each buyer principal those runs were recorded under, through its buyer key
 route, for the keys the domain's authority holds for that principal: each key's
-balance, scope, route and recent usage as the authority records them now. A
+balance, scope, route and recent usage as the authority records them now, and a
+metered key's ledger as the storefront holds it. A
 storefront the buyer has no delivery run for is never asked: the buyer holds no
 principals to trust its answer with, and no key there.
 
@@ -31,7 +32,7 @@ from typing import Any, NoReturn, Optional
 
 import httpx
 import typer
-from arkhai_api_contracts.models import OwnerKeysResponse
+from arkhai_api_contracts.models import OwnerKey, OwnerKeysResponse
 from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
 from core_buyer.deal_helpers import load_deal_context
 from core_buyer.run_log import RunLogError, assert_migration_resolved, read_run, runs_dir
@@ -426,6 +427,16 @@ def _route(key: Any) -> str:
     return key.route.base_url if key.route.enabled else f"{key.route.base_url} (withdrawn)"
 
 
+def _ledger(key: OwnerKey) -> tuple[tuple[str, str], ...]:
+    """The storefront's ledger of a metered key; no row for a key that states none."""
+    if key.ledger is None:
+        return ()
+    ledger = key.ledger
+    return (
+        ("Ledger", f"{ledger.remaining} remaining of {ledger.purchased} purchased, {ledger.charged} charged"),
+    )
+
+
 def _usage(key: Any) -> str:
     shown = [f"{use.amount} at {use.occurred_at}" for use in key.recent_usage[:SHOWN_USAGE]]
     if len(key.recent_usage) > SHOWN_USAGE:
@@ -453,6 +464,7 @@ def _current(keys: OwnerKeysResponse) -> Group | str:
                     ("Key ID", key.key_id),
                     ("Status", key.status),
                     ("Balance", str(key.balance)),
+                    *_ledger(key),
                     ("Scope", _scope(key)),
                     ("Route", _route(key)),
                     ("Recent usage", _usage(key)),
@@ -544,7 +556,10 @@ def register(group: typer.Typer, *, settlement: BuyerSettlementComposition) -> N
         ),
         as_json_output: bool = typer.Option(False, "--json", help="Emit each storefront's answer as JSON."),
     ) -> None:
-        """Show each key's current balance, scope, route and recent usage.
+        """Show each key's current balance, ledger, scope, route and recent usage.
+
+        A metered key shows the storefront's ledger beside the balance: what
+        was purchased, what reported usage was charged, and what remains.
 
         Asks every storefront this domain's delivery runs record, once for
         each buyer principal they were recorded under. A storefront that

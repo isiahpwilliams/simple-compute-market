@@ -19,12 +19,12 @@ from typing import Any
 import httpx
 from arkhai_api_authority import create_db_engine, migrate_database
 from arkhai_api_client import AuthorityClient
-from arkhai_api_contracts.models import OwnerKey, RouteDocument
+from arkhai_api_contracts.models import RouteDocument
 from arkhai_api_contracts.routes import ADMIN_ROLE, SELLER_ROLE
 from arkhai_api_gate.client import TokensClient
 from arkhai_api_gate.signing import AuthoritySigning, build_trusted_authorities
 from arkhai_inference.label import INFERENCE_LABEL
-from market_identity import Ed25519Signer, Identity, TrustedIdentitySet
+from market_identity import Ed25519Signer, TrustedIdentitySet
 
 from tests.cards import route_view
 from tests.integration.conftest import AUTHORITY_SEED, AUTHORITY_SIGNER, AUTHORITY_URL, SELLER_SIGNER
@@ -86,14 +86,6 @@ class RunningAuthority:
             ))
         finally:
             await operator.close()
-
-    async def keys(self, owner: Identity) -> list[OwnerKey]:
-        """The keys ``owner`` holds, as the authority answers the storefront."""
-        storefront = self.client()
-        try:
-            return (await storefront.list_owner_keys(owner)).keys
-        finally:
-            await storefront.close()
 
     async def meter(self, key_id: str, request_id: str, usage: dict[str, Any], *, scope: dict[str, str]) -> int:
         """Reserve and settle one request as the meter does; the amount debited."""

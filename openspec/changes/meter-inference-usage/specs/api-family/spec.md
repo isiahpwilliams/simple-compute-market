@@ -174,9 +174,10 @@ role, running an exact retry again, and MUST answer it with the authority's
 owner read for the signer's canonical principal, unchanged but for a `ledger`
 it adds to each key of a domain that meters usage: the key's purchased amount,
 the amount charged — the sum of the amounts the authority reported it debited —
-and the amount remaining, from the storefront's commercial ledger, each an
-integer in the uint256 domain carried as "Quantities and balances are exact
-beyond 2^53" carries a balance. The authority's `balance` MUST pass through
+and the amount remaining, what the purchases leave after the charges and never
+below zero, from the storefront's commercial ledger, each an integer in the
+uint256 domain carried as "Quantities and balances are exact beyond 2^53"
+carries a balance. The authority's `balance` MUST pass through
 unchanged, and a key of a domain that meters nothing MUST carry no `ledger`.
 The storefront MUST NOT keep any part of the authority's answer. It MUST
 refuse the read `503 key_authority_unavailable` when the authority gives no readable answer —
@@ -235,6 +236,81 @@ selling and the buying library read them.
 
 - **WHEN** a buyer reads an API-credits key
 - **THEN** the key reports the authority's `balance` and no `ledger`
+
+### Requirement: The buying library reports a principal's keys
+
+The api family's buying library MUST register a `keys` command in every
+domain's command group. It MUST read keys from each storefront the buyer's
+delivery run logs for the domain record, once per storefront and buyer
+principal its delivery runs record, each read signed as that principal, and
+MUST NOT ask a storefront no run of the buyer's records; `--seller-url` MUST
+narrow it to one recorded storefront. A run's storefront MUST be that of its
+agreed attempt. It MUST verify each answer against the publisher principals
+recorded last by that principal's run whose delivery to that storefront was
+recorded last, a refreshed trust replacing the agreed
+principals, and, where the answer does not authenticate against them, MUST
+refresh them once through that run's signed listing refresh, recording the
+refreshed trust when it changed, and verify again; an answer that still cannot
+be authenticated, or whose refresh fails, MUST be treated as a `503
+key_authority_unavailable` is. It MUST show each key's balance, scope, route and
+recent usage under the domain's label, with the `ledger` of a key that states
+one — its purchased, charged and remaining amounts — beside the balance, and
+with `--json` emit each storefront's answer, each naming the buyer principal
+its run recorded. Where a
+storefront answers `503 key_authority_unavailable` or another `503`, cannot be
+reached, answers what is not the key read, or the run's identity cannot be
+resolved, it MUST show that storefront's
+keys from the buyer's own delivery records — key id, delivered address and
+balance at delivery — marked as the buyer's record and not current; any other
+refusal MUST be reported by its code; a command that could not read every
+storefront it asked MUST exit non-zero. It MUST NOT print a
+delivered secret.
+
+#### Scenario: A buyer lists its keys
+
+- **WHEN** a buyer that bought from two storefronts of one domain runs `keys`
+- **THEN** it is shown each storefront's keys with their balances, verified
+  against the principals its run logs recorded
+
+#### Scenario: A buyer bought from one storefront under two profiles
+
+- **WHEN** a buyer that bought from one storefront under two buyer principals
+  runs `keys`
+- **THEN** the storefront is read once as each principal, and each
+  principal's keys are shown, named by the principal they were read as
+
+#### Scenario: A storefront cannot reach its authority
+
+- **WHEN** a buyer runs `keys` and a storefront answers `503
+  key_authority_unavailable`
+- **THEN** that storefront's keys are shown from the buyer's delivery records,
+  marked not current, and the command exits non-zero
+
+#### Scenario: A storefront rotated its signing principal
+
+- **WHEN** a buyer runs `keys` after a storefront it bought from has rotated
+  the principal it signs with, and the listing names the new principal
+- **THEN** the answer is verified after one signed listing refresh, the run
+  records the refreshed trust, and the keys are shown as current
+
+#### Scenario: A storefront's answer cannot be authenticated
+
+- **WHEN** a buyer runs `keys` and a storefront's answer verifies against
+  neither the recorded nor the refreshed principals
+- **THEN** that storefront's keys are shown from the buyer's delivery records,
+  marked not current, and the command exits non-zero
+
+#### Scenario: A domain registers its buyer commands
+
+- **WHEN** a buyer plugin registers the buying library's command group
+- **THEN** the group carries the `keys` command
+
+#### Scenario: A buyer lists a metered key
+
+- **WHEN** a buyer runs `keys` and a storefront answers a key with a `ledger`
+  beside one without
+- **THEN** the first is shown with its balance and its ledger's purchased,
+  charged and remaining amounts, and the second with its balance alone
 
 ## ADDED Requirements
 
@@ -452,7 +528,9 @@ storefront's derivation, MUST be recorded as refused, with its reason, and
 charge nothing. A position missing from the run the storefront
 reads MUST be recorded as a gap, naming it. An authority that cannot be read
 MUST leave the ledger and its position as they were. The ledger MUST keep
-every entry.
+every entry. An operator's adjustment of a key's balance is no purchase, and the
+ledger MUST NOT record it: a key charged more than it was sold has nothing
+remaining.
 
 #### Scenario: A report is priced into the ledger
 
@@ -487,6 +565,12 @@ every entry.
 
 - **WHEN** the storefront reads again a report it has recorded
 - **THEN** the ledger records nothing more
+
+#### Scenario: A key is charged past its purchases
+
+- **WHEN** an operator raises the balance of a key sold 10 credits, and requests
+  on it are charged 14
+- **THEN** its ledger states 10 purchased, 14 charged and nothing remaining
 
 ## REMOVED Requirements
 

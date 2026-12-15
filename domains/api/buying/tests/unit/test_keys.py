@@ -355,6 +355,25 @@ def test_every_recorded_storefront_is_listed_with_its_current_keys(run_keys):
     assert run_keys.refreshes == []
 
 
+def test_a_metered_keys_ledger_is_shown_beside_its_balance_and_carried_in_json(run_keys):
+    metered = _owner_keys("ak_a", 1_999_238)
+    metered["keys"][0]["ledger"] = {"purchased": 2_000_000, "charged": 762, "remaining": 1_999_238}
+    storefronts = {
+        URL_A: Storefront(SELLER_A, body=metered),
+        URL_B: Storefront(SELLER_B, body=_owner_keys("ak_b", 9)),
+    }
+
+    shown = run_keys(_two_storefronts(), storefronts)
+    emitted = run_keys(_two_storefronts(), storefronts, "--json")
+
+    assert "1999238 remaining of 2000000 purchased, 762 charged" in shown.output
+    # The key of a storefront that meters nothing shows no ledger.
+    assert shown.output.count("Ledger") == 1
+    answered, unmetered = json.loads(emitted.output)["storefronts"]
+    assert answered["keys"] == metered["keys"]
+    assert "ledger" not in unmetered["keys"][0]
+
+
 def test_seller_url_narrows_to_one_recorded_storefront_and_refuses_one_no_run_records(run_keys):
     storefronts = {URL_A: Storefront(SELLER_A, body=_owner_keys("ak_a", 37)), URL_B: Storefront(SELLER_B)}
 

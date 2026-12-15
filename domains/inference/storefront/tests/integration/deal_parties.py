@@ -16,6 +16,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+from arkhai_api_buying.keys import read_storefront_keys
+from arkhai_api_contracts.models import OwnerKeysResponse
 from arkhai_api_selling.migrations import migrate_storefront_database
 from arkhai_inference.negotiation.terms import INFERENCE_PROVISION_KIND, INFERENCE_PROVISION_VERSION
 from market_identity import Ed25519Signer, TrustedIdentitySet
@@ -196,3 +198,13 @@ async def settle(parties: Parties, opened: dict[str, Any]) -> None:
     )
     settled = await parties.admin.wait_for_settlement(ESCROW_UID, timeout=10)
     assert (settled.ready, settled.status) == (True, "ready"), settled
+
+
+async def read_keys(parties: Parties, signer: Ed25519Signer = BUYER_SIGNER) -> OwnerKeysResponse:
+    """``signer``'s keys through the buying library's typed call."""
+    return await read_storefront_keys(
+        "http://seller",
+        signer=signer,
+        publishers=TrustedIdentitySet(identities=(SELLER_SIGNER.identity,)),
+        transport=httpx.ASGITransport(app=parties.app),
+    )

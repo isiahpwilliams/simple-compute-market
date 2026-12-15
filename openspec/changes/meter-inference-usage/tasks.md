@@ -1969,18 +1969,70 @@ implements api-family "A buyer reads its own keys through its storefront" (its
 command in `domains/api/buying/` (packages `arkhai-api-contracts`,
 `arkhai-api-selling`, `arkhai-api-buying`).
 
-- [ ] 11.1 The model gains an optional `ledger` of `purchased`, `charged` and
+- [x] 11.1 The model gains an optional `ledger` of `purchased`, `charged` and
       `remaining`; the storefront fills it from its ledger for a metered key and
       passes the authority's `balance` through unchanged (D9). Verify with the
       storefront route's integration tests over a stubbed authority (application
       integration): "A buyer reads a metered key", "A buyer reads an API-credits
       key".
-- [ ] 11.2 The `keys` command prints each key's ledger beside its balance, and
+      `OwnerKey.ledger` is a `KeyLedger` of three exact amounts, omitted from
+      the answer where unset, so an API-credits key's answer is as it was.
+      Each figure is a JSON integer within 2^53 and decimal text past it, as
+      the requirement says a balance is carried, where D9's example writes
+      text throughout. `KeyRoutes` takes the storefront's `UsageLedger`, or
+      none, and adds each key's figures after the authority's read, so a read
+      the authority refuses carries no ledger either. `remaining` is never
+      below zero: a key an operator raised the balance of can be charged past
+      its purchases, and the figure is unsigned. The api-family delta states
+      that floor, and that an adjustment is no purchase, with a scenario.
+      `domains/api/contracts/tests/unit/test_models.py` (unit): figures past
+      2^53, an answer stating no ledger, a partial and a negative one refused.
+      `domains/api/selling/tests/unit/test_route_services.py` (unit): the
+      ledger beside a balance it does not equal, the balance as answered.
+      `domains/api/selling/tests/integration/test_usage_ledger.py` (library
+      integration): nothing remains of a key charged past its purchases.
+      `domains/inference/storefront/tests/integration/test_usage_ledger.py`
+      (application integration, over the running inference service rather than
+      a stub): the buyer's typed read shows 40 purchased and nothing charged
+      beside a balance of 26 before the ledger's cycle, and 14 charged and 26
+      remaining after it; `test_buyer_keys.py` there (application integration,
+      the authority scripted): a top-up and a use the storefront was told
+      nothing of move the balance alone. The scenario's own figures, 2,000,000
+      and 762, are the two unit suites'. The API-credits storefront's
+      `test_buyer_keys.py` (application integration, the authority scripted):
+      no ledger. The two recorded OpenAPI documents gain the optional field
+      and `KeyLedger`, and change the key's description, nothing else:
+      `domains/apicredits/storefront/tests/fixtures/baseline/openapi.json` and
+      the authority's, `domains/api/contracts/tests/fixtures/baseline/openapi.json`,
+      since both answer the one model; no authority states a ledger.
+- [x] 11.2 The `keys` command prints each key's ledger beside its balance, and
       `--json` carries it. Verify with the command's unit tests over a recorded
       answer.
-- [ ] 11.3 Verification point: `make -C domains test-api` and `make -C domains
+      `domains/api/buying/tests/unit/test_keys.py` (unit): a metered key's
+      "Ledger" row, none for a key that states none, and both in `--json`. A
+      storefront that cannot be read shows the buyer's own record, which
+      holds no ledger. The api-family delta gains, as a modified requirement,
+      "The buying library reports a principal's keys", whose account of what
+      the command shows had no ledger; nothing else in it changes.
+- [x] 11.3 Verification point: `make -C domains test-api` and `make -C domains
       test-inference`. End-to-end: none asserts the ledger; that is
       `strengthen-inference-end-to-end`'s.
+      `make -C domains test-api`: vocabulary 131, contracts 169, client 68,
+      authority 381, selling 428, kits 50, 10, 102, 36 and 10, gate 232, and
+      its ports' suites; `make -C domains test-inference`: 288, 97, 149, 29
+      and 96; `make -C domains test-apicredits`: 27, 172, 313, 75 and 13; all
+      passing. `make check-version-bumps CHANGE_BASE=<the landing branch>`
+      passes with no bump. `test-before` at section 10's commit: the
+      contracts', the command's and the route service's new cases fail.
+      `change-workflow run pre-commit` fails only as section 10 records.
+      End-to-end: confirmed by reading, no scenario asserts the ledger, and no
+      lane was run here. Nothing is owed by validation.
+      Section 10's handoff said `remaining` can be negative; it is zero there
+      since 11.1.
+      Handoff: each key read sums every charge the ledger holds for each of the
+      buyer's keys, in Python since the amounts pass 64 bits, so its cost
+      grows with a key's requests; a running total would bound it. D9's
+      example still writes the figures as text, which the delta overrides.
 
 ## 12. Configuration and operation
 

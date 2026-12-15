@@ -2,7 +2,7 @@
 
 Application integration: the service composed with signed authentication and
 driven through the family's typed client in the storefront's, the operator's,
-the gateway's and a buyer's roles. The owner a typed client cannot write — one
+the meter's and a buyer's roles. The owner a typed client cannot write — one
 not written as the profile writes a principal — is a raw request on a
 rejection path, asserting its status.
 """
@@ -21,7 +21,7 @@ from market_identity import Ed25519Signer, Identity
 
 from tests.integration.signed_service import (
     AUTHORITIES,
-    GATEWAY_SIGNER,
+    METER_SIGNER,
     OPERATOR_SIGNER,
     STOREFRONT_SIGNER,
     load_signed_app,
@@ -87,10 +87,10 @@ async def test_the_operator_reads_an_owners_keys(app) -> None:
 
 @pytest.mark.parametrize(
     ("signer", "role"),
-    [(BUYER_SIGNER, "buyer"), (BUYER_SIGNER, "seller"), (GATEWAY_SIGNER, "service")],
-    ids=["buyer", "buyer-as-seller", "gateway"],
+    [(BUYER_SIGNER, "buyer"), (BUYER_SIGNER, "seller"), (METER_SIGNER, "service")],
+    ids=["buyer", "buyer-as-seller", "meter"],
 )
-async def test_a_buyer_and_the_gateway_are_refused_the_owner_read(app, signer, role) -> None:
+async def test_a_buyer_and_the_meter_are_refused_the_owner_read(app, signer, role) -> None:
     await _issued(app)
 
     with pytest.raises(AuthorityError) as refused:

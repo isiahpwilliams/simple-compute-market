@@ -7,7 +7,7 @@ export UV_BUILD_CONSTRAINT := $(or $(wildcard $(abspath ../build-constraints.txt
 	dist-apicredits-domain dist-apicredits-service dist-apicredits-storefront \
 	dist-apicredits-sample-app dist-apicredits-buyer \
 	dist-inference-domain dist-inference-service dist-inference-storefront dist-inference-buyer dist-inference-gateway dist-buyer test-provisioning-iac test-provisioning-adapter test-storefront \
-	test-bare-metal test-compute test-compute-delivery test-vms-domain test-vms-buyer test-apicredits test-inference test-inference-service test-inference-storefront test-inference-buyer test-inference-gateway-service \
+	test-bare-metal test-compute test-compute-delivery test-vms-domain test-vms-buyer test-apicredits test-inference test-inference-service test-inference-storefront test-inference-buyer test-inference-gateway-service test-inference-meter \
 	dist-api dist-api-contracts dist-api-client dist-api-authority dist-api-selling dist-api-selling-alkahest dist-api-selling-arkhai-payments dist-api-buying dist-api-buying-alkahest dist-api-buying-arkhai-payments dist-api-gate dist-api-gateway test-api test-api-client test-api-authority test-api-selling test-api-selling-alkahest test-api-selling-arkhai-payments test-api-buying test-api-buying-alkahest test-api-buying-arkhai-payments test-api-gate test-api-gateway
 
 DIST_DIR ?= $(abspath ../.dist)
@@ -304,6 +304,9 @@ test-inference-buyer: ## Inference buyer plugin tests: unit
 
 test-inference-gateway-service: ## Inference gateway tests: unit and integration against the in-process authority
 	cd inference && $(MAKE) test-gateway-service
+
+test-inference-meter: ## Inference meter tests: unit and application integration against the in-process authority
+	cd inference && $(MAKE) test-meter-service
 
 
 test-provisioning-adapter: ## VM provisioning adapter tests against built wheels

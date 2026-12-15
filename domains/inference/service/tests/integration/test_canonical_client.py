@@ -22,7 +22,7 @@ from market_site_client.client import SiteCapacityAdminClient
 
 from tests.integration.signed_service import (
     AUTHORITY,
-    GATEWAY_SIGNER,
+    METER_SIGNER,
     OPERATOR_SIGNER,
     STOREFRONT_SIGNER,
     load_signed_app,
@@ -93,7 +93,7 @@ def _gateway(app) -> TokensClient:
         http=httpx.AsyncClient(transport=_transport(app), base_url=BASE_URL),
         signing=AuthoritySigning(
             authority_label="inference-service",
-            signer=GATEWAY_SIGNER,
+            signer=METER_SIGNER,
             expected_authorities=build_trusted_authorities([AUTHORITY.identity.model_dump(mode="json")]),
         ),
     )

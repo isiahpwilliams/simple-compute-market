@@ -1171,52 +1171,265 @@ response consumed", "The buyer's credential stops at the meter", "Streaming
 responses are relayed unbuffered", "The meter and buyer carry verification seams for
 a later proof" (the meter's half) and "Each inference party, the meter included, sets
 its time through its own control" (the meter's part). Touches
-`domains/inference/meter/` (new package `arkhai-inference-meter`: `pyproject.toml`,
-`Dockerfile`, `Makefile`, `src/inference_meter/`, `tests/`).
+`domains/inference/meter-service/` (new package `arkhai-inference-meter-service`: `pyproject.toml`,
+`Dockerfile`, `Makefile`, `src/inference_meter_service/`, `tests/`).
 
-- [ ] 7.1 Create the distribution and its settings through the shared configuration
+- [x] 7.1 Create the distribution and its settings through the shared configuration
       loader (D14): `[[routes]]` with `route_id`, `upstream_base_url`,
       `upstream_credential_file` and `continuous_usage`; the storefront and registry
       addresses; the authority; `time.source`; the control token in a secret
       profile; two routes with one served name refused at startup; its
       `test-inference-meter` target in `domains/Makefile`. Verify with
-      `domains/inference/meter/tests/unit/test_config.py` and
-      `domains/inference/meter/tests/unit/test_dockerfile.py` (unit; the image sets
+      `domains/inference/meter-service/tests/unit/test_config.py` and
+      `domains/inference/meter-service/tests/unit/test_dockerfile.py` (unit; the image sets
       only resolver variables and builds from digest-pinned inputs).
-- [ ] 7.2 Read the authority's routes as `service` on a period, build one gate per
+      Outside the plan, the paths: the meter is `domains/inference/meter-service/`,
+      the distribution `arkhai-inference-meter-service` and the module
+      `inference_meter_service`, since `make check-architecture` reads a path
+      whose last segment ends in a role word (`service`) as an executable
+      composition and a path ending in `meter` as a specialization library;
+      the proposal's "New paths" and this plan's paths follow, and the make
+      targets keep their names (`test-inference-meter`, with
+      `test-meter-service` in `domains/inference/Makefile`). Settings load
+      through a Dynaconf settings source built as the inference service's is
+      (D14), under the `INFERENCE_METER` prefix (`settings.toml`,
+      `settings_source.py`, `config.py`): `[[routes]]`, the
+      `[authority]` it signs toward as `service` with its credential file,
+      its one or two principals, its timeouts, the settle's attempts and
+      retry, and the routes' refresh and retry periods; `[market]`,
+      `[upstream]` and `[time]`, the control token from a secret profile.
+      Only the meter's own top-level keys are read, since the loader keeps
+      its options beside them. Each layer's routes are added to the earlier
+      layers', so a profile can add a route; a `route_id` named twice is
+      refused at startup, and two configured routes serving one model name
+      when the routes are read (`routes.py`, `RoutesRefused`, which the
+      service reports and never retries). The authority itself refuses a
+      second route serving a name in one pool (`route_service_taken`), so
+      that refusal is reachable only across pools; it is proven by the route
+      table's unit tests and the readiness suite below, over a scripted read.
+      The meter then starts but never becomes ready, its health naming the
+      two routes, as a refused listing left the gateway; outside the plan,
+      the spec delta's "One meter serves the routes its configuration
+      names" says so, where it said such a configuration is refused at
+      startup, and the strict validation passes. `test_config.py` (unit): the configuration over the defaults,
+      a secret profile's control token, a profile's routes added, an
+      environment override, no route, a route named twice, five upstream
+      addresses every forward would fail on, a string for
+      `continuous_usage`, zero and three principals, an unknown key, the
+      secret file's reads, and the route table: the configured enabled
+      routes by model, a route not registered as an inference route, and
+      two routes serving one model, enabled or not; `test_dockerfile.py`
+      (unit): every base digest-pinned, the wheelhouse's digest declared
+      before the wheelhouse is copied and recorded as the image's
+      `org.arkhai.wheelhouse-digest` label before the cross-stage copy
+      (`images.md`), and every variable the runtime's `ENV` instructions set
+      a resolver variable (`CONFIG_DIRECTORY`) or `PATH`. `uv.lock` written by `make lock`.
+- [x] 7.2 Read the authority's routes as `service` on a period, build one gate per
       configured route with its scope and purchase pointer, serve `GET /v1/models`,
       and answer an unknown, unconfigured or withdrawn model `404` uncharged (D2).
-      Verify with `domains/inference/meter/tests/integration/test_meter_against_authority.py`
+      Verify with `domains/inference/meter-service/tests/integration/test_meter_against_authority.py`
       (application integration, a stub model server and an authority serving the
       metered routes with section 4's contribution composed by the test's own
       fixture, since the inference service composes it only from section 9; 9.2
       runs the suite against the service): "One meter serves two models", "A client lists the models", "A
       configured route is withdrawn", "A request names an unlisted model", "A key
       bought for another model is presented".
-- [ ] 7.3 Admit and forward (D3): verify, run the hook, reserve the bound, refuse `402`
+      `main.py`: `MeterService` answers `503` until the routes are first
+      read, reads them again every `routes_refresh_seconds` through
+      `refresh_routes` (a failed read, refused or unanswered, keeps the
+      routes last read), each period waited out through its `pause` seam,
+      and serves the control paths whatever its state; `create_app` reads every
+      credential a setting names, so a missing one stops the start.
+      `meter.py`'s `Meter` builds one gate per configured route, scoped to
+      its served name and route identity, with the purchase pointer naming
+      the served name and the configured storefront and registry.
+      `test_meter_against_authority.py` (application integration: the meter
+      from its own `create_app`, started through its lifespan, against the
+      inference service in process with metering composed by the test's own
+      fixture, `tests/integration/authority.py`, routes registered and keys
+      issued through the operator's and the storefront's typed clients, each
+      key's grant pinning a usage price and no request charge, the model
+      servers scripted at their HTTP boundary): two models from two servers
+      each charged against its own key; `/v1/models` naming the enabled
+      route alone; a route withdrawn at the authority answered `404`
+      uncharged after `refresh_routes`; a model of a route the meter is not
+      configured for `404`; an unlisted model `404` with no call to the
+      authority; a key for another model `403`, untouched; an unreadable
+      body `400`; a completions request metered as a chat one is. The suite's
+      meters read their routes once, and again only through `refresh_routes`,
+      their `pause` never ending. The meter's interface is OpenAI's, which no
+      client of this repository speaks, so the suite calls it over raw HTTP:
+      the gap `integration-tests.md` names, recorded here.
+      `test_readiness.py` (application integration: the service started
+      through its lifespan over a scripted route read, each period ended by
+      the test through `pause`): a refused route table leaving the meter
+      unready and never read again; an authority not yet answering asked
+      again each retry period until it does; a refresh refused or unanswered
+      keeping the routes last read, and the next read replacing them.
+      Outside the plan, the service's bindings: `POST
+      /api/v1/keys/{key_id}/reserve` and `/settle` and `GET
+      /api/v1/usage-reports`, planned in 9.2, are bound here in
+      `keys_controller.py` (the usage-report read passing the admitted
+      role as its reader), because this suite's authority serves them; with
+      no metering composed, as the service still starts, reserve and settle
+      are refused as an authority metering nothing refuses them.
+      `test_route_contract_coverage.py` now requires every contract mounted,
+      which fails at the round's base (`test-before`: the metered contracts
+      unserved). `domains/inference/service/tests/integration/test_metering_routes.py`
+      (application integration, through the gate's tokens client in the
+      meter's role and the family's authority client): the service as its
+      startup composes it refusing reserve and settle as calls
+      (`call_refused`) while the same client verifies the key, its balance
+      untouched;
+      the usage reports read by the storefront and the operator, and refused
+      the meter's role `403`. The service's tests sign the `service` role as
+      the meter, `METER_SIGNER`, a new development seed, and name it so;
+      service suite 88 passed.
+- [x] 7.3 Admit and forward (D3): verify, run the hook, reserve the bound, refuse `402`
       with `balance`, `available`, `required` and the pointer, replace the buyer's
       credential with the route's, relay unbuffered, then settle. Verify in
       `test_meter_against_authority.py`: "The bound exceeds the free allowance", "A
       metered request is charged what it consumed", "A request is forwarded", "A
       completion is streamed", "No proof format is configured".
-- [ ] 7.4 Measure and cut off (D5): the meter's deadline from `hold_seconds` less its
+      In `test_meter_against_authority.py`: a bound pricing at 3 against a
+      free allowance of 2 refused `402 insufficient_credits` with balance 2,
+      available 2, required 3 and the pointer, nothing forwarded; 1,203 and
+      311 tokens charged 3, the settle carrying those counts `completed`,
+      and the hold released (a key of 17, bounded at 14 a request, admitted
+      twice, balance 11); the model server receiving the route's own
+      credential, or none, never the buyer's; the first event of a stream
+      reaching the client before the model server sent its second; with no
+      hook configured, admitted and forwarded; a hook given the key's terms
+      and digest as verification returned them and refusing before any
+      reserve. Against the round's base the file fails at collection, the
+      package absent there.
+- [x] 7.4 Measure and cut off (D5): the meter's deadline from `hold_seconds` less its
       settle margin; a disconnect closed at the last cumulative usage or drained;
       a stream cut off settling `cancelled` from cumulative usage or counted deltas;
       an unstreamed cut-off answered `504` and settled `unmeasured`; a `hold_seconds`
       within the margin answered `503` with nothing forwarded; `failed` and
-      `unmeasured`. Verify with `domains/inference/meter/tests/integration/test_streams.py`
+      `unmeasured`. Verify with `domains/inference/meter-service/tests/integration/test_streams.py`
       (application integration, the stub model server stepping its chunks): every
       scenario of "The meter measures what each response consumed".
-- [ ] 7.5 Serve the time control behind the control token (D14). Verify with
-      `domains/inference/meter/tests/integration/test_time_control.py` (application
+      The deadline is the reserve's send instant plus `hold_seconds`, less
+      `GateConfig.settle_budget_seconds`, waited out through the meter's
+      `expire` seam; the suite's `Deadline` double waits until the test
+      passes it, so no test waits on time. A stream is driven through the
+      meter as an ASGI application (`tests/integration/meter.py`,
+      `Exchange`), each part read as sent and the client's disconnect sent
+      when the test leaves, since an HTTP client over ASGI collects a body
+      first and a socket would make the disconnect's arrival a race.
+      `test_streams.py` (application integration, the model server stepping
+      its events, each settle read as the meter sent it): a stream relayed
+      as asked, `include_usage` forwarded and no usage-only chunk relayed,
+      settled `completed`; a continuous route asked for
+      `continuous_usage_stats`, its chunks relayed without usage; a client
+      leaving a continuous route, the upstream closed after two events and
+      `cancelled` at the last usage; a client leaving a route reporting usage
+      at the end, read to its end and `cancelled` with that usage; a
+      continuous stream cut off at the deadline, the client's stream ended
+      and `cancelled` at the last usage, every wait no longer than the hold
+      less the margin; 40 content-bearing deltas and one empty cut off,
+      `cancelled` with 40 completion tokens and no prompt tokens, charged 2;
+      an unstreamed request unanswered at the deadline `504`, `unmeasured`,
+      charged nothing; a hold of the margin's length `503`, reserved,
+      nothing forwarded or settled; a `503` from the model server relayed
+      and `failed`, streamed or not; an unreachable model server `502`
+      `failed`, streamed or not; no usage `unmeasured` with the hold
+      released; a stream with no usage `unmeasured`; a stream broken
+      mid-answer `cancelled` from its two deltas. `test_measurement.py`
+      (unit): the outcome from what a stream reported and how it ended.
+      Beside the plan: a streamed request cut off before its answer began is
+      answered `504` and settled `unmeasured`, as an unstreamed one, since
+      nothing was relayed or read; a transport break mid-stream settles
+      `cancelled`, from the last usage or the deltas read. The forwarding of
+      a reserved request runs as work the meter tracks, shielded from the
+      request's cancellation, so its settle is sent whatever becomes of the
+      client, and a stream begun for a client already gone is relayed to no
+      one. Each of these is tested: a streamed request unanswered at the
+      deadline `504`, `unmeasured`; a request whose handling is cancelled
+      before its answer settled all the same, `completed` unstreamed and
+      `cancelled` streamed; a failed stream's body breaking, relayed empty and
+      `failed`; and, on a route reporting cumulative usage, a stream begun
+      for a handling already cancelled closed before any of it is read,
+      `cancelled` at no token.
+- [x] 7.5 Serve the time control behind the control token (D14). Verify with
+      `domains/inference/meter-service/tests/integration/test_time_control.py` (application
       integration): "The meter's time is set before it has read its routes", "A
       control call carries another token", "An injected meter has no control token",
       "A wall-time meter serves no control", and with
       `domains/inference/service/tests/integration/test_system_time.py`, "The meter's
       role reaches the service's time routes".
-- [ ] 7.6 Verification point: `make -C domains test-inference-meter` (unit and
+      `time_control.py` serves `POST /test/time` and `GET /test/status`
+      behind the bearer token under injected time, ahead of the readiness
+      gate. `test_time_control.py` (application integration, the control
+      driven through the lane doubles' typed `ControlClient`): the time set
+      and read before the routes are read, the health `503`; a backward and
+      a non-integer setting refused, changing nothing; a missing header,
+      another scheme and another token refused `401`; a request metered at
+      the instant the control set, years from the wall clock; a wall-time
+      meter answering `404` with nothing forwarded; an injected meter with
+      no control token refused naming `time.control_token`; and
+      `configured_app` from a mounted configuration directory installing and
+      announcing injected time, its control answering before its routes are
+      read; on wall time a control call answered not ready, as any path,
+      rather than by a control; and refusing a misspelled source naming
+      `time.source`. The calls carrying another token are rejection-path
+      tests, asserting the `401` alone.
+      `test_system_time.py`'s case is now "the meter's role reaches neither
+      time route", `403` for each (application integration); service suite
+      84 passed.
+- [x] 7.6 Verification point: `make -C domains test-inference-meter` (unit and
       application integration). End-to-end: `e2e_inference_deal` once section 9 puts
       the meter in the lane.
+      `make -C domains test-inference-meter`: 85 passed. `make -C domains
+      test-inference`: the domain package 293, service 88, storefront 139,
+      buyer 29, gateway service 40, meter 85. End-to-end: none until section
+      9 puts the meter in the lane; nothing is owed by validation.
+      `test-before` at the round's base: `test_route_contract_coverage.py`
+      fails on the unserved metered contracts; the meter's suites fail at
+      collection, the package absent there.
+      `change-workflow run pre-commit`: the relock, `make check-packaging`
+      and every repository check passed; `make test` stopped at the
+      bare-metal infrastructure-as-code suite, Linux-only, before the suites
+      above, which ran directly; the skills check failed as before this
+      change.
+      Fresh-context check, twice. Fixed: service-level tests of the new
+      bindings; a `pause` seam on the route loop, so no test waits out a
+      retry; the readiness tests at integration level; a Dockerfile comment
+      naming a target not yet defined; the wheelhouse digest argument and
+      label `images.md` asks; the rejection-path test asserting its status
+      alone; two undeclared-use dev dependencies; tests for a streamed
+      request cut off before its answer, a handling cancelled before its
+      answer on each kind of route, and a failed stream's broken body; an
+      unreachable guard in the time control; the configured meter's control
+      shown through requests rather than its fields; the service-role tests
+      named for the meter; 9.2's correction; the image test reading every
+      variable an `ENV` sets; a docstring the streamed cut-off outdated; a
+      refusal asserted by its reason; every wait on the meter bounded; the
+      spec delta's startup refusal (7.1). Declined: the meter's OpenAI
+      interface called over raw HTTP, recorded in 7.2 as the gap no client
+      of this repository closes; the settings source built as the
+      inference service's own rather than through `market_config`'s
+      loader, as D14 has it; `test_canonical_client.py`'s `_gateway` helper,
+      which drives the per-request consume section 9 rewrites; the readiness
+      suite's scripted read, since `test_meter_against_authority.py` reads
+      the routes through `create_app`'s own client against the authority.
+      Handoff for section 9: build the image with `--build-arg
+      WHEELHOUSE_DIGEST` from `scripts/wheelhouse_digest.py`, as
+      `build-bare-metal-storefront` does; the inference service and
+      storefront images carry no such label, which `images.md` asks of
+      them too. The meter reads its routes every `routes_refresh_seconds`
+      on its `pause`, `asyncio.sleep` in a deployment: no control holds or
+      steps that loop over HTTP, so a lane scenario needing a route
+      withdrawn to take effect needs one, or a short period. The meter's
+      suites read the inference service, the authority and the gate from
+      `.dist`, so rebuild those wheels before trusting them, and the
+      fixture composing metering in `tests/integration/authority.py`
+      gives way to the service's own composition once 9.2 lands (9.2 runs
+      the suite against both). A key's grant pins usage prices and no
+      request charge here, through the authority client's issuance; the
+      storefront's signed evidence still refuses that until section 8.
 
 ## 8. The inference storefront: no pinned charge, no image rate
 
@@ -1302,8 +1515,14 @@ and the other files `git grep -i gateway` names outside `openspec/`.
       `domains/inference/service/tests/integration/test_double_dispatch.py`
       (application integration), as `domains/apicredits/service/tests/integration/test_double_dispatch.py`
       gives its own (section 3's handoff). Run
-      `domains/inference/meter/tests/integration/test_meter_against_authority.py`
+      `domains/inference/meter-service/tests/integration/test_meter_against_authority.py`
       against the composed service as well as section 7's fixture.
+      Correction (section 7): the three bindings, the route-coverage test
+      requiring every contract bound, and `test_metering_routes.py` with
+      the unmetered service's refusal and the report read through the typed
+      client landed in section 7; this task composes the contribution,
+      replaces that refusal case with the metered cases above, and adds the
+      rest.
 - [ ] 9.3 Put the meter in the stacks (D1, D2): the route documents' addresses are the
       meter's; the lane overlay runs it on injected time with its control token; the
       lane-time profile names it in the gateway's place; the model stub honours

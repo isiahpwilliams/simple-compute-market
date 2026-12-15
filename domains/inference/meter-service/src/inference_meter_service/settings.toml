@@ -1,0 +1,78 @@
+# ---------------------------------------------------------------------------
+# Metering service defaults for every supported key; no environment-specific values.
+#
+# Override via (highest priority first):
+#   1. INFERENCE_METER_* environment variables
+#   2. config-<profile>.yml in CONFIG_DIRECTORY (selected by ACTIVE_PROFILES)
+#   3. config.yml in CONFIG_DIRECTORY
+#   4. This file
+#
+# The meter is the plain HTTP upstream a deployment's own ingress forwards
+# buyers' requests to; it terminates no TLS and routes no host.
+# ---------------------------------------------------------------------------
+
+log_level = "info"
+
+# The routes the meter serves, each an entry of a [[routes]] table named by
+# the route_id the provider registered at the authority; none by default.
+#   route_id                  the registered route
+#   upstream_base_url         the model server's private OpenAI base URL,
+#                             ending in /v1
+#   upstream_credential_file  a mounted file holding the bearer credential
+#                             the model server requires; unset sends none
+#   continuous_usage          whether the model server reports cumulative
+#                             usage on every streamed chunk when asked
+#                             (vLLM's continuous_usage_stats); false unless
+#                             set
+# Each configuration layer's routes are added to the earlier layers', so a
+# profile can add a route; one route_id named twice is refused at startup,
+# and two routes serving one model name when the routes are read.
+routes = []
+
+[authority]
+# The inference service the meter reserves and settles at, signing as its
+# `service` role.
+service_url = ""
+# A mounted file holding the meter's own signing credential.
+identity_credential_file = ""
+identity_scheme = "ed25519"
+# The identities the authority answers under, as scheme/identifier pairs; at
+# most two, enough for a rotation.
+principals = []
+# Seconds an authority answer's timestamp may differ from the meter's time.
+max_response_skew = 300
+# Seconds one call to the authority is given, each attempt of a settle among
+# them.
+request_timeout_seconds = 10.0
+# Seconds a key's verification is reused before it is verified again.
+verify_ttl_seconds = 30.0
+# How many times in all a settle the authority does not answer is sent, and
+# the seconds between attempts. With the timeout above they make the settle
+# margin the meter keeps before a usage hold lapses:
+# attempts * timeout + (attempts - 1) * retry seconds.
+settle_attempts = 3
+settle_retry_seconds = 1.0
+# Seconds between reads of the authority's routes; a route withdrawn there
+# stops being served at the next read.
+routes_refresh_seconds = 30.0
+# Seconds between attempts to read the routes before the first read succeeds.
+routes_retry_seconds = 5.0
+
+[market]
+# Where a buyer refused for credit buys more: the storefront selling the
+# routes' keys and the registry listing it, named in every 402's purchase
+# pointer beside the route's model.
+storefront_url = ""
+registry_url = ""
+
+[upstream]
+# Seconds to connect to a model server. Generation is bounded by the usage
+# hold's deadline, not by a read timeout.
+connect_timeout_seconds = 10.0
+
+[time]
+# "wall", or "injected" in a test stack whose parties share one time a
+# scenario sets; any other value refuses the start. Under "injected" the meter
+# serves POST /test/time and GET /test/status behind time.control_token,
+# which a secret profile supplies; it is refused to start without one.
+source = "wall"

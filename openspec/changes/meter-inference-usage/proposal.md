@@ -96,7 +96,7 @@ keeps the commercial account, must price what the provider reports.
 
 The paths this change creates, each marked possible where its design decides whether it does:
 
-- `domains/inference/meter/` — the meter's distribution, `arkhai-inference-meter`, with its tests (D14)
+- `domains/inference/meter-service/` — the meter's distribution, `arkhai-inference-meter-service`, with its tests (D14)
 - `domains/inference/src/arkhai_inference/openai.py` — the OpenAI request and response parsing (D14)
 - `domains/inference/tests/test_openai.py`
 - `domains/api/gate-ports/conformance/metered.json` — the metered conformance trace (D6)

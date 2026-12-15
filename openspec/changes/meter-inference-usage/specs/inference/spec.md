@@ -319,8 +319,10 @@ read the routes from its authority and serve a request whose `model` is the
 through a gate of that route's own, which sends that route's service and
 resource as the key scope on every authority call. Its `/v1/models` MUST list
 the served model names of the enabled routes it is configured for, and no
-other. A configuration naming two routes with one served model name MUST be
-refused at startup. A route withdrawn at the authority MUST stop being served
+other. A configuration naming one route twice MUST be refused at startup, and
+one whose routes the authority registers under one served model name MUST
+leave the meter unready, its health naming the two routes, its routes not read
+again. A route withdrawn at the authority MUST stop being served
 once the meter has read its routes again.
 
 #### Scenario: One meter serves two models

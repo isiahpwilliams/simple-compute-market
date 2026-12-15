@@ -24,7 +24,7 @@ from market_identity import (
 AUTHORITY_SEED = b"inference-authority-seed-32byte!"
 AUTHORITY = Ed25519Signer(AUTHORITY_SEED)
 STOREFRONT_SIGNER = Ed25519Signer(b"inference-storefront-seed-32-by!")
-GATEWAY_SIGNER = Ed25519Signer(b"inference-gateway-seed-32-bytes!")
+METER_SIGNER = Ed25519Signer(b"inference-meter-seed-32-bytes-!!")
 IMPOSTOR_SIGNER = Ed25519Signer(b"inference-impostor-seed-32-byte!")
 OPERATOR_SIGNER = Ed25519Signer(b"inference-operator-seed-32-byte!")
 AUTHORITIES = TrustedIdentitySet(identities=(AUTHORITY.identity,))
@@ -51,7 +51,7 @@ def load_signed_app(directory: Path, monkeypatch) -> Any:
         + json.dumps(
             {
                 "seller": [STOREFRONT_SIGNER.identity.model_dump(mode="json")],
-                "service": [GATEWAY_SIGNER.identity.model_dump(mode="json")],
+                "service": [METER_SIGNER.identity.model_dump(mode="json")],
                 "admin": [OPERATOR_SIGNER.identity.model_dump(mode="json")],
             }
         ),

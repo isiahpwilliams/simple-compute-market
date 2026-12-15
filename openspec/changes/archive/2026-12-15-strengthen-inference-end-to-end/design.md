@@ -486,6 +486,88 @@ One round, implemented in two sessions, then closeout:
 
 None.
 
+## Settled in implementation
+
+What the sections settled beyond the decisions above, each where a decision left it
+open or stated it otherwise.
+
+- **The table, the rates and the charges (D3).** `hello` reports 12 prompt and 5
+  completion tokens, `count to three` 11 and 7, any other prompt 16 and 8. The lane's
+  rates are 100000000000000.25 credits a prompt token and 2000000000000000 a completion
+  token, so every charge and balance lies beyond 2^53, as metering's rewrite had them:
+  `hello` is charged 11200000000000003, `count to three` 15100000000000003 from a sum
+  ending .75, and `hello`'s bound is a fractional sum too.
+- **The stub's place in the contract (D4).** Its own refusals are the rule's check for
+  the party (`Rule.check_supported`), not the model's validators, so a caller can build
+  and send a rule the stub must refuse and the stub's suite proves the refusal over
+  HTTP. A `route` or `stream` value no request has is refused by the stub's own rule
+  book. It serves no status route, since the contract's `Status` requires a time view.
+  Of two matching rules the first installed meets the request, as at the account double.
+- **The journal (D5).** Its answer keeps its nulls, where the other doubles' handlers
+  leave them out: a body that is not JSON is journalled `null`. It holds every request
+  under `/v1/`, `GET /v1/models` among them, which a rule with `match: {}` matches too.
+- **A body that is no JSON object** is answered `400` in OpenAI's envelope; it was a
+  `500` from the parser, which no model server answers.
+- **A stream counts as waiting before its last free chunk is sent (D8)**, so a scenario
+  that has read that chunk needs no poll. Resuming answers the rule's view, so a
+  scenario sees a stream held by reading the listing before it resumes.
+- **The gate settings (D7).** The lane had overridden one through the stack profile it
+  shares with the full local stack, `config-inference-stack.yml`'s
+  `verify_ttl_seconds: 3.0`. The line is removed, so both stacks run the default.
+- **The refusals' bodies (D6).** The meter's `403` carries the purchase pointer, as its
+  `402` does, where D6's table gives its error alone; the scenario asserts the body
+  whole with it.
+- **The streamed request's identity (D8, D10).** The meter names each request itself and
+  tells no one, and it settles a stream after the client's stream has ended. The
+  stream's stage therefore awaits, bounded, the request's usage report, the effect of
+  its own request; the report gives the identity, and the balance is read once after it.
+- **The stage's rules (D4, D8, D9)** go through `programmed`, not `lane_double_rules`,
+  which deletes a module's rules when the module ends: the stub's rules match any chat
+  request, so each is deleted with its stage.
+- **The settle re-driven (D10)** goes through `TokensClient` of `arkhai-api-gate`, the
+  client the meter itself settles with, since `arkhai-api-client` has no settle call. It
+  repeats the scope the key read states, since the authority judges a repeat by its
+  usage and scope together.
+- **A ledger read (D2, D9, D10)** holds its step to having refused no report, found no
+  gap and left none unread: an unchanged `charged` alone would pass a ledger that had
+  not read the failure's report, or had refused it. The failure's report is read as
+  `failed` and debited 0, and the ledger is stepped once before the failure, since the
+  deal's last charge follows its own ledger read.
+- **The holds are asserted before a step (D11; implementation review 11, F1).** A step
+  runs whether or not the loop is held, so a lost hold was silent, and a timer cycle
+  could have read and refused a report before the step that is held to refusing none.
+- **Timers left running (D11).** Beside the meter's route refresh, the inference service
+  prunes its expired request-replay rows on a timer, as every authority does; no lane
+  holds that sweep, and no stage reads what it removes.
+- **A sixth requirement (D13).** "Every party in a lane shares one lane time the
+  scenario sets" obliged every lane double to keep injected time, so it takes the stub's
+  exception too.
+- **The stub's image** is built before the lane's others, which run in parallel: its
+  target rewrites the control contract's wheel, which the doubles' images copy.
+
 ## Design promotion record
 
-Filled at closeout.
+| Accepted decision | Permanent location |
+|---|---|
+| D1 — balances are read through the storefront's key route | `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal path" (archive); `docs/development/TESTING.md#one-part-zoomed-in` |
+| D2 — the storefront's ledger is asserted in the lane | `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal path" (archive); `docs/development/TESTING.md#one-part-zoomed-in` |
+| D3 — expected charges are literals over the stub's token table | `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal path" and "The model stub answers from programmed controls" (archive); `openspec/specs/test-compatibility/architecture.md#lane-time-and-the-doubles-controls`; `docs/development/TESTING.md#one-part-zoomed-in` |
+| D4 — the stub serves controls on the lane-double contract | `openspec/specs/test-compatibility/spec.md`, "The model stub answers from programmed controls", "Lane double controls are typed deterministic steps", "Each lane double reads injected time the scenario sets" and "Every party in a lane shares one lane time the scenario sets" (archive); `openspec/specs/test-compatibility/architecture.md#lane-time-and-the-doubles-controls`; `docs/development/TESTING.md#lane-time` and `#private-service-dependencies`; `tools/lane-double-controls/README.md#the-controls` (written with the code) |
+| D5 — the journal records what the model server received | `openspec/specs/test-compatibility/spec.md`, "The model stub answers from programmed controls" (archive); `openspec/specs/test-compatibility/architecture.md#lane-time-and-the-doubles-controls`; `tools/lane-double-controls/README.md#the-controls` (written with the code) |
+| D6 — each refusal is asserted by status, code and body | `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal path" (archive); `docs/development/TESTING.md#one-part-zoomed-in` |
+| D7 — the lane's meter runs its deployed gate settings | `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal path" (archive); `docs/development/TESTING.md#one-part-zoomed-in` |
+| D8 — a streamed charge and an unbuffered relay are proven by stepping | `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal path" (archive); `openspec/specs/test-compatibility/architecture.md#lane-time-and-the-doubles-controls`; `docs/development/TESTING.md#one-part-zoomed-in` |
+| D9 — an upstream failure costs nothing | `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal path" (archive); `docs/development/TESTING.md#one-part-zoomed-in` |
+| D10 — a settle re-driven is debited once | `openspec/specs/test-compatibility/spec.md`, "Inference end-to-end deal path" (archive); `docs/development/TESTING.md#one-part-zoomed-in` and `#private-service-dependencies` |
+| D11 — the inference lane holds its timers | `openspec/specs/test-compatibility/spec.md`, "Scenarios hold shared services for the whole module" and "Pipeline scenarios advance only by their own steps" (archive); `openspec/specs/test-compatibility/architecture.md#lane-time-and-the-doubles-controls` and `#current-limits`; `docs/guidance/repository/deterministic-tests.md#pause-the-loop-then-advance-it-explicitly`; `docs/guidance/repository/deal-scenarios.md` (its opening) |
+| D12 — the module holds a deal test and a metering test | No permanent destination of its own: the shape is the code's; `docs/development/TESTING.md#one-part-zoomed-in` describes both tests |
+| D13 — the requirements are `test-compatibility`'s | No permanent destination: where requirements sit is the specifications' own placement |
+| D14 — the remaining bounded waits stay | No permanent destination: `docs/guidance/repository/deal-scenarios.md` admits them |
+| D15 — compatibility | No permanent destination: nothing released changes |
+| D16 — implementation cadence | No permanent destination: it orders this change's own work |
+| Running the lane from a checkout (implementation review 11, F4) | `docs/development/VALIDATION_RUNBOOK.md#run-one-pipeline-lane-locally` |
+| Roadmap currency | `docs/development/ROADMAP.md`, Goal 10: this change's gap row removed, and the current state says how the lane proves its charges, refusals and stream, and that it waits on no duration |
+| Campaign index currency | `openspec/changes/README.md`: this change's row `in closeout`, its notes rewritten, keeping the two obligations it leaves other changes, then linked to its archive directory; the goal's graph lines unchanged, its dependents released at archive cleanup |
+
+The archive writes `openspec/specs/test-compatibility/spec.md` from the delta. After it,
+text found there behind the code is fixed by hand, as task 8.12 records.

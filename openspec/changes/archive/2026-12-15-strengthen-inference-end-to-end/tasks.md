@@ -55,36 +55,18 @@ Touches `openspec/changes/strengthen-inference-end-to-end/specs/` only.
 
 **Notes (section 1).**
 
-- 1.1: `fork/feat/meter-inference-usage` (`c55b2bcf3`) and
-  `fork/feat/report-api-family-balances-to-buyers` (`310f59a87`) are ancestors of the
-  branch. The meter is `domains/inference/meter-service`, and the family's gateway
-  library is gone (its path is written out of 1.1 and the design, where it no longer
-  resolves). The reserve's obligation is `openspec/specs/api-family/spec.md`, "The gate
-  reserves and settles metered requests": a refusal for credit "MUST NOT stop a later
-  reserve on the key from reaching the authority". The relay's is
-  `openspec/specs/inference/spec.md`, "The meter measures what each response consumed":
-  `failed` "for a non-2xx answer, which is relayed". That text does not say "status and
-  body"; `domains/inference/meter-service/tests/integration/test_streams.py`
-  (`test_a_model_server_failing_settles_failed_and_charges_nothing`) asserts both,
-  streamed and not, so D9's assertion stands unnarrowed.
-- 1.2: only "Inference end-to-end deal path" had changed beneath the delta: its opening
-  paragraph, as the dependencies rewrote it. The other four were compared word by word
-  with the permanent text and differ only by this change's edits.
-  `hold-the-api-credit-lane-timers` is not archived, so nothing of its lane is folded
-  in. Strict validation passes. "A top-up is seen by the next request" now says the
-  key's free allowance was exceeded by a bound, since a metered key is refused per
-  bound and never held exhausted.
-- Outside the plan's list, a sixth requirement is modified: "Every party in a lane
-  shares one lane time the scenario sets" obliged every lane double to keep injected
-  time, which the stub's joining the contract would contradict as it does the two D13
-  names. It takes the same exception and changes nothing else.
-- 1.3: the pre-commit passes but for its skills check, which fails at this branch's
-  base too: the `engineering-guidance-intake` skill has no `.codex/skills/` link, which
-  `openspec/changes/README.md` records as unowned work. The same failure is expected of
-  every later section's pre-commit.
-- For section 6: metering's rewrite of the scenario already tops up and sends the next
-  request with no poll, and already asserts balances beyond 2^53 to the unit
-  (`docs/development/TESTING.md`, the inference lane's bullet).
+- Both dependencies are ancestors of the branch, and their specifications state the two
+  obligations: `openspec/specs/api-family/spec.md`, "The gate reserves and settles metered
+  requests", and `openspec/specs/inference/spec.md`, "The meter measures what each
+  response consumed". The second does not say "status and body"; the meter's
+  `tests/integration/test_streams.py` asserts both, so D9's assertion stands unnarrowed.
+- Only "Inference end-to-end deal path" had changed beneath the delta. A sixth
+  requirement is modified, "Every party in a lane shares one lane time the scenario
+  sets" (design, "Settled in implementation"). `hold-the-api-credit-lane-timers` is not
+  archived, so nothing of its lane is folded in.
+- The pre-commit of every section fails its skills check, as at the branch's base: the
+  `engineering-guidance-intake` skill has no `.codex/skills/` link, unowned work
+  `openspec/changes/README.md` records.
 - End-to-end scenarios: none.
 
 ## 2. The control contract gains the model stub
@@ -127,50 +109,17 @@ stub answers from programmed controls". Touches
 
 **Notes (section 2).**
 
-- Evidence: `make test-lane-double-controls`, 216 passed, with the type check and the
-  committed certificates' check. `tests/unit/test_models.py` (unit): the stub's refusal
-  and hold rules, each refused rule, a hold's count, and the journal's models.
-  `tests/unit/test_routes.py` (unit): the stub's exact routes, with no time route.
-  `tests/integration/test_client.py` (library integration, over the file's
-  `MockTransport` stand-in rather than a socket, as its other calls): each call's
-  request and parsed answer, and a refused journal read raised as `ControlError`. At
-  section 1's commit the two route cases fail on the missing route, and
-  `test_models.py` fails only as it is collected, importing `Journal`.
-  `test_client.py` was not run there: it builds a hold rule as it is imported, which
-  that commit's `Rule` refuses.
-- `lane-double-controls` goes to 0.4.0, once for the change; the stub's dependency in
-  section 3 states `>=0.4.0`, and `e2e-tests`' bound rises with its first use of these
-  calls (section 6).
-- The stub's own refusals are `Rule.check_supported("model-stub")`, not the model's
-  validators, so a caller can build and send a rule the stub must refuse, and section
-  3's suite proves the refusal over HTTP. A `route` or `stream` value no request has is
-  the stub's own rule book's to refuse, as the account double's refuses a route it does
-  not serve.
-- The stub serves no status route either: the contract's `Status` requires a time view,
-  and D4's table gives none. A section adding the stub to a helper that reads each
-  double's status must leave it out.
-- Resuming answers the contract's `RuleView`, as at mediation, so "nothing released"
-  reads as `waiting` 0 both before and after; a scenario sees a stream held by reading
-  the listing before it resumes.
-- A journal answer must be serialized with its nulls: `exclude_none`, which the other
-  doubles' handlers use, would drop a `null` body, which the model requires.
-- Outside the plan's files, `tools/README.md`'s summary of the contract names the
-  journal and the stub.
-- The host's failures, which every later section's checks meet. On macOS `make
-  validate-local`, which the pre-commit runs, stops at `test-bare-metal-iac` (Linux's
-  `/proc/self/fdinfo`), so no suite after it runs, the ones a section touches among
-  them. The pre-commit's closing lines name only its last hook's failure, the skills
-  check's missing Codex link, so read its log for `pre-commit-functional` too. Past
-  that suite, `make -k test` fails only at `test-provisioning-iac`
-  (`test_gpu_eligibility.py`: macOS's bash 3.2 has no `declare -A`) and at
-  `test-e2e-unit`, whose collection of `test_vm_guest_isolation.py` needs
-  `socket.AF_PACKET` and ends the whole unit run. `make -C e2e-tests test-unit
-  PYTEST_ARGS="--ignore=tests/unit/test_vm_guest_isolation.py"` runs the rest: 1718
-  passed, and the two lane-hold cases collecting that module's lanes fail for the same
-  reason. This change touches none of the failing files, and the archived
-  `price-api-family-options-in-shared-envelope` records the same ones. `make
-  check-packaging` and the pre-commit's other checks passed.
-- End-to-end scenarios: none yet, as planned.
+- Evidence: `make test-lane-double-controls`, 216 passed. Unit: `test_models.py` (the
+  stub's refusal and hold rules, each refused rule, the journal's models) and
+  `test_routes.py` (the stub's exact routes, with no time route). Library integration:
+  `test_client.py`, over the file's `MockTransport` stand-in rather than a socket.
+- `lane-double-controls` goes to 0.4.0, once for the change.
+- The host, for every section: on macOS `make test` stops at `test-bare-metal-iac`
+  (Linux's `/proc/self/fdinfo`), and the end-to-end package's unit run cannot collect
+  `test_vm_guest_isolation.py` (`socket.AF_PACKET`), so sections 4 to 7 ran it with that
+  module ignored. This change touches none of the failing files; the owner waived the
+  `local` evidence kind (workflow log seq 17).
+- End-to-end scenarios: none, as planned.
 
 ## 3. The model stub answers from its token table and its controls
 
@@ -223,46 +172,17 @@ stub's exception in "Each lane double reads injected time the scenario sets". To
 **Notes (section 3).**
 
 - Evidence: `make -C e2e-tests/model-stub test`, 78 passed. Application integration:
-  `tests/integration/test_app.py` runs the app in process, and on a loopback socket for the one
-  stream read as it arrives: each table row, the default among them, streamed and not,
-  on both routes; and with no token file every path the contract declares answers
-  exactly as a path the stub does not serve. `tests/integration/test_controls.py` runs it on a
-  loopback socket and drives its controls through `ControlClient`: every case task 3.3
-  lists. There a control is called raw only for what the typed client cannot send, an
-  `after` that is no number or is given twice and a call with no token, and only the
-  status is asserted. Unit, under `tests/unit/`: what counts as a JSON body and as a
-  whole number, and a token file that is missing, empty or holds two words refusing
-  the start. At section 2's commit `test_app.py` fails only as it is collected, importing
-  `lane_double_controls`, so nothing is claimed of its cases there.
-- `make build-inference-model-stub` and `make check-packaging` passed, and the 179
-  cases of `scripts/tests` that read the build targets. The image was run once under the
-  stack's 128 MB limit, with a token file and without: the journal answered, the
-  controls were `404` without the file, a missing file refused the start, and the stub
-  held about 78 MB, emulated. Both containers were removed.
-- The table keeps `hello` at 12 prompt and 5 completion tokens, what the present
-  scenario's `STUB_USAGE` states, so the lane passes unchanged until section 6. Section
-  6's fractional charge can come from `count to three`, 11 and 7; any other prompt
-  reports 16 and 8.
-- A stream counts as waiting before its last free chunk is sent, so a scenario that has
-  read that chunk finds `waiting` 1 at its first read and needs no poll.
-- `{}` matches every `/v1/` request, `GET /v1/models` among them; `route`, `model` and
-  `stream` are properties of a completion request alone. Of two matching rules the
-  first installed meets the request, as at the account double.
-- A body that is not a JSON object is answered `400` in OpenAI's envelope; it was a
-  `500` from the parser, which no model server answers.
-- Outside the plan: `build` and `build-e2e-inference` build the stub's image on a line
-  of its own before the parallel images, since `dist-inference-model-stub` now rewrites
-  the control contract's wheel in `.dist/`, which the lane doubles' images copy.
-- Implementation review 11, F3: `test_app.py` and `test_controls.py` moved from `tests/`
-  to `tests/integration/`, as the test layout rule asks, and the tasks name them there.
-  `loopback.py`, which serves the app for both, stays in `tests/`, as
-  `lane-double-controls` keeps its own.
+  `test_app.py` (each table row, streamed and not, on both routes, and no control route
+  without a token file) and `test_controls.py`, over a loopback socket through
+  `ControlClient` (every case 3.3 lists). Unit: what counts as a JSON body and a whole
+  number, and a token file that refuses the start.
+- `make build-inference-model-stub` and `make check-packaging` passed. The image ran
+  under the stack's 128 MB limit with a token file and without.
+- Implementation review 11, F3: the two application integration modules moved to
+  `tests/integration/`, as the test layout rule asks.
 - The stub's image records no wheelhouse digest, as the lane doubles' record none: no
   release carries it.
-- The pre-commit passed but for what section 2's notes record of the host: `make test`
-  stopped at `test-bare-metal-iac`, and the skills check.
-- End-to-end scenarios confirmed: `e2e_inference_deal` runs the stub, its controls not
-  yet among what it drives. Not run here.
+- End-to-end scenarios: `e2e_inference_deal` runs the stub.
 
 ## 4. The lane configures the stub
 
@@ -295,43 +215,15 @@ model stub keeps no time". Touches `compose.inference-lane.yml`,
 
 **Notes (section 4).**
 
-- Evidence, all static configuration tests or unit: `scripts/tests/test_lane_compose.py`,
-  66 passed, over `docker compose config` renders; and `make -C e2e-tests test-unit` with
-  section 2's `--ignore`, 1720 passed and the two lane-hold cases failing as section 2
-  records; `make -C e2e-tests test-integration`, 8 passed, and `make -C
-  e2e-tests/model-stub test`, 78 passed, which `make test-e2e-unit` reaches only where
-  its unit run passes. Each new or changed case fails at section 3's commit, though
-  `test_lane_time_profiles.py`'s only for want of the stub's setting: that the stub is
-  no party of lane time held already. The stub alone was
-  brought up from the lane's compose files under a project of this change's own: the
-  journal answered the mounted token and was `401` without it. It was then taken down.
-  The lane itself was not run.
-- The lane did override a gate setting, through the stack profile it shares with the
-  full local stack: `config-inference-stack.yml` set `verify_ttl_seconds: 3.0`, "so a
-  top-up is visible". The line is removed, so both stacks run the meter's default, 30
-  seconds (D7). A top-up needs no short cache, since every admission reserves at the
-  authority.
+- Evidence, static configuration and unit: `scripts/tests/test_lane_compose.py`, 66
+  passed, and the end-to-end package's unit and integration suites. Each new or changed
+  case fails at section 3's commit, though `test_lane_time_profiles.py`'s only for want
+  of the stub's setting.
 - The authority's URL for D10's re-drive is the runner's `inference.service_url`, which
-  `config-docker.yml` already gives the lane, so the lane profile does not state it
-  again. The lane's new settings are `inference.stub_url`, `stub_control_token` and
-  `meter_marketplace_credential`, each with its blank default in `e2e-tests/settings.toml`.
-- Outside the plan's files: the scenario's stage h read the removed
-  `stub_chunk_delay_seconds`, so its arrival-spread assertion is gone with the setting.
-  Until section 6 steps that stage on a held stream, it shows the stream relayed whole
-  and its usage chunk withheld, and not that the relay is unbuffered. The overlay's row
-  in `docs/development/DEPLOYMENT_AND_CONFIG.md` names the stub's control token where it
-  named its pace, and `dev-env/identities/README.md` documents the token.
-- The stub's own pace variable is gone too: no configuration set it any more. It keeps
-  its short pause between chunks.
-- `docs/development/ROADMAP.md`'s row for this change still says the lane judges a
-  stream by a timed measure, and `TESTING.md` that the stub reports 12 and 5 tokens on
-  every answer; tasks 8.5 and 8.9 rewrite both.
-- `make test-release-tooling`, 1593 passed. The pre-commit passed but for what section
-  2's notes record of the host: `make test` stopped at `test-bare-metal-iac`, and the
-  skills check.
-- End-to-end scenarios, as planned: `e2e_inference_deal` reads this configuration and
-  does not yet drive the stub's controls. Not run here, its changed stage h and the
-  meter's 30-second verify cache included; the round's validation is their first run.
+  `config-docker.yml` already gives the lane.
+- `docs/development/DEPLOYMENT_AND_CONFIG.md`'s overlay row and
+  `dev-env/identities/README.md` name the stub's control token.
+- End-to-end scenarios: `e2e_inference_deal` reads this configuration.
 
 ## 5. The inference lane holds its timers
 
@@ -360,38 +252,14 @@ scenarios advance only by their own steps". Touches
 
 **Notes (section 5).**
 
-- Evidence. Unit: `make -C e2e-tests test-unit` but for `test_vm_guest_isolation.py`,
-  which macOS cannot collect, 1726 passed and 1 skipped (a compute-deal stage called
-  without its earlier stage's state, outside this section). The section's checks among
-  them read source and the setup plan pytest resolves. The rest of `make test-e2e-unit`: `make -C e2e-tests
-  test-integration`, 8 passed (integration), and `make -C e2e-tests/model-stub test`, 78
-  passed.
-- The lane-hold cases, which section 2 records as failing on macOS, pass here with
-  `PYTEST_ADDOPTS="--ignore=<checkout>/e2e-tests/tests/unit/test_vm_guest_isolation.py"`
-  in the environment: the variable also reaches the pytest the check starts, which the
-  `--ignore` argument does not.
-- The two checks fail on different breaches, so 5.2 was shown in two parts. With either
-  hold taken out of the module's `usefixtures`, `test_scenario_lane_holds.py` fails
-  naming the module and that hold; a planted plan keeps both as cases.
-  `test_scenario_cleanup_order.py` does not look for a missing hold; with a cleanup
-  fixture listed before the holds it fails naming the module and the fixture. The edits
-  to the module were undone.
-- Outside the plan, which kept `test_scenario_holds.py` unchanged: its check that each
-  lane's hold fixtures are built on the hold helpers named the compute lanes alone, so a
-  fixture of the right name holding nothing would have passed every check. It names the
-  inference lane's two.
-- D11 calls the meter's route refresh the one timer left running. The inference service
-  also prunes its expired request-replay rows on a timer, as every authority does; no
-  lane holds that sweep and no stage reads what it removes.
-- For closeout: `docs/development/TESTING.md`, "The lanes' payments target", still lists
-  the stream pause section 4 removed among the inference profile's settings, which 8.9
-  does not name.
-- The module still steps what it did, `alkahest-chain-probe` and `listing-derivation`.
-  The lane was not run under the holds.
-- The pre-commit passed but for what section 2's notes record of the host: `make test`
-  stopped at `test-bare-metal-iac`, and the skills check.
-- End-to-end scenarios, as planned: `e2e_inference_deal`, "An inference module runs" and
-  "An inference listing is derived by a step".
+- Evidence, unit: the end-to-end package's unit suite, 1726 passed and 1 skipped. With
+  either hold taken out of the module's `usefixtures`, `test_scenario_lane_holds.py`
+  fails naming the module and that hold; with a cleanup fixture listed before the holds,
+  `test_scenario_cleanup_order.py` fails naming both.
+- Outside the plan: `test_scenario_holds.py`'s check that each lane's hold fixtures are
+  built on the hold helpers names the inference lane's two.
+- End-to-end scenarios: `e2e_inference_deal`, "An inference module runs" and "An
+  inference listing is derived by a step".
 
 ## 6. The deal is proven by balances, literal charges and the stub's journal
 
@@ -446,56 +314,19 @@ deal scenarios. Touches
 
 **Notes (section 6).**
 
-- System evidence: the inference lane run locally, `make -C e2e-tests test-e2e-inference`
-  under a Compose project of this change's own, `test_inference_full_deal` passed, and
-  passed again against the same running stack. With the stream stage made to fail while
-  the stub held its stream, the next run passed, so the failed stage left no rule.
-- The rest of `make test-e2e-unit`: section 5's command, so but for
-  `test_vm_guest_isolation.py`, 1734 passed and 1 skipped (unit); `make -C e2e-tests
-  test-integration`, 8 passed; the model stub's suite, 78 passed.
-  `test_inference_deal_stages.py` reads the scenario's source: the stages once each, all
-  in the deal's own test, and no `usage` read from an answer or import from
-  `inference_model_stub`, the last with planted cases. `test_inference_lane_helper.py`,
-  over doubled clients: a programmed rule is deleted when its stage fails, and a key's
-  reports are read through every page.
-- The lane on Apple silicon needs two things in the environment, and no file changed:
-  Foundry's `anvil` on `PATH`, for the chain image's state, and
-  `DOCKER_DEFAULT_PLATFORM=linux/amd64`. Without the second, Compose cannot find
-  `arkhai:inference-storefront`, the one service that pins its platform, and tries to
-  pull it. A later run against a stack already up is `make -C e2e-tests
-  test-buyer-machine NETWORK=<project>_default BUYER_MODULE=e2e_inference_deal
-  RUNNER_PROFILES=docker,payments-lane,inference-lane`, which mounts the tests.
-- The meter names each request itself and answers its identity to no one, and it settles
-  a stream after the client's stream has ended, so a balance read at once could precede
-  the debit. The stream's stage therefore awaits, bounded, the request's usage report,
-  which is the effect of its own request; the report gives the identity section 7 takes,
-  and the balance is read once after it. The report read, which 7.3 plans, is so
-  added here. An unstreamed request is settled before it is answered.
-- The stage's rule goes through `programmed`, not `lane_double_rules`, which deletes a
-  module's rules on the payments and mediation doubles when the module ends: the stub's
-  rules match any chat request, so each is deleted with its stage.
-- D6's table gives the `403`'s body as its error alone. The meter's carries the purchase
-  pointer too, as its `402` does, and the scenario asserts the body whole with it. The
-  delta states no body, so only the design's table differs.
-- The rates are 100000000000000.25 credits a prompt token and 2000000000000000 a
-  completion token: `hello` is charged 11200000000000003, `count to three`
-  15100000000000003 from a sum ending .75, and `hello`'s bound is a fractional sum too.
-  Charges stay beyond 2^53, as metering's rewrite had them.
-- Outside the plan's files: `helpers/inference_lane.py` holds the rule's finaliser and
-  the report read; `test_lane_time_profiles.py` states the lane's rates; and `e2e-tests`
-  names `arkhai-api-buying` and `arkhai-api-contracts`, which it now imports, and raises
-  `arkhai-api-client` to 0.3.0 and `lane-double-controls` to 0.4.0, relocked.
+- System evidence: the inference lane run locally, `test_inference_full_deal` passed,
+  and passed again against the same running stack. With the stream stage made to fail
+  while the stub held its stream, the next run passed, so the failed stage left no rule.
+- Unit: `test_inference_deal_stages.py` reads the scenario's source (the stages once
+  each, no `usage` read from an answer, no import from `inference_model_stub`);
+  `test_inference_lane_helper.py`, over doubled clients, shows a programmed rule deleted
+  when its stage fails and a key's reports read through every page.
+- What the lane needs on Apple silicon is in the validation runbook (8.9).
 - With the loops held, the purchase, the top-up and every charge needed no loop but the
   three the design names.
-- For closeout: the lane's bullet in `docs/development/TESTING.md` also states the old
-  rates, four requests and that "No step reads a usage report or the storefront's
-  ledger", which 8.9 does not name.
-- The pre-commit passed but for what section 2's notes record of the host: `make test`
-  stopped at `test-bare-metal-iac`, and the skills check.
-- End-to-end scenarios: `e2e_inference_deal` covers what 6.6 lists, but for two. "The
-  ledger charges what the authority debited" is covered for its first step; its second is
-  7.3's. "A stage installing a rule fails" is no stage of a passing run: its evidence is
-  the failure planted above and the helper's unit case, for a hold rule.
+- End-to-end scenarios: `e2e_inference_deal` covers what 6.6 lists, the ledger's second
+  step by 7.3. "A stage installing a rule fails" is no stage of a passing run: its
+  evidence is the failure planted above and the helper's unit case.
 
 ## 7. The metering test: an upstream failure and a settle re-driven
 
@@ -527,67 +358,26 @@ Delivers `test_inference_metering` (D9, D10, D12); implements test-compatibility
 
 **Notes (section 7).**
 
-- System evidence: the inference lane run locally from a fresh stack, as section 6's
-  notes run it, both tests passed. After the fixes of this section's fresh-context check
-  both passed again, against that running stack, which was then taken down.
-- Two planted failures, each undone, against that stack. With the deal stopped before
-  its stream, `test_inference_metering` made the upstream failure and then skipped the
-  re-drive, naming `streamed_request_id`. With the test failed while its `500` rule was
-  installed, the next run passed, its chat requests answered, so the rule was gone.
-- The rest of `make test-e2e-unit`: section 5's command, so but for
-  `test_vm_guest_isolation.py`, 1734 passed and 1 skipped (unit); `make -C e2e-tests
-  test-integration`, 8 passed; the model stub's suite, 78 passed.
-- `arkhai-api-client` has no settle call, which 7.3 plans to send through it. The settle
-  goes through `TokensClient` of `arkhai-api-gate`, the typed client the meter itself
-  settles with, which `e2e-tests` now names; relocked. The report read stays
-  `arkhai-api-client`'s.
-- An unchanged `charged` alone would pass a ledger that had not read the failure's
-  report, or had refused it. Each ledger read therefore holds its step to having refused
-  no report, found no gap and left none unread, and the failure's report is read as
-  `failed` and debited 0.
-- The deal last reads the ledger before its hour of lane time, whose request adds a
-  charge, so the metering test steps the ledger once before the failure too: the step
-  after it is the one shown to change nothing.
-- The failure needs a key with room for its bound, which the deal's key has from its
-  top-up, so its stage requires `topped_up` beside the key; the re-drive requires
-  `streamed_request_id`.
-- The settle repeats the scope the key read states, since the authority judges a repeat
-  by its usage and scope together.
-- The pre-commit passed but for what section 2's notes record of the host: `make test`
-  stopped at `test-bare-metal-iac`, and the skills check.
-- End-to-end scenarios, as planned: `e2e_inference_deal`, "An upstream failure costs
-  nothing", "A settle is re-driven" and, with the second step, "The ledger charges what
-  the authority debited".
+- System evidence: the inference lane run locally from a fresh stack, both tests passed.
+  With the deal stopped before its stream, `test_inference_metering` made the upstream
+  failure and then skipped the re-drive, naming `streamed_request_id`. With the test
+  failed while its `500` rule was installed, the next run passed, so the rule was gone.
+- The re-drive's stage requires `streamed_request_id`, and the failure's `topped_up`
+  beside the key, since the failure needs a key with room for its bound.
+- End-to-end scenarios: `e2e_inference_deal`, "An upstream failure costs nothing", "A
+  settle is re-driven" and "The ledger charges what the authority debited".
 
 **Notes (implementation review 11's fixes).**
 
-- F1: the scenario's two helpers that step the storefront's loops, `ledger` and
-  `_listings_derived`, assert its hold first. A step runs whether or not the loop is
-  held, so a lost hold was silent, and a timer cycle could have read and refused a
-  report before the step that is held to refusing none.
-- F2: usage reports are read as the authority's operator, whose read acknowledges
-  nothing (D10), with a new lane setting beside section 4's,
-  `inference.service_admin_credential`. F3's move is in section 3's notes, and F4's
-  runbook entry is 8.9's.
-- System evidence: the inference lane run locally from a fresh stack, as section 6's
-  notes run it, both tests passed. Two planted failures, each undone, against that
-  stack: with the loops resumed before the metering test's first ledger read,
-  `test_inference_metering` failed in `ledger` naming the running loops; with the hold
-  left out of the module's `usefixtures`, `test_inference_full_deal` failed the same way
-  in `_listings_derived`. Both tests then passed again, and the stack was taken down.
-- The rest of `make test-e2e-unit`, with section 5's `PYTEST_ADDOPTS`: 1734 passed and 1
-  skipped (unit); `make -C e2e-tests test-integration`, 8 passed; the model stub's suite,
-  78 passed from its new paths. `test_lane_identity_settings.py` (unit) holds the new
-  credential to the authority's one trusted `admin`, and fails at section 7's commit,
-  which has no such setting.
-- Fresh-context check: task 8.9 wrongly said every other lane's storefront pins its
-  platform, and is corrected; the report fixture's docstring is clearer. Declined:
-  naming the report read in the lane overlay's comment on its operator, which is true as
-  it stands and `dev-env/identities/README.md` completes.
-- `make test-release-tooling`, 1593 passed and 22 skipped. The pre-commit: `make lock`,
-  `make check-packaging`, the strict validation and `make check-repository` passed; what
-  failed is what section 2's notes record of the host, `make test` stopping at
-  `test-bare-metal-iac`, and the skills check.
+- F1: the helpers that step the storefront's loops assert its hold first. F2: usage
+  reports are read as the authority's operator, with the lane setting
+  `inference.service_admin_credential`, which a unit case holds to the authority's one
+  trusted `admin`. F3 is in section 3's notes, and F4 is 8.9's runbook entry.
+- System evidence: the lane run locally from a fresh stack, both tests passed. With the
+  loops resumed before the metering test's first ledger read, and with the hold left out
+  of the module's `usefixtures`, the scenario failed at the hold's assertion. Both tests
+  then passed again.
+- Unit and integration: the end-to-end package, 1734 and 8 passed; the model stub, 78.
 
 ## 8. Closeout
 
@@ -596,23 +386,35 @@ Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's part
 in that guidance's order. Closeout changes documentation only; a part needing a code
 edit returns the change to implementation.
 
-- [ ] 8.1 **Comment hygiene.** `change-workflow check change-names
+- [x] 8.1 **Comment hygiene.** `change-workflow check change-names
       strengthen-inference-end-to-end`, `change-workflow check task-references
       strengthen-inference-end-to-end`, and `make check-comment-hygiene`.
-- [ ] 8.2 **Import placement.** Every import sections 1–7 and their review rounds
+      Done. The three checks pass. The comments and docstrings the change added were
+      read; none tells history or names a change, a review or a migration. The inference
+      `conftest.py`'s docstring is incomplete, not false, and is left as pre-closeout
+      review 17's triage settled (F4).
+- [x] 8.2 **Import placement.** Every import sections 1–7 and their review rounds
       added is module-level, or its note records why not.
-- [ ] 8.3 **Documentation compliance.** Re-check D1–D16 against the placement rules
+      Done. The change's Python diff adds no indented import.
+- [x] 8.3 **Documentation compliance.** Re-check D1–D16 against the placement rules
       and the destinations 8.9 names; the delta states current behaviour and records no
       decision history.
-- [ ] 8.4 **Narrative compression.** Shorten the notes of sections 1–7 and their
+      Done. Each of D1–D16 has its destination in the design-promotion record or a
+      reason for none. The delta describes current behaviour, and the permanent documents
+      written state no history.
+- [x] 8.4 **Narrative compression.** Shorten the notes of sections 1–7 and their
       review rounds to what a later reader needs.
-- [ ] 8.5 **Roadmap currency.** In `docs/development/ROADMAP.md`, "Goal 10 — Sell
+      Done. Counts repeated between commits, consumed handoffs and fresh-context fix
+      lists are gone; what the sections settled beyond the decisions moved to the design's
+      "Settled in implementation" first.
+- [x] 8.5 **Roadmap currency.** In `docs/development/ROADMAP.md`, "Goal 10 — Sell
       metered inference as its own market domain", remove this change's gap row ("The
       lane checks an unlisted model's refusal by a status the model stub shares, …";
       pre-closeout review 17, F3) and absorb its result into the goal's
       current state: the lane proves every charge by a balance read, tells each refusal
       apart, and waits on no duration; name the update in the design-promotion record.
-- [ ] 8.6 **Campaign index currency.** This change's row in
+      Done, as the task says. No other goal is affected.
+- [x] 8.6 **Campaign index currency.** This change's row in
       `openspec/changes/README.md`, status `in closeout`, its notes rewritten to what
       landed, keeping the two obligations it leaves other changes: the Helm run's
       settings, `chart-inference-domain`'s to supply, and the inference lane's holds
@@ -620,13 +422,23 @@ edit returns the change to implementation.
       (pre-closeout review 17, F2); the goal's graph lines unchanged, since dependents
       are released at archive cleanup; `change-workflow check index`; name the update
       in the design-promotion record.
-- [ ] 8.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
+      Done. The graph lines and every other row are unchanged. `change-workflow check
+      index` passes.
+- [x] 8.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
       CHANGE=strengthen-inference-end-to-end`; the change owns no architecture row.
       `make check-agent-skills` only if the change touched `.agents/`, `.claude/` or
       `.codex/`.
-- [ ] 8.8 **End-to-end pipeline.** Record the latest passing validation's pipeline
+      Done. `change-workflow run pre-archive` passes: both checks. The change owns no
+      architecture row and touches no agent directory.
+- [x] 8.8 **End-to-end pipeline.** Record the latest passing validation's pipeline
       run, with `e2e_inference_deal` as the scenario that exercises the change.
-- [ ] 8.9 **Promotion.** Write, and complete the design-promotion record in
+      Done. Validation 16, of `24b3b938e`, passed: pipeline run 49518570201 succeeded,
+      with `e2e_inference_deal` (2 passed, `test_inference_full_deal` and
+      `test_inference_metering`) exercising the change. Every commit since changes only
+      inert paths, so it ran the code the closeout commit carries. Helm passed and does
+      not serve this scenario. The `local` kind was waived by the owner (workflow log
+      seq 17). No section owed validation an observation.
+- [x] 8.9 **Promotion.** Write, and complete the design-promotion record in
       `design.md` for each of D1–D16:
       - `openspec/specs/test-compatibility/architecture.md`, "Lane time and the doubles'
         controls": the model stub as the contract's `model-stub` party, its journal,
@@ -662,15 +474,40 @@ edit returns the change to implementation.
         as the proposal records.
       `test-compatibility` has no `index.md`; `make check-spec-index
       CHANGE=strengthen-inference-end-to-end`.
-- [ ] 8.10 **Guidance placement.** 8.9's edits of `deterministic-tests.md` and
+      Done. Every destination above is written. `TESTING.md` also says how a rule is
+      installed at the stub, and that `test-e2e` runs four lanes, not three; the
+      companion also says which of the lane's timers no control holds. The runbook says
+      the other lanes need the same platform setting, read from the platform each lane's
+      Compose files pin: only the inference lane was run on Apple silicon. `make
+      check-spec-index` passes.
+- [x] 8.10 **Guidance placement.** 8.9's edits of `deterministic-tests.md` and
       `deal-scenarios.md` are the change's guidance edits: read them against the layer
       test and adjacency and record the reading; then `make check-guidance` and
       `change-workflow check guidance`.
-- [ ] 8.11 **Documentation citations.** `make check-doc-citations
+      Done. Both edits extend rules already in those files to a lane they did not name.
+      They name this repository's lanes, fixtures and checks, and span its systems, so
+      the repository layer is theirs, none moves, and no exception is added. Both checks
+      pass.
+- [x] 8.11 **Documentation citations.** `make check-doc-citations
       CHANGE=strengthen-inference-end-to-end` and `make check-citations
       CHANGE=strengthen-inference-end-to-end`, every citation resolved; then
       `change-workflow openspec validate strengthen-inference-end-to-end --strict`.
-- [ ] 8.12 **Archival.** `change-workflow openspec archive
+      Done. Both citation checks and the strict validation pass.
+- [x] 8.12 **Archival.** `change-workflow openspec archive
       strengthen-inference-end-to-end -y`, merging the delta; then read
       `openspec/specs/test-compatibility/spec.md` against the shipped scenario, stub and
       checks and fix text behind them there.
+      Done. The archive added one requirement and modified six; each is there once as
+      the delta stated it, and nothing else changed. Fixed by hand after it, each where
+      the text said less than, or other than, the code:
+      - "The model stub answers from programmed controls": the journal's scope and its
+        `null`, the first installed match, the ends of a hold beside a resume, the rules
+        and the token file it refuses, the routes it does not serve, and the answer to a
+        body that is no JSON object; two scenarios added, for two matching rules and a
+        deleted hold.
+      - "Lane double controls are typed deterministic steps": the stub offers no
+        transport fault.
+      - "Scenarios hold shared services for the whole module": the rule covers the
+        compute lanes and the inference lane, since the API-credits lane holds nothing.
+      - "Inference end-to-end deal path": the purchase pointer, the failed request's
+        report, the operator's read of the reports, and what each ledger step is held to.

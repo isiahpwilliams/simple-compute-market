@@ -515,21 +515,49 @@ project of its own:
   service, metering service, model stub, and storefront, compute-schema and
   API-credit-schema registries of the lane's own that discovery is routed away from,
   and the dev chain. Its `e2e_inference_deal` scenario buys credits through the buyer
-  CLI and calls the model through the meter with the delivered key. The stub reports
-  12 prompt and 5 completion tokens on every answer, and the lane's offer is priced by
-  the token with no request rate, at 10^20 base units a million prompt tokens and
-  2·10^21 a million completion tokens, so one request's charge and the key's balances
-  lie beyond 2^53, and the scenario asserts each such balance to the unit. Four
-  answered requests are charged that usage; an unlisted model is refused `404`
-  uncharged; a request whose bound exceeds the free allowance is refused `402`,
-  stating the balance, what is available and what is required; the next request after
-  a top-up is admitted; a completion is streamed, without the usage the meter asked
-  for and the client did not; a key bought under another listing is refused `403`; and
-  a request answered after an hour of lane time is charged once. The stub answers with
-  a digest of the prompt, so the scenario asserts exact responses. No step reads a
-  usage report or the storefront's ledger. The gate operations the meter admits and
-  settles through are pinned apart from the lane, by the metered conformance trace the
-  Python gate's own suite replays
+  CLI and calls the model through the meter with the delivered key. Every balance it
+  asserts is the buyer's own read of its keys through the storefront's key route, and
+  every charge a literal the scenario works out from the stub's token table and the
+  lane's rates, never read from an answer. The stub reports 12 prompt and 5 completion
+  tokens for one of the scenario's prompts, 11 and 7 for the other, and 16 and 8 for any
+  prompt its table does not hold; the lane's offer is priced by the token with no
+  request rate, at 100000000000000.25 base units a prompt token and 2·10^15 a completion
+  token. So a request's charge and the balance it leaves lie beyond 2^53, each asserted
+  to the unit, and one of the charges is a fractional sum rounded up. The meter runs the
+  gate settings a deployment runs, the lane overriding none.
+
+  Its `test_inference_full_deal` is the complete deal. The purchase adds exactly one key
+  to the buyer's, holding the quantity bought, and each answered request lowers the
+  balance by its literal charge. An unlisted model is refused `404`, a key bought under
+  another listing `403`, and a request whose bound exceeds the free allowance `402`,
+  stating the balance, what is available and what is required: each answer is asserted
+  whole, with the balance unchanged and nothing added to the stub's journal of the
+  requests it received. The next request after a top-up is admitted, since the meter asks
+  the authority of every bound. A completion is streamed while the stub holds it after
+  its first chunk, so the first event's arrival shows the meter relaying as it receives;
+  the journal shows the meter asked for the usage, which the client did not and is not
+  sent, and passed the model server no `Authorization` header. The storefront's
+  `usage-ledger` loop is then stepped once, and its ledger charges the key the sum of
+  those literals and states the same amount remaining as the balance. Last, a request
+  answered after an hour of lane time is charged once.
+
+  Its `test_inference_metering` takes the deal's key. With the stub programmed to answer
+  `500`, the failure reaches the client as the stub sent it and costs nothing, in the
+  balance or in the ledger once its loop is stepped again. The streamed request's settle,
+  found by its usage report, is then sent again as the meter sends its own: the recorded
+  usage answers the recorded outcome, other usage is refused `request_mismatch`, and
+  neither changes the balance or the ledger. The harness reads the reports as the
+  authority's operator, whose read, unlike the storefront's, acknowledges none of them.
+
+  The module [holds the storefront's and the registries' loops](../guidance/repository/deterministic-tests.md#pause-the-loop-then-advance-it-explicitly)
+  and steps the three the deal needs: `alkahest-chain-probe` and `listing-derivation`
+  before discovery, and `usage-ledger` before each read of the ledger. No stage waits
+  for a duration: its bounded waits are for its own purchases and for the streamed
+  request's report, since the meter settles a stream once it has ended. The stub answers
+  with a digest of the prompt, so the scenario asserts exact responses.
+
+  The gate operations the meter admits and settles through are pinned apart from the
+  lane, by the metered conformance trace the Python gate's own suite replays
   ([`contract-conformance.md`](../guidance/repository/contract-conformance.md#cross-language-contract-conformance)).
   The inference service applies the lane's
   route-definitions document, `domains/inference/routes.inference.lane.yaml`, mounted
@@ -570,7 +598,7 @@ shared `/test/jobs/*` routes. None of them is mounted outside the mock profile.
 What a mock prints by default is
 [`lane-doubles.md`, "A mock's default output"](../guidance/repository/lane-doubles.md#a-mocks-default-output).
 
-`make -C e2e-tests test-e2e` runs the three in turn, taking each stack down
+`make -C e2e-tests test-e2e` runs the four in turn, taking each stack down
 before the next, because every stack names its chain container `anvil` and
 publishes fixed host ports.
 
@@ -663,7 +691,8 @@ the provisioning services and the sites they host, the registries, the API-credi
 service and the inference service and the site ledger each hosts, the sample app and
 the inference metering service and the gates each hosts, the lane doubles, the chain,
 the buyer and the harness's own signing clients. The inference lane's model stub is
-not among them: it signs nothing and reads no time a party checks. Each service's time
+not among them: it signs nothing and reads no time a party checks, so it serves no
+time control. Each service's time
 source is configuration (`[Time] source`, `time.source` or `TIME_SOURCE`, `"wall"` by
 default), and every Compose lane states `"injected"` for each of its parties in
 configuration only the lanes load: the registries' lane profile
@@ -1074,8 +1103,9 @@ two, the payments double and the mediation double, and the VM lane a third, the
 account double.
 
 **The lane doubles' controls.** The lane doubles serve one typed control
-contract, `tools/lane-double-controls`, which the doubles, the API-credit sample
-app's time control and the end-to-end harness import; its
+contract, `tools/lane-double-controls`, which the doubles, the inference lane's
+model stub, the API-credit sample app's time control and the end-to-end harness
+import; its
 [README](../../tools/lane-double-controls/README.md) lists
 the rules, routes and refusals. Its controls are deterministic steps
 ([`test-doubles.md`, "Controls are deterministic steps"](../guidance/engineering/test-doubles.md#controls-are-deterministic-steps)).
@@ -1083,7 +1113,10 @@ A transport fault abandons a started response, so SCM's clients see a transport
 error, as they would a lost response, never an HTTP error status. A scenario
 installs its rules through the `lane_double_rules` fixture
 (`e2e-tests/tests/e2e/roles/helpers/lane_doubles.py`), whose finaliser deletes
-them and fails naming any rule a case still waited on. A control no scenario
+them and fails naming any rule a case still waited on. The model stub's rules, which
+match any chat request, are installed through `programmed`
+(`e2e-tests/tests/e2e/roles/helpers/inference_lane.py`) instead, which deletes each as
+its stage ends, whatever the outcome. A control no scenario
 exercises is proven by its double's own suite through the typed client.
 
 The payments double also serves a reservation control,
@@ -1111,7 +1144,8 @@ double's target, receipt identity, fee policy, CA bundle path, accounts and the
 buyer's credentials, and `config-<lane>-lane.yml` what differs by lane — the
 seller's marketplace credential, in the bare-metal lane its price and dispute
 window, and in the inference lane, which has no payment scenario, the compute and
-API-credit registries and the stream pause its overlay declares — Dynaconf merging
+API-credit registries, the model stub's address and control token, and the
+credentials of the meter and of the authority's operator — Dynaconf merging
 each section key by key, and the lane's `lane_time` section: the run's time mode
 and every party the lane runs, with what the lane-time fixture reaches each by
 (`e2e-tests/tests/e2e/roles/helpers/lane_time.py`). Unset, the runner runs under `docker` alone and

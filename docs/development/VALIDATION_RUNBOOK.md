@@ -413,6 +413,52 @@ make test-module MODULE=e2e_deal_buyer_cli ACTIVE_PROFILES=local
 make test-module MODULE=multi_registry ACTIVE_PROFILES=local
 ```
 
+### Run one pipeline lane locally
+
+A pipeline lane runs from the checkout with one target, as
+[`TESTING.md`, "One part, zoomed in"](TESTING.md#one-part-zoomed-in) describes each. The
+target takes down that lane's own stack, builds the images it runs, brings the stack up
+and runs the lane's scenarios. Its stack and section 8's publish the same host ports and
+both name a container `anvil`, so take section 8's down first (section 14). From the
+repository root, for the inference lane:
+
+```bash
+make -C e2e-tests test-e2e-inference
+```
+
+The build generates the development chain's state by running Foundry's `anvil` on the
+host, so `anvil` must be on `PATH`.
+
+On Apple silicon, set the platform for the whole run as well:
+
+```bash
+export DOCKER_DEFAULT_PLATFORM=linux/amd64
+```
+
+The inference lane's Compose files pin the storefront to `linux/amd64`. Without the
+variable its image is built for the host's own platform, so Compose does not find the
+pinned one and tries to pull it. The other lanes pin services of their own to the same
+platform and need the variable for the same reason: the VM lane its two storefronts and
+its provisioning services, the bare-metal lane its provisioning service, and the
+API-credit lane its storefront.
+
+The stack stays up when the scenarios end. To run them again against it, without
+rebuilding:
+
+```bash
+make -C e2e-tests test-buyer-machine \
+  NETWORK=simple-market-inference_default \
+  BUYER_MODULE=e2e_inference_deal \
+  RUNNER_PROFILES=docker,payments-lane,inference-lane
+```
+
+The runner mounts the checkout's tests, so a rerun takes an edit to a scenario; an edit
+to a service needs the lane target again. Take the stack down with:
+
+```bash
+make -C e2e-tests e2e-inference-down
+```
+
 ## 13. Optional Single-Pass Integration-Test Sweep
 
 After running the marker-specific commands above, this can catch any unmarked

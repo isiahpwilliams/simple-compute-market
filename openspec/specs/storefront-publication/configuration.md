@@ -76,9 +76,10 @@ timeouts (`[capacity].poll_interval`, `[capacity].publication_interval_seconds`,
 `[capacity].source_confirmation_seconds`, `settlement_servicing_interval_seconds`,
 `fulfillment_resume_sweep_interval`, `deal_servicing_interval_seconds`,
 `delivery_recovery_interval_seconds`, and
-contact retention's `retention_sweep_interval_seconds`, and the API-credit
-storefront's `settlement_servicing_interval_seconds`, `[capacity].poll_interval`, and
-watchdog and payment-reconciliation intervals — are positive, finite numbers of
+contact retention's `retention_sweep_interval_seconds`, the API-credit and inference
+storefronts' `settlement_servicing_interval_seconds`, `[capacity].poll_interval`,
+`negotiation_timeout_seconds` and `negotiation_watchdog_interval`, and the API-credit
+storefront's `payment_reconciliation_interval` — are positive, finite numbers of
 seconds that can be applied to an instant without leaving `datetime`'s range: at most
 the span from year 1 to the Unix epoch, about 1,969 years, and at least a
 microsecond. A value outside that is refused by its key when the storefront starts.
@@ -133,10 +134,10 @@ VM's and the API-credit storefront's settlement
 servicing sweep reads `settlement_servicing_interval_seconds` (30 by default), as bare
 metal's and the inference storefront's do; a VM or API-credit configuration still stating
 `claims_sweep_interval` refuses startup, naming its replacement. The api-family storefront
-chart passes each domain's `config` through untyped, so the API-credit storefront's startup
-refusal is the only guard there. That storefront also refuses, by key and before its signer or
-database, capacity sites whose authorities are not valid principals and a capacity
-poll interval that is not positive seconds.
+chart passes each domain's `config` through untyped, so each storefront's own startup
+refusal is the only guard there. Both storefronts also refuse, by key and before their
+signer or database, capacity sites whose authorities are not valid principals and a
+capacity poll interval that is not positive seconds.
 
 In the two compute storefronts `settlement_servicing_interval_seconds` paces the
 `settlement-servicing` loop, which runs the settlement worker alone; each of the other

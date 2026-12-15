@@ -13,6 +13,8 @@ import importlib
 import json
 import sys
 from base64 import urlsafe_b64encode
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +65,17 @@ class RunningAuthority:
         _migrate(directory / "inference.db")
         importlib.import_module("inference_service.container").init()
         self._app: Any = main.app
+
+    @classmethod
+    @contextmanager
+    def composed(cls, tmp_path: Path, monkeypatch) -> Iterator[RunningAuthority]:
+        """The service over a directory of its own under ``tmp_path``, its modules unloaded after."""
+        directory = tmp_path / "authority"
+        directory.mkdir()
+        try:
+            yield cls(directory, monkeypatch)
+        finally:
+            cls.unload()
 
     @staticmethod
     def unload() -> None:

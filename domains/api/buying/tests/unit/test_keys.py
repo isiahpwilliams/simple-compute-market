@@ -79,7 +79,7 @@ def _source_at_now() -> Iterator[None]:
 
 
 class Storefront:
-    """A storefront's buyer key route: signs ``answer`` as ``signer``, recording each verified request."""
+    """A storefront's buyer routes: signs ``answer`` as ``signer``, recording each verified request."""
 
     def __init__(self, signer: Ed25519Signer, status: int = 200, body: Any = None) -> None:
         self.signer = signer
@@ -88,11 +88,12 @@ class Storefront:
         self.requests: list[Any] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        path, mark, query = request.url.raw_path.decode().partition("?")
         verified = verify_market_request(
-            method=request.method, headers=request.headers, body=request.content, query=""
+            method=request.method, headers=request.headers, body=request.content, query=mark + query
         )
         assert verified.request is not None, verified.code
-        self.requests.append((request.method, request.url.path, verified.request))
+        self.requests.append((request.method, path, verified.request))
         binding = stated_request_binding(method=request.method, headers=request.headers)
         assert binding is not None
         content = json.dumps(self.body).encode()
@@ -143,6 +144,23 @@ def test_an_answer_another_principal_signed_is_not_accepted():
         )
 
     assert refused.value.body is None
+
+
+def test_the_reports_call_signs_for_the_key_it_reads_and_escapes_it_in_the_path():
+    page = {"key_id": "ak/1", "authority": [SELLER_B.identity.model_dump(mode="json")], "reports": [], "next": 7}
+    storefront = Storefront(SELLER_A, body=page)
+
+    answer = asyncio.run(
+        keys.read_key_usage_reports(
+            URL_A, "ak/1", signer=BUYER, publishers=_trust(SELLER_A), after=4, limit=3,
+            transport=_transport({URL_A: storefront}),
+        )
+    )
+
+    assert (answer.key_id, answer.authority, answer.next) == ("ak/1", [SELLER_B.identity], 7)
+    ((method, path, request),) = storefront.requests
+    assert (method, path) == ("GET", "/api/v1/keys/ak%2F1/usage-reports")
+    assert (request.role, request.operation, request.resource) == ("buyer", "buyer_usage_reports_list", "ak/1")
 
 
 # --- what the runs record --------------------------------------------------------------
@@ -357,7 +375,7 @@ def test_every_recorded_storefront_is_listed_with_its_current_keys(run_keys):
 
 def test_a_metered_keys_ledger_is_shown_beside_its_balance_and_carried_in_json(run_keys):
     metered = _owner_keys("ak_a", 1_999_238)
-    metered["keys"][0]["ledger"] = {"purchased": 2_000_000, "charged": 762, "remaining": 1_999_238}
+    metered["keys"][0]["ledger"] = {"purchased": 2_000_000, "charged": 762, "cancelled": 0, "remaining": 1_999_238}
     storefronts = {
         URL_A: Storefront(SELLER_A, body=metered),
         URL_B: Storefront(SELLER_B, body=_owner_keys("ak_b", 9)),

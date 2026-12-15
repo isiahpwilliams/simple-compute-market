@@ -27,6 +27,7 @@ from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from arkhai_api_selling.publication import QuotaPublication, RegistryPublication
 from arkhai_api_selling.route_services import (
     KeyRoutes,
+    KeyUsageReportRoutes,
     ListingRoutes,
     NegotiateRoutes,
     NegotiationRoutes,
@@ -343,6 +344,7 @@ SETTLE_ROUTES = SettleRoutes(
     signer=lambda: resolved_marketplace_signer,
 )
 KEY_ROUTES = KeyRoutes(authority=_authority_client, usage_ledger=USAGE_LEDGER)
+KEY_USAGE_REPORT_ROUTES = KeyUsageReportRoutes(authority=_authority_client, usage_ledger=USAGE_LEDGER)
 
 resolved_market_domain: "MarketDomainContract | None" = None
 resolved_sqlite_client: "StorefrontSQLiteClient | None" = None

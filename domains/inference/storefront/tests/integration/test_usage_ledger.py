@@ -37,10 +37,8 @@ USAGE = {"prompt_tokens": 2_000, "completion_tokens": 4_000, "outcome": "complet
 
 @pytest.fixture
 def authority(tmp_path, monkeypatch):
-    directory = tmp_path / "authority"
-    directory.mkdir()
-    yield RunningAuthority(directory, monkeypatch)
-    RunningAuthority.unload()
+    with RunningAuthority.composed(tmp_path, monkeypatch) as composed:
+        yield composed
 
 
 async def _bought_key(parties: Parties) -> str:
@@ -79,9 +77,9 @@ async def test_a_running_services_reports_are_read_into_the_ledger(
     # storefront last read the reports; with every report read and none
     # refused, the two parties agree.
     assert (unread.balance, unread.ledger) == (
-        QUANTITY - 14, KeyLedger(purchased=QUANTITY, charged=0, remaining=QUANTITY)
+        QUANTITY - 14, KeyLedger(purchased=QUANTITY, charged=0, cancelled=0, remaining=QUANTITY)
     )
-    assert key.ledger == KeyLedger(purchased=QUANTITY, charged=14, remaining=QUANTITY - 14)
+    assert key.ledger == KeyLedger(purchased=QUANTITY, charged=14, cancelled=0, remaining=QUANTITY - 14)
     assert (key.key_id, key.balance) == (key_id, key.ledger.remaining)
 
 

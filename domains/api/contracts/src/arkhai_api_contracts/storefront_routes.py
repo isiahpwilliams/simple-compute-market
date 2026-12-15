@@ -30,17 +30,25 @@ class StorefrontRoute:
 #: on no other object and its request binds no resource.
 BUYER_KEYS_LIST = StorefrontRoute("GET", "/api/v1/keys", "buyer_keys_list", "buyer")
 
-#: The buyer key read's refusals, each the ``error`` of its body: no readable
+#: A key's owner reads the usage reports its storefront's commercial ledger
+#: holds, answered as ``KeyUsageReportsResponse``; ``key_id`` is the resource
+#: the request binds. Only a storefront whose domain meters usage serves it.
+BUYER_USAGE_REPORTS_LIST = StorefrontRoute(
+    "GET", "/api/v1/keys/{key_id}/usage-reports", "buyer_usage_reports_list", "buyer"
+)
+
+#: The refusals both buyer reads share, each the ``error`` of its body: no readable
 #: answer from the key authority (``503``), and the authority refusing the
 #: storefront's own read (``502``). A buyer tells a passing outage from a
 #: refusal only its seller can resolve by them.
 KEY_AUTHORITY_UNAVAILABLE = "key_authority_unavailable"
 KEY_AUTHORITY_REFUSED = "key_authority_refused"
 
-STOREFRONT_ROUTES: tuple[StorefrontRoute, ...] = (BUYER_KEYS_LIST,)
+STOREFRONT_ROUTES: tuple[StorefrontRoute, ...] = (BUYER_KEYS_LIST, BUYER_USAGE_REPORTS_LIST)
 
 __all__ = [
     "BUYER_KEYS_LIST",
+    "BUYER_USAGE_REPORTS_LIST",
     "KEY_AUTHORITY_REFUSED",
     "KEY_AUTHORITY_UNAVAILABLE",
     "STOREFRONT_ROUTES",

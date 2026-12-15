@@ -3,7 +3,8 @@
 The storefront runs through its lifespan and its typed client, with Arkhai
 payments beside Alkahest. Beyond it, the payments service is the payments kit's
 fake, injected at the seller stage, and the chain and the inference authority
-are scripted as ``deal_parties`` composes them. A dispute authority's ruling
+are scripted as ``deal_parties`` composes them, but for the one case that meters
+its key at the running inference service. A dispute authority's ruling
 reaches the payments service as the event it records there. Every key, account
 and address is a deterministic development value, never used on a public
 network.
@@ -14,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from arkhai_api_contracts.models import KeyLedger
 from market_arkhai_payments.fixtures import FakePaymentsClient, build_signed_receipt
 from market_identity import Ed25519Signer
 from storefront_client import StorefrontClientError
@@ -38,6 +40,7 @@ from tests.integration.deal_parties import (
     running,
 )
 from tests.integration.issuance_authority import ROUTE_ADDRESS, ScriptedAuthority
+from tests.integration.running_authority import RunningAuthority
 
 PAYER = "11111111-1111-4111-8111-111111111111"
 PAYMENTS = "arkhai.payments.v1"
@@ -85,6 +88,14 @@ def _approve(payments: FakePaymentsClient, opened: dict[str, Any], *, signer: Ed
     """The buyer's approval: the payments service holds the mandate and serves its receipt, signed by ``signer``."""
     mandate = opened["settlement_data"]["mandate"]
     payments.serve(build_signed_receipt(signer=signer, mandate=mandate), mandate=mandate)
+
+
+def _reverse_wholly(payments: FakePaymentsClient, opened: dict[str, Any]) -> None:
+    """The dispute authority's ruling, as the payments service records the reverse it applies."""
+    payments.submit(opened["settlement_data"]["transaction_id"], {
+        "account": DISPUTE_ACCOUNT, "requestId": "ruling-1",
+        "event": {"kind": "reverse", "part": 0, "amount": str(QUANTITY), "payload": {"case_ref": "case-1"}},
+    })
 
 
 async def test_an_offers_payment_clause_publishes_its_option_with_its_usage_rates(
@@ -146,10 +157,7 @@ async def test_a_rulings_whole_reverse_cancels_the_purchases_unused_allowance_on
         (grant,) = [sent["fulfillment_id"] for sent in authority.requests]
         authority.consume("ik_new", 15)
         authority.unused[grant] = QUANTITY - 15
-        payments.submit(opened["settlement_data"]["transaction_id"], {
-            "account": DISPUTE_ACCOUNT, "requestId": "ruling-1",
-            "event": {"kind": "reverse", "part": 0, "amount": str(QUANTITY), "payload": {"case_ref": "case-1"}},
-        })
+        _reverse_wholly(payments, opened)
 
         first = await parties.admin.admin_run_lifecycle_cycle("payment-reconciliation")
         second = await parties.admin.admin_run_lifecycle_cycle("payment-reconciliation")
@@ -158,3 +166,33 @@ async def test_a_rulings_whole_reverse_cancels_the_purchases_unused_allowance_on
     assert [done["reversals_attempted"] for done in (first, second)] == [1, 0]
     assert [(sent, body["reason"]) for sent, body in authority.cancellations] == [(grant, "payment_reversed")]
     assert (key.status, key.balance) == ("active", 0)
+
+
+async def test_a_reversed_purchases_ledger_agrees_with_the_balance_a_running_service_leaves(
+    sold_by_card, registries, tmp_path, monkeypatch
+):
+    """What the storefront records as cancelled is what the inference service took from the key."""
+    payments = FakePaymentsClient()
+    with RunningAuthority.composed(tmp_path, monkeypatch) as authority:
+        await authority.register_route("svc-quota")
+        async with running(monkeypatch, ScriptedChain(), authority, payments) as parties:
+            opened, _ = await _accepted(parties)
+            _approve(payments, opened)
+            await parties.buyer.settle_agreement(opened["negotiation_id"])
+            (bought,) = (await read_keys(parties)).keys
+            # 3 cents for its prompt and 12 for its completion under the option's rates.
+            debited = await authority.meter(
+                bought.key_id, "req-1",
+                {"prompt_tokens": 400_000, "completion_tokens": 400_000, "outcome": "completed"},
+                scope={"service": "stub-instruct", "resource_id": "svc-quota"},
+            )
+            _reverse_wholly(payments, opened)
+            await parties.admin.admin_run_lifecycle_cycle("payment-reconciliation")
+            await parties.admin.admin_run_lifecycle_cycle("usage-ledger")
+            (key,) = (await read_keys(parties)).keys
+
+    assert debited == 15
+    assert key.ledger == KeyLedger(
+        purchased=QUANTITY, charged=15, cancelled=QUANTITY - 15, remaining=0
+    )
+    assert key.balance == key.ledger.remaining

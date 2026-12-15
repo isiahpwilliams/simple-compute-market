@@ -38,6 +38,7 @@ EXPECTED = {
     ("POST", "/api/v1/settle/{escrow_uid}"): ("settle_escrow", {"buyer"}, RERUN, True),
     ("GET", "/api/v1/settle/{escrow_uid}/status"): ("settle_status", {"buyer"}, RERUN, True),
     ("GET", "/api/v1/keys"): ("buyer_keys_list", {"buyer"}, RERUN, False),
+    ("GET", "/api/v1/keys/{key_id}/usage-reports"): ("buyer_usage_reports_list", {"buyer"}, RERUN, True),
     ("POST", "/api/v1/settlements/{negotiation_id}/refund"): ("refund_settlement", {"seller"}, RERUN, True),
     ("GET", "/api/v1/admin/settle/{escrow_uid}/wait"): ("admin_settle_wait", {"admin"}, RERUN, True),
     ("POST", "/api/v1/admin/pause"): ("admin_pause", {"admin"}, RECORDED, False),

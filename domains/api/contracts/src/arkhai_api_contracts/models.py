@@ -54,6 +54,8 @@ __all__ = [
     "KeyDisposition",
     "KeyListResponse",
     "KeyRoute",
+    "KeyUsageReport",
+    "KeyUsageReportsResponse",
     "KeyScope",
     "KeyUsage",
     "KeyLedger",
@@ -410,15 +412,16 @@ class KeyUsage(BaseModel):
 class KeyLedger(BaseModel):
     """What a metered key's purchases and reported usage come to in its storefront's commercial ledger.
 
-    ``charged`` sums what the authority reported it debited, and ``remaining``
-    is what the purchases leave after it, or zero where more was charged than
-    purchased.
+    ``charged`` sums what the authority reported it debited, ``cancelled`` what
+    it answered it cancelled of the key's reversed purchases, and ``remaining``
+    is what the purchases leave after both, or zero where they leave less.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     purchased: Amount
     charged: Amount
+    cancelled: Amount
     remaining: Amount
 
 
@@ -455,6 +458,42 @@ class OwnerKeysResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     keys: list[OwnerKey]
+
+
+class KeyUsageReport(BaseModel):
+    """What a storefront's commercial ledger holds at one position, or run of positions, of a key's usage.
+
+    ``evidence`` is the report exactly as the authority signed it. A
+    ``charged`` report is one the ledger charged, and a ``refused`` one charged
+    nothing, for ``reason``. At a ``missing`` run, ending at ``last_position``,
+    the authority held no report. A position whose report names no key the
+    storefront can read is ``refused`` with no ``evidence``: the report may be
+    any buyer's.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    position: int = Field(ge=1)
+    last_position: int = Field(ge=1)
+    status: Literal["charged", "refused", "missing"]
+    evidence: str | None
+    reason: str | None
+
+
+class KeyUsageReportsResponse(BaseModel):
+    """A key's usage reports after a position, in order, and the position to read after next.
+
+    Positions are the authority's, counted over every key, so one absent here
+    holds another key's report. ``authority`` holds the principals the
+    storefront verifies the authority's reports against.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    key_id: str
+    authority: list[Identity]
+    reports: list[KeyUsageReport]
+    next: int = Field(ge=0)
 
 
 class GrantListResponse(BaseModel):

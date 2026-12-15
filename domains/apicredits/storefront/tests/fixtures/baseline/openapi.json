@@ -686,8 +686,22 @@
       },
       "KeyLedger": {
         "additionalProperties": false,
-        "description": "What a metered key's purchases and reported usage come to in its storefront's commercial ledger.\n\n``charged`` sums what the authority reported it debited, and ``remaining``\nis what the purchases leave after it, or zero where more was charged than\npurchased.",
+        "description": "What a metered key's purchases and reported usage come to in its storefront's commercial ledger.\n\n``charged`` sums what the authority reported it debited, ``cancelled`` what\nit answered it cancelled of the key's reversed purchases, and ``remaining``\nis what the purchases leave after both, or zero where they leave less.",
         "properties": {
+          "cancelled": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Cancelled"
+          },
           "charged": {
             "anyOf": [
               {
@@ -734,6 +748,7 @@
         "required": [
           "purchased",
           "charged",
+          "cancelled",
           "remaining"
         ],
         "title": "KeyLedger",

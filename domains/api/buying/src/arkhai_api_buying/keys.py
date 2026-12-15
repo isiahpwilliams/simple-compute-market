@@ -29,11 +29,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, NoReturn, Optional
+from urllib.parse import quote
 
 import httpx
 import typer
-from arkhai_api_contracts.models import OwnerKey, OwnerKeysResponse
-from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
+from arkhai_api_contracts.models import KeyUsageReportsResponse, OwnerKey, OwnerKeysResponse
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST, BUYER_USAGE_REPORTS_LIST
 from core_buyer.deal_helpers import load_deal_context
 from core_buyer.run_log import RunLogError, assert_migration_resolved, read_run, runs_dir
 from market_identity import Identity, Signer, TrustedIdentitySet, principal_text
@@ -52,7 +53,7 @@ from arkhai_api_buying.settlement_composition import BuyerSettlementComposition
 SHOWN_USAGE = 5
 
 
-# --- the typed call -----------------------------------------------------------
+# --- the typed calls -----------------------------------------------------------
 
 
 async def read_storefront_keys(
@@ -86,6 +87,41 @@ async def read_storefront_keys(
             operation=BUYER_KEYS_LIST.operation,
         )
     return OwnerKeysResponse.model_validate(answer)
+
+
+async def read_key_usage_reports(
+    seller_url: str,
+    key_id: str,
+    *,
+    signer: Signer,
+    publishers: TrustedIdentitySet,
+    after: int = 0,
+    limit: int = 100,
+    transport: httpx.AsyncBaseTransport | None = None,
+    timeout: float = 30.0,
+) -> KeyUsageReportsResponse:
+    """The usage reports ``seller_url`` holds of one of the signer's keys, after a position.
+
+    Signed, verified and refused as ``read_storefront_keys`` is. A storefront
+    whose domain meters nothing serves no such read and answers 404.
+    """
+    async with StorefrontClient(
+        seller_url,
+        signer,
+        caller_role=BUYER_USAGE_REPORTS_LIST.role,
+        expected_publishers=publishers,
+        timeout=timeout,
+        transport=transport,
+    ) as client:
+        answer = await client.authenticated_request(
+            BUYER_USAGE_REPORTS_LIST.method,
+            BUYER_USAGE_REPORTS_LIST.path.format(key_id=quote(key_id, safe="")),
+            role=BUYER_USAGE_REPORTS_LIST.role,
+            operation=BUYER_USAGE_REPORTS_LIST.operation,
+            resource=key_id,
+            params={"after": after, "limit": limit},
+        )
+    return KeyUsageReportsResponse.model_validate(answer)
 
 
 # --- what the buyer's runs record -----------------------------------------------
@@ -594,6 +630,7 @@ __all__ = [
     "RecordedKey",
     "RecordedStorefront",
     "StorefrontKeys",
+    "read_key_usage_reports",
     "read_storefront_keys",
     "recorded_storefronts",
     "register",

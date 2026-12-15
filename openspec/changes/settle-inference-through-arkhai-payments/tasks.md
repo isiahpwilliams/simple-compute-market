@@ -612,14 +612,24 @@ payment purchase with its usage reports". Touches
 (`models.py`, `routes.py`, `operations.py`) and
 `domains/api/selling-arkhai-payments/src/arkhai_api_selling_arkhai_payments/service.py`.
 
-- [ ] 9.1 Record each cancellation the reversal pass makes in the commercial ledger,
+- [x] 9.1 Record each cancellation the reversal pass makes in the commercial ledger,
       at the amount the authority answered, when the domain contributes a ledger.
       The key read's `ledger` gains `cancelled`, with `remaining = purchased −
       charged − cancelled`, never below zero (D6). Any column the ledger needs is a migration appended
       to `selling`'s chain. Verify with the meter's `test_usage_ledger.py` (library
       integration): "A metered key's purchase is reversed". Also verify with
       `domains/api/selling/tests/integration/test_migrations.py`.
-- [ ] 9.2 Serve `GET /api/v1/keys/{key_id}/usage-reports?after=&limit=` to the key's
+      No column and no migration: the ledger reads a purchase's cancellation from the
+      reversal record, joined through the key's deliveries, as it already reads the
+      purchases themselves, so there is no second copy to keep in step and
+      `service.py` is unchanged. `test_usage_ledger.py` (library integration) holds the
+      scenario at its amounts, several purchases on one key, an amount past 64 bits, and
+      a reversal observed but not yet answered, which cancels nothing;
+      `test_migrations.py` passes unchanged. Inference's `test_payment_settlement.py`
+      (application integration) meters a card purchase at the running inference service,
+      reverses it, and reads the amount the service cancelled, both parties then
+      holding nothing.
+- [x] 9.2 Serve `GET /api/v1/keys/{key_id}/usage-reports?after=&limit=` to the key's
       owner, authenticated and refused as the key read is (D10). It returns, by
       position, the exact report bytes the ledger keeps, the refused reports and
       the missing positions, each marked as such, and names the authority's
@@ -629,9 +639,31 @@ payment purchase with its usage reports". Touches
       `domains/inference/storefront/tests/integration/` (application integration through the typed client): the owner reads the
       reports byte for byte, and in "Another principal reads a key's reports" a
       non-owner is refused.
-- [ ] 9.3 Verification point: `make -C domains test-api-selling` and `make -C
+      Done as planned, with the route declared in `storefront_routes.py`, beside the key
+      read, rather than in the authority's `routes.py` and `operations.py`.
+      `test_route_services.py` (unit) covers each marking and the refusals of an
+      unowned key, an unreachable authority and an authority that refuses; its others
+      are the key read's, whose helper the two share.
+      `test_usage_ledger.py` (library integration) covers the paging. `test_usage_reports_read.py`
+      (application integration) compares the bytes with the running inference service's
+      own answer, through `read_key_usage_reports`, the buying library's typed call,
+      added here for it. A key the signer does not own is answered 404
+      `key_not_found`, as one that does not exist. A refused position whose report names
+      no readable key is marked with no evidence, since the report may be another
+      buyer's. D10 states neither, so the delta now states both. API credits mounts no such route; its recorded `openapi.json`, and the
+      family contracts', gain the key read's `cancelled`, required within a `ledger` no
+      API-credits key carries.
+- [x] 9.3 Verification point: `make -C domains test-api-selling` and `make -C
       domains test-inference-storefront`. End-to-end: section 11's
       `e2e_inference_payment_deal`.
+      Both pass: 450 and 170 tests. So do the family contracts', the buying library's,
+      the inference service's and the API-credits suites, `make check-packaging`, `make
+      check-architecture` and `make check-version-bumps` against
+      `feat/compose-inference-domain-stack`.
+
+Handoff: `read_key_usage_reports` answers a page and the position to read after next; a
+page that holds nothing more answers the ledger's own position, so a reader stops when
+`next` does not move. A storefront with no ledger mounts no such route. `RunningAuthority.composed` runs the inference service for a test.
 
 ## 10. The buyer keeps its usage reports and files a case
 
@@ -793,12 +825,17 @@ to implementation.
           whole-or-partial rule, the reversal record and the stage events it reports,
           the refund's cancellation, the once-only clause check and the `dispute`
           command (D1, D2, D5, D9, D10);
-        - "A buyer's key reads": the `cancelled` amount of the key read's `ledger` (D6);
-        - "Current limits": a cancelled grant's quota stays committed (D4).
+        - the table of distributions: the `contracts` row's storefront routes and
+          models, which the usage-report read joins (D10);
+        - "A buyer's key reads": the `cancelled` amount of the key read's `ledger`
+          (D6), and the owner's read of a key's usage reports (D10);
+        - "Current limits": a cancelled grant's quota stays committed (D4); "A buyer
+          holds no signed usage report" removed (D10).
       - `openspec/specs/inference/architecture.md`:
         - "Role composition over the family kit": both mechanisms, the dispute
           policy, `check-payments` and the verifying payment stage (D7, D8);
-        - "Current limits": the Alkahest-only limit removed (D7).
+        - "Current limits": the Alkahest-only limit removed (D7), and "A buyer keeps
+          no record of its metered requests" (D10).
       - `openspec/specs/api-credits/architecture.md`, "Payment composition and
         recovery": replace "Consequences of reversing already-issued credits are
         unspecified" and the sentence that API-credit roles compose no buyer

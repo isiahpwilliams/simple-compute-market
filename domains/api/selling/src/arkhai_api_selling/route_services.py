@@ -18,7 +18,8 @@ from typing import Any
 
 import httpx
 from arkhai_api_client import AuthorityAuthenticationError, AuthorityClient, AuthorityError
-from arkhai_api_contracts.models import KeyLedger, OwnerKeysResponse
+from arkhai_api_contracts.models import KeyLedger, KeyUsageReport, KeyUsageReportsResponse, OwnerKeysResponse
+from arkhai_api_contracts.refusals import KEY_NOT_FOUND
 from arkhai_api_contracts.storefront_routes import KEY_AUTHORITY_REFUSED, KEY_AUTHORITY_UNAVAILABLE
 from core_storefront.models.listing_models import (
     CloseListingResponse,
@@ -68,7 +69,7 @@ from pydantic import ValidationError
 from arkhai_api_selling.issuance import SettlementRefusal, accepted_agreement
 from arkhai_api_selling.publication import ResumeRefused
 from arkhai_api_selling.system import SystemService
-from arkhai_api_selling.usage_ledger import LedgerFigures, UsageLedger
+from arkhai_api_selling.usage_ledger import GAP, LedgerEntry, LedgerFigures, UsageLedger
 
 logger = logging.getLogger(__name__)
 
@@ -739,7 +740,7 @@ class KeyRoutes:
         self._usage_ledger = usage_ledger
 
     async def list(self, principal: Identity) -> OwnerKeysResponse:
-        answer = await self._owner_keys(principal)
+        answer = await _owner_keys(self._authority, principal)
         if self._usage_ledger is None:
             return answer
         figures = await self._usage_ledger.figures([key.key_id for key in answer.keys])
@@ -747,37 +748,90 @@ class KeyRoutes:
             keys=[key.model_copy(update={"ledger": _key_ledger(figures[key.key_id])}) for key in answer.keys]
         )
 
-    async def _owner_keys(self, principal: Identity) -> OwnerKeysResponse:
-        authority = _required(self._authority())
-        try:
-            return await authority.list_owner_keys(principal)
-        except AuthorityAuthenticationError as exc:
-            raise RouteRefusal(503, _authority_unavailable(f"its answer did not authenticate: {exc}")) from exc
-        except AuthorityError as exc:
-            if exc.status_code >= 500:
-                raise RouteRefusal(503, _authority_unavailable(f"it failed: {exc}")) from exc
-            # The authority refused the storefront's own call, which a buyer's
-            # retry cannot change; it is named so an operator can act on it.
+
+class KeyUsageReportRoutes:
+    """The buyer's read of one key's usage reports, from a metering storefront's commercial ledger.
+
+    The authority decides who owns the key, at each read and with the key
+    read's refusals; the reports are the ledger's own records, each relayed
+    exactly as the authority signed it. A key the signer does not own is
+    refused as one that does not exist, so neither is told apart.
+    """
+
+    def __init__(
+        self, *, authority: Callable[[], AuthorityClient | None], usage_ledger: UsageLedger
+    ) -> None:
+        self._authority = authority
+        self._usage_ledger = usage_ledger
+
+    async def list(
+        self, principal: Identity, key_id: str, *, after: int, limit: int
+    ) -> KeyUsageReportsResponse:
+        owned = await _owner_keys(self._authority, principal)
+        if key_id not in {key.key_id for key in owned.keys}:
             raise RouteRefusal(
-                502,
-                {
-                    "error": KEY_AUTHORITY_REFUSED,
-                    "authority_error": exc.reason,
-                    "hint": "The key authority refused the storefront's read; the storefront's operator must resolve it.",
-                },
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise RouteRefusal(503, _authority_unavailable(f"it could not be reached: {exc}")) from exc
-        except (json.JSONDecodeError, ValidationError) as exc:
-            # Only the kind is logged: a validation error quotes the answer,
-            # and the storefront keeps no part of a buyer's keys.
-            raise RouteRefusal(
-                503, _authority_unavailable(f"its answer did not parse ({type(exc).__name__})")
-            ) from exc
+                404, {"error": KEY_NOT_FOUND, "hint": "The signer holds no such key at this storefront's authority."}
+            )
+        page = await self._usage_ledger.reports(key_id, after=after, limit=limit)
+        return KeyUsageReportsResponse(
+            key_id=key_id,
+            authority=list(self._usage_ledger.authority_principals()),
+            reports=[_key_usage_report(entry) for entry in page.entries],
+            next=page.next,
+        )
+
+
+def _key_usage_report(entry: LedgerEntry) -> KeyUsageReport:
+    missing = entry.status == GAP
+    unattributed = entry.key_id is None and not missing
+    return KeyUsageReport(
+        position=entry.position,
+        last_position=entry.last_position,
+        status="missing" if missing else entry.status,
+        # A report naming no key may be another buyer's, and so may what its
+        # refusal quotes of it.
+        evidence=None if unattributed else entry.report,
+        reason="the report names no key the storefront can read" if unattributed else entry.reason,
+    )
+
+
+async def _owner_keys(
+    authority_client: Callable[[], AuthorityClient | None], principal: Identity
+) -> OwnerKeysResponse:
+    """``principal``'s keys as the authority answers them now, or the buyer reads' refusal."""
+    authority = _required(authority_client())
+    try:
+        return await authority.list_owner_keys(principal)
+    except AuthorityAuthenticationError as exc:
+        raise RouteRefusal(503, _authority_unavailable(f"its answer did not authenticate: {exc}")) from exc
+    except AuthorityError as exc:
+        if exc.status_code >= 500:
+            raise RouteRefusal(503, _authority_unavailable(f"it failed: {exc}")) from exc
+        # The authority refused the storefront's own call, which a buyer's
+        # retry cannot change; it is named so an operator can act on it.
+        raise RouteRefusal(
+            502,
+            {
+                "error": KEY_AUTHORITY_REFUSED,
+                "authority_error": exc.reason,
+                "hint": "The key authority refused the storefront's read; the storefront's operator must resolve it.",
+            },
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise RouteRefusal(503, _authority_unavailable(f"it could not be reached: {exc}")) from exc
+    except (json.JSONDecodeError, ValidationError) as exc:
+        # Only the kind is logged: a validation error quotes the answer,
+        # and the storefront keeps no part of a buyer's keys.
+        raise RouteRefusal(
+            503, _authority_unavailable(f"its answer did not parse ({type(exc).__name__})")
+        ) from exc
 
 
 def _key_ledger(figures: LedgerFigures) -> KeyLedger:
-    return KeyLedger(purchased=figures.purchased, charged=figures.charged, remaining=figures.remaining)
+    return KeyLedger(
+        purchased=figures.purchased, charged=figures.charged,
+        cancelled=figures.cancelled, remaining=figures.remaining,
+    )
 
 
 def _authority_unavailable(reason: str) -> dict[str, Any]:
@@ -844,6 +898,7 @@ class SystemRoutes:
 
 __all__ = [
     "KeyRoutes",
+    "KeyUsageReportRoutes",
     "ListingRoutes",
     "NOT_INITIALIZED",
     "NegotiateRoutes",

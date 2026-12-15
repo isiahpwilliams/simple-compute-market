@@ -332,7 +332,7 @@ def test_an_owners_balance_and_usage_beyond_2_53_are_read_exactly_and_written_as
 
 
 def test_a_metered_keys_ledger_is_read_exactly_and_a_key_with_none_states_none():
-    ledger = {"purchased": "100000000000000000000", "charged": 762, "remaining": "99999999999999999238"}
+    ledger = {"purchased": "100000000000000000000", "charged": 762, "cancelled": 0, "remaining": "99999999999999999238"}
     metered = {**OWNER_KEYS["keys"][0], "ledger": ledger}
 
     read = models.OwnerKey.model_validate(metered)
@@ -380,12 +380,45 @@ def test_a_key_the_model_does_not_declare_is_refused(change):
 
 @pytest.mark.parametrize(
     "ledger",
-    [{"purchased": 10, "charged": 4}, {"purchased": 10, "charged": 11, "remaining": -1}],
+    [
+        {"purchased": 10, "charged": 4, "cancelled": 0},
+        {"purchased": 10, "charged": 11, "cancelled": 0, "remaining": -1},
+    ],
     ids=["partial", "negative"],
 )
 def test_a_ledger_without_a_remaining_amount_is_refused(ledger):
     with pytest.raises(ValidationError, match=r"ledger\.remaining"):
         models.OwnerKey.model_validate({**OWNER_KEYS["keys"][0], "ledger": ledger})
+
+
+def test_a_ledger_without_its_cancelled_amount_is_refused():
+    ledger = {"purchased": 10, "charged": 4, "remaining": 6}
+
+    with pytest.raises(ValidationError, match=r"ledger\.cancelled"):
+        models.OwnerKey.model_validate({**OWNER_KEYS["keys"][0], "ledger": ledger})
+
+
+USAGE_REPORT = {"position": 3, "last_position": 3, "status": "charged", "evidence": "{}", "reason": None}
+
+
+def test_a_keys_usage_reports_are_read_as_they_were_written():
+    page = {
+        "key_id": "ik_1", "authority": [], "next": 6,
+        "reports": [
+            USAGE_REPORT,
+            {"position": 4, "last_position": 6, "status": "missing", "evidence": None, "reason": "pruned"},
+        ],
+    }
+
+    assert models.KeyUsageReportsResponse.model_validate(page).model_dump(mode="json") == page
+
+
+@pytest.mark.parametrize(
+    "change", [{"position": 0}, {"status": "gap"}, {"grant_id": "g-1"}], ids=["position", "status", "unknown-field"]
+)
+def test_a_usage_report_the_model_does_not_declare_is_refused(change):
+    with pytest.raises(ValidationError):
+        models.KeyUsageReport.model_validate({**USAGE_REPORT, **change})
 
 
 @pytest.mark.parametrize("field", ["scope", "route", "recent_usage"])

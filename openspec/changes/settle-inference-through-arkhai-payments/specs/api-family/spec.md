@@ -198,7 +198,10 @@ buyer MUST keep the filing's operation key and case reference, so a repeated
 serve the key's owner `GET /api/v1/keys/{key_id}/usage-reports` by position,
 relaying the exact signed report bytes its ledger keeps, the reports it refused
 and the positions it found missing, each marked as such, and naming the
-authority's principal, authenticated and refused as its key read is. The buyer
+authority's principal, authenticated and refused as its key read is, and refusing
+a key the signer does not own as one that does not exist. A refused report that
+names no key the storefront can read MUST be marked without its bytes, since it
+may be another buyer's. The buyer
 MUST sync and keep a metered key's reports, verified against that principal, as it
 reads the key, not only when it disputes.
 
@@ -229,7 +232,8 @@ reads the key, not only when it disputes.
 #### Scenario: Another principal reads a key's reports
 
 - **WHEN** a principal that does not own a key asks for its usage reports
-- **THEN** the storefront refuses it as its key read refuses
+- **THEN** the storefront refuses it as a key that does not exist, and relays no
+  report
 
 ### Requirement: The commercial ledger states what the authority cancelled
 

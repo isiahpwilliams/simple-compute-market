@@ -1,96 +1,145 @@
 ## Why
 
-Becoming an inference seller after `compose-inference-domain-stack` means
-cloning the repository, building images, writing a storefront TOML by hand,
-generating signing material, and wiring four containers to a public URL. The
-vLLM API-credits cookbook (`docs/cookbooks/vllm-apicredits-seller.md`) is that
-done by hand, and a stack assembled from it drifts as soon as the pinned
-versions move, because nothing keeps it honest.
+Becoming an inference seller means cloning the repository, building images, and writing
+the configuration of three services by hand. Those configurations repeat each other: the
+authority's public key is stated in three places and each model in three files, with
+prices in a token's base units. One mismatch leaves a stack that starts and sells
+nothing, and a stack assembled by hand drifts as soon as the versions it pins move.
 
-Supply is the side of a marketplace that has to be solved first, and the
-people with spare GPUs are comparing this against running a model server and
-keeping it. This change makes the seller path "answer a few questions, run two
-commands." It is deliberately the **thin** version: a configuration generator
-and a Compose template, not a wizard. GPU detection, TLS automation, and
-market-rate price suggestion are recorded as deferred with a trigger — three
-third-party sellers reporting where they got stuck — because those features are
-guesses until then.
+Supply is the side of a marketplace that has to be solved first, and the people with
+spare GPUs are comparing this against running a model server and keeping it. This change
+makes the seller path one file to fill in and three commands. It is deliberately thin: a
+configuration generator and a Compose file, not a wizard.
 
 ## What Changes
 
-- **`arkhai-inference-seller`** distribution with an `arkhai-inference` CLI:
-  `init` asks for the models to serve, the rate card per model, the registry
-  URL and any write token, the public storefront URL, and the settlement
-  asset; generates signing material into `0600` files on the repository's
-  `*_CREDENTIAL_FILE` convention; renders `storefront.inference.toml`,
-  `compose.inference.yml`, and `.env` from templates that are the stack
-  change's own files parameterized. `up` runs the stack. `status` shows
-  listings, balances, and open holds. `models add` pulls a model and publishes
-  a listing.
-- **Reachability check.** `init` verifies the storefront `base_url` answers
-  from outside the host and says plainly when it does not, because an
-  unreachable storefront is the failure that otherwise costs an afternoon.
-- **Documentation.** An inference seller quickstart alongside the existing
-  seller quickstarts under `docs/`; the vLLM API-credits cookbook gains a pointer
-  to it.
-- **Distribution.** Installable with `uv tool install` from the published
-  wheels; the templates ship inside the wheel, not in a cloned repository.
+- **`arkhai-inference-seller`**, a distribution with the command `arkhai-inference`:
+  - `init <directory> --registry <url>` creates a seller's directory: a signing key for
+    each service, a commented `seller.toml`, and the registry's pin, read from its signed
+    descriptor.
+  - `render` writes the stack from `seller.toml`: each service's configuration, the
+    route-definitions document, the storefront's offers, a Compose file and its `.env`.
+    It validates first, and writes nothing where anything is wrong.
+  - `check` reports whether the stack is selling: the public addresses, the storefront's
+    status, each model's listing, and the models the meter serves. It says what this host
+    cannot see.
+- **The generated stack**: the authority, the metering service and the storefront, from
+  release images. The seller brings the model server, the wallet and the ingress.
+- **Documentation.** An inference seller quickstart beside the existing ones; the vLLM
+  cookbook, which sells API credits, gains a pointer to it.
+- **Distribution.** Installed with `uv tool install`, the Compose file inside the wheel.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `inference`: a seller can compose the inference roles from published
-  artifacts and a generated configuration without a repository checkout.
-- `deployment-state`: the generated Compose stack is a supported deployment
-  shape with its own configuration contract.
+- `deployment-state`: the generated Compose stack is a supported deployment shape with
+  its own configuration contract.
 
 ## Non-Goals
 
-- No GPU, driver, or VRAM detection; no automatic `--max-model-len` sizing.
+- No GPU, driver, or VRAM detection, no model-length sizing, and no model download.
 - No TLS or reverse-proxy automation.
 - No price suggestion from registry data.
-- No Helm chart for inference sellers; Kubernetes sellers use the stack
-  change's images directly.
-- No Arkhai-hosted registry deployment; the default registry URL in the
-  template is a placeholder until one exists.
+- No chart work. A Kubernetes seller installs the umbrella chart's inference aliases;
+  this tool generates Compose only.
+- No Arkhai-hosted registry deployment; the seller names the registry.
+- No proof that the stack is reachable from other networks: no host can prove it of
+  itself.
+- No purchase from a generated stack, which is `qualify-inference-market`'s.
+- No change to the authority, the metering service or the storefront.
+
+The first three are deferred until three outside sellers report where they got stuck,
+because until then they are guesses.
 
 ## Dependencies and Related Changes
 
-- **Depends on** `compose-inference-domain-stack` (the files it templates) and
-  `meter-inference-usage` (a seller must not be packaged on the flat-charge
-  posture).
-- The maintainers' design review of 2026-11-11 rescopes this change once
-  `inventory-api-family-routes` and `chart-api-family-domains` are designed:
-  it keeps the Compose generation and drops the gateway, which
-  `meter-inference-usage` removes. After `inventory-api-family-routes` a model
-  is added by registering a route at the authority and stating a configured offer, not
-  by publishing a listing, and no address goes in the storefront's
-  configuration.
-- `configure-pypi-trusted-publishing` governs whether the new distribution can
-  be installed from the index alone; until it completes, the installer's
-  `--find-links` path is documented.
+- `compose-inference-domain-stack`, `inventory-api-family-routes`,
+  `meter-inference-usage` and `chart-inference-domain`, whose services, routes, metering
+  and configuration forms it generates for, are archived.
+- The maintainers' design review of 2026-11-11 rescoped this change: it keeps the Compose
+  generation and drops the gateway, which `meter-inference-usage` removed. A model is
+  added by registering a route and stating a configured offer, and no model's address
+  goes in the storefront's configuration.
+- `qualify-inference-market` depends on this change. It can write a `seller.toml` per
+  seller and run `render` unattended.
+- `settle-inference-through-arkhai-payments` is not merged here. When the storefront
+  composes a second mechanism, its settings are a section of `seller.toml` beside
+  `[alkahest]` (D2).
+- The public image repository and its tag form are recorded nowhere, so the tool has no
+  default for them (D11). That is an unowned row in `openspec/changes/README.md`.
+
+## Impact
+
+- New: the `domains/inference/seller/` distribution and
+  `docs/inference-seller-quickstart.md`.
+- Touched: `domains/inference/Makefile`, `domains/Makefile`, the root `Makefile`,
+  `manifests/release-components.json` and the published-packages table;
+  `docs/cookbooks/vllm-apicredits-seller.md` and `README.md` (pointers).
+- Wire: none. Database: none. Deployment: one new supported shape.
+- Compatibility: none owed. The latest release tag, `marketplace-v0.4.0`, carries no
+  inference domain.
+- Installation: from PyPI once a release publishes the wheel; before that, from a
+  checkout's wheelhouse with `--find-links`.
+
+## Permanent documentation impact
+
+- [x] Existing subsystem specification — `deployment-state` and its companion.
+- [x] `docs/development/ARCHITECTURE.md` — "Deployment topology": the generated seller
+      stack among the deployment shapes.
+- [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — the generated stack's files and
+      configuration.
+- [x] `docs/development/TESTING.md` and `docs/development/VALIDATION_RUNBOOK.md` — the
+      running-stack target, and how to run it.
+- [x] `docs/guidance/repository/published-packages.md` — the distribution's row.
+- [x] `docs/development/ROADMAP.md` — the gap this change closes.
+- [x] `docs/inference-seller-quickstart.md` — the seller's steps.
+
+### Knowledge to promote
+
+- D1: the tool as a distribution of its own, importing no service —
+  `docs/guidance/repository/published-packages.md`;
+  `openspec/specs/deployment-state/architecture.md`.
+- D2: one document rendered into every service's configuration —
+  `openspec/specs/deployment-state/spec.md` and its companion;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`.
+- D3: the commands — `docs/development/DEPLOYMENT_AND_CONFIG.md`; the quickstart.
+- D4: the stack's services, its stop period, its replacement on a changed file and its
+  ports — `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`; `docs/development/ARCHITECTURE.md`,
+  "Deployment topology".
+- D5: the seller brings the model server — `openspec/specs/deployment-state/spec.md`; the
+  quickstart.
+- D6: the files each service reads — `docs/development/DEPLOYMENT_AND_CONFIG.md`.
+- D7: a key per service in a closed directory, the storefront its own administrator —
+  `openspec/specs/deployment-state/spec.md` and its companion; the quickstart.
+- D8: the wallet is the seller's — `openspec/specs/deployment-state/spec.md`; the
+  quickstart.
+- D9: the registry's pin, trusted on first use —
+  `openspec/specs/deployment-state/spec.md`; the quickstart.
+- D10: prices in whole tokens, converted exactly —
+  `openspec/specs/deployment-state/spec.md` and its companion; the quickstart.
+- D11: the images the seller names — `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`.
+- D12: what `check` proves and what it cannot, and the refusal of plain HTTP —
+  `openspec/specs/deployment-state/spec.md` and its companion; the quickstart.
+- D13: a model is withdrawn, never dropped, and how a change is applied —
+  `openspec/specs/deployment-state/spec.md`; the quickstart.
+- D14: the pointer to the umbrella chart for Kubernetes sellers —
+  `docs/inference-seller-quickstart.md`.
+- D15: the running-stack target — `docs/development/TESTING.md`;
+  `docs/development/VALIDATION_RUNBOOK.md`.
+- D16: no permanent destination — it names where the other decisions go, and what
+  compatibility is owed is change history.
+- D17: no permanent destination — the implementation cadence is change history.
 
 ## New paths
 
 The paths this change creates:
 
 - `domains/inference/seller/`
-
-## Impact
-
-- New: `domains/inference/seller/` distribution, templates, quickstart.
-- Touched: `docs/cookbooks/vllm-apicredits-seller.md` (pointer),
-  `domains/Makefile`, release inventory.
-- Wire: none. Database: none. Deployment: one new supported shape.
-
-## Permanent documentation impact
-
-- [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — the generated-stack
-      configuration contract.
-- [x] Existing subsystem specification — `inference` and `deployment-state`.
-- [ ] `docs/development/ARCHITECTURE.md` — none owed.
+- `docs/inference-seller-quickstart.md`
 
 ## Status
 
-Design phase. `tasks.md` is authored when `meter-inference-usage` is accepted.
+Design settled; its design review is next.

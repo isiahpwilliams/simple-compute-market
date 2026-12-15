@@ -1,0 +1,355 @@
+# Design — an inference seller's stack is generated from one file
+
+## Context
+
+The inference domain's seller side is three services, each a release image
+(`manifests/release-components.json`): the authority (`inference-service`), the metering
+service (`inference-meter`) and the storefront (`inference-storefront`). Buyers reach two
+of them, the storefront to buy and the meter to send their requests.
+
+Nothing a seller can install configures them. The repository's own stack
+(`domains/inference/compose.yml`) cannot be handed to a seller: it adds a registry and a
+model stub, waits on a development chain, and sets the authority's trusted principals to
+development keys in `INFERENCE_TRUSTED_PRINCIPALS`, which outranks any file a seller
+mounts.
+
+What makes the configuration hard to write by hand is that its parts repeat each other:
+
+- The authority's public key is stated three times: in the storefront's
+  `[credits.expected_authorities]` and `[capacity.sites.default.expected_authorities]`,
+  and in the meter's `authority.principals`. The authority names the other two services'
+  keys in turn.
+- Each model is stated three times: in the authority's route-definitions document, in the
+  meter's `routes`, and in the storefront's `[[offers]]`.
+- Usage prices are in the token's base units, so $0.10 per million tokens is `"100000"`
+  in a token of six decimals.
+
+One mismatch leaves a stack that starts and sells nothing.
+
+Facts the design rests on:
+
+- The storefront and the meter start while the authority is unreachable, and go on once
+  it answers (`deployment-state`, "A deployment does not wait on a service's
+  dependencies").
+- The authority and the meter each read their key from a file their configuration names,
+  without checking its mode, and run as uid 1000. The storefront takes its key from
+  `ARKHAI_IDENTITY_CREDENTIAL`, the exception `AGENTS.md` declares.
+- The meter finishes the requests it is serving, and their settles, before it stops; one
+  killed earlier loses those settles.
+- The authority keeps a route its document stops naming. A route withdrawn by
+  `enabled: false` closes its listing, and the meter then refuses requests on the keys
+  already sold on it (`docs/operator-handbook.md`, "Route definitions" and "The inference
+  meter").
+- A storefront refuses an inference option whose purchase rate is not exactly one base
+  unit per credit (`domains/inference/src/arkhai_inference/listings/pricing.py`). It
+  reads the token's decimals from the chain.
+- A release's images go to a public registry whose path nothing in the repository
+  records. The tag form `<service>-<semver>` is stated only for a deployment's own
+  registry. Wheels are built before their release has a number.
+
+The change was split from the work it depends on before those changes were designed; the
+maintainers' review of 2026-11-11 keeps its Compose generation and drops the gateway.
+
+The design was settled by the orchestrating session's answer under the owner's standing
+delegation (workflow log seq 4), which accepted every decision as recommended.
+
+## Decisions
+
+### D1 — A light distribution of its own
+
+`arkhai-inference-seller`, at `domains/inference/seller/`, ships one import package and
+the command `arkhai-inference`. It depends on the inference domain package, the identity
+kit, the registry client and the storefront client. It imports no service and no Alkahest
+kit. Its place gives it the specialization layer and the inference scope; it composes
+nothing, since it writes configuration that the services read.
+
+Rejected: commands in `inference-storefront`, whose install brings the whole storefront
+and its chain dependencies to a host that only writes files, and which would come to own
+the meter's and the authority's configuration. Documents and example files alone, which
+leave the repeated facts to agree by hand. It would be revisited if the storefront became
+a light install.
+
+### D2 — One document, rendered
+
+The seller edits `seller.toml`, and `render` writes everything else from it.
+
+```toml
+images  = "<public image repository>"
+release = "<marketplace release>"
+
+[storefront]
+public_url = "https://market.seller.example"
+
+[meter]
+public_url = "https://api.seller.example/v1"
+
+[registry]                       # written by init from the registry itself
+url        = "https://registry.example"
+authority  = "example-registry"
+principals = [{ scheme = "ed25519", identifier = "<registry key>" }]
+
+[alkahest]
+chain    = "base_sepolia"
+chain_id = 84532
+rpc_url  = "https://rpc.example"
+token    = "<token contract address>"
+decimals = 6
+
+[[models]]
+served_model_name    = "qwen2.5-7b-instruct"
+display_name         = "Qwen2.5 7B Instruct"
+artifact_ref         = "hf://Qwen/Qwen2.5-7B-Instruct"
+context_length       = 32768
+quantization         = "none"
+architecture         = { modality = "text->text", instruct_type = "chat" }
+supported_parameters = ["max_tokens", "temperature", "stream"]
+provenance           = "self-hosted"
+upstream_base_url    = "http://vllm:8000/v1"
+continuous_usage     = true
+sales_limit          = "5000"    # whole tokens' worth of credit on sale
+price = { prompt = "0.10", completion = "0.40" }   # whole tokens, per million
+```
+
+Two keys are optional: a model's `enabled`, `true` by default (D13), and a top-level
+`allow_insecure_http`, `false` by default (D12).
+
+Each model becomes a route of the authority's document, an entry of the meter's `routes`
+and an offer of the storefront's, under one route identity derived from its
+`served_model_name`. Its `model_id` is derived from `artifact_ref` by the domain
+package's own rule (`arkhai_inference/listings/identity.py`). The route's address is
+`[meter].public_url`, which ends in `/v1`.
+
+`render` validates the whole document first, names every problem it finds, and writes
+nothing where there is one. An unknown section or key is a problem, named. Two models
+that would share a served name or a route identity are a problem too. It is offline, and
+running it again on an unchanged document changes nothing.
+
+When `settle-inference-through-arkhai-payments` gives the storefront a second mechanism,
+its settings are a section beside `[alkahest]`. An older tool refuses that section by
+name, and an older document renders as before.
+
+Rejected: prompts that write every file, whose answers are lost, so that each later
+change needs a command of its own. Both together, which is more to build; prompts can be
+added over the document later.
+
+### D3 — Three commands
+
+- `init <directory> --registry <url>` makes the directory, the keys (D7), the secret
+  overlay (D8) and a commented `seller.toml` holding the registry's pin (D9). It refuses
+  a directory that exists.
+- `render` writes the stack from `seller.toml` (D2).
+- `check` says whether the stack is selling (D12). It reads and changes nothing.
+
+The seller runs the stack with `docker compose up -d --wait`. `init`'s required directory
+is the named target an operational command owes, and `render` writes only files it owns in
+the seller's own directory.
+
+Rejected: an `up` command, which would owe a harmless bare run and an apply flag to wrap
+one standard command; it is revisited if sellers report getting stuck on Compose. A
+`status` with balances and open holds, which would need the authority published on the
+host or a new storefront route. `models add`: a model is added by editing the document,
+since the operator registers a route and states an offer and the storefront derives the
+listing.
+
+### D4 — A fixed Compose file, shipped in the wheel
+
+`render` copies one Compose file from the package, unaltered, as `compose.yml`. It runs
+the authority, the meter and the storefront. Every value particular to a seller reaches
+it through the generated `.env`: the three image names, the host ports and the
+configuration digests.
+
+- No service has a `depends_on`.
+- The meter's stop period is 660 seconds, the chart's
+  (`helm/charts/inference-meter/values.yaml`), so a stopped meter finishes and settles its
+  requests. Compose's default is ten seconds.
+- Each service carries, as a label, the digest of every file mounted into it and of the
+  storefront's environment file. Compose replaces a container whose label changed, so a
+  changed file takes effect at the next `up`, as the charts' checksum annotations do it.
+- The storefront's and the meter's ports bind to `127.0.0.1` by default, for the seller's
+  own ingress to forward to. The authority publishes none.
+- The databases are in named volumes.
+- The meter resolves `host.docker.internal`, so it can reach a model server on the host.
+
+Rejected: an overlay over the domain's own file, whose environment would override the
+seller's trust list. A file rendered from a template, which adds a template engine for
+about six values.
+
+### D5 — The seller brings the model server
+
+A model names an OpenAI-compatible server by URL: on the host, on another machine, or in
+a `compose.override.yml`, which Compose loads by itself and `render` never writes. The
+quickstart gives a working vLLM override.
+
+Rejected: a generated vLLM service, which brings GPU reservations, image versions and
+model-length sizing, all of them non-goals. The sellers this is for already run a model
+server.
+
+### D6 — The files are the ones the charts render
+
+| Service | Files |
+|---|---|
+| Authority | `config-production.yml` and the route-definitions document |
+| Meter | `config-production.yml` |
+| Storefront | `storefront.json`, and the secret overlay `storefront.secrets.toml` |
+
+The profiles are written in JSON syntax, which is YAML, so a hex address stays a string.
+Containers set only the variables that select configuration, and the storefront its
+signing credential. No model's address enters the storefront's configuration. No service
+changes.
+
+Rejected: a variable per setting, which `service-configuration.md` rules out.
+
+### D7 — One key per service, in a closed directory
+
+`init` generates an Ed25519 key each for the authority, the meter and the storefront with
+the identity kit's generator. They sit in `secrets/`, mode `0700`, beside the secret
+overlay. The files mounted into containers are readable inside it: another user of the
+host cannot enter the directory, and a container sees only the files mounted into it. The
+storefront's environment file is `0600`, since Compose reads it as the seller.
+
+The storefront names its own principal as its one administrator, as the development
+configuration does, so `check` signs with the storefront's key and no fourth key exists.
+
+The quickstart warns that a file copied out of `secrets/` loses its protection.
+
+Rejected: files at `0600` with containers running as the seller's uid. That is stricter
+for each file, but fails under rootless Docker and takes the databases out of named
+volumes.
+
+### D8 — The seller brings the wallet
+
+`init` writes `secrets/storefront.secrets.toml` with a blank `private_key` and a commented
+place for the registry's write token. `render` refuses a blank or malformed key, and
+prints the address of the account to fund. It never prints a secret.
+
+Rejected: generating a wallet, a key that holds money and that the seller may never back
+up.
+
+### D9 — The registry is trusted on first use, then pinned
+
+`init` reads the registry's signed descriptor through the registry client's bootstrap,
+shows its name, operator and key, and writes the pin into `seller.toml`. It refuses a
+registry whose schema is not `inference`, and says when writes need a token. `render`
+never reads the registry, so a pin changes only where the seller changes it.
+
+### D10 — Prices are in whole tokens
+
+Prices, and the sales limit, are decimal strings in whole tokens, beside the token's
+stated `decimals`. `render` converts them exactly, refuses one finer than a base unit,
+and prints both forms for the seller to confirm. With the wrong `decimals`, the rendered
+purchase rate is not one base unit per credit by the chain's own count, so the storefront
+refuses the option: nothing is sold at a wrong price.
+
+Rejected: base units as the services read them, where one zero is a tenfold error.
+Reading `decimals` from the chain, which needs the network at `render`.
+
+### D11 — The seller names the images
+
+`images` and `release` are required and have no default; a service runs
+`<images>:<name>-<release>`, its name the one `manifests/release-components.json` gives
+it. The same form names a local build, `arkhai:<name>-<revision>`.
+
+No public image path is confirmed, and that the public registry uses this tag form is an
+assumption. Both are an unowned row of `openspec/changes/README.md`; settling them adds a
+default or changes one line of the tool.
+
+Rejected: a default repository, which would be a guess.
+
+### D12 — `check` states what it saw, from where it stands
+
+`check` runs on the seller's host and says so. In order, it:
+
+- refuses a public name that resolves to a private or loopback address;
+- reads the storefront's signed status through the storefront's public URL, which proves
+  that the address reaches this storefront;
+- names each enabled model with no open listing, with the storefront's reason;
+- confirms that the meter's public `/v1/models` lists each enabled model;
+- ends by asking the seller to open one URL from another network, since no host can prove
+  that others reach it.
+
+It reports every problem rather than the first, and exits non-zero where there is one.
+`--allow-private-addresses` drops the first refusal alone, for a stack on a private
+network, the running-stack proof among them (D15).
+
+`render` refuses a public URL that is not `https` unless the document states
+`allow_insecure_http = true`, because buyers' keys cross that connection. `init` takes the
+same permission as a flag, since it reads the registry before the document exists.
+
+Rejected: a checking service outside the seller's network. It is the only real proof, and
+it needs something hosted.
+
+### D13 — A model is withdrawn, never dropped
+
+`render` refuses a document that no longer names a model it rendered before, and names
+`enabled = false` instead. It knows them from the route document it last wrote. A
+withdrawn model keeps its route, its meter entry and its offer, with the route disabled.
+`render` says, for each model a document withdraws, that keys already sold on it stop
+working until it is enabled again.
+
+To apply a change, the seller runs `render`, then `docker compose stop inference-meter`,
+then `docker compose up -d --wait`. Stopping the meter first lets the requests it is
+serving settle before the authority restarts.
+
+Rejected: dropping the model in silence, which would leave it on sale.
+
+### D14 — Compose only
+
+No chart work. A Kubernetes seller installs the umbrella chart's inference aliases; this
+tool generates Compose only, and the quickstart links there.
+
+Rejected: generating Helm values too, a second output no seller has asked for.
+
+### D15 — Evidence
+
+Provisional, for planning and review to place:
+
+- **Unit:** the conversion, each refusal, the file modes, and that no output carries a
+  secret.
+- **Loader checks:** each service's own loader reads its rendered file, and the
+  storefront's startup refusal accepts it. The services are test-only dependencies.
+- **Static:** `docker compose config` accepts the rendered stack, and its images, ports
+  and mount paths agree with `domains/inference/compose.yml`.
+- **Running stack:** one make target generates a seller on locally built images, beside
+  the development registry and chain, and requires `check` to pass with
+  `--allow-private-addresses`. The tool runs in a container on that network, so each
+  address means the same to it and to the services. What only the development chain needs,
+  its Alkahest address book, is the target's own `compose.override.yml` and secret
+  overlay, and no key of `seller.toml`.
+
+This proves that a generated stack starts and publishes. A purchase from one is
+`qualify-inference-market`'s, which depends on this change.
+
+### D16 — Specifications, documents and compatibility
+
+The requirements are `deployment-state`'s alone; nothing the inference domain does
+changes. The description is in `docs/development/DEPLOYMENT_AND_CONFIG.md`, and the
+seller's steps in a new `docs/inference-seller-quickstart.md`. The vLLM cookbook, which
+sells API credits, gains a pointer. The package joins
+`manifests/release-components.json` and the table in
+`docs/guidance/repository/published-packages.md`.
+
+No compatibility path is owed: the latest release tag, `marketplace-v0.4.0`, carries no
+inference domain.
+
+### D17 — Implementation cadence
+
+One round, two sessions, reviewed together:
+
+1. The distribution: the commands, the Compose file, the unit, loader and static tests,
+   and the release wiring (D1–D14, D15's first three).
+2. The running-stack target, the quickstart and the documents (D15's fourth, D16).
+
+Rejected: one session, which puts the packaging and the running proof in one context.
+
+## Open Questions
+
+- **GPU detection, TLS automation and price suggestion** wait for three outside sellers'
+  reports of where they got stuck.
+- **A model server that requires a key.** The meter can send one
+  (`upstream_credential_file`), and `seller.toml` has no key for it. It is revisited when
+  a seller's model server needs one.
+
+## Design promotion record
+
+| Accepted decision | Permanent location |
+|---|---|

@@ -12,59 +12,135 @@ the metering service `meter-inference-usage` adds, which had no design then.
 - **The inference storefront and authority** as further aliases of the family
   storefront and authority charts, values only; the authority's
   route-definitions document from the chart's values, keyed by route.
-- **The metering service's chart**, as `meter-inference-usage` designs the
-  service: its configuration, its secrets as files, and its migration, if it
-  keeps state, as its one init container.
-- **No gateway**: `meter-inference-usage` removes it.
+- **An inference registry alias** of the registry chart, selecting the inference
+  filter specification, with RFQs off.
+- **The metering service's chart**: its configuration, its routes as a map keyed
+  by route, its credentials mounted as files, probes that do not depend on the
+  authority, and time at shutdown to settle what it is serving. The service
+  keeps no state, so the chart runs no migration.
 - **The inference images published**: the images these charts deploy become
   release images.
-- **Local Helm validation**: render tests and loader checks, and the local
-  release completing `e2e_inference_deal`, or whatever deal scenario
-  `meter-inference-usage` leaves, with a model stub in place of a model server.
+- **Local Helm validation**: render tests and loader checks, and release 1 of the
+  local topology completing `e2e_inference_deal` with a model stub in place of a
+  model server.
+- **The payments requirements scoped**: the local release's payments rehearsal and
+  the storefront's payments check are required of storefronts that compose Arkhai
+  payments, which the inference storefront does not.
+
+Every addition is off by default, so an existing release renders as before.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `deployment-state`: the inference domain's charts and their validation.
+- `deployment-state`: the inference domain's charts, the meter's chart and their
+  validation; the payments requirements' scope.
 
 ## Non-Goals
 
 - No hosted registry deployment.
-- No ingress controller or TLS automation.
+- No ingress controller or TLS automation, and no Ingress rendered.
 - No GPU or real model server in the local release.
+- No inventory deployed apart from the authority.
+- No change to the metering service, the authority or the storefront.
 
 ## Dependencies and Related Changes
 
-- **Depends on** `chart-api-family-domains`, whose family charts it
-  instantiates, and `meter-inference-usage`, whose metering service it deploys.
+- `chart-api-family-domains`, whose family charts it instantiates, and
+  `meter-inference-usage`, whose metering service it deploys, are archived.
 - `package-inference-seller` depends on this change: it no longer has to
   exclude Kubernetes sellers.
-- Whether the maintainers' chart list ("the inference storefront, authority
-  and inventory, and the metering service") means an inventory deployed apart
-  from the authority is theirs to answer before this design settles.
-  `inventory-api-family-routes`' D1 places routes in the authority, and this
-  proposal assumes it; a separate inventory reopens that decision.
+- The maintainers' chart list names "the inference storefront, authority and
+  inventory, and the metering service". This change deploys the inventory within
+  the authority, as `inventory-api-family-routes`' D1 places routes there. Whether
+  the maintainers meant a separate deployment stays an open question in
+  `design.md`; that answer would reopen that decision.
+- The inference service's and storefront's part of the unowned index row on images
+  that record no wheelhouse digest is taken here (D12).
 
 ## Impact
 
-- Touched: `helm/` (the inference aliases, a metering chart, umbrella values,
-  render tests, the local release), `manifests/release-components.json`, the
-  Helm scenarios.
+- Touched: `helm/` (the inference aliases, the meter's and the model stub's
+  charts, umbrella values, render tests, both local releases, the local Secrets),
+  `manifests/release-components.json`, the inference images' Dockerfiles and build
+  targets, the inference Compose stack's image names,
+  `scripts/validate_slice.py`, and the Helm scenarios' settings.
 - Wire: none. Database: none. Deployment: the inference domain installs from
-  the umbrella chart.
+  the umbrella chart, whose version becomes 0.10.0.
+- Compatibility: none owed. The latest release tag, `marketplace-v0.4.0`, carries
+  no inference service and no api-family chart.
 
 ## Permanent documentation impact
 
-- [x] Existing subsystem specification — `deployment-state`.
-- [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — the inference charts.
+- [x] Existing subsystem specification — `deployment-state` and its companion.
+- [x] `docs/development/ARCHITECTURE.md` — "Deployment topology": the metering
+      service among the umbrella's selectable components.
+- [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — the inference charts, release
+      1, and "Current limits".
+- [x] `docs/development/TESTING.md` — the Helm inference deal and the charts'
+      loader checks.
 - [x] `docs/development/VALIDATION_RUNBOOK.md` — rendering and validating
       them.
+- [x] `docs/operator-handbook.md` — "The inference meter": installing its chart,
+      what an ingress owes it, and its shutdown time beside the authority's hold.
+- [x] `docs/guidance/repository/helm-charts.md`, `chart-render-tests.md`,
+      `migrations-at-startup.md`, `published-packages.md` — the meter's chart and
+      probes, its tests, the inference init containers, release images (ten).
 
 ### Knowledge to promote
 
-Decided at design.
+- D1: the inventory is deployed within the authority —
+  `openspec/specs/deployment-state/architecture.md`, the api-family topology.
+- D2: the inference storefront and authority as aliases —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Kubernetes: ConfigMap and
+  Secret mounting"; `docs/guidance/repository/migrations-at-startup.md`'s table.
+- D3: the inference registry alias, RFQs off —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`.
+- D4: the meter's stateless chart, its pass-through and its refusals —
+  `openspec/specs/deployment-state/spec.md` and its companion;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`;
+  `docs/development/ARCHITECTURE.md`, "Deployment topology".
+- D5: the meter's routes keyed by identity, each credential mounted and its path
+  derived — `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`; the operator handbook's "The
+  inference meter".
+- D6: probes that do not read a health route reporting a dependency —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/guidance/repository/helm-charts.md`.
+- D7: the meter's shutdown time beside the authority's hold —
+  `openspec/specs/deployment-state/spec.md`; the operator handbook's "The
+  inference meter".
+- D8: ClusterIP Services, no Ingress, and what an ingress owes the meter —
+  `openspec/specs/deployment-state/spec.md`; the operator handbook's "The
+  inference meter".
+- D9: inference in release 1 without a payments rehearsal —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Release topology".
+- D10: the local-only model stub chart — `docs/development/DEPLOYMENT_AND_CONFIG.md`,
+  "Release topology"; its environment-only settings as deferred work beside the
+  sample app's in `docs/guidance/repository/helm-charts.md`, and as an unowned row
+  in `openspec/changes/README.md`.
+- D11: the render tests, loader checks and the Helm deal —
+  `docs/guidance/repository/chart-render-tests.md`;
+  `docs/development/TESTING.md`; `docs/development/VALIDATION_RUNBOOK.md`.
+- D12: the inference images are release images —
+  `docs/guidance/repository/published-packages.md`, "What a release
+  comprises".
+- D13: no permanent destination — what compatibility this change owed is change
+  history.
+- D14: no permanent destination — it names where the other decisions go.
+- D15: no permanent destination — the implementation cadence is change
+  history.
+
+## New paths
+
+The paths this change creates:
+
+- `helm/charts/inference-meter/`
+- `helm/charts/inference-model-stub/`
 
 ## Status
 
-Proposal only, split from `chart-api-family-domains`' design (D1).
+Design settled; awaiting design review.

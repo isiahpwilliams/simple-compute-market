@@ -80,8 +80,9 @@ token-derived amount, and only a balance read proves it.
 - [x] Existing subsystem specification — `test-compatibility` and its
       companion.
 - [x] `docs/development/TESTING.md` — the inference lane and its doubles.
-- [x] `docs/guidance/repository/deterministic-tests.md` — the lanes the hold
-      rule covers.
+- [x] `docs/guidance/repository/deterministic-tests.md` and
+      `docs/guidance/repository/deal-scenarios.md` — the lanes the hold rule
+      covers.
 - [x] `tools/lane-double-controls/README.md` — the stub's controls.
 - [x] `docs/development/ROADMAP.md` — the inference goal's gap row.
 - [x] `docs/development/VALIDATION_RUNBOOK.md` — running the inference lane

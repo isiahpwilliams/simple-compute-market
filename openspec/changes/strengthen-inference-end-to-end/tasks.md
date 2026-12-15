@@ -608,14 +608,18 @@ edit returns the change to implementation.
       review rounds to what a later reader needs.
 - [ ] 8.5 **Roadmap currency.** In `docs/development/ROADMAP.md`, "Goal 10 — Sell
       metered inference as its own market domain", remove this change's gap row ("The
-      lane waits on wall-clock windows, …") and absorb its result into the goal's
+      lane checks an unlisted model's refusal by a status the model stub shares, …";
+      pre-closeout review 17, F3) and absorb its result into the goal's
       current state: the lane proves every charge by a balance read, tells each refusal
       apart, and waits on no duration; name the update in the design-promotion record.
 - [ ] 8.6 **Campaign index currency.** This change's row in
       `openspec/changes/README.md`, status `in closeout`, its notes rewritten to what
-      landed; the goal's graph lines unchanged, since dependents are released at archive
-      cleanup; `change-workflow check index`; name the update in the design-promotion
-      record.
+      landed, keeping the two obligations it leaves other changes: the Helm run's
+      settings, `chart-inference-domain`'s to supply, and the inference lane's holds
+      and scenarios, which `hold-the-api-credit-lane-timers`' delta must carry
+      (pre-closeout review 17, F2); the goal's graph lines unchanged, since dependents
+      are released at archive cleanup; `change-workflow check index`; name the update
+      in the design-promotion record.
 - [ ] 8.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
       CHANGE=strengthen-inference-end-to-end`; the change owns no architecture row.
       `make check-agent-skills` only if the change touched `.agents/`, `.claude/` or
@@ -633,11 +637,17 @@ edit returns the change to implementation.
         bullet: balances read through the key route, the ledger after a stepped cycle,
         literal charges over the stub's token table, the journal, the held stream and
         the programmed failure, the settle re-driven, the holds, and the meter's
-        deployed gate settings (D1–D3, D6–D11); "Lane time": the stub keeps no time
-        (D4).
+        deployed gate settings (D1–D3, D6–D11), in place of its old rates, its four
+        requests and "No step reads a usage report or the storefront's ledger"; "Lane
+        time": the stub keeps no time (D4); "The lanes' payments target": the inference
+        profile declares no stream pause, and holds beside the two registries the
+        stub's address and control token and the meter's and operator's credentials
+        (pre-closeout review 17, F3).
       - `docs/guidance/repository/deterministic-tests.md`, "Pause the loop, then
         advance it explicitly": the inference lane's holds among the lanes the rule
-        covers (D11).
+        covers (D11); and its opening sentence, which speaks of compute-lane scenarios
+        alone, as does that of `docs/guidance/repository/deal-scenarios.md`
+        (pre-closeout review 17, F3).
       - `docs/development/VALIDATION_RUNBOOK.md`, "12. System Integration / E2E
         Tests": running the inference lane locally (`make -C e2e-tests
         test-e2e-inference`), what it needs on Apple silicon (`anvil` on `PATH`, and
@@ -652,10 +662,10 @@ edit returns the change to implementation.
         as the proposal records.
       `test-compatibility` has no `index.md`; `make check-spec-index
       CHANGE=strengthen-inference-end-to-end`.
-- [ ] 8.10 **Guidance placement.** 8.9's edit of `deterministic-tests.md` is the
-      change's one guidance edit: read it against the layer test and adjacency and
-      record the reading; then `make check-guidance` and `change-workflow check
-      guidance`.
+- [ ] 8.10 **Guidance placement.** 8.9's edits of `deterministic-tests.md` and
+      `deal-scenarios.md` are the change's guidance edits: read them against the layer
+      test and adjacency and record the reading; then `make check-guidance` and
+      `change-workflow check guidance`.
 - [ ] 8.11 **Documentation citations.** `make check-doc-citations
       CHANGE=strengthen-inference-end-to-end` and `make check-citations
       CHANGE=strengthen-inference-end-to-end`, every citation resolved; then

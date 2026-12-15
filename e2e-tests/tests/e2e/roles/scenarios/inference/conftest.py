@@ -159,12 +159,16 @@ def _inference_authority() -> TrustedIdentitySet:
 
 
 @pytest.fixture(scope="module")
-def inference_usage_seller():
-    """The authority's usage reports, read as the storefront they are signed for."""
+def inference_usage_operator():
+    """The authority's usage reports, read as its operator.
+
+    A read as the storefront would acknowledge, on its behalf, the reports
+    before it; the operator's acknowledges none."""
     client = SyncAuthorityClient(
         lane_setting("INFERENCE.SERVICE_URL"),
         label=INFERENCE_LABEL,
-        signer=_storefront_signer(),
+        signer=create_signer(IdentityScheme.EIP191, lane_setting("INFERENCE.SERVICE_ADMIN_CREDENTIAL")),
+        caller_role="admin",
         expected_authorities=_inference_authority(),
     )
     yield client

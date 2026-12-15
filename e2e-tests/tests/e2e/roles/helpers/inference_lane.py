@@ -40,15 +40,13 @@ def programmed(stub: ControlClient, rule: Rule) -> Iterator[Callable[[], RuleVie
         stub.delete_rule(rule.rule_id)
 
 
-def key_usage_reports(seller: SyncAuthorityClient, key_id: str) -> list[InferenceUsageEvidenceBodyV1]:
+def key_usage_reports(operator: SyncAuthorityClient, key_id: str) -> list[InferenceUsageEvidenceBodyV1]:
     """What the authority's signed usage reports state of ``key_id``'s requests, oldest first.
 
     Every page is read, since a report names its key only inside its evidence.
-    The seller's read of a page acknowledges the reports before it, which lets
-    the authority's retention prune them; a lane's authority sets none.
     """
     bodies, after = [], 0
-    while reports := seller.list_usage_reports(after=after, limit=REPORTS_PAGE).reports:
+    while reports := operator.list_usage_reports(after=after, limit=REPORTS_PAGE).reports:
         bodies += [decode_signed_usage_evidence(report.evidence).body for report in reports]
         after = reports[-1].position
     return [body for body in bodies if body.record.key_id == key_id]

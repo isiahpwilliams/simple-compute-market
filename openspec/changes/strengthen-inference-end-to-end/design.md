@@ -78,8 +78,8 @@ only.
   with a model stub in place of a model server. Whichever of this change and
   `chart-inference-domain` lands second supplies the Helm run's settings this change
   needs: the stub's control token file, the storefront's and the registries'
-  administrator settings the holds use, and D10's meter credential setting (design
-  review 03, F7).
+  administrator settings the holds use, and D10's meter and operator credential
+  settings (design review 03, F7).
 
 `hold-the-api-credit-lane-timers` (ready for design) modifies "Scenarios hold shared
 services for the whole module" for the API-credits lane, as D11 here does for the
@@ -327,8 +327,10 @@ Conforms: the review's failed upstream requests cost nothing.
 
 ### D10 — A settle re-driven is debited once
 
-The harness reads the authority's usage reports as `seller`, with the storefront's
-lane credential, and takes the report of the streamed request (D8), found by the
+The harness reads the authority's usage reports as the authority's operator, its
+`admin` principal, whose read acknowledges nothing: a `seller`'s read records the
+reports before it as received, which is the storefront's to say (implementation
+review 11, F2). It takes the report of the streamed request (D8), found by the
 request identity the scenario recorded for it — not the latest report, which after
 D9 is the upstream failure's, debited nothing, so re-sending it could not show a
 second debit (design review 03, F2). It asserts that report's recorded `debited` is
@@ -476,7 +478,7 @@ One round, implemented in two sessions, then closeout:
   lanes the hold rule covers; `tools/lane-double-controls/README.md`, the stub's routes;
   `docs/development/ROADMAP.md`, the goal's gap row at closeout.
 - **`chart-inference-domain`.** Under Helm, stages needing lane time are blocked skips
-  already. The stub's control token, the holds and D10's credential need that
+  already. The stub's control token, the holds and D10's two credentials need that
   release's settings; whichever of this change and `chart-inference-domain` lands
   second supplies them (design review 03, F7).
 

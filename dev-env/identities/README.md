@@ -330,8 +330,9 @@ requests it received, take the bearer token
 `model-stub-lane-control-public-development-token`, which
 `model-stub-control-token` here holds and `compose.inference-lane.yml` mounts;
 the full local stack mounts no token, so its stub serves no control. The runner's
-lane profile restates that token and the meter's credential,
-`inference-meter.ed25519`.
+lane profile restates that token, the meter's credential,
+`inference-meter.ed25519`, and the operator's, Anvil 9, as which the scenario reads
+the authority's usage reports.
 
 ## The payments lane double
 

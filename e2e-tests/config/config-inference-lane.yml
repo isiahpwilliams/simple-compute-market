@@ -17,6 +17,9 @@ inference:
   # The metering service's signer, the committed `inference-meter.ed25519`: the
   # `service` principal of the authority at `service_url` (config-docker.yml).
   meter_marketplace_credential: "wjBlbQtOSo7_ESmmuuW9T5qbFHSxOK7ILUt5FqqGrDI"
+  # The operator the lane's authority trusts as `admin` (Anvil 9), which reads
+  # its usage reports: the administrator lane time sets the service's time as.
+  service_admin_credential: "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6"
   # The compute and API-credit registries the scenario's discovery is routed
   # away from. Their signers are the committed `registry-a.eip191` (Anvil 3)
   # and `api-credits-registry.ed25519` development identities.

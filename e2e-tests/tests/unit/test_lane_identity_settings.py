@@ -148,9 +148,10 @@ def test_existing_profiles_keep_eip191_and_existing_wallet_defaults(tmp_path, mo
         assert bm._signer("buyer").identity == create_signer("eip191", wallet["private_key"]).identity
 
 
-def test_the_inference_lane_signs_as_the_meter_the_authority_trusts():
+def test_the_inference_lane_signs_as_the_meter_and_the_operator_the_authority_trusts():
     """The lane's runner holds the credential the stack's meter signs with, and
-    its principal is the one `service` principal the lane's authority trusts."""
+    its principal is the one `service` principal the lane's authority trusts; the
+    operator credential it reads usage reports with is the one `admin`'s."""
     lane = settings_module._load_bootstrap({
         "CONFIG_DIRECTORY": str(CONFIG), "ACTIVE_PROFILES": "docker,payments-lane,inference-lane",
     }).settings.INFERENCE
@@ -166,5 +167,7 @@ def test_the_inference_lane_signs_as_the_meter_the_authority_trusts():
     assert lane.METER_MARKETPLACE_CREDENTIAL == committed
     meter = create_signer("ed25519", lane.METER_MARKETPLACE_CREDENTIAL).identity
     assert trusted["service"] == [{"scheme": meter.scheme.value, "identifier": meter.identifier}]
-    # The authority such a settle is sent to, and the identity its answers are pinned to.
+    operator = create_signer("eip191", lane.SERVICE_ADMIN_CREDENTIAL).identity
+    assert trusted["admin"] == [{"scheme": operator.scheme.value, "identifier": operator.identifier}]
+    # The authority both call, and the identity its answers are pinned to.
     assert lane.SERVICE_URL and lane.SERVICE_AUTHORITY_IDENTIFIER

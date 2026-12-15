@@ -143,6 +143,7 @@ api_credits_registry_authority_id = ""
 api_credits_registry_scheme     = ""
 api_credits_registry_identifier = ""
 service_authority_identifier    = ""   # the inference service's ed25519 principal
+service_admin_credential        = ""   # the inference service's operator, its `admin` principal
 seller_marketplace_credential   = ""   # the storefront's seller signer, for a second listing
 
 # ---------------------------------------------------------------------------

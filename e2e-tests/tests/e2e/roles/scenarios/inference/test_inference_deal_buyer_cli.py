@@ -51,7 +51,7 @@ from lane_double_controls import ControlClient, Refusal, Rule
 from storefront_client import SyncStorefrontClient
 
 from tests.e2e.roles.buyer_cli import BuyerCli
-from tests.e2e.roles.helpers.compute_deal import advance_storefront
+from tests.e2e.roles.helpers.compute_deal import advance_storefront, assert_storefront_loops_held
 from tests.e2e.roles.helpers.domain_deal import (
     DealStage,
     DomainDealState,
@@ -230,7 +230,9 @@ class _Lane:
         key was charged and keeps what the authority's balance does.
 
         The step read every report there is and refused none: a report unread or
-        refused would leave the ledger as a report charged nothing does."""
+        refused would leave the ledger as a report charged nothing does. The loop
+        is held, so no timer cycle read one before the step and kept its refusal."""
+        assert_storefront_loops_held(storefront_admin)
         step = advance_storefront(storefront_admin, "usage-ledger")
         assert (step["refused"], step["gaps"]) == (0, 0), step
         assert not self.usage.list_usage_reports(after=step["position"]).reports, step
@@ -243,6 +245,7 @@ def _listings_derived(inference_storefront_admin) -> None:
     """Step the storefront's chain probe and then a derivation pass, so discovery
     reads the listings derived from the lane's two routes instead of racing the
     derivation's timer."""
+    assert_storefront_loops_held(inference_storefront_admin)
     advance_storefront(inference_storefront_admin, "alkahest-chain-probe")
     advance_storefront(inference_storefront_admin, "listing-derivation")
     listings = inference_storefront_admin.list_listings(status="open").listings
@@ -257,8 +260,8 @@ def inference_deal_state() -> InferenceDealState:
 
 
 @pytest.fixture(scope="module")
-def lane(inference_buyer_keys, model_stub, inference_usage_seller) -> _Lane:
-    return _Lane(keys=inference_buyer_keys, stub=model_stub, usage=inference_usage_seller)
+def lane(inference_buyer_keys, model_stub, inference_usage_operator) -> _Lane:
+    return _Lane(keys=inference_buyer_keys, stub=model_stub, usage=inference_usage_operator)
 
 
 def test_inference_full_deal(
@@ -267,7 +270,7 @@ def test_inference_full_deal(
     monkeypatch: pytest.MonkeyPatch,
     lane_time,
     inference_storefront_admin: SyncStorefrontClient,
-    inference_usage_seller: SyncAuthorityClient,
+    inference_usage_operator: SyncAuthorityClient,
     lane: _Lane,
 ) -> None:
     """One complete deal, discovery through teardown, each of its stages completed once."""
@@ -406,7 +409,7 @@ def test_inference_full_deal(
     inference_deal_state.topped_up = True
 
     # --- h. A streamed completion is relayed as the model server sends it ----
-    reported = len(key_usage_reports(inference_usage_seller, key_id))
+    reported = len(key_usage_reports(inference_usage_operator, key_id))
     hold = Rule(
         rule_id="deal-stream", match={"route": "chat", "stream": "true"}, hold_stream_after_chunks=1,
     )
@@ -439,7 +442,7 @@ def test_inference_full_deal(
     # The meter settles a stream after it has ended, so the request's report is
     # awaited before its charge is read.
     reports = poll_until(
-        lambda: key_usage_reports(inference_usage_seller, key_id)[reported:], bool,
+        lambda: key_usage_reports(inference_usage_operator, key_id)[reported:], bool,
         bound=SETTLE_BOUND, interval=SETTLE_POLL, what="the streamed request's usage report",
     )
     assert len(reports) == 1, reports
@@ -462,7 +465,7 @@ def test_inference_full_deal(
 def test_inference_metering(
     inference_deal_state: InferenceDealState,
     inference_storefront_admin: SyncStorefrontClient,
-    inference_usage_seller: SyncAuthorityClient,
+    inference_usage_operator: SyncAuthorityClient,
     inference_meter_settle: Callable[..., SettleResult],
     lane: _Lane,
 ) -> None:
@@ -483,14 +486,14 @@ def test_inference_metering(
         "message": "refused as programmed", "type": "server_error", "code": "programmed_failure",
     }})
     lane.holds(key)
-    failure_report = key_usage_reports(inference_usage_seller, key.key_id)[-1]
+    failure_report = key_usage_reports(inference_usage_operator, key.key_id)[-1]
     assert (failure_report.record.outcome, int(failure_report.debited)) == ("failed", 0)
     lane.ledger(key, inference_storefront_admin)
 
     # --- b. The streamed request's settle, sent again, is debited once -------
     require_state(inference_deal_state, "streamed_request_id")
     (report,) = [
-        body for body in key_usage_reports(inference_usage_seller, key.key_id)
+        body for body in key_usage_reports(inference_usage_operator, key.key_id)
         if body.record.request_id == inference_deal_state.streamed_request_id
     ]
     assert int(report.debited) == COUNT_CHARGE

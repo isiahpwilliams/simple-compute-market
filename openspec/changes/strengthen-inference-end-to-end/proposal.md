@@ -62,8 +62,8 @@ token-derived amount, and only a balance read proves it.
 - `hold-the-api-credit-lane-timers` modifies the same hold requirement for the
   API-credits lane; whichever archives second folds in the other's lane.
 - `chart-inference-domain` runs this scenario under Helm, where the stub's
-  control token, the holds and the re-drive's meter credential need its
-  release's settings; whichever of the two lands second supplies them.
+  control token, the holds and the re-drive's meter and operator credentials
+  need its release's settings; whichever of the two lands second supplies them.
 - `qualify-inference-market` splits the scenario's stub-control stages from
   those advancing the deal when it adds a lane against a real model server.
 
@@ -84,6 +84,8 @@ token-derived amount, and only a balance read proves it.
       rule covers.
 - [x] `tools/lane-double-controls/README.md` — the stub's controls.
 - [x] `docs/development/ROADMAP.md` — the inference goal's gap row.
+- [x] `docs/development/VALIDATION_RUNBOOK.md` — running the inference lane
+      locally, and what a lane needs on Apple silicon.
 
 ### Knowledge to promote
 

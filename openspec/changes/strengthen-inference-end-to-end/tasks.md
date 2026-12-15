@@ -186,7 +186,7 @@ stub's exception in "Each lane double reads injected time the scenario sets". To
       (D3), each row's counts reported alike for an unstreamed reply and in the
       usage-only final chunk the meter asks for with `include_usage`, keeping the
       section-9 behaviour `meter-inference-usage` gave the stub. Verify with
-      `e2e-tests/model-stub/tests/test_app.py` (application integration over the app):
+      `e2e-tests/model-stub/tests/integration/test_app.py` (application integration over the app):
       "Usage comes from the table", streamed and not, and the default row.
 - [x] 3.2 Add the stub's dependency on `lane-double-controls`, built from the
       wheelhouse as the doubles take it: the `pyproject.toml` bound and lock, the
@@ -201,7 +201,7 @@ stub's exception in "Each lane double reads injected time the scenario sets". To
       envelope with the rule's code as `error.code`; a hold parking a matching stream
       after its chunk count until its rule is resumed, counted as waiting; deletion
       releasing any stream the rule holds; and no time route. Verify with
-      a new controls module beside `e2e-tests/model-stub/tests/test_app.py`
+      a new controls module beside `e2e-tests/model-stub/tests/integration/test_app.py`
       (application integration, through
       the contract's typed client over HTTP against a loopback stub): "A request is
       journalled", "A journal is read past its end", a malformed `after`, a non-JSON
@@ -214,7 +214,7 @@ stub's exception in "Each lane double reads injected time the scenario sets". To
       reaching its count after a resume is held in its turn, one with fewer chunks
       ends unheld, and a `route` or `stream` value no request has is refused.
 - [x] 3.4 Verify "The full local stack's stub serves no control" in
-      `e2e-tests/model-stub/tests/test_app.py` (application integration): with no
+      `e2e-tests/model-stub/tests/integration/test_app.py` (application integration): with no
       token file every `/test/` path answers `404`.
 - [x] 3.5 Verification point: `make -C e2e-tests/model-stub test`, `make
       test-lane-double-controls` and `make check-packaging`. End-to-end:
@@ -223,10 +223,10 @@ stub's exception in "Each lane double reads injected time the scenario sets". To
 **Notes (section 3).**
 
 - Evidence: `make -C e2e-tests/model-stub test`, 78 passed. Application integration:
-  `tests/test_app.py` runs the app in process, and on a loopback socket for the one
+  `tests/integration/test_app.py` runs the app in process, and on a loopback socket for the one
   stream read as it arrives: each table row, the default among them, streamed and not,
   on both routes; and with no token file every path the contract declares answers
-  exactly as a path the stub does not serve. `tests/test_controls.py` runs it on a
+  exactly as a path the stub does not serve. `tests/integration/test_controls.py` runs it on a
   loopback socket and drives its controls through `ControlClient`: every case task 3.3
   lists. There a control is called raw only for what the typed client cannot send, an
   `after` that is no number or is given twice and a call with no token, and only the
@@ -253,8 +253,10 @@ stub's exception in "Each lane double reads injected time the scenario sets". To
 - Outside the plan: `build` and `build-e2e-inference` build the stub's image on a line
   of its own before the parallel images, since `dist-inference-model-stub` now rewrites
   the control contract's wheel in `.dist/`, which the lane doubles' images copy.
-- `tests/test_app.py` and `tests/test_controls.py` stay directly under `tests/`, where
-  the tasks name them, rather than under an `integration/` directory.
+- Implementation review 11, F3: `test_app.py` and `test_controls.py` moved from `tests/`
+  to `tests/integration/`, as the test layout rule asks, and the tasks name them there.
+  `loopback.py`, which serves the app for both, stays in `tests/`, as
+  `lane-double-controls` keeps its own.
 - The stub's image records no wheelhouse digest, as the lane doubles' record none: no
   release carries it.
 - The pre-commit passed but for what section 2's notes record of the host: `make test`
@@ -467,8 +469,8 @@ deal scenarios. Touches
   a stream after the client's stream has ended, so a balance read at once could precede
   the debit. The stream's stage therefore awaits, bounded, the request's usage report,
   which is the effect of its own request; the report gives the identity section 7 takes,
-  and the balance is read once after it. The report read as `seller`, which 7.3 plans,
-  is so added here. An unstreamed request is settled before it is answered.
+  and the balance is read once after it. The report read, which 7.3 plans, is so
+  added here. An unstreamed request is settled before it is answered.
 - The stage's rule goes through `programmed`, not `lane_double_rules`, which deletes a
   module's rules on the payments and mediation doubles when the module ends: the stub's
   rules match any chat request, so each is deleted with its stage.
@@ -511,7 +513,7 @@ Delivers `test_inference_metering` (D9, D10, D12); implements test-compatibility
       call, and the balance is unchanged; step the usage-ledger loop once and assert
       the ledger's `charged` is unchanged.
 - [x] 7.3 The settle re-drive (D10): add the conftest's authority clients — the report
-      read as `seller` with the storefront's lane credential, the settle as the meter's
+      read as the authority's operator (`admin`), the settle as the meter's
       `service` principal with section 4's credential — through
       `arkhai-api-client`'s typed client; find the streamed request's report by its
       recorded identity and assert its `debited` is the stream's literal charge;
@@ -556,6 +558,36 @@ Delivers `test_inference_metering` (D9, D10, D12); implements test-compatibility
 - End-to-end scenarios, as planned: `e2e_inference_deal`, "An upstream failure costs
   nothing", "A settle is re-driven" and, with the second step, "The ledger charges what
   the authority debited".
+
+**Notes (implementation review 11's fixes).**
+
+- F1: the scenario's two helpers that step the storefront's loops, `ledger` and
+  `_listings_derived`, assert its hold first. A step runs whether or not the loop is
+  held, so a lost hold was silent, and a timer cycle could have read and refused a
+  report before the step that is held to refusing none.
+- F2: usage reports are read as the authority's operator, whose read acknowledges
+  nothing (D10), with a new lane setting beside section 4's,
+  `inference.service_admin_credential`. F3's move is in section 3's notes, and F4's
+  runbook entry is 8.9's.
+- System evidence: the inference lane run locally from a fresh stack, as section 6's
+  notes run it, both tests passed. Two planted failures, each undone, against that
+  stack: with the loops resumed before the metering test's first ledger read,
+  `test_inference_metering` failed in `ledger` naming the running loops; with the hold
+  left out of the module's `usefixtures`, `test_inference_full_deal` failed the same way
+  in `_listings_derived`. Both tests then passed again, and the stack was taken down.
+- The rest of `make test-e2e-unit`, with section 5's `PYTEST_ADDOPTS`: 1734 passed and 1
+  skipped (unit); `make -C e2e-tests test-integration`, 8 passed; the model stub's suite,
+  78 passed from its new paths. `test_lane_identity_settings.py` (unit) holds the new
+  credential to the authority's one trusted `admin`, and fails at section 7's commit,
+  which has no such setting.
+- Fresh-context check: task 8.9 wrongly said every other lane's storefront pins its
+  platform, and is corrected; the report fixture's docstring is clearer. Declined:
+  naming the report read in the lane overlay's comment on its operator, which is true as
+  it stands and `dev-env/identities/README.md` completes.
+- `make test-release-tooling`, 1593 passed and 22 skipped. The pre-commit: `make lock`,
+  `make check-packaging`, the strict validation and `make check-repository` passed; what
+  failed is what section 2's notes record of the host, `make test` stopping at
+  `test-bare-metal-iac`, and the skills check.
 
 ## 8. Closeout
 
@@ -606,6 +638,14 @@ edit returns the change to implementation.
       - `docs/guidance/repository/deterministic-tests.md`, "Pause the loop, then
         advance it explicitly": the inference lane's holds among the lanes the rule
         covers (D11).
+      - `docs/development/VALIDATION_RUNBOOK.md`, "12. System Integration / E2E
+        Tests": running the inference lane locally (`make -C e2e-tests
+        test-e2e-inference`), what it needs on Apple silicon (`anvil` on `PATH`, and
+        `DOCKER_DEFAULT_PLATFORM=linux/amd64`, without which Compose tries to pull the
+        image of the storefront service, which pins its platform), and rerunning the
+        scenario against a stack already up, all as section 6's notes found them; say
+        whether the other lanes, whose stacks pin a service to the same platform, need
+        the same (implementation review 11, F4).
       - The spec delta merges by the archive (8.12) into
         `openspec/specs/test-compatibility/spec.md`.
       - D12, D13, D14, D15 and D16 have no permanent destination beyond those named,

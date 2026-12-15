@@ -73,10 +73,10 @@ def _report(position: int, key_id: str) -> UsageReport:
 def test_a_key_s_reports_are_read_through_every_page_in_order() -> None:
     """An authority answering two reports a page, the key's on either side of another's."""
     stored = [_report(1, "ours"), _report(2, "other"), _report(3, "ours")]
-    seller = MagicMock(spec=SyncAuthorityClient)
-    seller.list_usage_reports.side_effect = lambda *, after, limit: UsageReportsResponse(
+    operator = MagicMock(spec=SyncAuthorityClient)
+    operator.list_usage_reports.side_effect = lambda *, after, limit: UsageReportsResponse(
         reports=stored[after : after + 2], next=min(after + 2, len(stored)),
     )
 
-    assert [body.record.request_id for body in key_usage_reports(seller, "ours")] == ["req-1", "req-3"]
-    assert key_usage_reports(seller, "none") == []
+    assert [body.record.request_id for body in key_usage_reports(operator, "ours")] == ["req-1", "req-3"]
+    assert key_usage_reports(operator, "none") == []

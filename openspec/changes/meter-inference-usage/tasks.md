@@ -1834,12 +1834,31 @@ no payment ledger". Touches `domains/api/selling/src/arkhai_api_selling/`
 package `arkhai-api-selling`) and `domains/inference/storefront/src/inference_storefront/`
 (`container.py`; package `arkhai-inference-storefront`).
 
-- [ ] 10.1 Add the optional usage contribution to `SellingContributions` and the
+- [x] 10.1 Add the optional usage contribution to `SellingContributions` and the
       ledger's tables to `selling`'s chain under the table prefix (D8). Verify with
       `domains/api/selling/tests/unit/test_contributions.py` (unit) and
       `domains/api/selling/tests/integration/test_migrations.py` (library
       integration).
-- [ ] 10.2 Implement the ledger's loop (D8): read reports from the last position,
+      `SellingContributions.usage_reporting` is a `UsageReporting` of two
+      callables: `read` names the key, request and grant a report states,
+      unverified, so the library can find the grant; `verify` holds the report
+      to that grant and returns the derived charge and the debit. One table,
+      `<prefix>_usage_ledger`, where the plan said tables: an entry for each
+      position read, or for each run of missing ones, so the ledger's position
+      is its highest entry and cannot disagree with it. The migration,
+      `20261214_001_usage_ledger`, sits among the family's own, before core's
+      admission migrations, and adds an index on the key a delivery's public
+      result names, by which a report finds its grant. `MIGRATIONS` became
+      `storefront_migrations(table_prefix)`, since the table's name is the
+      prefix's. `tests/unit/test_contributions.py` (unit): unset by default.
+      `tests/integration/test_migrations.py` (library integration): a
+      database migrated without the ledger, holding a delivery, gains the
+      empty table and keeps the delivery. The API-credits storefront runs the
+      same chain, so its recorded schema
+      (`domains/apicredits/storefront/tests/fixtures/baseline/schema.json`) is
+      re-recorded, 113 lines added and none removed: the migration's ID, the
+      empty table and the two indexes.
+- [x] 10.2 Implement the ledger's loop (D8): read reports from the last position,
       verify each against the issued grant and the price recorded at acceptance,
       derive the charge, record each key and request once, charge the reported debit
       and record the derived charge beside it, record refusals with their reasons and
@@ -1850,15 +1869,95 @@ package `arkhai-api-selling`) and `domains/inference/storefront/src/inference_st
       "A report is under another price", "A debit falls short of the derived
       charge", "A refused report leaves the ledger above the balance", "A report is
       read twice", "A storefront prices reported usage", a gap in positions.
-- [ ] 10.3 The inference storefront contributes its verifier and registers the loop;
+      `usage_ledger.py`: `UsageLedger.step` reads a page after the ledger's
+      position, records it in one transaction, and only then reads the next,
+      since a read after a position lets the authority prune up to it. A
+      failed read raises, so the loop controller records the cycle as failed.
+      A grant is found by its key and its fulfillment identity, derived from
+      the negotiation: `issuance_progress.fulfillment_uid` cannot serve, as
+      the Alkahest stage records the attestation's UID there. A delivery still
+      open counts as issued, since a parked attestation leaves its buyer
+      holding a live key; a failed one, rolled back, does not. A request
+      reported again at another position is refused, naming the first. Each
+      refusal and gap is also logged as a warning, with its positions and
+      reason. `tests/integration/test_usage_ledger.py` (library integration:
+      the migrated SQLite tables and the step, over a stubbed report read and
+      a neutral domain whose evidence is unsigned JSON): the named scenarios;
+      a gap of one and of two positions; a page recorded before the next read;
+      an unreadable authority; reports out of order; top-ups; and amounts past
+      64 bits. The library itself refuses an unissued grant or key, a debit
+      above the charge and a repeated request; the price, charge and issuer
+      are refused by the test's own verifier, so those cases show the refusal
+      recorded, and the verifier's decision is 10.3's unit tests. The balance
+      a refused report leaves the ledger above is the test's arithmetic, no
+      authority's. "A report is read twice" overlaps two steps that read after
+      the same position. `tests/unit/test_usage_ledger.py` (unit): a step
+      before composition and a bundle without `usage_reporting` refused.
+- [x] 10.3 The inference storefront contributes its verifier and registers the loop;
       API credits contributes none and runs none. Verify with an application
       integration case in `domains/inference/storefront/tests/integration/` reading a
       running inference service's reports into the ledger, and with the API-credits
       storefront's suites unchanged.
-- [ ] 10.4 Verification point: `make -C domains test-api` for the selling library and
+      `inference_storefront/usage_reporting.py` verifies the signed evidence
+      with the domain package; `container.py` composes `USAGE_LEDGER` and adds
+      its loop, `usage-ledger`, through the contributed loops, reading at
+      `[capacity].poll_interval`, so no setting is added.
+      `tests/unit/test_usage_reporting.py` (unit, real signatures): a
+      verified report; a rotated issuer; price, grant, key, model and issuer
+      mismatches; an altered report; a charge its record does not derive.
+      `tests/unit/test_contributions.py` (unit): the loop's step and its timer
+      at that interval are registered. `tests/integration/test_usage_ledger.py`
+      (application integration): the storefront through its lifespan with no
+      timer started, the inference service composed by its container with its
+      lifespan not run, a key bought through the storefront, two requests reserved
+      and settled through the gate's client, the loop's cycle run through the
+      administrator's route, and the ledger's remaining equal to the balance
+      the service answers, every report there charged whole. The chain, the quota site and the registries are
+      scripted, and the meter itself is not run. The storefront's test
+      dependencies gain the inference service, the authority library and the
+      gate. The API-credits storefront's tests are unchanged and pass, its
+      schema fixture aside (10.1); it contributes no `usage_reporting`, and
+      its loops are asserted by its own `test_server_composition.py`.
+- [x] 10.4 Verification point: `make -C domains test-api` for the selling library and
       `make -C domains test-inference-storefront`. End-to-end:
       `e2e_inference_deal` runs the loop; asserting the ledger in the lane is
       `strengthen-inference-end-to-end`'s.
+      `make -C domains test-api`: vocabulary 131, contracts 166, client 68,
+      authority 381, selling 426, kits 50, 10, 101, 36 and 10, gate 232, and
+      its ports' suites; `make -C domains test-inference`: domain 288, service
+      97, storefront 149, buyer 29, meter 96; `make -C domains
+      test-apicredits`: 27, 172, 313, 75 and 13; all passing. `make
+      check-version-bumps` passes with no bump. `test-before` at section 9's
+      commit: the storefront's `tests/unit/test_contributions.py` fails as it
+      is collected, importing the loop's name; the section's other new tests
+      import what only it adds too, so they show less than a behaviour
+      failing. `change-workflow run pre-commit`: `make check-packaging`
+      passes; it fails only as every earlier section records, at the
+      Linux-only bare-metal suite, the missing Codex skill link, and the two
+      citations of the removed gateway directory, which 13.9 rewrites.
+      End-to-end: `e2e_inference_deal` starts the storefront with its timers,
+      this loop's among them, by reading; no lane was run here, and the
+      scenario does not read the ledger. Nothing is owed by validation.
+      Outside the plan: `docs/guidance/repository/deterministic-tests.md`'s
+      loop table names the inference storefront's `usage-ledger`, which the
+      loop made stale (13.10 reads it); `DEPLOYMENT_AND_CONFIG.md`,
+      "Migrations at startup", lists the ledger's migration beside the
+      authority's.
+      Fresh-context check, once. Fixed: the migration's missing entry there; a
+      charge comparison the evidence's own validation makes unreachable; two
+      cases moved to unit; the page case, which did not see whether a page was
+      recorded before the next read; the settle call, shared by its two tests
+      in `deal_parties.py`; a docstring's bare pointer to a companion that
+      does not yet describe the ledger; and the claims above. Declined: the
+      settle's untyped request, kept in that one helper, since the client's
+      typed settle names no chain and extending a core client is outside this
+      change.
+      Handoff for section 11: `UsageLedger.repository().figures(key_id)`
+      answers a key's purchases, charges and remaining as exact integers, and
+      a storefront whose bundle contributes no `usage_reporting` has no
+      ledger to ask. `remaining` can be negative where an operator raised the
+      key's balance by an adjustment and the buyer spent it, since an
+      adjustment is no purchase.
 
 ## 11. A buyer's key read states the ledger
 

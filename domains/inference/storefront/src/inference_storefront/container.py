@@ -21,7 +21,7 @@ from arkhai_api_selling.evidence_store import (
     IssuanceEvidenceService,
     PrivateResultRepository,
 )
-from arkhai_api_selling.lifecycle import ContributedLoop, StorefrontLoops
+from arkhai_api_selling.lifecycle import ContributedLoop, StorefrontLoops, usage_ledger_loop
 from arkhai_api_selling.listings import OfferSettlementTerms
 from arkhai_api_selling.offers import Offers, read_offers
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
@@ -35,6 +35,7 @@ from arkhai_api_selling.route_services import (
     SystemRoutes,
 )
 from arkhai_api_selling.system import SystemService
+from arkhai_api_selling.usage_ledger import UsageLedger
 from arkhai_api_selling_alkahest.stage import AlkahestSellerStage
 from arkhai_inference.label import INFERENCE_LABEL
 from arkhai_inference.listings import INFERENCE_KIND, INFERENCE_OFFERING_MODE
@@ -54,9 +55,11 @@ from inference_storefront.materialization import public_result_extension
 from inference_storefront.migrate import TABLE_PREFIX
 from inference_storefront.model_card import SERVED_FACTS, route_model_card
 from inference_storefront.option_guard import MeteredTerms
+from inference_storefront.usage_reporting import USAGE_REPORTING
 from inference_storefront.utils import config
 
 if TYPE_CHECKING:
+    from arkhai_api_client import AuthorityClient
     from arkhai_api_selling.settlement_composition import SellingSettlementComposition
     from core_storefront.services.negotiation_service import NegotiationService
     from market_alkahest import AlkahestChainProbe
@@ -91,6 +94,7 @@ SELLING_CONTRIBUTIONS = SellingContributions(
         served_facts=SERVED_FACTS,
         listing_resource=route_model_card,
     ),
+    usage_reporting=USAGE_REPORTING,
 )
 
 
@@ -246,19 +250,45 @@ def mechanism_health(stages: SettlementStageTable) -> dict[str, str]:
     return checks
 
 
+def _database_path() -> str | None:
+    db = resolved_sqlite_client
+    return None if db is None else str(db.db_path)
+
+
+def _authority_client() -> "AuthorityClient | None":
+    """The client the settlement composition issues keys with, so every read
+    of the authority speaks to the one it sells for, as one seller."""
+    composition = resolved_settlement_composition
+    return None if composition is None else composition.credits_client
+
+
+#: What buyers' metered usage costs them, read from the authority's signed reports.
+USAGE_LEDGER = UsageLedger(
+    SELLING_CONTRIBUTIONS,
+    database_path=_database_path,
+    authority=_authority_client,
+    trusted_issuers=config.credits_expected_authorities,
+)
+
+
+def contributed_loops() -> tuple[ContributedLoop, ...]:
+    """The loops the composed parts add: each mechanism's, and the usage
+    ledger's, which reads the authority as often as the capacity poll does."""
+    return (
+        *mechanism_loops(SELLER_STAGES),
+        usage_ledger_loop(USAGE_LEDGER, interval_seconds=config.capacity_poll_interval()),
+    )
+
+
 STOREFRONT_LOOPS = StorefrontLoops(
     sqlite_client=lambda: resolved_sqlite_client,
     settlement_worker=lambda: resolved_settlement_worker,
     capacity=QUOTA_CAPACITY,
     settings=config.LOOP_SETTINGS,
     stage_event=stage_event,
-    contributed_loops=lambda: mechanism_loops(SELLER_STAGES),
+    contributed_loops=contributed_loops,
     derivation=lambda: LISTING_DERIVATION,
 )
-
-def _database_path() -> str | None:
-    db = resolved_sqlite_client
-    return None if db is None else str(db.db_path)
 
 
 ADMISSION = StorefrontAdmission(
@@ -291,14 +321,7 @@ SETTLE_ROUTES = SettleRoutes(
     coordinator=lambda: resolved_settlement_coordinator,
     signer=lambda: resolved_marketplace_signer,
 )
-# The buyer's key read relays the owner read through the authority client the
-# settlement composition issues keys with, so both speak to one authority as
-# one seller.
-KEY_ROUTES = KeyRoutes(
-    authority=lambda: None
-    if resolved_settlement_composition is None
-    else resolved_settlement_composition.credits_client,
-)
+KEY_ROUTES = KeyRoutes(authority=_authority_client)
 
 resolved_market_domain: "MarketDomainContract | None" = None
 resolved_sqlite_client: "StorefrontSQLiteClient | None" = None

@@ -14,6 +14,7 @@ from typing import Any, Protocol
 from arkhai_api.issuance import IssuanceResult
 from arkhai_api.labels import IssuanceLabel
 from market_core.schemas import SettlementOption
+from market_identity import TrustedIdentitySet
 from market_negotiation_runtime import Acceptance
 from pydantic import BaseModel
 
@@ -121,6 +122,65 @@ PublicResultExtension = Callable[
 """Public fields a delivery carries beside its connection payload; never the secret."""
 
 
+class UsageReportRefused(ValueError):
+    """A usage report the domain does not accept; its message is the reason the ledger records."""
+
+
+@dataclass(frozen=True)
+class ReportedRequest:
+    """The key, request and grant a usage report names, as the report states them."""
+
+    key_id: str
+    request_id: str
+    grant_id: str
+
+
+@dataclass(frozen=True)
+class IssuedGrant:
+    """A grant this storefront issued: its identity, its key, and the subject it was issued under,
+    whose accepted terms carry the price recorded at acceptance."""
+
+    grant_id: str
+    key_id: str
+    subject: IssuanceSubject
+
+
+@dataclass(frozen=True)
+class VerifiedUsage:
+    """A verified report's two amounts: the charge the domain derived from the
+    reported usage and the grant's price, and what the authority debited."""
+
+    derived_charge: int
+    debited: int
+
+
+class UsageReportVerifier(Protocol):
+    """Verifies one usage report against the grant it names, and derives its charge."""
+
+    def __call__(
+        self,
+        evidence: str,
+        grant: IssuedGrant,
+        /,
+        *,
+        trusted_issuers: TrustedIdentitySet,
+        now_unix: int,
+    ) -> VerifiedUsage: ...
+
+
+@dataclass(frozen=True)
+class UsageReporting:
+    """How a domain that meters usage reads its authority's usage reports.
+
+    ``read`` names the request a report is about, so the library can find the
+    grant to ``verify`` it against; what it returns is unverified. Each raises
+    :class:`UsageReportRefused` for a report it does not accept.
+    """
+
+    read: Callable[[str], ReportedRequest]
+    verify: UsageReportVerifier
+
+
 class ConsumptionRule(enum.Enum):
     """How the domain's gate charges an admitted request."""
 
@@ -157,6 +217,8 @@ class SellingContributions:
     # Unset, the storefront derives no listing, and no listing is judged
     # against a route.
     route_publication: RoutePublication | None = None
+    # Unset, the domain meters no usage, and the storefront keeps no usage ledger.
+    usage_reporting: UsageReporting | None = None
 
     def __post_init__(self) -> None:
         if not _KIND.fullmatch(self.kind):

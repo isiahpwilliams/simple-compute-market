@@ -855,6 +855,10 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   position (`20261214_003_usage_report_reads`), so the report retention prunes
   only reports the storefront has read. It is additive and stays empty until the
   storefront first reads the reports.
+- The `api` family storefronts' chain creates the ledger of reported usage under
+  the domain's table prefix (`20261214_001_usage_ledger`), and an index on the
+  key each recorded delivery names. Both are additive; the table stays empty on a
+  storefront whose domain meters nothing, as API credits' does.
 - Compute provisioning rewrites every host's `ssh` connection stored at version 1
   to version 2 with the same public fields and ciphertext
   (`20261108_001_ssh_connections_version_2`), failing, naming every refused host

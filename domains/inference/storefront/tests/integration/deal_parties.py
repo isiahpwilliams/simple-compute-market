@@ -20,6 +20,7 @@ from arkhai_api_selling.migrations import migrate_storefront_database
 from arkhai_inference.negotiation.terms import INFERENCE_PROVISION_KIND, INFERENCE_PROVISION_VERSION
 from market_identity import Ed25519Signer, TrustedIdentitySet
 from storefront_client import StorefrontClient
+from storefront_client.settlement_routes import SETTLE
 
 from inference_storefront import container, server
 from inference_storefront.migrate import CHAIN
@@ -37,7 +38,7 @@ from tests.integration.conftest import (
     open_listing,
     set_offers,
 )
-from tests.integration.issuance_authority import ScriptedAuthority
+from tests.integration.issuance_authority import ESCROW_UID, ScriptedAuthority
 
 BUYER_SIGNER = Ed25519Signer(bytes.fromhex("11" * 32))
 BUYER_WALLET = "0x" + "55" * 20
@@ -177,3 +178,21 @@ async def open_negotiation(
         rates=escrow["rates"],
         demands=[escrow["demand"]],
     )
+
+
+async def settle(parties: Parties, opened: dict[str, Any]) -> None:
+    """Settle the opened deal at the scripted escrow as its buyer does, and wait until it is ready.
+
+    The client's typed settle names no chain, which the Alkahest stage requires.
+    """
+    await parties.buyer.authenticated_request(
+        "POST", SETTLE.path(ESCROW_UID), role=SETTLE.role, operation=SETTLE.operation, resource=ESCROW_UID,
+        body={
+            "negotiation_id": opened["negotiation_id"],
+            "buyer_principal": BUYER_SIGNER.identity.model_dump(mode="json"),
+            "buyer_evm_address": BUYER_WALLET,
+            "chain_name": "anvil",
+        },
+    )
+    settled = await parties.admin.wait_for_settlement(ESCROW_UID, timeout=10)
+    assert (settled.ready, settled.status) == (True, "ready"), settled

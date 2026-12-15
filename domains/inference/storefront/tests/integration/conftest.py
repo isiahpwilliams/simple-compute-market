@@ -48,7 +48,8 @@ from tests.cards import ASSET, CHAIN_ID, DECIMALS, OTHER_ASSET, clause, route_vi
 SEED = b"\x22" * 32
 SELLER_SIGNER = Ed25519Signer(SEED)
 ADMIN_SIGNER = Ed25519Signer(b"\x44" * 32)
-AUTHORITY_SIGNER = Ed25519Signer(b"\x66" * 32)
+AUTHORITY_SEED = b"\x66" * 32
+AUTHORITY_SIGNER = Ed25519Signer(AUTHORITY_SEED)
 AUTHORITY_URL = "http://inference-authority.test"
 # Anvil's well-known development account 0; never use it on a public network.
 SELLER_WALLET = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"

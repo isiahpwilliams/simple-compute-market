@@ -357,21 +357,41 @@ domains (D9). Implements api-family "An api-family payment option is a once-only
 purchase". Touches
 `domains/api/selling-arkhai-payments/src/arkhai_api_selling_arkhai_payments/validators.py`.
 
-- [ ] 5.1 Extend `validate_payment_publication_clause` to refuse, naming the term,
+- [x] 5.1 Extend `validate_payment_publication_clause` to refuse, naming the term,
       a clause carrying the top-level `recurring` preset, or `period`,
       `reserve_ahead_seconds` or `setup_amount` in its `mechanism_input` (D9).
       Verify with a new `test_validators.py` in
       `domains/api/selling-arkhai-payments/tests/unit/` (unit),
       one case per term, and a `once` clause admitted.
-- [ ] 5.2 Verify that the refusal stops an API-credits storefront at startup.
+      The check named here ran only as a listing was derived, so it alone would have
+      stopped no startup. `refuse_periodic_terms` holds the refusal: the check calls it,
+      and so does the payment stage's `validate_configuration`, which startup already
+      runs, over every clause the configuration states, a refused offer's included (the
+      stage's required `offered_clauses`). Outside the plan's files for that:
+      `stage.py`; `arkhai_api_selling.offers.stated_clauses`, with a unit case in
+      `domains/api/selling/tests/unit/test_offers.py`; and the API-credit storefront's
+      `container.py` and `utils/config.py`. A term compiled to none is not stated.
+- [x] 5.2 Verify that the refusal stops an API-credits storefront at startup.
       Verify with a case in
       `domains/apicredits/storefront/tests/integration/test_store_open.py`
       (application integration): "A clause states a recurring preset" and "A clause
       states a period", each refused naming the term before any request is served.
       Inference's case is section 7's.
-- [ ] 5.3 Verification point: `make -C domains test-api-selling-arkhai-payments`
+      Each is refused before the database is opened, whether an offer states the
+      clause or `pricing.settlements` states it for the offers that state none; the same
+      clause without the term starts. Startup judges nothing else of a clause: any other
+      fault is refused where it was, as the clause is compiled for a listing.
+- [x] 5.3 Verification point: `make -C domains test-api-selling-arkhai-payments`
       and `make -C domains test-apicredits`. End-to-end: none; a refused
       configuration publishes nothing a scenario could buy.
+      Both pass, as does `make -C domains test-api-selling`. End-to-end: as planned.
+
+Handoff: section 7's inference storefront passes its payment stage `offered_clauses`,
+which has no default, from its own offers and `pricing.settlements`, as the API-credit
+storefront's `container.py` does; its `validate_mechanism_configuration` then refuses at
+startup. The compatibility baseline's configuration scan sees only a literal
+`settings.get("…")`, so it lists neither storefront's long-standing
+`pricing.settlements`, which both read through a `source` argument.
 
 ## 6. API credits is proven against the reversal rule
 

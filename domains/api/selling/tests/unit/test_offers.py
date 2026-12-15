@@ -10,6 +10,7 @@ from arkhai_api_selling.offers import (
     OFFER_STATES_SERVED_FACT,
     OFFER_UNREADABLE,
     read_offers,
+    stated_clauses,
 )
 
 ROUTES = RoutePublication(
@@ -22,6 +23,19 @@ ROUTES = RoutePublication(
 
 def _reasons(offers) -> list[tuple[int, str, str | None]]:
     return [(problem.index, problem.reason, problem.service_identity) for problem in offers.problems]
+
+
+def test_every_stated_clause_is_read_a_refused_offers_included():
+    first, second, default = ({"asset": name} for name in ("first", "second", "default"))
+    raw = [
+        {"product": "alpha", "settlement_clauses": [first, "not a table"]},
+        {"product": "alpha", "weights": "served", "settlement_clauses": [second]},
+        {"product": "beta"},
+        "not a table",
+    ]
+
+    assert stated_clauses(raw, [default]) == (first, second, default)
+    assert stated_clauses(None, None) == stated_clauses("no list", {"asset": "no list"}) == ()
 
 
 def test_an_offer_is_keyed_by_its_service_identity_and_keeps_its_commercial_terms():

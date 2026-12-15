@@ -27,7 +27,7 @@ from arkhai_api_selling.evidence_store import (
 )
 from arkhai_api_selling.lifecycle import ContributedLoop, StorefrontLoops
 from arkhai_api_selling.listings import OfferSettlementTerms
-from arkhai_api_selling.offers import Offers, read_offers
+from arkhai_api_selling.offers import Offers, read_offers, stated_clauses
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from arkhai_api_selling.publication import QuotaPublication, RegistryPublication
 from arkhai_api_selling.route_services import (
@@ -226,6 +226,9 @@ def payments_stage(**collaborators: Any) -> ArkhaiPaymentsSellerStage:
     """This storefront's Arkhai payments entry, with any of ``collaborators`` in place of its own."""
     defaults: dict[str, Any] = {
         "fulfils_through_capacity": True,
+        "offered_clauses": lambda: stated_clauses(
+            config.offers_settings(), config.publication_defaults_settings()
+        ),
         "capacity": QUOTA_CAPACITY,
         "hold_ttl_seconds": lambda: float(config.settings.get("capacity.hold_ttl_seconds", 0) or 0),
         "composition": lambda: resolved_settlement_composition,

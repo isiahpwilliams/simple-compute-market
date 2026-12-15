@@ -268,15 +268,20 @@ served facts alone:
   where a chat message
   carries any content part that is not text, such as an image or audio;
 - completion tokens: the number of prompts times the greater of `n` and
-  `best_of` times the least of the request's `max_completion_tokens` or
-  `max_tokens` where given, the route's `max_completion_tokens` where
-  registered, and its `context_length`;
+  `best_of` times the least of the request's own limit where it gives one, the
+  route's `max_completion_tokens` where registered, and its `context_length`.
+  The request's limit is its `max_completion_tokens` or its `max_tokens`, and the
+  greater of the two where it gives both: a model server honours one of them
+  (vLLM's chat endpoint the first, its completions endpoint the second), so the
+  lesser would let a buyer reserve one token and be served many;
 - cached prompt tokens: none; the authority prices the prompt bound at the
   higher of the prompt and cached-prompt rates;
 - image units: none (D11).
 
-Byte-level tokenizers produce at most one token per byte, and the body's JSON
-overhead covers a chat template's added tokens. A non-text part's tokens are
+The body is read as UTF-8 alone, and refused in any other encoding: a JSON
+parser accepts UTF-16 and UTF-32 too, and the byte length bounds the prompt only
+in UTF-8. Byte-level tokenizers produce at most one token per byte, and the
+body's JSON overhead covers a chat template's added tokens. A non-text part's tokens are
 not bounded by its bytes — an image URL of a few dozen bytes becomes hundreds
 of prompt tokens — but no prompt exceeds the model's context, so the route's
 `context_length` bounds it; a prompt list yields completions for each prompt,
@@ -686,6 +691,66 @@ Decided by the owner, proposed: a thin meter is written in this repository
 maintainers' review leans towards importing LiteLLM's core, so the choice is
 raised with them (Open Questions).
 
+## Settled in implementation
+
+What the sections settled where a decision above left a choice, or where the code
+showed another shape. The decisions stand as amended; these are their detail.
+
+- **Metering reaches the service with the gateway's removal (D16).** Composing
+  the contribution refuses every consume on an inference key `metered_key`, the
+  gateway's among them, so the composition, its bindings and its service-level
+  tests moved from the authority's section to the one that removes the gateway
+  (owner's decision, workflow log seq 27 and 29).
+- **The wire shapes (D3).** A refusal of reserve or settle takes the family's
+  shape, its `error` beside the amounts, rather than D3's illustrative
+  `{"ok": false, "reason": …}`. Every reserve answer for a known key in scope
+  carries `available`; an unknown or out-of-scope key answers `balance` 0 alone.
+  A repeated reserve answers the seconds its hold has left. An authority that
+  composes no metering answers both routes `404`, and one that meters answers an
+  unreadable bound or usage `422`.
+- **What outlives a pruned report (D3, D7).** A settle's debit is recorded as the
+  consumption event `settle:<request_id>`, which pruning leaves, so a repeat after
+  its report is pruned is refused `request_settled`. A zero debit leaves no event,
+  and such a request is settled anew once its report is pruned, again for nothing.
+- **The gate's part (D6).** The gate maps a request identity to its key from
+  reserve until settle or release, since a settle names the request alone.
+  `release`, which the decision did not name, sends nothing and leaves the hold to
+  lapse; without it the map would keep every reservation the meter does not serve.
+  A settle's attempts repeat one signed request, and are bounded: three attempts a
+  second apart by default, `settle_budget_seconds` being the longest they can take.
+  The meter's margin (D5) is that budget.
+- **What counts as an answer (D6).** A reserve refused for credit is `402` with the
+  amounts, and does not mark the key exhausted, since it depends on the bound. Any
+  `4xx` naming no reason is a refusal of the call (`call_refused`, `502`), and is
+  not sent again. `408`, `429`, and the admission core's `request_in_progress` and
+  `exact_retry_outcome_unknown` are no answer, since something other than the
+  authority's decision spoke. An admitted answer missing an amount cannot be read;
+  the amount is never taken as 0. A closed gate refuses a reserve and still sends a
+  settle.
+- **The order of the meter's work (D2, D5).** The bound and the forwarded request
+  are built before the reserve, so nothing the meter cannot build leaves a hold.
+  The forwarding runs as work the meter tracks, shielded from the client's
+  cancellation, so every reserved request is settled or released.
+- **The meter's path and its model server's profile (D2, D14).** The executable is
+  `domains/inference/meter-service`, since `make check-architecture` reads a path
+  ending in a role word as an executable composition. The configuration loader adds
+  each layer's `routes` to the earlier layers', so the stack's model server is a
+  profile of its own, chosen by `INFERENCE_MODEL_PROFILE`; a later layer could not
+  replace a route.
+- **Event-stream framing is read in the domain package (D14).** An event-stream
+  parser answers fields, and the relay passes on the bytes it received.
+- **The ledger's storage and loop (D8).** One table, `<prefix>_usage_ledger`, holds
+  an entry for each position read or run of positions missing, so the ledger's
+  position is its highest entry and cannot disagree with it. A report's grant is
+  found by its key and the fulfillment identity derived from the negotiation,
+  since the Alkahest stage records its attestation's identifier where the delivery
+  names its fulfillment. A delivery still open counts as issued, since its buyer
+  already holds a live key. A page is recorded before the next is read, since a
+  read acknowledges what came before it. The loop reads at the capacity poll
+  interval, so the ledger adds no setting.
+- **`remaining` is never below zero (D9).** An operator may raise a key's balance by
+  an adjustment, which is no purchase, so a key can be charged past its purchases.
+
 ## Notes for planning
 
 - **Before implementation.** Neither dependency is on this branch's base:
@@ -746,4 +811,41 @@ raised with them (Open Questions).
 
 ## Design promotion record
 
-Filled at closeout.
+| Accepted decision | Permanent location |
+|---|---|
+| D1 — the meter is the upstream the deployment's own ingress forwards to | `openspec/specs/inference/spec.md`, "The metering service admits a request against its grant before the model server", "The buyer's credential stops at the meter", "Streaming responses are relayed unbuffered" and "The meter and buyer carry verification seams for a later proof" (archive); `openspec/specs/deployment-state/spec.md`, "Local inference stack composition" (archive); `openspec/specs/inference/architecture.md#role-composition-over-the-family-kit`, `#one-listing-one-served-model` and `#verification-seams`; `docs/development/ARCHITECTURE.md#runtime-service-map` |
+| D2 — one meter, its routes from its configuration and the authority | `openspec/specs/inference/spec.md`, "One meter serves the routes its configuration names" and "The inference authority refuses an unscoped call" (archive); `openspec/specs/inference/architecture.md#role-composition-over-the-family-kit`; `docs/operator-handbook.md#the-inference-meter` (written with the code) |
+| D3 — a reserve before the model server and a settle after | `openspec/specs/api-family/spec.md`, "The authority admits metered usage by reserve and settle" and "A key is scoped to its first grant" (archive); `openspec/specs/api-family/architecture.md#the-gate` ("Metered requests"); `docs/development/ARCHITECTURE.md#one-name-per-concept` (`usage hold`) |
+| D4 — an upper bound without a tokenizer | `openspec/specs/inference/spec.md`, "The pre-flight bound is computed without a tokenizer" (archive); `openspec/specs/inference/architecture.md#the-bound-a-request-is-admitted-on` |
+| D5 — streams, disconnects and failures | `openspec/specs/inference/spec.md`, "The meter measures what each response consumed" and "Usage record and deterministic charge derivation" (archive); `openspec/specs/inference/architecture.md#what-a-response-is-charged` and `#current-limits` |
+| D6 — the gate reserves and settles, and the gateway library goes | `openspec/specs/api-family/spec.md`, "The gate reserves and settles metered requests" and the removal of "A gateway in front of a model server is one family library" (archive); `openspec/specs/test-compatibility/spec.md`, "A metered conformance trace pins reserve and settle" (archive); `openspec/specs/api-family/architecture.md#the-gate` and `#conceptual-model` (ten distributions); `docs/development/ARCHITECTURE.md#family-kits`; `docs/guidance/repository/contract-conformance.md#cross-language-contract-conformance`; `docs/guidance/repository/published-packages.md` (its distribution table, written with the code) |
+| D7 — signed usage reports, pulled by position | `openspec/specs/api-family/spec.md`, "The authority signs each usage report and serves them by position" (archive); `openspec/specs/inference/spec.md`, "Usage evidence is secret-free" (archive); `openspec/specs/api-family/architecture.md#usage-reports-and-the-commercial-ledger` and `#current-limits` (one storefront, no buyer's copy); `openspec/specs/inference/architecture.md#evidence` |
+| D8 — the storefront's commercial ledger | `openspec/specs/api-family/spec.md`, "A storefront keeps a commercial ledger of reported usage" and "A domain contributes through one typed bundle per side" (archive); `openspec/specs/api-family/architecture.md#usage-reports-and-the-commercial-ledger` and `#contribution-bundles`; `docs/operator-handbook.md#the-inference-meter` and `docs/guidance/repository/deterministic-tests.md` (its loop, both written with the code) |
+| D9 — a buyer's key read states the ledger | `openspec/specs/api-family/spec.md`, "A buyer reads its own keys through its storefront" and "The buying library reports a principal's keys" (archive); `openspec/specs/api-family/architecture.md#a-buyers-key-reads` |
+| D10 — no renewal | `openspec/specs/api-family/architecture.md#current-limits` |
+| D11 — the charge derives from the pinned price alone | `openspec/specs/inference/spec.md`, "The issuance projection names the served model and pins the accepted terms" and "A listing publishes no image rate the meter cannot count" (archive); `openspec/specs/api-family/spec.md`, "The issuance subject may carry accepted terms" (archive); `openspec/specs/inference/architecture.md#the-price-at-issuance`, `#role-composition-over-the-family-kit` (the guard) and `#current-limits`; `openspec/specs/api-family/architecture.md#current-limits` (terms pinned and no charge) |
+| D12 — implementation waits for two changes | No permanent destination: it orders this change's own work |
+| D13 — `market-composition` admits a commercial ledger | `openspec/specs/market-composition/spec.md`, "Marketplace roles hold no payment ledger" (archive); `docs/development/ARCHITECTURE.md#authority-boundaries` |
+| D14 — the parsing in the domain package, the meter beside it | `openspec/specs/inference/spec.md`, "Inference roles are composed from independent distributions" and "Each inference party, the meter included, sets its time through its own control" (archive); `openspec/specs/test-compatibility/spec.md`, "Every party in a lane shares one lane time the scenario sets" and "The inference lane runs every party on lane time" (archive); `openspec/specs/inference/architecture.md#role-composition-over-the-family-kit`; `openspec/specs/injected-time/architecture.md` and `openspec/specs/test-compatibility/architecture.md` (the meter among the parties); `docs/development/DEPLOYMENT_AND_CONFIG.md` (written with the code). No `configuration.md` for inference: each key's meaning is in the service's own `settings.toml`, the companion names the tables, and the operator's part is the handbook's |
+| D15 — compatibility | No permanent destination beyond the migrations `docs/development/DEPLOYMENT_AND_CONFIG.md` names (written with the code): it records what no release carries |
+| D16 — implementation cadence | No permanent destination: it orders this change's own work |
+| D17 — the provider's allowance and the storefront's ledger | `openspec/specs/api-family/spec.md`, "A key's grant is a spending allowance enforced at admission" (archive); `openspec/specs/api-family/architecture.md#usage-reports-and-the-commercial-ledger`; `docs/development/ARCHITECTURE.md#authority-boundaries` |
+| D18 — a grant is an allowance, not a window | `openspec/specs/api-family/spec.md`, "A key's grant is a spending allowance enforced at admission" (archive); `openspec/specs/api-family/architecture.md#conceptual-model` |
+| D19 — the meter is written here | No permanent destination: who writes the meter is no property of the system; the question put to the maintainers stays under "Open Questions" and in this change's index row |
+| Settled in implementation | `openspec/specs/api-family/architecture.md#the-gate` and `#usage-reports-and-the-commercial-ledger`, and `openspec/specs/inference/architecture.md#role-composition-over-the-family-kit`, where a reader needs it; the rest is the code's |
+| The lane's tests | `docs/development/TESTING.md` (the inference lane, the lane time); `openspec/specs/test-compatibility/architecture.md` |
+| Roadmap currency | `docs/development/ROADMAP.md`, Goal 10: this change's gap row removed; the current state states the meter, reserve and settle, the signed reports, the storefront's ledger and the key read's; the paragraph on what is reusable rewritten to it |
+| Campaign index currency | `openspec/changes/README.md`: this change's row `in closeout`, its notes rewritten, then linked to its archive directory; unowned rows for the buyer's record of usage reports and the report read filtered by storefront; the goal's graph lines unchanged, its dependents released at archive cleanup |
+
+The archive writes the `spec.md` of `inference`, `api-family`,
+`market-composition`, `test-compatibility` and `deployment-state` from the five
+deltas. After it, the Purposes of `inference` and `api-family`, which name the
+gateway, and the api-family scenario "A key is presented at another offering's
+gateway", none of which a delta can rename, are reworded in the permanent
+specifications. So is the text found there behind the code: in `api-family`, the
+`request_settled` refusal after pruning, what the gate answers an unanswered or
+refused reserve, its `release`, and the routes its client calls; in `inference`,
+the meter's `503` before its routes are read and where its authority does not
+answer, its `502` for a model server it cannot reach, and the hold too short to
+settle; in `test-compatibility`, the deal path's refusal by bound and the trace's
+settle still in progress.

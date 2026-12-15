@@ -93,7 +93,7 @@ A family vocabulary package holds what sibling domains of one market family shar
 What a family kit is, and how a capability is placed in one, is
 [`family-kits.md`](../guidance/repository/family-kits.md). In the compute family, `domains/compute` (`arkhai_compute`) is the vocabulary; `provisioning/compute` (`compute_provisioning`) is the family kit for physical provisioning and the buyer relay, with its Ansible, contracts and client distributions; and `domains/compute/delivery` (`compute_delivery`) is the family's delivery order, what happens between verified settlement and a delivered deal. The VM and bare-metal provisioning adapters contribute their own execution and neither imports the other; the compute provisioning service is the composition root that wires them. API credits composes none of it. See the [physical provisioning architecture](../../openspec/specs/physical-provisioning/architecture.md#compute-composition) and the [compute delivery architecture](../../openspec/specs/compute-delivery/architecture.md).
 
-In the api family, `domains/api` (`arkhai_api`) is the vocabulary and the eleven distributions beneath it are the family kit: contracts, the authority's client, the authority, the selling and buying libraries with one distribution per settlement mechanism on each side, the bearer gate and the gateway. Each api-family domain's service root, storefront, buyer plugin, and gateway executable compose them, passing only the domain's own values, and nothing under `domains/api/` imports a domain. See the [api family architecture](../../openspec/specs/api-family/architecture.md#conceptual-model).
+In the api family, `domains/api` (`arkhai_api`) is the vocabulary and the ten distributions beneath it are the family kit: contracts, the authority's client, the authority, the selling and buying libraries with one distribution per settlement mechanism on each side, and the bearer gate. Each api-family domain's service root, storefront, buyer plugin, and, in inference, metering service compose them, passing only the domain's own values, and nothing under `domains/api/` imports a domain. See the [api family architecture](../../openspec/specs/api-family/architecture.md#conceptual-model).
 
 ### Kit areas
 
@@ -198,7 +198,7 @@ their own, outside the eventing system.
                                       └────────────────────┘
 ```
 
-The buyer is normally a pure HTTP client. The registry is a shared discovery service. A storefront is seller-owned market state. The compute provisioner hosts the site capacity authority and shared physical-provisioning service, with concrete domain adapters registered at composition time; it also runs the timer-driven recovery workers described in "Recovery workers" below. An api-family seller stack, which API credits is, instead composes a storefront over the family's `selling` library and its own service root over the family's `authority` library, which owns keys, balances, grants, quota as capacity, the provider's routes, and online consumption; the operator registers each route there by a mounted document or an operator-only HTTP route, the storefront derives one listing per enabled route from the route's served facts and its configured offer, and issuance returns the route's address; the seller's own application checks each request through the family's bearer gate. An inference seller stack is the same shape with a gateway in place of the seller's application: a domain executable over the family's `gateway` library sits in front of a model server, admits only the model its listing serves, verifies and charges each request through the gate, and forwards it under the deployment's own upstream credential.
+The buyer is normally a pure HTTP client. The registry is a shared discovery service. A storefront is seller-owned market state. The compute provisioner hosts the site capacity authority and shared physical-provisioning service, with concrete domain adapters registered at composition time; it also runs the timer-driven recovery workers described in "Recovery workers" below. An api-family seller stack, which API credits is, instead composes a storefront over the family's `selling` library and its own service root over the family's `authority` library, which owns keys, balances, grants, quota as capacity, the provider's routes, and online consumption; the operator registers each route there by a mounted document or an operator-only HTTP route, the storefront derives one listing per enabled route from the route's served facts and its configured offer, and issuance returns the route's address; the seller's own application checks each request through the family's bearer gate. An inference seller stack is the same shape with a metering service in place of the seller's application: the deployment's own ingress forwards buyers' requests to it, and it stands in the response path of every model server the deployment serves, having the authority hold each request's upper bound before forwarding it and settle the measured usage after; the storefront is off the request path and reads the authority's signed usage reports ([inference](../../openspec/specs/inference/architecture.md#role-composition-over-the-family-kit)).
 
 ## Authority boundaries
 
@@ -223,7 +223,8 @@ The buyer is normally a pure HTTP client. The registry is a shared discovery ser
 | Cases, rulings and their payment effects | Agreement's independent dispute authority | SCM files, appends, and observes through the authority's public client; it never decides or applies a case ([deal lifecycle, "External authorities"](../../openspec/specs/deal-lifecycle/architecture.md#external-authorities)) |
 | Attributed delivery ends and admission | Storefront end service | One earliest final request and transactional revision/CAS; not a financial-end ledger |
 | Seller delivery authorization | Selected domain settlement stage | Revalidates authoritative source evidence; local materialization and buyer progress are not authority |
-| API keys, credit balances, grants, consumption, and the provider's routes | Each api-family domain's service root, composing the family's authority library | Receives operator-authenticated neutral issuance intent, not raw settlement evidence or a mechanism allowlist; a route is a capacity declaration carrying the served facts and an endpoint record ([api family](../../openspec/specs/api-family/architecture.md#conceptual-model)) |
+| API keys, grant allowances and credit balances, usage holds, consumption, metered usage reports, and the provider's routes | Each api-family domain's service root, composing the family's authority library | Receives operator-authenticated neutral issuance intent, not raw settlement evidence or a mechanism allowlist; a route is a capacity declaration carrying the served facts and an endpoint record ([api family](../../openspec/specs/api-family/architecture.md#conceptual-model)); usage admitted beyond a key's grants is the provider's loss |
+| The commercial ledger of the usage reported on the keys a storefront sold | The storefront of an api-family domain that meters usage | Prices each signed report for itself and charges the debit it states; it is no payment ledger, and admits no request ([api family](../../openspec/specs/api-family/architecture.md#usage-reports-and-the-commercial-ledger)) |
 | An api-family route's served facts and the address buyers call | The domain's authority, from the operator's registration | Registered by the operator alone; a listing is derived from the route, states no address, and receives the route's address at issuance, which the delivery records |
 
 ### Post-commitment counterparts
@@ -350,7 +351,7 @@ take.
 
 ### One name per concept
 
-Eight concepts sit close enough together to have been conflated, and each has
+Nine concepts sit close enough together to have been conflated, and each has
 exactly one name.
 
 | Concept | Name |
@@ -363,6 +364,7 @@ exactly one name.
 | Where compute is: a country, an area, or a provider's region | `region` |
 | A reservation at a site that excludes other buyers from capacity and is not yet committed to a lease | `capacity hold` |
 | How long the payment authority keeps what a deal has earned reversible and uncollectable by the seller, which the payments contract calls a part's `hold` | `payout hold` |
+| What an api-family authority sets aside of a key's allowance for one metered request until its usage is settled | `usage hold` |
 
 The offering mode carries one name on every surface that names it: the capacity
 claim, the Resource Pool's deliverable and advertisable declarations, the durable
@@ -372,8 +374,8 @@ site-inventory `resource_kind`/`resource_type` discriminator, and naming it
 consistently does not merge the two.
 
 A capacity hold is the site's, over capacity; a payout hold is the payment
-authority's, over money a deal has earned. Neither is shortened to "hold" where the
-other could be meant.
+authority's, over money a deal has earned; a usage hold is an api-family authority's,
+over a key's allowance. None is shortened to "hold" where another could be meant.
 
 The host is named `host_id` on every interface that names it ([physical provisioning](../../openspec/specs/physical-provisioning/spec.md)). `physical_host_id` is a different concept and keeps its own name: the
 stable identity of a physical machine across hosts. A host belongs to at most one

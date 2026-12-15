@@ -407,56 +407,62 @@ not carry; what a storefront sells and charges stays the storefront's, and
 whether listings are comparable across sellers is the registry operator's to
 enforce. That vocabulary gap is why it is a domain rather than a field.
 
-**Current state.** The vocabulary and the four roles exist, and one deal
-completes at a flat charge per request.
-`arkhai-inference-domain` defines the `inference.v1` contract: a model card
-carrying a seller-asserted `model_id` with a derivation rule sellers should
-share, provenance, an enumerated quantization, and an opaque attestation
-envelope nothing verifies, and no price of its own; each settlement option's
-price states the listing's usage rates per million tokens, per image unit and
+**Current state.** The vocabulary and the four roles exist, and one deal completes,
+each request charged for the usage it consumed. `arkhai-inference-domain` defines the
+`inference.v1` contract: a model card carrying a seller-asserted `model_id` with a
+derivation rule sellers should share, provenance, an enumerated quantization, and an
+opaque attestation envelope nothing verifies, and no price of its own; each settlement
+option's price states the listing's usage rates per million tokens, per image unit and
 per request, as exact decimal text in base units of that option's asset, so a
-listing's options may settle in different assets and a fiat rate below one base
-unit is expressible; purchase priced at one base unit per credit; the usage
-record and its charge, one exact ceiling over the sum; secret-free signed usage
-evidence; and the `inference` filter specification, version 3, which bounds an
-option's rates within its asset and which the registry image carries. A grant
-pins the price of the option its buyer selected. Quantities, balances and
-charges are exact across the `api` family beyond 2^53, on the wire, in digests,
-at rest and in the gate ports, so an eighteen-decimal-token purchase is bought
-and charged to the unit. A storefront, an
-authority service, a gateway in front of a model server, and a buyer plugin
-compose the `api` family kit; a local stack runs them with a deterministic
-model stub; and the inference end-to-end lane buys credits, calls the model
-through the gateway, and consumes the balance. The provider's operator
-registers each route — a served model's facts and the address buyers call — at
-the domain's authority, by a mounted document or an operator-only route; the
-storefront derives one listing per enabled route from the route's served facts
-and its configured offer, so a card's served facts are the provider's registered ones
-and no listing states an address; issuance returns the route's address and
-the delivery records it. A buyer reads its keys through the storefront it
-bought from, which relays the authority's record of each key the buyer's
-principal owns — its balance, scope, recent usage, and its route's current
-address and whether the route is enabled — and the `keys` command lists them
-for every storefront the buyer's runs record; a gate's refusal for exhausted
-credit states the balance the authority's refusal carried. Nothing meters a request: a
-listing publishes only at a flat charge per request, as API credits consumes
-one configured fixed amount per admitted request; that domain's architecture
-companion records that variable-cost metering is not established.
+listing's options may settle in different assets and a fiat rate below one base unit
+is expressible; purchase priced at one base unit per credit; the usage record and its
+charge, one exact ceiling over the sum; secret-free signed usage evidence stating the
+charge and the amount debited; and the `inference` filter specification, version 3,
+which bounds an option's rates within its asset and which the registry image carries.
+A grant pins the price of the option its buyer selected. Quantities, balances and
+charges are exact across the `api` family beyond 2^53, on the wire, in digests, at
+rest and in the gate ports, so an eighteen-decimal-token purchase is bought and
+charged to the unit. A storefront, an authority service, a metering service, and a
+buyer plugin compose the `api` family kit; a local stack runs them with a
+deterministic model stub; and the inference end-to-end lane buys credits, calls the
+model through the meter, and is charged the stub's usage at the option's rates. The
+meter is the upstream a deployment's own ingress forwards to, one meter for every
+route the deployment serves, and it proxies nothing but the model's interface. Before
+a request reaches the model server the meter has the authority hold an upper bound of
+its charge against the key's allowance, and afterwards settles what was measured,
+streams, disconnects and cut-offs included. The authority prices both from the key's
+pinned price, debits no more than the key can cover, and signs a report of each
+settled request; the storefront reads the reports, derives each charge for itself, and
+keeps a commercial ledger of what each key was charged, which a buyer's key read
+states beside the authority's balance. The provider's operator registers each route —
+a served model's facts and the address buyers call — at the domain's authority, by a
+mounted document or an operator-only route; the storefront derives one listing per
+enabled route from the route's served facts and its configured offer, so a card's
+served facts are the provider's registered ones and no listing states an address;
+issuance returns the route's address and the delivery records it. A buyer reads its
+keys through the storefront it bought from, which relays the authority's record of
+each key the buyer's principal owns — its balance, scope, recent usage, and its
+route's current address and whether the route is enabled — and the `keys` command
+lists them for every storefront the buyer's runs record; a gate's refusal for
+exhausted credit states the balance the authority's refusal carried. API credits
+meters nothing: it consumes one configured fixed amount per admitted request, and that
+domain's architecture companion records that variable-cost metering is not established
+there.
 
 What is reusable is real and specific. The settlement runtime, the negotiation
-runtime, the storefront composition seam (`kit/storefront`), the
-capacity/publication kit, and the registry are domain-neutral and need nothing. The credits authority's consumption routes
-charge a key whose first grant pins no request charge the amount sent, and
-refuse, at any other amount, a key whose first
-grant pins one, as every inference key's does; so a charge measured from usage
-needs routes of its own. Issuance — the immutable request with its digest, the deterministic
-fulfillment identity, the client, the rollback, the signed evidence — is generic
-to any market that delivers a bearer credential, and the `api` family holds it
-under each domain's own label. What is not reusable
-is the consumption rule itself: API credits charges a fixed amount before the
-request; inference must reserve a worst-case charge, run the request, and settle
-from measured usage, because the cost is unknown until the response is complete
-and a single request can exceed a key's balance.
+runtime, the storefront composition seam (`kit/storefront`), the capacity/publication
+kit, and the registry are domain-neutral and need nothing. The family's authority
+holds and settles metered usage for a domain that contributes how a bound and a record
+are priced, and the family's gate reserves and settles for any meter in front of a
+service; a domain that contributes neither keeps the fixed charge its consumption
+routes take. Issuance — the immutable request with its digest, the deterministic
+fulfillment identity, the client, the rollback, the signed evidence — is generic to
+any market that delivers a bearer credential, and the `api` family holds it under each
+domain's own label. What is not reusable is the measurement itself: API credits
+charges a fixed amount before the request, where inference bounds a request from its
+body, reads the usage from the model server's response, and prices both by its own
+rates, because the cost is unknown until the response is complete and a single request
+can exceed a key's balance.
 
 See [`openspec/changes/README.md`](../../openspec/changes/README.md) for the
 goal's changes and their readiness.
@@ -464,7 +470,6 @@ goal's changes and their readiness.
 | Open gap | Owned by |
 |---|---|
 | An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
-| Every request costs the same; the request path is a reverse proxy bound to one listing, which cannot run behind a deployment's own ingress; no usage is measured, reported or priced | [`meter-inference-usage`](../../openspec/changes/meter-inference-usage/) |
 | Inference settles only through Alkahest, so a buyer cannot pay by card | [`settle-inference-through-arkhai-payments`](../../openspec/changes/settle-inference-through-arkhai-payments/) |
 | The lane waits on wall-clock windows, cannot tell one refusal from another, and never observes a balance | [`strengthen-inference-end-to-end`](../../openspec/changes/strengthen-inference-end-to-end/) |
 | Neither api-family domain can be deployed with Helm | [`chart-api-family-domains`](../../openspec/changes/chart-api-family-domains/) |

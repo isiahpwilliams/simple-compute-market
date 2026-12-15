@@ -50,17 +50,25 @@ def test_each_party_serves_its_own_controls() -> None:
     payments = set(routes.routes_for("payments", time_settable=True))
     mediation = set(routes.routes_for("mediation", time_settable=True))
     account = set(routes.routes_for("account", time_settable=True))
+    model_stub = set(routes.routes_for("model-stub", time_settable=True))
     sample_app = set(routes.routes_for("sample-app", time_settable=True))
 
     assert {routes.FUNDING, routes.SIGNER_ROTATE, routes.RESERVE} <= payments - mediation
     assert {routes.CASE_LIST, routes.CASE_DECIDE, routes.CASE_CLOSE,
             routes.RULE_RESUME} <= mediation - payments
+    assert model_stub == {routes.RULES, routes.RULE_LIST, routes.RULE_DELETE,
+                          routes.RULE_RESUME, routes.JOURNAL}
     assert {routes.RULES, routes.RULE_LIST, routes.RULE_DELETE, routes.TIME,
             routes.STATUS} <= payments & mediation & account
     assert account == {routes.RULES, routes.RULE_LIST, routes.RULE_DELETE, routes.TIME,
                        routes.STATUS, routes.ACCOUNT_PROGRAM, routes.DEVICE_APPROVE,
                        routes.REFRESH_EXPIRE, routes.REFRESH_REVOKE}
     assert sample_app == {routes.TIME, routes.STATUS}
+
+
+def test_the_journal_is_the_model_stubs_alone() -> None:
+    assert routes.JOURNAL.parties == frozenset({"model-stub"})
+    assert (routes.JOURNAL.method, routes.JOURNAL.url()) == ("GET", "/test/journal")
 
 
 def test_the_account_controls_name_the_user_code_and_the_subject_in_their_paths() -> None:

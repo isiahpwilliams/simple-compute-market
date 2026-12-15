@@ -2,8 +2,9 @@
 
 The control contract of the end-to-end lanes' doubles, the payments double
 (`tools/payments-lane-double`), the mediation double
-(`tools/mediation-lane-double`) and the account double
-(`tools/account-lane-double`), and of the API-credits lane's sample app
+(`tools/mediation-lane-double`), the account double
+(`tools/account-lane-double`) and the inference lane's model stub
+(`e2e-tests/model-stub`), and of the API-credits lane's sample app
 (`domains/apicredits/sample-app`), which serves its time control alone: the
 contract a party serves and a scenario calls. The inference lane's metering
 service (`domains/inference/meter-service`), a published package, serves the time
@@ -11,7 +12,7 @@ route and the status on this wire without importing this package; the typed
 client here drives it. It holds the wire models, the
 control route declarations, a typed client, the transport-fault middleware, the
 time control over a party's time source (`lane_double_controls.time_control`), and
-the lane CA the doubles serve under. It imports no double, so a caller of the controls
+the lane CA every double but the model stub serves under. It imports no double, so a caller of the controls
 installs neither FastAPI nor a double's internals, and nothing here is part of
 the market runtime.
 
@@ -20,8 +21,9 @@ the market runtime.
 Every control is a deterministic step a scenario takes: nothing here delays,
 races or runs in the background. Control routes sit under `/test/` on each
 party's own API port, and each is authenticated by the party's control token as
-a bearer token: a double's fixture token, the sample app's from its environment
-and the metering service's from its secret profile. No lane publishes a double's
+a bearer token: a double's fixture token, the model stub's from the mounted file
+its configuration names, the sample app's from its environment and the metering
+service's from its secret profile. No lane publishes a double's
 port to its host; the sample app's control and the meter's sit on their published API ports,
 behind their tokens and outside their metering gates.
 
@@ -30,9 +32,10 @@ behind their tokens and outside their metering gates.
 | `POST /test/rules` | every double | install a when→then rule |
 | `GET /test/rules` | every double | list rules with their matched and waiting counts |
 | `DELETE /test/rules/{rule_id}` | every double | remove a rule, whatever its state |
-| `POST /test/rules/{rule_id}/resume` | mediation | release a ruling held before its effects |
-| `POST /test/time` | every party, under injected time | set the party's injected time forward |
-| `GET /test/status` | every party | the party's time and the installed contract hashes |
+| `POST /test/rules/{rule_id}/resume` | mediation, model stub | release a ruling held before its effects; release every stream a rule holds |
+| `GET /test/journal?after=…` | model stub | the requests received after a sequence number, and the last one |
+| `POST /test/time` | every party but the model stub, under injected time | set the party's injected time forward |
+| `GET /test/status` | every party but the model stub | the party's time and the installed contract hashes |
 | `POST /test/funding` | payments | credit an account |
 | `POST /test/signer/rotate` | payments | sign with the second fixture receipt key |
 | `POST /test/transactions/{transaction}/reserve` | payments | reserve a transaction's running rate parts further |
@@ -44,7 +47,7 @@ behind their tokens and outside their metering gates.
 | `POST /test/accounts/{subject}/refresh-tokens/expire` | account | expire every live refresh token of an account |
 | `POST /test/accounts/{subject}/refresh-tokens/revoke` | account | revoke every live refresh token of an account, and the access tokens issued under them |
 
-Each party reads the time of the world from one source, the time component's
+Each party but the model stub reads the time of the world from one source, the time component's
 ([`tools/injected-time`](../injected-time/README.md)), installed from its own
 time-source setting: wall time by default, or injected time, an instant that
 holds until the time control sets it forward. `TimeControl` wraps the
@@ -55,7 +58,8 @@ lazily at each read, so a notice, a funding boundary or a hold's release set
 past shows at the next read. Status carries the time as `{"source": "injected",
 "now": …}` or `{"source": "wall"}`, and the sample app's names no contract. A
 wall-time party serves no time route, as no wall-time instance offers a way to
-change its time.
+change its time. The model stub signs nothing and reads no time a party checks, so
+it serves neither route and is no party of lane time.
 
 The payments service's scheduler reserves a started rate part's further periods
 as time passes; the payments double reserves them only when the scenario calls
@@ -83,6 +87,18 @@ approval answers the user code and the subject (`DeviceApproved`), and ending an
 account's refresh tokens how many it ended (`RefreshTokensEnded`), so a scenario
 expiring or revoking before any login is told it ended none.
 
+The model stub serves its controls only where its configuration names a control
+token file. It journals every request it receives under `/v1/`, a refused one
+included, and `GET /test/journal` answers `{"entries": [{"seq", "path", "body",
+"authorization"}], "last"}` (`Journal`): the requests after `after`, or from the
+first when `after` is absent, in the order received, and the last sequence number
+of all. `body` is the JSON body as received, and `null` where the body is not
+JSON; `authorization` says whether the request carried an `Authorization` header,
+whose value is never recorded. An `after` at or past the last sequence number
+answers no entries and the same `last`, and one that is not a whole number from 0
+is refused. The journal is never reset, so a scenario asserting that no request
+reached the model server reads `last` first and finds no entry after it.
+
 A rule (`Rule`) names a `rule_id`, a `match`, and exactly one action:
 
 - `refusal` `{status, code}` answers a matching call with that published error;
@@ -98,7 +114,14 @@ A rule (`Rule`) names a `rule_id`, a `match`, and exactly one action:
   the delivery end with the other effects, recorded `prepared`; since the
   marketplace's watch records an end from a delivery-end effect whatever its
   applied state, a scenario steps no storefront servicing while a ruling waits
-  at its gate.
+  at its gate;
+- `hold_stream_after_chunks`, a whole number from 1, holds each matching stream of
+  the model stub once that many chunks of its reply are sent, the usage-only chunk
+  not among them. A held stream counts as waiting until the rule is resumed, which
+  releases every stream it then holds, or deleted, which releases them too, or its
+  client leaves. Resuming a rule that holds none releases nothing and is no error,
+  and a stream that reaches its count after a resume is held in its turn. A stream
+  with fewer chunks ends unheld.
 
 A call matches when every `match` entry equals the call's property of that name.
 `match` is always stated: `{}` is every call of the double, and a rule without
@@ -106,7 +129,11 @@ one is refused. An `unavailable` rule's `match` is `{}`. The payments double
 matches on `route`, `account`, `event` and `transaction`; the mediation double on
 `operation`, `filer`, `kind`, `cause` and `transaction`; the account double on its
 endpoint's `route`, its refusals naming an OAuth or bearer error code, and it takes
-neither filing answers nor rulings. A ruling's basis and
+neither filing answers nor rulings; the model stub on a completion request's
+`route` (`chat` or `completions`), `model` and `stream` (`"true"` or `"false"`),
+taking refusals and stream holds alone. A refusal answers in OpenAI's error
+envelope at the model stub, the rule's code as `error.code`, and a hold's `match`
+states `stream: "true"`. A ruling's basis and
 effects are validated against the vendored mediation contract, through
 `market_arkhai_mediation.contract`; its delivery end is the `delivery_end` flag,
 never an effect, and an empty effect list is a ruling that moves no money.
@@ -116,11 +143,12 @@ wire as `ControlError`:
 
 | Case | Answer |
 |---|---|
-| a rule without `match`, an `unavailable` rule with a non-empty one, a malformed ruling or effect, a property or action the double does not have | `422 invalid_request`; nothing is installed |
+| a rule without `match`, an `unavailable` rule with a non-empty one, a malformed ruling or effect, a property or action the double does not have, a `route` or `stream` no request at the model stub has, a stream hold whose `match` does not state `stream: "true"` | `422 invalid_request`; nothing is installed |
 | a missing or wrong control token | `401 authentication_required` |
 | installing an existing `rule_id` | `409 rule_exists` |
 | deleting or resuming an unknown `rule_id` | `404 rule_not_found` |
-| resuming a rule not waiting at its gate | `409 rule_not_waiting` |
+| resuming a mediation rule not waiting at its gate | `409 rule_not_waiting` |
+| reading the journal after anything but a whole number from 0 | `422 invalid_request` |
 | deciding or closing an unknown case; funding an unknown account | `404 case_not_found`; `404 account_not_found` |
 | deciding or closing a closed case | `409 case_closed` |
 | deciding a case that is applying another ruling | `422 invalid_request` |
@@ -149,7 +177,8 @@ which no double sends. A transport failure stays httpx's own error.
 
 ## Transport faults
 
-`TransportFaultMiddleware` wraps a double's ASGI app and asks the double's
+The model stub takes no transport fault. At every other double,
+`TransportFaultMiddleware` wraps the ASGI app and asks the double's
 classifier, for each API request, whether an installed rule faults it; the
 classifier counts the match in that rule's listing. A fault starts the response
 and abandons it, so uvicorn closes the connection and the caller's httpx raises
@@ -163,6 +192,9 @@ keep answering while it waits on a collaborator; it may be called from several
 threads at once and guards its own state.
 
 ## TLS
+
+The model stub serves plain HTTP, as the model servers it stands for do inside a
+deployment, and has no certificate; "each double" below is every other.
 
 `tls/generate.py` derives the lane CA's key and each double's leaf key from fixed
 seeds and writes the CA certificate (`lane-ca.pem`), and for each double its leaf

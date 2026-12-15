@@ -29,6 +29,7 @@ from lane_double_controls.models import (
     DeviceApproved,
     Funded,
     Funding,
+    Journal,
     RefreshTokensEnded,
     Reservation,
     Reserved,
@@ -84,6 +85,9 @@ class ControlClient:
         self._send(routes.RULE_DELETE, rule_id=rule_id)
 
     def resume_rule(self, rule_id: str) -> RuleView:
+        """Release what ``rule_id`` holds: at the mediation double the ruling at
+        its gate, refused ``rule_not_waiting`` when none is, and at the model stub
+        every stream it holds, where holding none is no refusal."""
         return self._call(routes.RULE_RESUME, RuleView, rule_id=rule_id)
 
     def set_time(self, now: int) -> TimeView:
@@ -137,6 +141,15 @@ class ControlClient:
     def revoke_refresh_tokens(self, subject: str) -> RefreshTokensEnded:
         """Revoke every live refresh token of ``subject`` at the account double."""
         return self._call(routes.REFRESH_REVOKE, RefreshTokensEnded, subject=subject)
+
+    def journal(self, after: int | None = None) -> Journal:
+        """The requests the model stub received after ``after``, or from its start.
+
+        The value is sent as given, and the stub refuses ``invalid_request`` one
+        that is not a whole number from 0.
+        """
+        return self._call(routes.JOURNAL, Journal,
+                          params=None if after is None else {"after": str(after)})
 
     def _call(self, route: routes.ControlRoute, answer: type[_Answer], *,
               body: BaseModel | Mapping[str, Any] | None = None,

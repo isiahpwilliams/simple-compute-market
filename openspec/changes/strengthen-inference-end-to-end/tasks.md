@@ -97,7 +97,7 @@ stub answers from programmed controls". Touches
 `client.py`), its tests and `tools/lane-double-controls/README.md`; package
 `lane-double-controls`.
 
-- [ ] 2.1 Add `model-stub` to the contract's `Double` and `ControlParty`, with no time
+- [x] 2.1 Add `model-stub` to the contract's `Double` and `ControlParty`, with no time
       route (D4); its `MATCH_KEYS` `route` (`chat` or `completions`), `model` and
       `stream` (`"true"` or `"false"`); its `ACTIONS` `refusal` and the new
       `hold_stream_after_chunks`, a positive whole number; a hold whose `match` does not
@@ -105,25 +105,72 @@ stub answers from programmed controls". Touches
       refused at validation with the contract's typed code. Verify with
       `tools/lane-double-controls/tests/unit/test_models.py` (unit): each refusal, and a
       valid refusal and hold rule.
-- [ ] 2.2 Add the journal's wire models (D5): an entry's `seq`, `path`, `body` (a JSON
+- [x] 2.2 Add the journal's wire models (D5): an entry's `seq`, `path`, `body` (a JSON
       value or `null`) and `authorization`, and the read's `entries` and `last`; the
       route declarations `GET /test/journal` and the stub's `POST
       /test/rules/{rule_id}/resume`. Verify with
       `tools/lane-double-controls/tests/unit/test_routes.py` (unit): the stub's routes
       and that it declares no time route.
-- [ ] 2.3 Add the typed client's calls: the journal read with an optional `after`, the
+- [x] 2.3 Add the typed client's calls: the journal read with an optional `after`, the
       stub's rule install, listing, deletion and resume. Verify with
       `tools/lane-double-controls/tests/integration/test_client.py` (library
       integration, over a loopback double as the file's other cases): each call's
       request and its parsed answer, and a typed refusal surfaced as the contract's
       error.
-- [ ] 2.4 Document the stub's routes in `tools/lane-double-controls/README.md`, "The
+- [x] 2.4 Document the stub's routes in `tools/lane-double-controls/README.md`, "The
       controls": the party, its match keys and actions, the journal and its edge
       cases, the resume route the stub serves beside the mediation double, and its
       token from a mounted file (D4, D5).
-- [ ] 2.5 Verification point: `make test-lane-double-controls` (unit and library
+- [x] 2.5 Verification point: `make test-lane-double-controls` (unit and library
       integration). End-to-end: none yet; `e2e_inference_deal` exercises the contract
       once section 6 drives the stub through it.
+
+**Notes (section 2).**
+
+- Evidence: `make test-lane-double-controls`, 216 passed, with the type check and the
+  committed certificates' check. `tests/unit/test_models.py` (unit): the stub's refusal
+  and hold rules, each refused rule, a hold's count, and the journal's models.
+  `tests/unit/test_routes.py` (unit): the stub's exact routes, with no time route.
+  `tests/integration/test_client.py` (library integration, over the file's
+  `MockTransport` stand-in rather than a socket, as its other calls): each call's
+  request and parsed answer, and a refused journal read raised as `ControlError`. At
+  section 1's commit the two route cases fail on the missing route, and
+  `test_models.py` fails only as it is collected, importing `Journal`.
+  `test_client.py` was not run there: it builds a hold rule as it is imported, which
+  that commit's `Rule` refuses.
+- `lane-double-controls` goes to 0.4.0, once for the change; the stub's dependency in
+  section 3 states `>=0.4.0`, and `e2e-tests`' bound rises with its first use of these
+  calls (section 6).
+- The stub's own refusals are `Rule.check_supported("model-stub")`, not the model's
+  validators, so a caller can build and send a rule the stub must refuse, and section
+  3's suite proves the refusal over HTTP. A `route` or `stream` value no request has is
+  the stub's own rule book's to refuse, as the account double's refuses a route it does
+  not serve.
+- The stub serves no status route either: the contract's `Status` requires a time view,
+  and D4's table gives none. A section adding the stub to a helper that reads each
+  double's status must leave it out.
+- Resuming answers the contract's `RuleView`, as at mediation, so "nothing released"
+  reads as `waiting` 0 both before and after; a scenario sees a stream held by reading
+  the listing before it resumes.
+- A journal answer must be serialized with its nulls: `exclude_none`, which the other
+  doubles' handlers use, would drop a `null` body, which the model requires.
+- Outside the plan's files, `tools/README.md`'s summary of the contract names the
+  journal and the stub.
+- The host's failures, which every later section's checks meet. On macOS `make
+  validate-local`, which the pre-commit runs, stops at `test-bare-metal-iac` (Linux's
+  `/proc/self/fdinfo`), so no suite after it runs, the ones a section touches among
+  them. The pre-commit's closing lines name only its last hook's failure, the skills
+  check's missing Codex link, so read its log for `pre-commit-functional` too. Past
+  that suite, `make -k test` fails only at `test-provisioning-iac`
+  (`test_gpu_eligibility.py`: macOS's bash 3.2 has no `declare -A`) and at
+  `test-e2e-unit`, whose collection of `test_vm_guest_isolation.py` needs
+  `socket.AF_PACKET` and ends the whole unit run. `make -C e2e-tests test-unit
+  PYTEST_ARGS="--ignore=tests/unit/test_vm_guest_isolation.py"` runs the rest: 1718
+  passed, and the two lane-hold cases collecting that module's lanes fail for the same
+  reason. This change touches none of the failing files, and the archived
+  `price-api-family-options-in-shared-envelope` records the same ones. `make
+  check-packaging` and the pre-commit's other checks passed.
+- End-to-end scenarios: none yet, as planned.
 
 ## 3. The model stub answers from its token table and its controls
 
@@ -161,7 +208,11 @@ stub's exception in "Each lane double reads injected time the scenario sets". To
       body journalled `null`, "A stream is held and released", "A hold matches no
       stream", "A failure is programmed", "A programmed refusal answers as the
       producer would", a rule with an unknown match key or a transport fault refused,
-      a deleted hold releasing its stream, and a request without the token refused.
+      a deleted hold releasing its stream, and a request without the token refused;
+      and the hold's edges `tools/lane-double-controls/README.md` states (added by
+      section 2's check): a held stream whose client leaves no longer waits, a stream
+      reaching its count after a resume is held in its turn, one with fewer chunks
+      ends unheld, and a `route` or `stream` value no request has is refused.
 - [ ] 3.4 Verify "The full local stack's stub serves no control" in
       `e2e-tests/model-stub/tests/test_app.py` (application integration): with no
       token file every `/test/` path answers `404`.

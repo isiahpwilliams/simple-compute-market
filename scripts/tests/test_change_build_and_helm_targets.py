@@ -632,6 +632,38 @@ def test_topology_secrets_gives_the_api_credits_domain_its_development_credentia
         "storefront_admin_credential": "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"}
 
 
+def test_topology_secrets_gives_the_inference_domain_its_development_credentials(tmp_path: Path) -> None:
+    """The inference storefront signs and settles as Anvil account 7, and its
+    overlay holds that account's wallet key alone, since it composes no payments
+    client; the registry alias, the authority and the meter sign with the
+    committed Ed25519 credentials the Compose stacks mount."""
+    stored = tmp_path / "secrets"
+    _fake_kubectl(tmp_path, tmp_path / "kubectl.log", namespaces=NAMESPACE, secrets=stored)
+    # Development values only: cast answers with the published key of the Anvil
+    # account it is asked for, never for a public network.
+    _executable(tmp_path, "cast", 'case "$2 $6" in\n'
+                '  "private-key 7") echo 0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356;;\n'
+                "  private-key*) echo 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80;;\n"
+                "  address*) echo 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266;;\n"
+                "esac\n")
+
+    created = _make("topology-secrets", "CHANGE=pilot", path=tmp_path)
+
+    assert created.returncode == 0, created.stderr
+    key = "0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356"
+    assert (stored / "arkhai-inference-identity" / "credential").read_text() == key
+    assert {path.name for path in (stored / "arkhai-inference-runtime").iterdir()} == {"storefront.secrets.toml"}
+    overlay = tomllib.loads((stored / "arkhai-inference-runtime" / "storefront.secrets.toml").read_text())
+    assert overlay == {"wallet": {"private_key": key}}
+    identities = REPO_ROOT / "dev-env" / "identities"
+    for secret, committed in (
+        ("arkhai-inference-registry-identity", "inference-registry.ed25519"),
+        ("arkhai-inference-service-identity", "inference-service.ed25519"),
+        ("arkhai-inference-meter-identity", "inference-meter.ed25519"),
+    ):
+        assert (stored / secret / "credential").read_bytes() == (identities / committed).read_bytes(), secret
+
+
 def _cast_answering_account_zero(tmp_path: Path) -> None:
     # Development values only: cast answers every derivation with Anvil account 0's
     # published key and address, never for a public network.

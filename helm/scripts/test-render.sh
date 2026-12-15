@@ -195,20 +195,13 @@ pvc_retention() {
         END { if (pvc) print name "=" keep }
     ' "$1"
 }
-check_retained() {
-    local retained="$1"
-    shift
+check_pvcs() {
+    local retained="$1" local_render="$2"
+    shift 2
     for suffix in "$@"; do
         grep -qx "$RELEASE-retained-$suffix=keep" <(pvc_retention "$retained") \
             && pass "$suffix is retained on uninstall by default" \
             || fail "$suffix is retained on uninstall by default"
-    done
-}
-check_pvcs() {
-    local retained="$1" local_render="$2"
-    shift 2
-    check_retained "$retained" "$@"
-    for suffix in "$@"; do
         grep -qx "$RELEASE-local-$suffix=absent" <(pvc_retention "$local_render") \
             && pass "$suffix is deleted on uninstall under the local overlay" \
             || fail "$suffix is deleted on uninstall under the local overlay"
@@ -216,10 +209,8 @@ check_pvcs() {
 }
 check_pvcs "$RETAINED_RENDERED" "$LOCAL_RENDERED" \
     api-credits-authority-data api-credits-registry-data api-credits-storefront-data \
+    inference-authority-data inference-registry-data inference-storefront-data \
     provisioning-data registry-data storefront-bob-data
-# The local release enables none of these, so it has no volume of theirs to delete.
-check_retained "$RETAINED_RENDERED" \
-    inference-authority-data inference-registry-data inference-storefront-data
 check_pvcs "$RETAINED_BARE_METAL_RENDERED" "$LOCAL_BARE_METAL_RENDERED" \
     bare-metal-storefront-data provisioning-data
 expect_present "$DEFAULT_REGISTRY" "^ +REGISTRY_DESCRIPTOR_BASE_URL='http://localhost:8080'$" "registry renders its public descriptor URL"

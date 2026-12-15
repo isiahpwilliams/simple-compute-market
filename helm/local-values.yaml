@@ -353,6 +353,238 @@ api-credits-sample-app:
     APICREDITS_MIDDLEWARE_PURCHASE_SERVICE_NAME: weather-api
     APICREDITS_MIDDLEWARE_PURCHASE_STOREFRONT_URL: http://arkhai-node-operator-api-credits-storefront:8000
     APICREDITS_MIDDLEWARE_PURCHASE_REGISTRY_URL: http://arkhai-node-operator-api-credits-registry:8080
+# The inference domain: its registry, its authority (the inference service), its
+# storefront, the metering service its buyers call, and the model stub the meter
+# forwards to, on dev-env's chain and address book. Every value below is a
+# committed development value, never for a public network: each principal is
+# Anvil account 7 or a committed dev-env/identities/ credential's public half,
+# and each URL a Service of this release. Signing material is never here: `make
+# -C helm topology-secrets` writes the Secrets each component names, and
+# `check-local-secrets` requires them.
+#
+# It sells through Alkahest alone, so nothing of it rehearses Arkhai payments.
+# Its routes and offers are the inference end-to-end lane's, but for the meter's
+# address, and the meter serves the first route alone; a render test holds them
+# equal to the lane's files.
+inference-registry:
+  enabled: true
+  persistence:
+    retainOnUninstall: false
+inference-authority:
+  enabled: true
+  persistence:
+    retainOnUninstall: false
+  config:
+    # Who may call, by role: the storefront, which mints keys and credits,
+    # signing as Anvil account 7, and the meter, which reserves and settles each
+    # request, signing as dev-env/identities/inference-meter.ed25519's public
+    # half. The service signs as dev-env/identities/inference-service.ed25519,
+    # mounted from arkhai-inference-service-identity.
+    trusted_principals:
+      seller:
+        - scheme: eip191
+          identifier: "0x14dc79964da2c08b23698b3d3cc7ca32193d9955"
+      service:
+        - scheme: ed25519
+          identifier: GcnG2XF1S1o-Pg8sUvaKY6tliGFrTjRMCQj1-Ew8-U8
+  # The lane's routes (domains/inference/routes.inference.lane.yaml): the model
+  # the meter serves, and a second at the same address which it does not, so a
+  # key sold under the second is refused for the first. A route the document stops
+  # naming is kept by the authority, so a route is withdrawn by setting its
+  # `enabled` to false, never by removing it.
+  routes:
+    stub-instruct-quota:
+      pool_id: default
+      capacity:
+        units: "1000000000000000000"
+      enabled: true
+      endpoint:
+        base_url: http://arkhai-node-operator-inference-meter:8090/v1
+      resource:
+        kind: inference.route.v1
+        model_id: arkhai/stub-instruct
+        served_model_name: stub-instruct
+        artifact_ref: dev://arkhai/stub-instruct
+        api_style: openai.v1
+        context_length: 8192
+        quantization: none
+        architecture:
+          modality: text->text
+          instruct_type: chat
+        supported_parameters: [max_tokens, temperature, stream]
+        provenance: self-hosted
+    other-instruct-quota:
+      pool_id: default
+      capacity:
+        units: "1000000"
+      enabled: true
+      endpoint:
+        base_url: http://arkhai-node-operator-inference-meter:8090/v1
+      resource:
+        kind: inference.route.v1
+        model_id: arkhai/other-instruct
+        served_model_name: other-instruct
+        artifact_ref: dev://arkhai/other-instruct
+        api_style: openai.v1
+        context_length: 8192
+        quantization: none
+        architecture:
+          modality: text->text
+        supported_parameters: [max_tokens, stream]
+        provenance: self-hosted
+inference-storefront:
+  enabled: true
+  persistence:
+    retainOnUninstall: false
+  # The overlay holds [wallet] private_key alone, Anvil account 7's key.
+  secret:
+    secretName: arkhai-inference-runtime
+  # The dev-env chart's ConfigMap of its Anvil's contract addresses; the address
+  # book below names the file it mounts.
+  alkahestAddressBook:
+    configMapName: arkhai-node-operator-dev-env-alkahest-addresses
+    key: alkahest_anvil_addresses.json
+    mountPath: /etc/arkhai/alkahest
+  # `inferenceseller`, domains/inference/storefront/storefront.inference.lane.toml,
+  # with this release's Services in place of the Compose stack's, on wall time,
+  # and an account of its own: the lane's, account 0, signs for this release's
+  # provisioning service and sends the Alkahest scenarios' transactions, and two
+  # senders on one account race on its nonces.
+  config:
+    agent_id: inferenceseller
+    enable_registry_discovery: true
+    # Anvil account 7, the storefront's principal, administrator and wallet.
+    identity:
+      scheme: eip191
+      identifier: "0x14dc79964da2c08b23698b3d3cc7ca32193d9955"
+      admin_principals:
+        identities:
+          - scheme: eip191
+            identifier: "0x14dc79964da2c08b23698b3d3cc7ca32193d9955"
+    wallet:
+      address: "0x14dc79964da2c08b23698b3d3cc7ca32193d9955"
+    # Alkahest is the only mechanism this storefront composes; naming another
+    # here refuses startup.
+    settlement:
+      schema_version: 1
+      priority:
+        - alkahest.v1
+      alkahest:
+        enabled: true
+        address_books:
+          anvil: /etc/arkhai/alkahest/alkahest_anvil_addresses.json
+        release_models: [recipient]
+        trusted_oracle_addresses: []
+    chains:
+      anvil:
+        rpc_url: ws://arkhai-node-operator-dev-env:8545
+        chain_id: 31337
+    # The inference registry alias, pinned to the signer values.yaml gives it,
+    # the public half of dev-env/identities/inference-registry.ed25519.
+    registry:
+      urls:
+        - http://arkhai-node-operator-inference-registry:8080
+      discovery_timeout: 5.0
+      authorities:
+        http://arkhai-node-operator-inference-registry:8080:
+          authority: inference-registry
+          identities:
+            - scheme: ed25519
+              identifier: QpkX0mKYYK2PMdhAweeYEpDGzdX_htGTGmZq-L0e9r8
+    # The authority, both the credits service the storefront sells for and its
+    # `default` capacity site, pinned to its principal: the public half of
+    # dev-env/identities/inference-service.ed25519.
+    credits:
+      service_url: http://arkhai-node-operator-inference-authority:8086
+      expected_authorities:
+        identities:
+          - scheme: ed25519
+            identifier: nS5GC-Q7uZtXKg2sep2iHsmiDYQEx6KdmME6c4-ah6A
+    capacity:
+      poll_interval: 1
+      sites:
+        default:
+          url: http://arkhai-node-operator-inference-authority:8086
+          expected_authorities:
+            identities:
+              - scheme: ed25519
+                identifier: nS5GC-Q7uZtXKg2sep2iHsmiDYQEx6KdmME6c4-ah6A
+    negotiation:
+      policies: []
+    pricing:
+      default_min_price: "1"
+    # What each route's model is sold for, in the dev chain's test ERC-20,
+    # deployed at a deterministic address on dev-env's Anvil. The lane file says
+    # why the first offer's rates are what they are.
+    offers:
+      - served_model_name: stub-instruct
+        display_name: Arkhai stub instruct
+        settlement_clauses:
+          - mechanism: alkahest.v1
+            asset: "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+            rate: "0.000000000000000001"
+            per: credit
+            usage:
+              - per: million_prompt_tokens
+                value: "100000000000000000000"
+              - per: million_completion_tokens
+                value: "2000000000000000000000"
+              - per: request
+                value: "0"
+            mechanism_input:
+              chain: anvil
+              escrow_kind: erc20_escrow_obligation_default
+      - served_model_name: other-instruct
+        settlement_clauses:
+          - mechanism: alkahest.v1
+            asset: "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+            rate: "0.000000000000000001"
+            per: credit
+            usage:
+              - per: million_prompt_tokens
+                value: "0"
+              - per: million_completion_tokens
+                value: "0"
+              - per: request
+                value: "1"
+            mechanism_input:
+              chain: anvil
+              escrow_kind: erc20_escrow_obligation_default
+# The metering service at the address both routes register. Its credential,
+# dev-env/identities/inference-meter.ed25519, is in
+# arkhai-inference-meter-identity.
+inference-meter:
+  enabled: true
+  identity:
+    credentialSecret:
+      name: arkhai-inference-meter-identity
+      key: credential
+  config:
+    # Whose signed answers the meter accepts: the authority's principal.
+    authority:
+      service_url: http://arkhai-node-operator-inference-authority:8086
+      principals:
+        - scheme: ed25519
+          identifier: nS5GC-Q7uZtXKg2sep2iHsmiDYQEx6KdmME6c4-ah6A
+    # Where a buyer refused for credit buys more.
+    market:
+      storefront_url: http://arkhai-node-operator-inference-storefront:8000
+      registry_url: http://arkhai-node-operator-inference-registry:8080
+  routes:
+    stub-instruct-quota:
+      upstream_base_url: http://arkhai-node-operator-inference-model-stub:8000/v1
+  # The meter is ready without a route its authority does not register, so its
+  # Helm test requires the model this one serves.
+  tests:
+    servedModels: [stub-instruct]
+# The model server behind the meter: the deterministic stub, pausing between
+# streamed chunks as the lane's does, long enough that the deal scenario can tell
+# a relayed stream from a buffered one.
+inference-model-stub:
+  enabled: true
+  settings:
+    MODEL_STUB_MODEL: stub-instruct
+    MODEL_STUB_CHUNK_DELAY_SECONDS: "0.3"
 bare-metal-storefront:
   persistence:
     retainOnUninstall: false

@@ -5,7 +5,7 @@ is the same chart under ``bare-metal-release-values.yaml``: the bare-metal
 storefront and its own provisioning service, publishing to release 1's registry.
 Release 1 also runs the payments lane double, which both storefronts are
 configured to reach through the values a deployment supplies, and the
-API-credits domain, which release 2 switches off. Each test renders
+API-credits and inference domains, which release 2 switches off. Each test renders
 both releases with the names ``helm/Makefile``'s topology
 targets install them under, and reads the documents the charts render as JSON
 back with ``json``. Standard library only.
@@ -14,7 +14,11 @@ Set ``BARE_METAL_STOREFRONT_PYTHON`` to the bare-metal storefront environment's
 interpreter to also load release 2's rendered document with the storefront's own
 configuration loader and publication checks, and ``REGISTRY_PYTHON`` to the
 registry environment's to load release 1's rendered registry profile with the
-registry's own loader.
+registry's own loader. ``APICREDITS_SERVICE_PYTHON`` derives the API-credits
+pins, and ``INFERENCE_SERVICE_PYTHON``, ``INFERENCE_STOREFRONT_PYTHON`` and
+``INFERENCE_METER_PYTHON`` read what release 1 renders for each inference
+service with its own loader, the first deriving the domain's pins too. Each check without its interpreter says so and
+skips.
 """
 
 from __future__ import annotations
@@ -570,11 +574,16 @@ def test_topology_up_restarts_every_deployment_but_the_chain() -> None:
     deployments = _labelled(_release_one(), "Deployment") + _labelled(_release_two(), "Deployment")
     components = {component for _, component in deployments}
 
-    assert order == ["registry", "api-credits-registry", "provisioning", "storefront", "bare-metal-storefront",
-                     "api-credits-storefront", "api-credits-authority", "api-credits-sample-app"]
-    # The API-credits storefront is never ordered after its authority: it
-    # starts and serves while the authority is absent.
-    assert order.index("api-credits-storefront") < order.index("api-credits-authority")
+    assert order == ["registry", "api-credits-registry", "inference-registry", "provisioning", "storefront",
+                     "bare-metal-storefront", "api-credits-storefront", "inference-storefront",
+                     "api-credits-authority", "inference-authority", "api-credits-sample-app",
+                     "inference-model-stub", "inference-meter"]
+    # An api-family storefront is never ordered after its authority: it starts
+    # and serves while the authority is absent.
+    for domain in ("api-credits", "inference"):
+        assert order.index(f"{domain}-storefront") < order.index(f"{domain}-authority")
+    # The meter is ready only once it has read its authority's routes.
+    assert order.index("inference-authority") < order.index("inference-meter")
     # The lane doubles are left out for the same reason as the chain: they keep
     # every payment and case in memory, which a restart loses.
     assert components == {*order, "dev-env", "payments-lane-double", "mediation-lane-double"}
@@ -735,6 +744,347 @@ def test_the_api_credits_pins_are_the_committed_development_identities() -> None
     assert authority["trusted_principals"]["service"] == [{"scheme": "ed25519", "identifier": gated_app}]
 
 
+# --- the inference domain ---------------------------------------------------
+
+_INFERENCE = ("inference-registry", "inference-authority", "inference-storefront", "inference-meter",
+              "inference-model-stub")
+_INFERENCE_LANE = UMBRELLA.parent / "domains" / "inference"
+_LANE_ROUTES = _INFERENCE_LANE / "routes.inference.lane.yaml"
+_LANE_STOREFRONT = _INFERENCE_LANE / "storefront" / "storefront.inference.lane.toml"
+
+
+def _inference_storefront_document(manifest: str) -> dict:
+    return json.loads(_block(_source(manifest, "charts/inference-storefront/templates/configmap.yaml"),
+                             "storefront.json"))
+
+
+def _inference_authority_files(manifest: str) -> tuple[str, str]:
+    """The authority's rendered profile and route document."""
+    configmap = _source(manifest, "charts/inference-authority/templates/configmap.yaml")
+    return _block(configmap, "config-production.yml"), _block(configmap, "route-definitions.yaml")
+
+
+def _inference_meter_profile(manifest: str) -> dict:
+    return json.loads(_block(_source(manifest, "charts/inference-meter/templates/configmap.yaml"),
+                             "config-production.yml"))
+
+
+def _rendered_routes(document: str) -> list[dict]:
+    """The routes of a rendered route document, which holds each on a line of its
+    own as JSON, so a capacity keeps every digit."""
+    header, *lines = document.splitlines()
+    assert header == "routes:", header
+    return [json.loads(line.removeprefix("  - ")) for line in lines]
+
+
+def _lane_routes() -> list[dict]:
+    """The lane's routes. Helm reads the YAML, since the standard library does not;
+    each capacity is quoted first, because Helm passes a number through a float."""
+    quoted, units = re.subn(r"(units: )(\d+)", r'\1"\2"', _LANE_ROUTES.read_text("utf-8"))
+    with tempfile.TemporaryDirectory() as directory:
+        chart = Path(directory)
+        (chart / "templates").mkdir()
+        (chart / "Chart.yaml").write_text("apiVersion: v2\nname: lane-routes\nversion: 0.1.0\n", "utf-8")
+        (chart / "values.yaml").write_text(quoted, "utf-8")
+        (chart / "templates" / "routes.yaml").write_text("read: {{ toJson .Values.routes }}\n", "utf-8")
+        read = _ok(subprocess.run(["helm", "template", "lane", directory], check=False, capture_output=True, text=True))
+    (routes,) = [json.loads(line.removeprefix("read: ")) for line in read.splitlines() if line.startswith("read: ")]
+    assert units == len(routes), (units, routes)
+    for route in routes:
+        route["capacity"]["units"] = int(route["capacity"]["units"])
+    return routes
+
+
+def test_release_one_runs_the_inference_domain_and_release_two_none_of_it() -> None:
+    """Release 1 runs each inference component and its Helm tests: the registry
+    alias's smoke test and the authority's, the storefront's and the meter's
+    health tests; no payments check, and none for the stub. Release 2 layers the
+    same local values and switches every one off."""
+    release_one, release_two = _release_one(), _release_two()
+
+    assert {component for _, component in _labelled(release_one, "Deployment")} >= set(_INFERENCE)
+    tests = {name for name in _test_templates(release_one) if "-inference-" in name}
+    assert tests == {
+        f"{RELEASE_ONE}-inference-registry-smoke-test",
+        f"{RELEASE_ONE}-inference-authority-health-test",
+        f"{RELEASE_ONE}-inference-storefront-health-test",
+        f"{RELEASE_ONE}-inference-meter-health-test",
+    }, sorted(tests)
+    assert "inference" not in release_two
+
+
+def test_release_ones_inference_components_name_each_other_by_service() -> None:
+    """The storefront reaches the registry alias and the authority, the meter the
+    authority and the model stub, by the Services the release renders; every
+    route registers the meter's address, and a refusal for credit names the
+    storefront and the registry. The storefront pins the registry's identity and
+    the authority trusts the storefront's, each as its holder states it, and the
+    meter pins the authority as the storefront does. The authority's and the
+    meter's own identities are stated nowhere in the release, only held in the
+    credentials it mounts, which
+    ``test_the_inference_pins_are_the_committed_development_identities`` derives
+    them from."""
+    manifest = _release_one()
+    storefront = _inference_storefront_document(manifest)
+    profile, routes = _inference_authority_files(manifest)
+    trusted = json.loads(profile)["trusted_principals"]
+    meter = _inference_meter_profile(manifest)
+    registry = _registry_profile(manifest, "inference-registry")
+    url = {name: _service_url(manifest, f"{RELEASE_ONE}-{name}") for name in _INFERENCE}
+
+    assert storefront["registry"]["urls"] == [url["inference-registry"]]
+    assert storefront["registry"]["authorities"] == {url["inference-registry"]: {
+        "authority": registry["REGISTRY_AUTHORITY_ID"],
+        "identities": [{"scheme": registry["REGISTRY_AUTHORITY_SCHEME"],
+                        "identifier": registry["REGISTRY_AUTHORITY_IDENTIFIER"]}],
+    }}
+    assert storefront["credits"]["service_url"] == url["inference-authority"]
+    assert storefront["capacity"]["sites"]["default"]["url"] == url["inference-authority"]
+    assert storefront["base_url"] == url["inference-storefront"]
+    principal = {"scheme": storefront["identity"]["scheme"], "identifier": storefront["identity"]["identifier"]}
+    assert trusted["seller"] == storefront["identity"]["admin_principals"]["identities"] == [principal]
+    assert storefront["wallet"]["address"] == principal["identifier"]
+    assert meter["authority"]["service_url"] == url["inference-authority"]
+    assert meter["authority"]["principals"] == storefront["credits"]["expected_authorities"]["identities"]
+    assert meter["market"] == {"storefront_url": url["inference-storefront"],
+                               "registry_url": url["inference-registry"]}
+    assert [route["upstream_base_url"] for route in meter["routes"]] == [f"{url['inference-model-stub']}/v1"]
+    assert {route["endpoint"]["base_url"] for route in _rendered_routes(routes)} == {f"{url['inference-meter']}/v1"}
+    chain = _service_url(manifest, f"{RELEASE_ONE}-dev-env")
+    assert storefront["chains"]["anvil"]["rpc_url"] == chain.replace("http://", "ws://", 1)
+    # The address book is the release's chain's, at the path its mount gives it.
+    (book,) = storefront["settlement"]["alkahest"]["address_books"].values()
+    deployment = _source(manifest, "charts/inference-storefront/templates/deployment.yaml")
+    assert f'name: "{RELEASE_ONE}-dev-env-alkahest-addresses"' in {line.strip() for line in deployment.splitlines()}
+    assert f'mountPath: "{PurePosixPath(book).parent}"' in deployment
+    _named(manifest, "ConfigMap", f"{RELEASE_ONE}-dev-env-alkahest-addresses")
+
+
+def test_release_ones_inference_storefront_settles_through_alkahest_alone() -> None:
+    """The deployment-state scenario "The local release runs a storefront without
+    payments": no payments section, CA bundle or payments check, beside the
+    API-credits storefront, which has each. That its overlay holds no seller token
+    is scripts/tests/test_change_build_and_helm_targets.py's, which reads back
+    what `topology-secrets` writes."""
+    manifest = _release_one()
+    storefront = _inference_storefront_document(manifest)
+
+    assert storefront["settlement"]["priority"] == ["alkahest.v1"]
+    assert set(storefront["settlement"]) == {"schema_version", "priority", "alkahest"}
+    for domain, composes in (("inference", False), ("api-credits", True)):
+        documents = "\n".join(document for document in _documents(manifest)
+                              if f"/charts/{domain}-storefront/templates/" in document)
+        assert ("arkhai_payments" in documents) is composes, domain
+        assert ("payments-ca-bundle" in documents) is composes, domain
+        assert ("payments-check" in documents) is composes, domain
+
+
+def test_release_one_sells_the_inference_lanes_routes_and_offers() -> None:
+    """The release's routes are the inference end-to-end lane's but for the
+    address each registers, its offers the lane's whole, and the model stub's
+    settings the lane's, so the deal scenario reads one set of rates, models and
+    capacities in both. The meter serves the first route alone, under the model
+    its Helm test requires and the stub serves."""
+    manifest = _release_one()
+    lane = _lane_routes()
+    storefront = tomllib.loads(_LANE_STOREFRONT.read_text("utf-8"))
+    rendered = {route["route_id"]: route for route in _rendered_routes(_inference_authority_files(manifest)[1])}
+    addressed = {route["route_id"]: {**route, "endpoint": rendered[route["route_id"]]["endpoint"]} for route in lane}
+
+    assert len(lane) == 2 and rendered == addressed
+    assert _inference_storefront_document(manifest)["offers"] == storefront["offers"]
+    first = lane[0]
+    served = first["resource"]["served_model_name"]
+    assert [route["route_id"] for route in _inference_meter_profile(manifest)["routes"]] == [first["route_id"]]
+    check = _source(manifest, "charts/inference-meter/templates/tests/health-test.yaml")
+    assert json.dumps([_service_url(manifest, f"{RELEASE_ONE}-inference-meter"), served],
+                      separators=(",", ":")) in check
+    # The stack's Compose file states the stub's model, and the lane's its pause.
+    stub = dict(
+        re.findall(r"- (MODEL_STUB_\w+)=(\S+)",
+                   (_INFERENCE_LANE / "compose.yml").read_text("utf-8")
+                   + (UMBRELLA.parent / "compose.inference-lane.yml").read_text("utf-8")))
+    assert set(stub) == {"MODEL_STUB_MODEL", "MODEL_STUB_CHUNK_DELAY_SECONDS"}, stub
+    assert stub["MODEL_STUB_MODEL"] == served
+    settings = _source(manifest, "charts/inference-model-stub/templates/configmap.yaml").split("\ndata:\n", 1)[1]
+    assert {name: json.loads(value) for name, value in re.findall(r"^  (\w+): (.+)$", settings, re.MULTILINE)} == stub
+
+
+def test_the_inference_storefronts_account_is_no_other_components_signer() -> None:
+    """Two senders on one account race on its nonces, so the inference
+    storefront's principal and wallet appear in no other component of either
+    release but its authority, which trusts it as the seller, and
+    `topology-secrets` derives no other key at its index."""
+    release_one = _release_one()
+    account = _inference_storefront_document(release_one)["identity"]["identifier"]
+    naming = {line.split("/")[2] for manifest in (release_one, _release_two())
+              for document in _documents(manifest) if account in document.lower()
+              for line in document.splitlines() if line.startswith("# Source: ")}
+    accounts = dict(re.findall(r"^DEV_ACCOUNT_(\w+)\s*:= (\d+)$", MAKEFILE.read_text(), re.MULTILINE))
+
+    assert naming == {"inference-storefront", "inference-authority"}, naming
+    index = accounts.pop("INFERENCE_STOREFRONT")
+    assert index not in accounts.values(), accounts
+
+
+def _read_with(variable: str, probe: str, *arguments: str, stdin: str = "",
+               environment: dict[str, str] | None = None) -> object | None:
+    """What ``probe`` prints as JSON under the interpreter ``variable`` names, with
+    only PATH and ``environment`` in its environment, so no setting of this
+    process's reaches a loader; None, saying so, without that interpreter."""
+    python = os.environ.get(variable)
+    if not python:
+        print(f"skip: {variable} unset; release 1's inference configuration was not read through it")
+        return None
+    with tempfile.TemporaryDirectory() as directory:
+        read = subprocess.run(
+            [python, "-c", probe, *arguments], input=stdin, cwd=directory,
+            env={"PATH": os.environ.get("PATH", ""), **(environment or {})},
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+    assert read.returncode == 0, read.stderr
+    return json.loads(read.stdout.strip().splitlines()[-1])
+
+
+def test_the_inference_pins_are_the_committed_development_identities() -> None:
+    """The registry's, the authority's and the meter's principals, each pinned by
+    the components that answer to it, are the public halves of the committed
+    credentials `topology-secrets` mounts, derived through the interpreter
+    ``INFERENCE_SERVICE_PYTHON`` names; without it this reports a skip."""
+    files = [UMBRELLA / _make_variable(f"INFERENCE_{role}_CREDENTIAL_FILE") for role in ("REGISTRY", "SERVICE", "METER")]
+    assert [path.resolve().parent for path in files] == [UMBRELLA.parent / "dev-env" / "identities"] * 3
+    derived = _read_with("INFERENCE_SERVICE_PYTHON", _PUBLIC_HALVES, *(str(path.resolve()) for path in files))
+    if derived is None:
+        return
+    registry, service, meter = ([{"scheme": "ed25519", "identifier": identifier}] for identifier in derived)
+    manifest = _release_one()
+    storefront = _inference_storefront_document(manifest)
+    (trust,) = storefront["registry"]["authorities"].values()
+
+    assert trust["identities"] == registry
+    assert storefront["credits"]["expected_authorities"]["identities"] == service
+    assert storefront["capacity"]["sites"]["default"]["expected_authorities"]["identities"] == service
+    assert _inference_meter_profile(manifest)["authority"]["principals"] == service
+    assert json.loads(_inference_authority_files(manifest)[0])["trusted_principals"]["service"] == meter
+
+
+_INFERENCE_SERVICE_PROBE = """
+import json, os, sys
+from pathlib import Path
+
+profile, document = json.loads(sys.stdin.read())
+Path("config-production.yml").write_text(profile)
+os.environ.update(CONFIG_DIRECTORY=os.getcwd(), ACTIVE_PROFILES="production")
+from arkhai_api_authority.routes import parse_route_definitions
+from inference_service.config import CAPACITY_PROFILE, settings
+from market_site.identity import resolve_trusted_principals
+
+routes, problems = parse_route_definitions(document)
+print(json.dumps({
+    "problems": [str(problem) for problem in problems],
+    "principals": {role: [identity.identifier for identity in trusted.identities]
+                   for role, trusted in resolve_trusted_principals(settings.trusted_principals).items()},
+    "routes": {route.route_id: [route.capacity.units,
+                                CAPACITY_PROFILE.route_resource.model_validate(route.resource).served_model_name]
+               for route in routes},
+}))
+"""
+
+
+def test_the_inference_service_reads_release_ones_profile_and_routes() -> None:
+    """The service's configuration module reads the profile the release renders,
+    the family's parser its route document, and the domain's model each route's
+    resource, every capacity to the unit."""
+    manifest = _release_one()
+    profile, routes = _inference_authority_files(manifest)
+    read = _read_with("INFERENCE_SERVICE_PYTHON", _INFERENCE_SERVICE_PROBE, stdin=json.dumps([profile, routes]))
+    if read is None:
+        return
+
+    assert read == {
+        "problems": [],
+        "principals": {role: [identity["identifier"] for identity in identities]
+                       for role, identities in json.loads(profile)["trusted_principals"].items()},
+        "routes": {route["route_id"]: [route["capacity"]["units"], route["resource"]["served_model_name"]]
+                   for route in _lane_routes()},
+    }
+
+
+_INFERENCE_STOREFRONT_PROBE = """
+import json, os, sys
+from pathlib import Path
+
+Path("arkhai").mkdir()
+Path("arkhai", "storefront.json").write_text(sys.stdin.read())
+os.environ["XDG_CONFIG_HOME"] = os.getcwd()
+from inference_storefront.settlement_composition import validate_mechanism_configuration
+from inference_storefront.startup_refusal import require_startable_storefront
+from inference_storefront.utils import config
+
+require_startable_storefront()
+validate_mechanism_configuration()
+print(json.dumps({
+    "base_url": config.settings.get("base_url"),
+    "credits": config.credits_service_url(),
+    "registries": sorted(config.resolve_registry_authorities()),
+    "sites": sorted(config.configured_site_ids()),
+    "mechanisms": config.settlement_config_mapping()["priority"],
+}))
+"""
+
+
+def test_the_inference_storefront_reads_release_ones_document() -> None:
+    """The storefront's startup refusal and mechanism validation accept the
+    document the release renders, given the signing credential of the account it
+    states, which its startup refusal resolves its signer from."""
+    manifest = _release_one()
+    document = _inference_storefront_document(manifest)
+    read = _read_with(
+        "INFERENCE_STOREFRONT_PYTHON", _INFERENCE_STOREFRONT_PROBE, stdin=json.dumps(document),
+        # Anvil account 7's published key, never for a public network.
+        environment={"ARKHAI_IDENTITY_CREDENTIAL":
+                     "0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356"},
+    )
+    if read is None:
+        return
+
+    assert read == {
+        "base_url": _service_url(manifest, f"{RELEASE_ONE}-inference-storefront"),
+        "credits": _service_url(manifest, f"{RELEASE_ONE}-inference-authority"),
+        "registries": [_service_url(manifest, f"{RELEASE_ONE}-inference-registry")],
+        "sites": ["default"],
+        "mechanisms": ["alkahest.v1"],
+    }
+
+
+_INFERENCE_METER_PROBE = """
+import os, sys
+from pathlib import Path
+
+Path("config-production.yml").write_text(sys.stdin.read())
+os.environ.update(CONFIG_DIRECTORY=os.getcwd(), ACTIVE_PROFILES="production")
+from inference_meter_service.config import load_settings
+
+print(load_settings().model_dump_json())
+"""
+
+
+def test_the_inference_meter_reads_release_ones_profile() -> None:
+    """The meter's loader, which refuses an unknown key, accepts the profile the
+    release renders, on wall time as the release runs."""
+    profile = _inference_meter_profile(_release_one())
+    read = _read_with("INFERENCE_METER_PYTHON", _INFERENCE_METER_PROBE, stdin=json.dumps(profile))
+    if read is None:
+        return
+
+    assert isinstance(read, dict)
+    for section in ("authority", "market"):
+        assert {key: read[section][key] for key in profile[section]} == profile[section], section
+    assert [{key: route[key] for key in stated} for route, stated in zip(read["routes"], profile["routes"], strict=True)
+            ] == profile["routes"]
+    assert read["time"] == {"source": "wall", "control_token": None}
+
+
 def _mapping_under(lines: list[str], header: str) -> dict[str, str]:
     """The ``key: value`` lines nested under the first line equal to ``header``,
     at the next indentation, with any quotes around a value removed."""
@@ -843,7 +1193,10 @@ def test_no_test_pod_carries_a_workload_selector() -> None:
 def _secret_references(manifest: str) -> set[str]:
     named = re.findall(r'secretName: "?([^"\s]+)"?', manifest)
     keyed = re.findall(r'secretKeyRef:\n\s+name: "?([^"\s]+)"?', manifest)
-    return {*named, *keyed}
+    # A source of a projected volume, as the inference meter mounts its
+    # credentials.
+    projected = re.findall(r'- secret:\n\s+name: "?([^"\s]+)"?', manifest)
+    return {*named, *keyed, *projected}
 
 
 def test_topology_secrets_creates_every_secret_both_releases_read() -> None:

@@ -17,8 +17,9 @@
 # Compose secret overlay; each storefront's introduction custody keyset, a
 # Tink keyset generated once and committed in its Compose secret overlay, and
 # the registries' one, committed as the secret profile their Compose stacks
-# layer; and the API-credit service's and its gated application's Ed25519
-# credentials, committed under dev-env/identities/ for the Compose stacks.
+# layer; and the Ed25519 credentials of the API-credit service and its gated
+# application, and of the inference registry, service and meter, committed under
+# dev-env/identities/ for the Compose stacks.
 #
 # Inputs:
 #   NAMESPACE                          the namespace both releases run in, created
@@ -39,6 +40,12 @@
 #                                      Ed25519 credential, the authority's
 #   API_CREDITS_GATED_APP_CREDENTIAL_FILE the sample app's committed Ed25519
 #                                      credential
+#   DEV_ACCOUNT_INFERENCE_STOREFRONT   release 1's inference storefront's
+#                                      principal, administrator and wallet (7)
+#   INFERENCE_REGISTRY_CREDENTIAL_FILE the inference registry's committed Ed25519
+#                                      credential
+#   INFERENCE_SERVICE_CREDENTIAL_FILE  the inference service's, the authority's
+#   INFERENCE_METER_CREDENTIAL_FILE    the inference meter's
 #   PAYMENTS_LANE_CA_FILE              the lane doubles' committed lane CA, the
 #                                      storefronts' CA bundle
 #   PAYMENTS_LANE_ENV                  the double's lane_env.py, which prints its
@@ -84,6 +91,8 @@ require NAMESPACE DEV_MNEMONIC DEV_ACCOUNT_PROVISIONING DEV_ACCOUNT_BUYER DEV_AC
     PAYMENTS_LANE_ENV BOB_COMPOSE_SECRETS_FILE BARE_METAL_COMPOSE_SECRETS_FILE \
     REGISTRY_CUSTODY_PROFILE_FILE STOREFRONT_CA_BUNDLE_FILE \
     API_CREDITS_SERVICE_CREDENTIAL_FILE API_CREDITS_GATED_APP_CREDENTIAL_FILE \
+    DEV_ACCOUNT_INFERENCE_STOREFRONT INFERENCE_REGISTRY_CREDENTIAL_FILE \
+    INFERENCE_SERVICE_CREDENTIAL_FILE INFERENCE_METER_CREDENTIAL_FILE \
     TEST_VOLUMES TEST_VOLUME_SIZE
 
 for tool in cast kubectl python3; do
@@ -94,7 +103,9 @@ for tool in cast kubectl python3; do
 done
 for file in PAYMENTS_LANE_CA_FILE PAYMENTS_LANE_ENV BOB_COMPOSE_SECRETS_FILE \
     BARE_METAL_COMPOSE_SECRETS_FILE REGISTRY_CUSTODY_PROFILE_FILE \
-    API_CREDITS_SERVICE_CREDENTIAL_FILE API_CREDITS_GATED_APP_CREDENTIAL_FILE; do
+    API_CREDITS_SERVICE_CREDENTIAL_FILE API_CREDITS_GATED_APP_CREDENTIAL_FILE \
+    INFERENCE_REGISTRY_CREDENTIAL_FILE INFERENCE_SERVICE_CREDENTIAL_FILE \
+    INFERENCE_METER_CREDENTIAL_FILE; do
     if [ ! -r "${!file}" ]; then
         echo "ERROR: $file (${!file}) is not a readable file" >&2
         exit 1
@@ -140,8 +151,8 @@ fi
 
 echo "Development Secrets in namespace $NAMESPACE (never for a public network):"
 
-# Every storefront's payments key: the payments lane double's seller
-# token, which each storefront's secrets overlay states as
+# The payments key of every storefront that composes Arkhai payments: the payments
+# lane double's seller token, which each one's secrets overlay states as
 # [Settlement.arkhai_payments].api_key. lane_env.py reads it from the double's
 # committed account directory, so the overlays cannot drift from it. It is
 # written into a TOML basic string, so a token needing escapes is refused.
@@ -328,6 +339,26 @@ apply arkhai-api-credits-service-identity "credential=$API_CREDITS_SERVICE_CREDE
 echo "  arkhai-api-credits-service-identity: $API_CREDITS_SERVICE_CREDENTIAL_FILE"
 apply arkhai-api-credits-sample-app "credential=$API_CREDITS_GATED_APP_CREDENTIAL_FILE"
 echo "  arkhai-api-credits-sample-app: $API_CREDITS_GATED_APP_CREDENTIAL_FILE"
+
+# Release 1's inference domain: the storefront's signer and its secrets overlay,
+# which holds the wallet key Alkahest settles with and nothing else, since the
+# storefront composes no payments client, in the spelling of its Compose overlay,
+# dev-env/identities/inference.storefront.secrets.toml; and the committed Ed25519
+# credentials the registry alias, the authority and the meter sign with, each
+# under the key its chart mounts.
+credential arkhai-inference-identity "$DEV_ACCOUNT_INFERENCE_STOREFRONT"
+cat >"$work/inference.storefront.secrets.toml" <<EOF
+[wallet]
+private_key = "$(key "$DEV_ACCOUNT_INFERENCE_STOREFRONT")"
+EOF
+apply arkhai-inference-runtime "storefront.secrets.toml=$work/inference.storefront.secrets.toml"
+echo "  arkhai-inference-runtime: [wallet].private_key, Anvil account $DEV_ACCOUNT_INFERENCE_STOREFRONT"
+apply arkhai-inference-registry-identity "credential=$INFERENCE_REGISTRY_CREDENTIAL_FILE"
+echo "  arkhai-inference-registry-identity: $INFERENCE_REGISTRY_CREDENTIAL_FILE"
+apply arkhai-inference-service-identity "credential=$INFERENCE_SERVICE_CREDENTIAL_FILE"
+echo "  arkhai-inference-service-identity: $INFERENCE_SERVICE_CREDENTIAL_FILE"
+apply arkhai-inference-meter-identity "credential=$INFERENCE_METER_CREDENTIAL_FILE"
+echo "  arkhai-inference-meter-identity: $INFERENCE_METER_CREDENTIAL_FILE"
 
 # Release 1's Helm tests: the e2e-tests chart's deal test, whose
 # config-e2e-secret.yml the registry smoke test also layers for the buyer's

@@ -457,7 +457,7 @@ credential files), `helm/scripts/topology-secrets.sh`,
 `helm/tests/test_release_topology.py`, `helm/tests/test_image_overlay.py`,
 `scripts/tests/test_change_build_and_helm_targets.py`.
 
-- [ ] 6.1 In `helm/local-values.yaml` enable the five components, their volumes not
+- [x] 6.1 In `helm/local-values.yaml` enable the five components, their volumes not
       kept on uninstall, every host a Service of the release and every value a
       committed development value, said so in a comment (D9): the registry with
       `dev-env/identities/inference-registry.ed25519`'s principal; the authority with
@@ -470,14 +470,21 @@ credential files), `helm/scripts/topology-secrets.sh`,
       `stub-instruct-quota` alone, its upstream the stub, its market addresses the
       storefront's and the registry's, and `tests.servedModels` naming the stub's
       model; and the stub with the lane's model and chunk delay.
-- [ ] 6.2 Switch the five off in `helm/bare-metal-release-values.yaml` (D9).
-- [ ] 6.3 `helm/scripts/topology-secrets.sh` writes, idempotently, the registry's, the
+      Done. The registry's principal and the two services' Secrets are the umbrella's
+      defaults; the release states the meter's Secret, `arkhai-inference-meter-identity`,
+      and the storefront's overlay, `arkhai-inference-runtime`. The meter's other
+      settings are its defaults, so it verifies a key for 30 seconds, not the Compose
+      stack's 3.
+- [x] 6.2 Switch the five off in `helm/bare-metal-release-values.yaml` (D9).
+      Done.
+- [x] 6.3 `helm/scripts/topology-secrets.sh` writes, idempotently, the registry's, the
       authority's, the storefront's and the meter's credential Secrets and the
       storefront's runtime overlay, which holds account 7's wallet key and no payments
       token; `LOCAL_SECRETS` names each, so `check-local-secrets` reports one missing;
       and `TOPOLOGY_ROLLOUT_ORDER` gains the five components, the meter after its
       authority.
-- [ ] 6.4 Extend `helm/tests/test_release_topology.py` and `test_image_overlay.py`:
+      Done.
+- [x] 6.4 Extend `helm/tests/test_release_topology.py` and `test_image_overlay.py`:
       release 1 renders the five components and their expected test pods, none
       carrying a workload selector's labels; release 2 renders nothing of inference;
       each identity pinned equals what the other side states, the Ed25519 ones derived
@@ -489,13 +496,53 @@ credential files), `helm/scripts/topology-secrets.sh`,
       release 1's rendered configuration.
       `test_change_build_and_helm_targets.py` reads back each new Secret and that the
       overlay holds the wallet key alone.
-- [ ] 6.5 Verify: `make -C helm test-render` with every loader environment present and no
+      Done: nine tests in `test_release_topology.py`, one in `test_image_overlay.py`,
+      and one in the tooling's file. The lane's routes are YAML, which the standard
+      library does not read, so Helm reads them through a chart the test writes, each
+      capacity quoted first to keep its digits. The expected test templates are
+      unchanged, since the domain's pods render from templates other components already
+      use, so a test names the domain's four pods. `_secret_references` reads a projected
+      volume's Secrets too, which is how the meter mounts its own. The release's
+      configuration was broken ten ways — a capacity and a rate off by one unit, the
+      meter's pin, its market address, its served model, the stub's pause and model, the
+      storefront's principal, a second mechanism, and a shared account index — each
+      failing a test. Outside the section's list, `helm/scripts/test-render.sh` holds the
+      three volumes deleted with the local release, as section 3's handoff gave it.
+- [x] 6.5 Verify: `make -C helm test-render` with every loader environment present and no
       check skipped (static configuration tests); `make test-release-tooling
       TESTS=scripts/tests/test_change_build_and_helm_targets.py` (unit); then
       `change-workflow run pre-commit chart-inference-domain`.
       End-to-end: `e2e_inference_deal` against the Helm release (section 7). The helm
       kind deploys release 1 and waits for every workload, the meter's readiness
-      proving its route registered; it does not run the health-test pods.
+      proving it read its authority's routes; that its own route is among them the
+      scenario shows, since the kind does not run the health-test pods.
+      Done. Static configuration: `make -C helm test-render` passes with every loader
+      environment present and no check skipped. `make test-release-tooling` over the one
+      file: 68 passed, the new test running the script against a stand-in `kubectl` and
+      `cast`. The End-to-end lines are corrected above: the meter is ready once it has
+      read its authority's routes, whether or not its own is among them.
+      `change-workflow run pre-commit` fails as 1.2 records and nowhere else, and `make
+      -k test`, run whole, fails only in the three suites 1.2 names. Nothing here
+      deployed the release.
+
+      Handoff:
+      - A check in a fresh context found no breach of layering, placement or packaging.
+        Fixed from it: a render test that matched the secret writer's source lines, which
+        the tooling's test covers by running it; the End-to-end line on readiness, and
+        two comments repeating it; five docstrings that claimed more than their tests;
+        the stub's model, now held to the Compose file's; and the volume check's helper,
+        folded back into its one caller. Declined: sharing the loader probes with the
+        charts' own render tests, since each chart's test file stands alone.
+      - Section 7's lane-time party for the inference registry needs an administrator
+        key, so `inference-registry` must layer the registry's secret profile,
+        `arkhai-registry-runtime`, as `api-credits-registry` does; with RFQs off the
+        registry does not read the keyset beside it.
+      - Found, not changed: the smoke test a registry alias renders reads the shared
+        `helm` profile's registry, the compute one, so neither
+        `api-credits-registry-smoke-test` nor `inference-registry-smoke-test` reaches its
+        own registry. The API-credits alias has had it since before this change. Pointing
+        each at its own needs a profile per alias, and an Ed25519 pin the smoke profile
+        does not carry.
 
 ## 7. The Helm release completes an inference deal
 

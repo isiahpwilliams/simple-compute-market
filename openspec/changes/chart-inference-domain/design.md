@@ -96,14 +96,22 @@ the default rolling update, with `replicaCount` 1 by default. The pod sets
 `enableServiceLinks: false`, since the meter's loader reads an `INFERENCE_METER_` override
 layer.
 
+The Helm test reads more where `tests.servedModels` names served models: it then reads
+`/v1/models` too and fails naming one the meter does not list. The meter skips a
+configured route the authority does not register, so `/health` alone passes on a mistyped
+route identity. The test is opt-in because an operator adds the meter's entry before
+enabling the route; the local release names its one model.
+
 `config` passes through untyped into the mounted profile, as JSON syntax with null keys
 removed, and the meter validates it at startup. The chart mounts the meter's signing
 credential from the Secret `identity.credentialSecret` names and derives
 `authority.identity_credential_file`. The values schema refuses under `config`, in any
 spelling, what the chart derives — `routes` and `authority.identity_credential_file` — and
-`time.control_token`, which is a secret. Rendering is refused, naming the value, for an
-enabled meter with no credential Secret or no routes. A change to the rendered
-configuration changes the checksum the Deployment carries.
+`time.control_token`, which is a secret. The derived path is written into the `authority`
+section under whatever spelling `config` gives it, since the meter lower-cases its keys,
+and a `config` stating that section in two spellings is refused. Rendering is refused,
+naming the value, for an enabled meter with no credential Secret or no routes. A change to
+the rendered configuration changes the checksum the Deployment carries.
 
 Rejected: switches in the family authority chart for its migration, database and
 `Recreate` strategy, all of which the meter lacks; and a family-wide meter chart, since
@@ -148,14 +156,16 @@ It renders the list the meter reads:
 
 - The chart mounts each named credential and derives its path. The file is named by a hash
   of the route's identity, which need not be a valid file name.
-- An entry stating `route_id` or `upstream_credential_file` is refused. Every other key
-  passes through, so a new route setting needs no chart change.
+- An entry stating `route_id` or `upstream_credential_file`, in any spelling, is refused.
+  Every other key passes through, so a new route setting needs no chart change.
+- A `credentialSecret` missing its `name` or `key`, or stating either empty, is refused
+  naming the route. Read as naming none, it would send the model server unauthenticated
+  requests, which nothing reports before a buyer's request fails.
 - An overlay changes one route by stating that route alone, and removes one by setting it
   to `null`. The meter then stops serving it; the authority's registration is unchanged.
 
-Its callers are a seller's release values, the local release's, and the values
-`package-inference-seller` will generate, which name its model server's Service. Each
-states what it needs through this map alone.
+Its callers are a seller's release values and the local release's. Each states what it
+needs through this map alone.
 
 Rejected: the meter's list passed through beside separate mounts, since Helm replaces a
 list whole, and a path stated beside its mount can disagree with it.
@@ -167,6 +177,11 @@ Opening the port depends on nothing outside the process, so the meter starts and
 while its authority is unreachable, and receives no traffic until its routes are read. A
 meter whose routes are refused stays not ready, which a restart would not cure.
 
+`deployment-state`'s requirement on dependencies asks every service to report an
+unreachable one as degraded while its health check answers, which the meter's one health
+route does not do. The delta admits the meter's form beside it: a service that can serve
+nothing without the dependency reports itself not ready while its process stays up.
+
 A process that accepts connections but no longer answers is not restarted. Evidence of
 such a hang would reopen this in favour of a liveness route in the meter.
 
@@ -174,15 +189,42 @@ Rejected: `/health` for every probe, as the family charts have it, which restart
 meter for its authority's outage; and a new liveness route now, which changes the service
 and adds a public path for a failure not seen.
 
-### D7 — The meter's shutdown time
+### D7 — The meter's shutdown
 
-`terminationGracePeriodSeconds` is a chart value, 600 by default, the authority's default
-hold. Every request and its settle end within the hold, so a replaced pod finishes what it
-was serving and leaves as soon as it has. An operator who changes `metering.hold_seconds`
-changes both, as the operator handbook states.
+Two chart values give a stopping pod time to finish:
 
-Rejected: Kubernetes' 30 seconds, which cuts long streams and loses their settles; and
-deriving the value, since a subchart cannot read another alias's values.
+- `drainSeconds`, 10 by default, is how long a `preStop` hook waits before the meter is
+  told to stop. The meter's server closes its port as soon as it is told, while Kubernetes
+  takes the pod out of the Service in parallel, so without the wait a rollout refuses some
+  buyers' connections.
+- `terminationGracePeriodSeconds` is 660 by default: the authority's default hold of 600,
+  the drain, and 50 seconds for what precedes the hold, reading the request's body and
+  verifying its key. A body still uploading after that can be cut off, before anything is
+  held for it.
+
+Every reserved request and its settle end within the hold, so a replaced pod finishes what
+it was serving, and it leaves as soon as it has. An operator who raises
+`metering.hold_seconds` raises the grace period by as much, as the operator handbook
+states.
+
+**The settle is promised only while the authority answers.** The meter gives up a settle
+whose connection is refused after about two seconds (three attempts, a second apart), and
+the authority restarts with `Recreate`, so each settle falling in its restart is lost and
+the hold lapses uncharged. A release upgrade restarts it, and so does editing a route in
+its values. `replicaCount` therefore accepts 0, so an operator can drain the meter first:
+set it to 0 in a release that changes nothing else, wait for the meter's pods to finish,
+then make the change that restarts the authority and restore the count. The operator
+handbook gives the procedure for any authority restart, with its cost: buyers are refused
+while the meter is drained, for up to its grace period, against a few requests served
+uncharged. The meter's short settle retry is recorded as an unowned row in
+`openspec/changes/README.md`.
+
+Rejected: Kubernetes' 30 seconds, which cuts long streams and loses their settles; the
+hold alone, which leaves no margin; deriving the value, since a subchart cannot read
+another alias's values; longer settle retries in the release's values, which shorten the
+longest generation and still promise nothing where an image pull outlasts them; and a
+meter that retries until the hold lapses, which changes the service and needs a change of
+its own.
 
 ### D8 — Exposure is the operator's
 
@@ -233,17 +275,26 @@ Rejected: teaching the stub to read a file first, work on a test tool
 
 ### D11 — Render tests, loader checks and the deal
 
-- Render tests assert the meter's configuration, probes and shutdown time, the absence of
-  any init container or volume claim, every refusal, and each derived path together with
-  its mount, both present or both absent. Others assert the aliases, and that the defaults
+- Render tests assert the meter's configuration, probes, drain and grace period, the
+  absence of any init container or volume claim, every refusal, in another spelling too,
+  and each derived path together with its mount, both present or both absent. The grace
+  period's is held above the hold the authority's `settings.toml` states by at least the
+  drain, so a change to either default fails it. Others assert the aliases, and that the defaults
   render nothing of the domain.
 - Each service's own loader reads its rendered configuration: the authority's profile and
   route document, the storefront's `storefront.json` with its startup refusal, and the
   meter's profile. Validation's loader environments gain the three.
+- An integration test in the meter's suite proves that a stopped meter finishes and
+  settles. It runs the meter under `uvicorn`, as its image does, against the in-process
+  authority, stops it as `SIGTERM` does while a stream is in flight, then releases the rest
+  of the stream: the client receives all of it, the server stops only after the settle,
+  and the key's balance shows the charge. It adds a test, and no change, to the service.
+  The render tests prove only that the pod is given the time.
 - `e2e_inference_deal` joins the scenarios validation runs against release 1.
 
 Rejected: render tests alone, which show neither that a service accepts its configuration
-nor that a deal completes.
+nor that a deal completes; and deleting the meter's pod during a stream in Helm
+validation, a timed step whose service half the integration test proves.
 
 ### D12 — The inference images are release images
 
@@ -254,7 +305,8 @@ meter's alone does today. The inference lane runs a release candidate's images a
 other lanes do. The model stub is not a release image.
 
 This takes the inference service's and storefront's part of the unowned index row on
-images that record no wheelhouse digest.
+images that record no wheelhouse digest. The row keeps the images that are not release
+images, the model stub's among them, since no release candidate's load reads their label.
 
 Rejected: deferring it, which publishes a chart naming images no release provides.
 
@@ -281,8 +333,9 @@ inference runs only under Compose.
 One round, two sessions, reviewed together:
 
 1. The charts: the three aliases, the meter's chart with its values, schema, render tests
-   and loader checks, the loader environments, and the release images' declaration and
-   builds (D2–D8, D11's render and loader checks, D12, D13).
+   and loader checks, the loader environments, the meter's shutdown test, and the release
+   images' declaration and builds (D2–D8, D11's render and loader checks and shutdown test,
+   D12, D13).
 2. The local release: `helm/local-values.yaml` and release 2's overlay, the model stub's
    chart, the local Secrets, the Helm scenario and its settings, and the documents (D9,
    D10, D11's deal, D14).
@@ -296,3 +349,9 @@ exercises; and one session, which is too much for one context.
   from the authority. It is revisited if they answer that it does. That answer reopens
   `inventory-api-family-routes`' D1, and a separate service would take a chart of its own
   in a change of its own.
+- Whether the meter is an exception to declare against `deployment.md`, "A deployment does
+  not wait on a service's dependencies", which has a service that can do no meaningful work
+  without a dependency exit when it is unreachable. The `inference` specification has the
+  meter stay up and retry instead, and no exception is declared. It predates this change,
+  and the chart is the same either way. It is answered by the owner, at the latest when
+  D6 is promoted to `docs/guidance/repository/helm-charts.md`.

@@ -13,20 +13,30 @@ hex identifiers kept strings, and the pod's environment MUST carry only `CONFIG_
 and `ACTIVE_PROFILES`. It MUST mount the signing credential from a deployment-supplied
 Secret and set `authority.identity_credential_file` to the mounted file. Its values schema
 MUST refuse under `config`, in any spelling, `routes`, `authority.identity_credential_file`
-and `time.control_token`, and MUST otherwise leave `config` untyped. Rendering MUST be
-refused, naming the missing value, for a release that enables the meter without its
-credential Secret or without a route.
+and `time.control_token`, and MUST otherwise leave `config` untyped. The chart MUST write
+the derived path into the `authority` section in whatever spelling `config` states it, and
+MUST refuse a `config` stating that section in two spellings. Rendering MUST be refused,
+naming the missing value, for a release that enables the meter without its credential
+Secret or without a route.
 
 The chart MUST take the meter's routes as a map from each route's identity to the rest of
 the route and render them as the profile's `routes` list, each carrying its key as
 `route_id`. Where an entry names a Secret key holding its model server's credential, the
 chart MUST mount it and set the route's `upstream_credential_file` to the mounted file. Its
-values schema MUST refuse an entry stating `route_id` or `upstream_credential_file`. A
-change to the rendered configuration MUST change the checksum the Deployment carries.
+values schema MUST refuse an entry stating `route_id` or `upstream_credential_file`, in any
+spelling, and rendering MUST be refused, naming the route, where its Secret reference lacks
+its name or its key. A change to the rendered configuration MUST change the checksum the
+Deployment carries.
 
-The pod's termination grace period MUST be a value whose default is not below the inference
-authority's default usage hold, so that a replaced pod finishes the requests it is serving
-and their settles.
+A stopping pod MUST wait a drain delay, a chart value, before its process is told to stop,
+so that it has left the Service when its port closes. Its termination grace period MUST be
+a chart value whose default exceeds the inference authority's default usage hold by more
+than the drain delay's default, so that a replaced pod finishes the requests it is serving
+and, while the authority answers, their settles. The chart MUST accept a replica count of
+0, so that an operator can drain the meter before restarting the authority.
+
+The chart's Helm test MUST read the meter's `/health` and, where a release's values name
+served models, MUST fail naming each one the meter's `/v1/models` does not list.
 
 #### Scenario: A release configures a route with a credential
 
@@ -53,9 +63,20 @@ and their settles.
 #### Scenario: A release states a derived or secret setting
 
 - **WHEN** a release's meter `config` states `routes`, `authority.identity_credential_file`
-  or `time.control_token`, in any spelling, or a route states `route_id` or
-  `upstream_credential_file`
+  or `time.control_token`, or a route states `route_id` or `upstream_credential_file`, each
+  in any spelling
 - **THEN** rendering is refused naming the key
+
+#### Scenario: A release spells the authority section otherwise
+
+- **WHEN** a release's meter `config` states its authority settings under `Authority`
+- **THEN** the derived credential path renders in that section, and no second section
+  renders beside it
+
+#### Scenario: A route's Secret reference is incomplete
+
+- **WHEN** a route's credential Secret reference has no name, no key, or an empty one
+- **THEN** rendering is refused naming the route
 
 #### Scenario: The meter names no credential or no route
 
@@ -70,9 +91,22 @@ and their settles.
 
 #### Scenario: A meter is replaced while it serves a stream
 
-- **WHEN** a release update replaces a meter pod that is serving a stream
+- **WHEN** a release update replaces a meter pod that is serving a stream, and the
+  authority answers throughout
 - **THEN** the pod finishes the stream and settles it at the authority before it stops,
   within its termination grace period
+
+#### Scenario: The meter is drained before its authority restarts
+
+- **WHEN** a release sets the meter's replica count to 0 while a pod is serving a stream
+- **THEN** that pod finishes the stream and settles it before it stops, and no meter pod
+  replaces it
+
+#### Scenario: A meter's route is not registered
+
+- **WHEN** a release names a served model for the Helm test and the authority registers no
+  route of the meter's serving it
+- **THEN** the meter is ready and its Helm test fails naming that model
 
 ## MODIFIED Requirements
 
@@ -180,9 +214,11 @@ A chart MUST NOT hold a service back with init containers that wait for or valid
 external dependencies, such as a registry, a chain, or a site, and a service MUST NOT
 wait for one, or refuse to start because one is unreachable, in its own startup. The only
 init container a chart runs for a service is that service's own migration, which acts on
-its own state. The service MUST start while a dependency is unreachable, report the
-dependency as degraded in its status while its process health check answers, and recover
-without a restart when the dependency answers. A chart whose service starts slowly MUST
+its own state. The service MUST start while a dependency is unreachable, and recover
+without a restart when the dependency answers. Until then it MUST report the dependency as
+degraded in its status while its process health check answers, or, where it can serve
+nothing without the dependency, report itself not ready through its health route, naming
+the dependency, while its process stays up. A chart whose service starts slowly MUST
 give it a startup probe, so that a slow start is not judged by its liveness probe. A
 service whose health route reports a dependency MUST be given startup and liveness probes
 that do not read that route, so that the dependency's outage restarts nothing.

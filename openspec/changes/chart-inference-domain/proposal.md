@@ -16,8 +16,9 @@ the metering service `meter-inference-usage` adds, which had no design then.
   filter specification, with RFQs off.
 - **The metering service's chart**: its configuration, its routes as a map keyed
   by route, its credentials mounted as files, probes that do not depend on the
-  authority, and time at shutdown to settle what it is serving. The service
-  keeps no state, so the chart runs no migration.
+  authority, and, at shutdown, a drain delay and time to finish what it is
+  serving and settle it while the authority answers. The service keeps no state,
+  so the chart runs no migration.
 - **The inference images published**: the images these charts deploy become
   release images.
 - **Local Helm validation**: render tests and loader checks, and release 1 of the
@@ -42,7 +43,10 @@ Every addition is off by default, so an existing release renders as before.
 - No ingress controller or TLS automation, and no Ingress rendered.
 - No GPU or real model server in the local release.
 - No inventory deployed apart from the authority.
-- No change to the metering service, the authority or the storefront.
+- No change to the metering service, the authority or the storefront. The
+  metering service's suite gains a test of its shutdown (D11). How long it
+  retries a settle its authority does not answer is left as it is, and recorded
+  as an unowned row in `openspec/changes/README.md` (D7).
 
 ## Dependencies and Related Changes
 
@@ -56,7 +60,8 @@ Every addition is off by default, so an existing release renders as before.
   the maintainers meant a separate deployment stays an open question in
   `design.md`; that answer would reopen that decision.
 - The inference service's and storefront's part of the unowned index row on images
-  that record no wheelhouse digest is taken here (D12).
+  that record no wheelhouse digest is taken here (D12); the row keeps the images
+  that are not release images.
 
 ## Impact
 
@@ -64,7 +69,8 @@ Every addition is off by default, so an existing release renders as before.
   charts, umbrella values, render tests, both local releases, the local Secrets),
   `manifests/release-components.json`, the inference images' Dockerfiles and build
   targets, the inference Compose stack's image names,
-  `scripts/validate_slice.py`, and the Helm scenarios' settings.
+  `scripts/validate_slice.py`, the Helm scenarios' settings, and the metering
+  service's integration tests.
 - Wire: none. Database: none. Deployment: the inference domain installs from
   the umbrella chart, whose version becomes 0.10.0.
 - Compatibility: none owed. The latest release tag, `marketplace-v0.4.0`, carries
@@ -82,7 +88,8 @@ Every addition is off by default, so an existing release renders as before.
 - [x] `docs/development/VALIDATION_RUNBOOK.md` — rendering and validating
       them.
 - [x] `docs/operator-handbook.md` — "The inference meter": installing its chart,
-      what an ingress owes it, and its shutdown time beside the authority's hold.
+      what an ingress owes it, its shutdown time beside the authority's hold, and
+      draining it before any authority restart.
 - [x] `docs/guidance/repository/helm-charts.md`, `chart-render-tests.md`,
       `migrations-at-startup.md`, `published-packages.md` — the meter's chart and
       probes, its tests, the inference init containers, release images (ten).
@@ -98,7 +105,8 @@ Every addition is off by default, so an existing release renders as before.
 - D3: the inference registry alias, RFQs off —
   `openspec/specs/deployment-state/spec.md`;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`.
-- D4: the meter's stateless chart, its pass-through and its refusals —
+- D4: the meter's stateless chart, its pass-through, its refusals and its Helm
+  test of served models —
   `openspec/specs/deployment-state/spec.md` and its companion;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`;
   `docs/development/ARCHITECTURE.md`, "Deployment topology".
@@ -109,7 +117,9 @@ Every addition is off by default, so an existing release renders as before.
 - D6: probes that do not read a health route reporting a dependency —
   `openspec/specs/deployment-state/spec.md`;
   `docs/guidance/repository/helm-charts.md`.
-- D7: the meter's shutdown time beside the authority's hold —
+- D7: the meter's drain delay and grace period beside the authority's hold, the
+  settle promised only while the authority answers, and draining the meter before
+  an authority restart, with its cost —
   `openspec/specs/deployment-state/spec.md`; the operator handbook's "The
   inference meter".
 - D8: ClusterIP Services, no Ingress, and what an ingress owes the meter —
@@ -122,7 +132,8 @@ Every addition is off by default, so an existing release renders as before.
   "Release topology"; its environment-only settings as deferred work beside the
   sample app's in `docs/guidance/repository/helm-charts.md`, and as an unowned row
   in `openspec/changes/README.md`.
-- D11: the render tests, loader checks and the Helm deal —
+- D11: the render tests, loader checks, the meter's shutdown test and the Helm
+  deal —
   `docs/guidance/repository/chart-render-tests.md`;
   `docs/development/TESTING.md`; `docs/development/VALIDATION_RUNBOOK.md`.
 - D12: the inference images are release images —
@@ -143,4 +154,4 @@ The paths this change creates:
 
 ## Status
 
-Design settled; awaiting design review.
+Design reviewed; ready for planning.

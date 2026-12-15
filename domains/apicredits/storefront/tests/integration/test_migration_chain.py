@@ -13,7 +13,6 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from core_storefront import migrations as core_migrations
 from market_schema_migrations import (
     CheckState,
     Migration,
@@ -29,12 +28,23 @@ from market_schema_migrations import (
 
 from arkhai_api_selling.migrations import migrate_storefront_database
 
+from apicredits_storefront.container import storefront_sqlite_client
 from apicredits_storefront.migrate import CHAIN, FLOOR_IDS
 
 _FLOOR = Path(__file__).resolve().parents[1] / "fixtures" / "v0_3_0_floor"
 # SQLite records the sequence table it creates for an AUTOINCREMENT key among
 # the stored DDL, but refuses to create it by name.
 _SEQUENCE_TABLE = "CREATE TABLE sqlite_sequence(name,seq);"
+
+
+#: What the storefront marketplace-v0.4.0 released applied after its baselines.
+_V0_4_0_LATER = (
+    "20261106_001_negotiation_message_terms",
+    "20261111_001_publication_published_payload",
+    "20261111_002_negotiation_negotiated_scalar",
+    "20261111_003_listing_availability",
+)
+_V0_4_0 = dataclasses.replace(CHAIN, migrations=tuple(m for m in CHAIN.migrations if m.id in _V0_4_0_LATER))
 
 
 def _floor_ids() -> list[str]:
@@ -240,15 +250,10 @@ def test_a_database_from_marketplace_0_4_0_loses_its_replay_table_and_is_compact
     """deployment-state, "A storefront upgrades from marketplace 0.4.0": the
     version 2 replay table is dropped with its rows, the admission core's table
     added, and the file compacted."""
-    admission_ids = tuple(migration.id for migration in core_migrations.ADMISSION_MIGRATIONS)
-    released = dataclasses.replace(
-        CHAIN,
-        migrations=tuple(m for m in CHAIN.migrations if m.id not in admission_ids),
-    )
     path = tmp_path / "storefront.db"
     connection = sqlite3.connect(path)
     try:
-        migrate(released, SqliteMigrationConnection(connection))
+        migrate(_V0_4_0, SqliteMigrationConnection(connection))
         with connection:
             connection.executemany(
                 "INSERT INTO auth_replay_reservations (principal_scheme, "
@@ -262,9 +267,60 @@ def test_a_database_from_marketplace_0_4_0_loses_its_replay_table_and_is_compact
 
     report = migrate_storefront_database(CHAIN, path)
 
-    assert report.applied == admission_ids
+    assert report.applied == tuple(m.id for m in CHAIN.migrations if m.id not in _V0_4_0_LATER)
     assert report.compacted is True
     assert path.stat().st_size < before / 4
     tables = _snapshot(path)["tables"]
     assert "auth_replay_reservations" not in tables
     assert "authenticated_request_replay" in tables
+
+
+async def test_a_database_refunded_before_the_upgrade_is_migrated(tmp_path) -> None:
+    """A purchase refunded, or being refunded, at marketplace 0.4.0 keeps its
+    evidence and is closed to the reversal record, which a cancellation
+    follows from; a delivered purchase beside them stays to be read."""
+    path = _release_database(tmp_path / "storefront.db")
+    statuses = ("verified", "refunding", "refunded")
+    evidence = [
+        (f"neg-{status}", "arkhai.payments.v1", "a" * 64, f"tx-{status}", status, json.dumps({"kind": "k"}))
+        for status in statuses
+    ]
+    progress = [
+        (f"neg-{status}", f"neg-{status}", "ready", "f-1", '{"key_id": "ak_1"}', None, None, "t", "t", "t")
+        for status in statuses
+    ]
+    connection = sqlite3.connect(path)
+    try:
+        migrate(_V0_4_0, SqliteMigrationConnection(connection))
+        with connection:
+            connection.executemany(
+                "INSERT INTO api_credit_settlement_evidence "
+                "(negotiation_id, mechanism, agreement_digest, settlement_ref, status, evidence) "
+                "VALUES (?, ?, ?, ?, ?, ?)", evidence,
+            )
+            connection.executemany(
+                "INSERT INTO api_credit_issuance_progress (negotiation_id, public_ref, status, fulfillment_uid, "
+                "public_result, credentials_ref, reason, delivery_started_at, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", progress,
+            )
+    finally:
+        connection.close()
+
+    migrate_storefront_database(CHAIN, path)
+
+    connection = sqlite3.connect(path)
+    try:
+        assert connection.execute(
+            "SELECT negotiation_id, mechanism, agreement_digest, settlement_ref, status, evidence "
+            "FROM api_credit_settlement_evidence ORDER BY rowid"
+        ).fetchall() == evidence
+        assert connection.execute(
+            "SELECT negotiation_id, public_ref, status, fulfillment_uid, public_result, credentials_ref, "
+            "reason, delivery_started_at, created_at, updated_at FROM api_credit_issuance_progress ORDER BY rowid"
+        ).fetchall() == progress
+    finally:
+        connection.close()
+    db = storefront_sqlite_client(str(path))
+    assert await db.list_open_payment_purchases(mechanism="arkhai.payments.v1", limit=10) == ["neg-verified"]
+    for status in ("refunding", "refunded"):
+        assert await db.record_payment_reversal(negotiation_id=f"neg-{status}", reference="tx:events:1") is None

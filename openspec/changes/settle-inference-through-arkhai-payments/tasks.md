@@ -192,7 +192,7 @@ each other (D1, D2, D5, D13). Touches
 `domains/api/selling/src/arkhai_api_selling/` (`migrations.py`, `persistence.py`,
 `settlement_store.py`, `evidence_store.py`; package `arkhai-api-selling`).
 
-- [ ] 3.1 Append to `selling`'s chain, under the table prefix (D1, D5, D13):
+- [x] 3.1 Append to `selling`'s chain, under the table prefix (D1, D5, D13):
       - `<prefix>_payment_reversals`, keyed by negotiation, with the reverse's
         record reference, when it was observed, its state (`observed`, `cancelled`
         or `nothing_issued`), and the authority's signed answer and cancelled
@@ -207,7 +207,18 @@ each other (D1, D2, D5, D13). Touches
       (migration chain), which runs from `tests/fixtures/v0_3_0_floor` through the
       chain as `marketplace-v0.4.0` released it, seeded with a `refunded` and a
       `refunding` purchase: "A database refunded before the upgrade is migrated".
-- [ ] 3.2 Add the store operations (D1, D2, D5):
+      `20261215_001_payment_reversals`. Beside the last-read time, the evidence gains
+      `reversals_open`, outside the task's list: a purchase that paid out needs a
+      durable mark to stop being read, and the same mark records a `refunded` or
+      `refunding` purchase as handled, so the reversal table keeps the three states
+      D5 names and no row for a reversal nobody observed. Both suites pass. The second
+      seeds a `verified`, a `refunding` and a `refunded` purchase, each delivered, and
+      compares their evidence and progress before and after, and shows the last two
+      closed to the reversal record, from which a cancellation would follow; its marketplace 0.4.0
+      case now starts from the chain that release applied, rather than from every
+      migration but the admission core's. `docs/development/DEPLOYMENT_AND_CONFIG.md`,
+      "Migrations at startup", lists the migration, outside the plan.
+- [x] 3.2 Add the store operations (D1, D2, D5):
       - list open payment purchases least recently read first, under a limit;
       - record a read;
       - record a reversal `observed`, then resolve it `cancelled` or
@@ -220,9 +231,28 @@ each other (D1, D2, D5, D13). Touches
       integration): the paging order, and a purchase that is no longer open
       leaving the list. A concurrency case in that file runs the reversal's write
       against `claim_credit_delivery_start` in both orders; exactly one wins.
-- [ ] 3.3 Verification point: `make -C domains test-api-selling` and `make -C
+      The operations are `SettlementRepository`'s, under `StorefrontSQLiteClient`'s
+      names; `evidence_store.py` is unchanged, since it holds issuance evidence. The
+      file covers both orders one after the other, a start arriving while the
+      reversal holds its transaction, and a reversal recorded just before the start's
+      write; the competitor runs at a fixed step of the other, through a store of its
+      own. A reversal that blocked delivery
+      also leaves `unsettled_negotiations`, or each pass would settle the deal again
+      for nothing. Every case is library integration against SQLite, on the
+      repository; of the client's methods over it, the migration-chain test calls the
+      listing and the reversal's record, and no test of this section the other four.
+- [x] 3.3 Verification point: `make -C domains test-api-selling` and `make -C
       domains test-apicredits`. End-to-end: none in this section; section 6's
       `e2e_credits_payment_deal` runs it.
+      Both pass, as does `make -C domains test-inference`, whose storefront runs the
+      same chain. End-to-end: as planned.
+
+Handoff: `record_payment_reversal` is the one entry: it answers None for a closed
+purchase, `nothing_issued` where the reversal won or issuance failed, and `observed`
+otherwise, and calling it again settles an `observed` reversal whose issuance has
+since failed. A purchase refunded while its issuance's outcome is unknown stays
+`provisioning`, since the refund stops delivery from resuming, so its reversal stays
+`observed` until the authority knows the grant.
 
 ## 4. The payment stage reads reversals and cancels the unused allowance
 

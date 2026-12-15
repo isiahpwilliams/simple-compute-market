@@ -869,6 +869,12 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   the domain's table prefix (`20261214_001_usage_ledger`), and an index on the
   key each recorded delivery names. Both are additive; the table stays empty on a
   storefront whose domain meters nothing, as API credits' does.
+- The `api` family storefronts' chain then creates the payment reversals it acts
+  on, under the same prefix (`20261215_001_payment_reversals`), and adds to each
+  purchase's settlement evidence when its reversals were last read and whether
+  any is still to be read. Both are additive. A purchase already `refunding` or
+  `refunded` is closed to that read, so an upgrade cancels nothing for a refund
+  made before it.
 - Compute provisioning rewrites every host's `ssh` connection stored at version 1
   to version 2 with the same public fields and ciphertext
   (`20261108_001_ssh_connections_version_2`), failing, naming every refused host

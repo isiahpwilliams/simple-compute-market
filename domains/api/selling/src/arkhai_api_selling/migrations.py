@@ -20,6 +20,7 @@ See openspec/specs/deployment-state/spec.md.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 from core_storefront import migrations as core_migrations
@@ -46,6 +47,10 @@ TERMS_TABLE = "credit_deal_terms"
 #: The ledger of reported usage, under the domain's prefix.
 USAGE_LEDGER_TABLE = "usage_ledger"
 USAGE_LEDGER_MIGRATION_ID = "20261214_001_usage_ledger"
+
+#: The payment reversals acted on, under the domain's prefix.
+PAYMENT_REVERSALS_TABLE = "payment_reversals"
+PAYMENT_REVERSALS_MIGRATION_ID = "20261215_001_payment_reversals"
 
 _PREFIXED_TABLES = (
     "settlement_evidence",
@@ -184,15 +189,50 @@ def _usage_ledger_ddl(table_prefix: str) -> tuple[str, ...]:
     )
 
 
+def _payment_reversals_ddl(table_prefix: str) -> tuple[str, ...]:
+    evidence = family_table(table_prefix, "settlement_evidence")
+    reversals = family_table(table_prefix, PAYMENT_REVERSALS_TABLE)
+    return (
+        # When a purchase's reversals were last read at the payment authority,
+        # and whether any is still to be read.
+        f"ALTER TABLE {evidence} ADD COLUMN reversals_read_at TEXT",
+        f"ALTER TABLE {evidence} ADD COLUMN reversals_open INTEGER NOT NULL DEFAULT 1",
+        # A refund recorded before this table stands beside its allowance: its
+        # reversal is never read, so nothing is cancelled for it.
+        f"UPDATE {evidence} SET reversals_open = 0 WHERE status IN ('refunding', 'refunded')",
+        # One whole reversal per purchase. ``cancelled`` is uint256 decimal text,
+        # and the answer is the authority's signed values and its exact body.
+        f"""
+        CREATE TABLE {reversals} (
+          negotiation_id TEXT PRIMARY KEY,
+          reference TEXT NOT NULL,
+          observed_at TEXT NOT NULL,
+          state TEXT NOT NULL CHECK(state IN ('observed', 'cancelled', 'nothing_issued')),
+          cancelled TEXT,
+          answer_record TEXT,
+          answer_body BLOB,
+          resolved_at TEXT,
+          CHECK((state = 'cancelled') = (cancelled IS NOT NULL)),
+          CHECK((state = 'observed') = (resolved_at IS NULL))
+        )
+        """,
+    )
+
+
 def storefront_migrations(table_prefix: str) -> tuple[Migration[sqlite3.Connection], ...]:
     """The family's migrations after its baseline, under ``table_prefix``, in the order they apply."""
-    usage_ledger = _usage_ledger_ddl(table_prefix)
+    return (
+        Migration(USAGE_LEDGER_MIGRATION_ID, _executing(_usage_ledger_ddl(table_prefix))),
+        Migration(PAYMENT_REVERSALS_MIGRATION_ID, _executing(_payment_reversals_ddl(table_prefix))),
+    )
 
-    def _create_usage_ledger(connection: sqlite3.Connection) -> None:
-        for statement in usage_ledger:
+
+def _executing(statements: tuple[str, ...]) -> Callable[[sqlite3.Connection], None]:
+    def _execute(connection: sqlite3.Connection) -> None:
+        for statement in statements:
             connection.execute(statement)
 
-    return (Migration(USAGE_LEDGER_MIGRATION_ID, _create_usage_ledger),)
+    return _execute
 
 
 def storefront_chain(
@@ -274,6 +314,8 @@ def require_compatible_storefront_database(
 
 
 __all__ = [
+    "PAYMENT_REVERSALS_MIGRATION_ID",
+    "PAYMENT_REVERSALS_TABLE",
     "TERMS_TABLE",
     "USAGE_LEDGER_MIGRATION_ID",
     "USAGE_LEDGER_TABLE",

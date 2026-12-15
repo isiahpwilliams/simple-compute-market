@@ -1,14 +1,21 @@
 """Negotiation-bound settlement evidence and issuance checkpoints, in the domain's own tables.
 
 Evidence moves ``verified -> refunding -> refunded``, and only ``refunding``
-returns to ``verified``. Delivery start and refund intent are each one
-serialized write, so exactly one decides whether delivery precedes a refund.
+returns to ``verified``. Delivery start, refund intent and a payment's whole
+reversal are each one serialized write, so exactly one decides whether delivery
+precedes a refund or a reversal.
+
+A payment purchase's reversals are read while it is open: until its parts pay
+out, or its whole reversal is resolved. A reversal is ``observed`` until what
+the purchase left unspent is cancelled, or ``nothing_issued`` where it blocked
+issuance or issuance failed.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Mapping
 from typing import Any
 
 import injected_time
@@ -17,6 +24,7 @@ from market_core.schemas import AGREEMENT_SETTLEMENT_SCHEMA_PATH
 
 from arkhai_api_selling.contributions import SellingContributions
 from arkhai_api_selling.issuance import delivery
+from arkhai_api_selling.migrations import PAYMENT_REVERSALS_TABLE
 
 #: Statuses whose verified facts are fixed; only the refund transitions move between them.
 _SETTLED = frozenset({"verified", "refunding", "refunded"})
@@ -30,6 +38,7 @@ class SettlementRepository:
         self._contributions = contributions
         self._evidence = contributions.table("settlement_evidence")
         self._progress = contributions.table("issuance_progress")
+        self._reversals = contributions.table(PAYMENT_REVERSALS_TABLE)
 
     def store(self, evidence: SettlementEvidence) -> SettlementEvidence:
         delivery(self._contributions, evidence, require_verified=False)
@@ -203,8 +212,9 @@ class SettlementRepository:
     def claim_delivery_start(self, negotiation_id: str) -> bool:
         """Claim the right to start delivery, before any external effect.
 
-        Succeeds only while the evidence is verified, including for a delivery
-        already under way, so an interrupted delivery resumes under the same grant.
+        Succeeds only while the evidence is verified and no reversal was
+        recorded before delivery started, including for a delivery already
+        under way, so an interrupted delivery resumes under the same grant.
         """
         now = injected_time.now_datetime().isoformat()
         with sqlite3.connect(self.db_path, timeout=30) as conn:
@@ -213,16 +223,129 @@ class SettlementRepository:
                 "SET delivery_started_at = COALESCE(delivery_started_at, ?), updated_at = ? "
                 "WHERE negotiation_id = ? AND EXISTS ("
                 f"SELECT 1 FROM {self._evidence} ev "
-                "WHERE ev.negotiation_id = ? AND ev.status = 'verified')",
-                (now, now, negotiation_id, negotiation_id),
+                "WHERE ev.negotiation_id = ? AND ev.status = 'verified') AND NOT EXISTS ("
+                f"SELECT 1 FROM {self._reversals} r "
+                "WHERE r.negotiation_id = ? AND r.state = 'nothing_issued')",
+                (now, now, negotiation_id, negotiation_id, negotiation_id),
             )
         return cursor.rowcount == 1
+
+    def open_purchases(self, *, mechanism: str, limit: int) -> list[str]:
+        """Purchases of one mechanism, paid and since refunded ones alike, whose reversals are still to be read, least recently read first.
+
+        One never read comes before any read, so every open purchase is
+        reached however many are open.
+        """
+        with sqlite3.connect(self.db_path, timeout=30) as conn:
+            rows = conn.execute(
+                f"SELECT ev.negotiation_id FROM {self._evidence} ev "
+                f"LEFT JOIN {self._reversals} r ON r.negotiation_id = ev.negotiation_id "
+                "WHERE ev.mechanism = ? AND ev.status IN ('verified', 'refunding', 'refunded') "
+                "AND ev.reversals_open = 1 AND (r.state IS NULL OR r.state = 'observed') "
+                "ORDER BY ev.reversals_read_at ASC NULLS FIRST, ev.negotiation_id ASC LIMIT ?",
+                (mechanism, limit),
+            ).fetchall()
+        return [str(row[0]) for row in rows]
+
+    def record_reversals_read(self, negotiation_id: str) -> None:
+        """Place the purchase behind every open one read before now."""
+        with sqlite3.connect(self.db_path, timeout=30) as conn:
+            conn.execute(
+                f"UPDATE {self._evidence} SET reversals_read_at = ? WHERE negotiation_id = ?",
+                (injected_time.now_datetime().isoformat(), negotiation_id),
+            )
+
+    def close_reversals(self, negotiation_id: str) -> None:
+        """Stop reading a purchase that paid out: the payment authority can reverse no more of it."""
+        with sqlite3.connect(self.db_path, timeout=30) as conn:
+            conn.execute(
+                f"UPDATE {self._evidence} SET reversals_open = 0 WHERE negotiation_id = ?", (negotiation_id,)
+            )
+
+    def reversal(self, negotiation_id: str) -> dict[str, Any] | None:
+        """The purchase's recorded whole reversal, ``cancelled`` an integer once it is cancelled."""
+        with sqlite3.connect(self.db_path, timeout=30) as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute(
+                f"SELECT * FROM {self._reversals} WHERE negotiation_id = ?", (negotiation_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result["cancelled"] = None if result["cancelled"] is None else int(result["cancelled"])
+        result["answer_record"] = None if result["answer_record"] is None else json.loads(result["answer_record"])
+        return result
+
+    def record_reversal(self, negotiation_id: str, *, reference: str) -> dict[str, Any] | None:
+        """Record that the purchase's payment is wholly reversed, ``reference`` the record that completed it.
+
+        Returns the recorded reversal, or None for a purchase whose reversals
+        are closed. One recorded before delivery started, or found after
+        issuance failed, is ``nothing_issued``, which refuses a later delivery
+        start; any other is ``observed``. Repeated, it keeps the first
+        reference, and settles an ``observed`` one whose issuance has since
+        failed.
+        """
+        with sqlite3.connect(self.db_path, timeout=30) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT ev.status, ev.reversals_open, p.delivery_started_at, p.status, r.state "
+                f"FROM {self._evidence} ev "
+                f"LEFT JOIN {self._progress} p ON p.negotiation_id = ev.negotiation_id "
+                f"LEFT JOIN {self._reversals} r ON r.negotiation_id = ev.negotiation_id "
+                "WHERE ev.negotiation_id = ?",
+                (negotiation_id,),
+            ).fetchone()
+            if row is None or row[0] not in _SETTLED:
+                raise ValueError("a reversal requires verified settlement evidence")
+            _, still_open, started_at, progress, recorded = row
+            if not still_open:
+                return None
+            started = started_at is not None or progress == "ready"
+            state = "observed" if started and progress != "failed" else "nothing_issued"
+            now = injected_time.now_datetime().isoformat()
+            resolved_at = None if state == "observed" else now
+            if recorded is None:
+                conn.execute(
+                    f"INSERT INTO {self._reversals}(negotiation_id, reference, observed_at, state, resolved_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (negotiation_id, reference, now, state, resolved_at),
+                )
+            elif recorded == "observed" and state != recorded:
+                conn.execute(
+                    f"UPDATE {self._reversals} SET state = ?, resolved_at = ? WHERE negotiation_id = ?",
+                    (state, resolved_at, negotiation_id),
+                )
+        return self.reversal(negotiation_id)
+
+    def record_cancellation(
+        self, negotiation_id: str, *, cancelled: int,
+        answer_record: Mapping[str, Any] | None, answer_body: bytes | None,
+    ) -> None:
+        """Resolve an ``observed`` reversal with what the authority cancelled and its signed answer.
+
+        The answer is None from an authority that signs none. A reversal
+        already resolved keeps the answer it has.
+        """
+        with sqlite3.connect(self.db_path, timeout=30) as conn:
+            conn.execute(
+                f"UPDATE {self._reversals} SET state = 'cancelled', cancelled = ?, answer_record = ?, "
+                "answer_body = ?, resolved_at = ? WHERE negotiation_id = ? AND state = 'observed'",
+                (
+                    str(cancelled),
+                    None if answer_record is None else json.dumps(dict(answer_record), sort_keys=True),
+                    answer_body,
+                    injected_time.now_datetime().isoformat(),
+                    negotiation_id,
+                ),
+            )
 
     def unsettled_negotiations(self, *, mechanism: str, limit: int) -> list[str]:
         """Accepted deals of one mechanism whose settlement or delivery is still open, oldest first.
 
         The filter runs before the limit, so completed deals never crowd out an open
-        one; a malformed Agreement is skipped.
+        one; a malformed Agreement is skipped, and a deal whose reversal blocked its
+        delivery is not open.
         """
         with sqlite3.connect(self.db_path, timeout=30) as conn:
             rows = conn.execute(
@@ -231,6 +354,7 @@ class SettlementRepository:
                 FROM negotiation_threads t
                 LEFT JOIN {self._evidence} ev ON ev.negotiation_id = t.negotiation_id
                 LEFT JOIN {self._progress} p ON p.negotiation_id = t.negotiation_id
+                LEFT JOIN {self._reversals} r ON r.negotiation_id = t.negotiation_id
                 WHERE t.terminal_state = 'success'
                   AND t.agreement_bytes IS NOT NULL
                   AND CASE WHEN json_valid(CAST(t.agreement_bytes AS TEXT))
@@ -239,7 +363,8 @@ class SettlementRepository:
                   AND (
                     ev.negotiation_id IS NULL
                     OR ev.status IN ('pending', 'refunding')
-                    OR (ev.status = 'verified' AND (p.negotiation_id IS NULL OR p.status = 'provisioning'))
+                    OR (ev.status = 'verified' AND (p.negotiation_id IS NULL OR p.status = 'provisioning')
+                        AND (r.state IS NULL OR r.state != 'nothing_issued'))
                   )
                 ORDER BY t.created_at ASC, t.negotiation_id ASC
                 LIMIT ?

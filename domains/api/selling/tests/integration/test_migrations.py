@@ -14,6 +14,7 @@ from market_schema_migrations import CheckState, MigrationRefused
 
 from arkhai_api_selling import migrate as migrate_command
 from arkhai_api_selling.migrations import (
+    PAYMENT_REVERSALS_MIGRATION_ID,
     USAGE_LEDGER_MIGRATION_ID,
     IncompatibleStorefrontDatabase,
     baseline_tables,
@@ -47,13 +48,22 @@ def test_a_fresh_database_gets_the_whole_chain_and_a_rerun_changes_nothing(tmp_p
     assert check_storefront_database(CHAIN, path).compatible
 
 
+def _before(migration_id: str):
+    """The chain as it stood before ``migration_id``."""
+    ids = [migration.id for migration in CHAIN.migrations]
+    return replace(CHAIN, migrations=CHAIN.migrations[: ids.index(migration_id)])
+
+
+def _since(migration_id: str) -> tuple[str, ...]:
+    """``migration_id`` and every later ID of the chain."""
+    ids = tuple(migration.id for migration in CHAIN.migrations)
+    return ids[ids.index(migration_id) :]
+
+
 def test_the_usage_ledger_is_added_to_a_database_holding_deliveries(tmp_path):
     """The ledger starts empty under the domain's prefix, and the deliveries recorded stay."""
     path = tmp_path / "storefront.db"
-    earlier = replace(
-        CHAIN, migrations=tuple(m for m in CHAIN.migrations if m.id != USAGE_LEDGER_MIGRATION_ID)
-    )
-    migrate_storefront_database(earlier, path)
+    migrate_storefront_database(_before(USAGE_LEDGER_MIGRATION_ID), path)
     connection = sqlite3.connect(path)
     with connection:
         connection.execute(
@@ -66,7 +76,7 @@ def test_the_usage_ledger_is_added_to_a_database_holding_deliveries(tmp_path):
 
     report = migrate_storefront_database(CHAIN, path)
 
-    assert report.applied == (USAGE_LEDGER_MIGRATION_ID,)
+    assert report.applied == _since(USAGE_LEDGER_MIGRATION_ID)
     connection = sqlite3.connect(path)
     try:
         assert connection.execute("SELECT COUNT(*) FROM example_usage_ledger").fetchone() == (0,)
@@ -74,6 +84,36 @@ def test_the_usage_ledger_is_added_to_a_database_holding_deliveries(tmp_path):
             "SELECT negotiation_id FROM example_issuance_progress "
             "WHERE json_extract(public_result, '$.key_id') = 'ek_1'"
         ).fetchall() == [("neg-1",)]
+    finally:
+        connection.close()
+
+
+def test_a_refund_already_recorded_is_closed_to_the_reversal_record_and_every_other_purchase_open(tmp_path):
+    """Each purchase's evidence stays as it was; only one refunded, or being refunded, is not read again."""
+    path = tmp_path / "storefront.db"
+    migrate_storefront_database(_before(PAYMENT_REVERSALS_MIGRATION_ID), path)
+    statuses = ("pending", "verified", "failed", "refunding", "refunded")
+    columns = "negotiation_id, mechanism, agreement_digest, settlement_ref, status, evidence"
+    rows = [(f"neg-{status}", "opaque.v1", "a" * 64, f"ref-{status}", status, "{}") for status in statuses]
+    connection = sqlite3.connect(path)
+    with connection:
+        connection.executemany(
+            f"INSERT INTO example_settlement_evidence({columns}) VALUES (?, ?, ?, ?, ?, ?)", rows
+        )
+    connection.close()
+
+    report = migrate_storefront_database(CHAIN, path)
+
+    assert report.applied == _since(PAYMENT_REVERSALS_MIGRATION_ID)
+    connection = sqlite3.connect(path)
+    try:
+        assert connection.execute(
+            f"SELECT {columns} FROM example_settlement_evidence ORDER BY rowid"
+        ).fetchall() == rows
+        assert dict(
+            connection.execute("SELECT status, reversals_open FROM example_settlement_evidence")
+        ) == {"pending": 1, "verified": 1, "failed": 1, "refunding": 0, "refunded": 0}
+        assert connection.execute("SELECT COUNT(*) FROM example_payment_reversals").fetchone() == (0,)
     finally:
         connection.close()
 

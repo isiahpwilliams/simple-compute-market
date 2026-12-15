@@ -36,8 +36,10 @@ consumer does, are
 [physical provisioning's](../physical-provisioning/spec.md),
 [site capacity's](../site-capacity/spec.md) and
 [introduction delivery's](../introduction-delivery/spec.md) contracts. The site's
-capacity-event feed and the storefronts' stage events are mechanisms of their own,
-outside the eventing system.
+capacity-event feed, the storefronts' stage events, and the usage reports a metering
+api-family authority serves to its storefront
+([api family](../api-family/architecture.md#usage-reports-and-the-commercial-ledger))
+are mechanisms of their own, outside the eventing system.
 
 ```text
 producer's transaction ── Recorder.record ──▶ eventing_events (sequence, envelope)

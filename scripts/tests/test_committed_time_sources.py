@@ -23,8 +23,7 @@ Each file is parsed as its consumer parses it — YAML, TOML, or ``KEY=VALUE``
 lines — with keys in any case, and its tree searched for a setting choosing
 injected time: ``time.source`` under any spelling of its section (``[Time]
 source`` for a storefront), ``TIME_SOURCE`` (the registry's), a variable ending
-``_TIME_SOURCE`` (the lane doubles', the sample app's and the inference
-gateway's), or an override
+``_TIME_SOURCE`` (the lane doubles' and the sample app's), or an override
 variable ending ``_TIME__SOURCE`` (a Dynaconf service's). A refusal names the
 file and the setting's path, which names the party. The search reads the files,
 not what Helm or Compose would render from them, so it refuses a setting even
@@ -65,6 +64,7 @@ PACKAGED_DEFAULTS = (
     "domains/apicredits/service/src/apicredits_service/settings.toml",
     "domains/apicredits/storefront/src/apicredits_storefront/settings.toml",
     "domains/bare_metal/storefront/src/arkhai_bare_metal_storefront/settings.toml",
+    "domains/inference/meter-service/src/inference_meter_service/settings.toml",
     "domains/inference/service/src/inference_service/settings.toml",
     "domains/inference/storefront/src/inference_storefront/settings.toml",
     "domains/vms/storefront/src/market_storefront/settings.toml",

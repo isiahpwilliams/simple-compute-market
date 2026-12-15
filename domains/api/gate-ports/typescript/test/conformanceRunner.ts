@@ -33,6 +33,7 @@ interface SessionStep {
     status: number;
     error?: string;
     purchase?: boolean;
+    balance?: number | null;
   };
   verify_calls: number;
   consume_calls: number;
@@ -50,9 +51,9 @@ function configFrom(session: Session, serviceUrl: string): GateConfig {
   return gateConfig({
     serviceUrl,
     adminKey: "conformance-admin-key",
-    amountPerRequest: (c.amount_per_request as number) ?? 1,
+    amountPerRequest: BigInt((c.amount_per_request as number | string) ?? 1),
     verifyTtlSeconds: (c.verify_ttl_seconds as number) ?? 30,
-    lowBalanceThreshold: (c.low_balance_threshold as number) ?? 0,
+    lowBalanceThreshold: BigInt((c.low_balance_threshold as number | string) ?? 0),
     flushIntervalSeconds: (c.flush_interval_seconds as number) ?? 0,
     purchase: {
       serviceName: p.service_name,
@@ -91,6 +92,13 @@ export async function runSession(session: Session): Promise<void> {
       if (exp.purchase !== undefined) {
         const hasPurchase = Boolean(decision.body && "purchase" in decision.body);
         assert.equal(hasPurchase, exp.purchase, `[${step.name}] purchase pointer`);
+      }
+      if (exp.balance !== undefined) {
+        // `null` states that the body carries no balance at all, so an absent
+        // field and a stated one are told apart.
+        const body = decision.body ?? {};
+        const got = "balance" in body ? body.balance : "none";
+        assert.deepEqual(got, exp.balance ?? "none", `[${step.name}] balance`);
       }
       assert.equal(madeV, step.verify_calls, `[${step.name}] verify calls`);
       assert.equal(madeC, step.consume_calls, `[${step.name}] consume calls`);

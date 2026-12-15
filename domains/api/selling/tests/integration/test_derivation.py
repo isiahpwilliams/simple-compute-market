@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from types import SimpleNamespace
 
 import pytest
 from core_storefront.publication_runner import NoSettlementOption, PublicationPayload
@@ -37,7 +36,7 @@ from arkhai_api_selling.quota_listing import (
     build_listing_source_check,
 )
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
-from tests.routed import ROUTED, SITE, Authority, Storefront, option
+from tests.routed import ROUTED, SITE, Authority, Storefront, option, capacity_event
 
 ALPHA = {"product": "alpha", "label": "Alpha"}
 BETA = {"product": "beta", "label": "Beta"}
@@ -436,7 +435,7 @@ async def test_a_capacity_event_reconciles_on_the_availability_it_carries(tmp_pa
     store, listing_id = await _published(tmp_path, authority)
     reconcile = store.derivation.reconciler(lambda: store.db)
 
-    await reconcile(SimpleNamespace(delta=None, availability={(SITE, "route-a"): 0}))
+    await reconcile(capacity_event({(SITE, "route-a"): 0}))
 
     assert await store.statuses() == {listing_id: ("closed", "reconciliation")}
 
@@ -453,7 +452,7 @@ async def test_a_capacity_event_closes_a_withdrawn_route_and_the_reopen_entry_re
 
     authority.route("route-a", "alpha", enabled=False)
     await store.projections.poll_once()
-    await reconcile(SimpleNamespace(delta=None, availability=availability))
+    await reconcile(capacity_event(availability))
 
     assert await store.statuses() == {listing_id: ("closed", "reconciliation")}
     assert await store.derivation.reopen(store.db, availability) == []
@@ -593,7 +592,7 @@ async def test_every_cycle_converges_the_registries_then_retires_what_it_does_no
     )
 
     await store.derivation.reconciler(lambda: store.db)(
-        SimpleNamespace(delta=None, availability={(SITE, "route-a"): 5})
+        capacity_event({(SITE, "route-a"): 5})
     )
     assert calls == ["converge", "retire"]
 
@@ -875,7 +874,7 @@ class _Gate:
     ("read", "blocked_pass"),
     [
         ("resource_pool_projection_version", lambda store: store.derivation.step(store.db)),
-        ("availability", lambda store: store.derivation.run(store.db)),
+        ("projections", lambda store: store.derivation.run(store.db)),
     ],
     ids=["step-polling", "run-reading-availability"],
 )
@@ -885,8 +884,8 @@ async def test_a_pass_reading_the_authority_holds_no_other_back(tmp_path, read, 
     runs to its end, and the waiting pass finishes once the authority answers."""
     authority = Authority()
     authority.route("route-a", "alpha")
-    # Patched on the instance before the storefront is composed, which binds
-    # the availability read when it is.
+    # Patched on the instance before the storefront is composed; a run reads
+    # its availability from the authority's projections.
     gate = _Gate(getattr(authority, read))
     setattr(authority, read, gate)
     store = Storefront(tmp_path / "storefront.db", authority, offers=[ALPHA])

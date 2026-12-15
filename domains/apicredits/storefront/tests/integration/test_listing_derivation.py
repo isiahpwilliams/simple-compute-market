@@ -31,6 +31,7 @@ from market_config.config_loader import ChainConfig
 from market_core.schemas import SettlementOption
 from registry_client.models import ListingSummary
 
+from arkhai_api_selling.capacity import credit_availability
 from arkhai_api_selling.derivation import POOL_UNRESOLVABLE, SITE_PROJECTION_UNKNOWN
 from arkhai_api_selling.migrations import migrate_storefront_database
 from arkhai_api_selling.persistence import refuse_unbound_listings
@@ -197,11 +198,14 @@ async def _pass(db) -> dict:
 
 
 async def _reconcile(db, authority, kind: str = "released") -> None:
-    """The capacity-event reconciler, entered as the ledger feeds a delta."""
+    """The capacity-event reconciler, entered as the ledger feeds a delta.
+
+    The kit's scalar availability is empty: the authority reports a credit
+    resource's availability only in its projections' dimension maps."""
     await container.LISTING_DERIVATION.reconciler(lambda: db)(
         CapacityReconcileContext(
-            projections=(),
-            availability=await authority.availability(),
+            projections=await authority.projections(),
+            availability={},
             delta=CapacityDelta(kind=kind, version=2, site=SITE),
         )
     )
@@ -327,7 +331,7 @@ async def test_capacity_events_close_an_exhausted_listing_and_the_failure_reopen
         assert (await db.load_listing(listing_id=listings["svc-quota"]["listing_id"]))["status"] == "open"
 
         credits.set_units("svc-dry", 5)
-        reopened = await container.LISTING_DERIVATION.reopen(db, await credits.availability())
+        reopened = await container.LISTING_DERIVATION.reopen(db, credit_availability(await credits.projections()))
 
     assert reopened == [listings["svc-dry"]["listing_id"]]
     assert (await db.load_listing(listing_id=listings["svc-dry"]["listing_id"]))["status"] == "open"

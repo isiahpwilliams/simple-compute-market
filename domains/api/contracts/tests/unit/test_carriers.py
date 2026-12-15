@@ -117,3 +117,18 @@ def test_receipt_and_result_refuse_blank_status_and_action():
     with pytest.raises(ValidationError, match="action must be non-empty"):
         result_model(kind)(action=" ")
     assert result_model(kind)(action="issue").status == "success"
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_quantity_beyond_the_json_safe_range_is_carried_exactly(kind):
+    message = message_model(kind)(kind=kind, payload={"quantity": "100000000000000000000", "key": {"mode": "new"}})
+    assert message.quantity == 10**20
+    assert message.model_dump(mode="json")["payload"]["quantity"] == "100000000000000000000"
+    materialization = materialization_model(kind, _Resource)(
+        kind=kind, escrow_uid="0xescrow", quantity="100000000000000000000"
+    )
+    assert materialization.quantity == 10**20
+    assert materialization.model_dump(mode="json")["quantity"] == "100000000000000000000"
+    for refused in (1.5, "1.5", True, "-5"):
+        with pytest.raises(ValidationError):
+            materialization_model(kind, _Resource)(kind=kind, escrow_uid="0xescrow", quantity=refused)

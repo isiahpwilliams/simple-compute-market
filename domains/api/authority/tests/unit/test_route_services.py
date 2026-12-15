@@ -19,6 +19,7 @@ from arkhai_api_authority import (
     RouteRegistrationError,
     SystemRouteService,
 )
+from arkhai_api_authority.keys_service import InvalidOwner
 from arkhai_api_authority.routes import RouteDefinitionsOutcome
 from arkhai_api_contracts import refusals
 from arkhai_api_contracts.models import (
@@ -138,6 +139,70 @@ def test_an_adjustment_below_zero_is_the_recorded_409():
     )
     status, body = _refusal(lambda: service.adjust("k", delta=-999, reason=None))
     assert {"status": status, "body": body} == REFUSALS["adjust_below_zero"]
+
+
+def test_an_owner_not_written_as_a_principal_is_a_400_naming_it():
+    owner = "eip191:0xABCDEF0000000000000000000000000000000001"
+    keys = _Keys(list_owner_keys=InvalidOwner(owner, f"owner {owner!r} is not a marketplace principal"))
+
+    assert _refusal(lambda: AuthorityRouteService(keys).list_owner_keys(owner)) == (
+        400, {"error": refusals.OWNER_INVALID, "detail": f"owner {owner!r} is not a marketplace principal"},
+    )
+
+
+def test_an_owners_keys_are_answered_as_the_key_service_reads_them():
+    read = [{"key_id": "ak_1", "status": "active", "balance": 3, "scope": None, "route": None, "recent_usage": []}]
+
+    assert AuthorityRouteService(_Keys(list_owner_keys=read)).list_owner_keys("eip191:0x1") == {"keys": read}
+
+
+BEYOND = 10**20
+
+
+def test_every_answer_writes_an_amount_beyond_2_53_as_text_and_one_within_as_an_integer():
+    key = {"key_id": "k", "balance": BEYOND, "status": "active"}
+    service = AuthorityRouteService(
+        _Keys(
+            issue={"key_id": "k", "quantity": BEYOND, "balance": BEYOND + 1, "already_issued": False},
+            get_credit_issuance={"key_id": "k", "quantity": 5, "balance": BEYOND},
+            consume={"ok": True, "consumed": 2**53, "balance": 2**53 - 1},
+            consume_batch=[{"ok": True, "consumed": 1, "balance": BEYOND}],
+            verify={"valid": True, "balance": BEYOND},
+            list_keys=[key],
+            get_key=key,
+            revoke=key,
+            adjust=key,
+            list_grants=[{"id": 1, "quantity": -BEYOND, "result_balance": None}],
+            list_usage=[{"id": 1, "amount": BEYOND}],
+        )
+    )
+    text = str(BEYOND)
+
+    assert service.issue(_request())["quantity"] == text
+    assert service.issue(_request())["balance"] == str(BEYOND + 1)
+    assert service.get_issuance("f")["quantity"] == 5
+    assert service.get_issuance("f")["balance"] == text
+    assert service.consume("k", amount=1, idempotency_key="r") == {
+        "ok": True, "consumed": str(2**53), "balance": 2**53 - 1,
+    }
+    assert service.consume_batch([])["results"][0]["balance"] == text
+    assert service.verify("k", secret="s")["balance"] == text
+    assert service.list_keys(status=None, owner_id=None) == {"keys": [{**key, "balance": text}], "total": 1}
+    for answer in (service.get_key("k"), service.revoke("k"), service.adjust("k", delta=1, reason=None)):
+        assert answer["balance"] == text
+    assert service.list_grants("k")["grants"] == [{"id": 1, "quantity": f"-{text}", "result_balance": None}]
+    assert service.list_usage("k", after_id=0, limit=10)["events"] == [{"id": 1, "amount": text}]
+    owned = AuthorityRouteService(
+        _Keys(list_owner_keys=[{**key, "recent_usage": [{"amount": BEYOND, "occurred_at": "t"}]}])
+    ).list_owner_keys("eip191:0x1")
+    assert owned == {"keys": [{**key, "balance": text, "recent_usage": [{"amount": text, "occurred_at": "t"}]}]}
+
+
+def test_a_refused_consumption_writes_its_balance_by_the_same_rule():
+    service = AuthorityRouteService(_Keys(consume={"ok": False, "reason": "insufficient_credits", "balance": BEYOND}))
+    assert _refusal(lambda: service.consume("k", amount=1, idempotency_key="r")) == (
+        402, {"error": "insufficient_credits", "balance": str(BEYOND)},
+    )
 
 
 def test_lists_carry_their_totals():

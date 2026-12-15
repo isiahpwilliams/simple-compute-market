@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 from arkhai_api.labels import IssuanceLabel
-from arkhai_api_authority import AuthorityConfig, CapacityProfile
+from arkhai_api_authority import AuthorityConfig, CapacityProfile, Metering
 from arkhai_api_contracts.models import RouteResource
 from market_resource_pools_contracts import BACKED, UNBACKED
 
@@ -66,3 +66,35 @@ def test_the_configuration_validates_its_database_distribution_and_key_namespace
     for field, value in (("database_url", " "), ("distribution", ""), ("key_prefix", "Ak-1")):
         with pytest.raises(ValueError):
             dataclasses.replace(config, **{field: value})
+
+
+class _Unpriced:
+    """A usage contribution never called: the settings are refused before any request."""
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"hold_seconds": 0},
+        {"hold_seconds": True},
+        {"hold_seconds": 1.5},
+        {"hold_seconds": 600, "report_retention_days": 0},
+        {"hold_seconds": 600, "report_retention_days": 0.5},
+    ],
+)
+def test_a_metering_setting_that_is_not_a_whole_positive_count_is_refused(settings):
+    with pytest.raises(ValueError, match="metering"):
+        Metering(usage=_Unpriced(), **settings)
+
+
+def test_metering_is_absent_by_default_and_keeps_reports_without_limit():
+    config = AuthorityConfig(
+        label=IssuanceLabel("example"),
+        profile=_profile(),
+        database_url="sqlite:///:memory:",
+        distribution="example-service",
+        key_prefix="ak",
+    )
+
+    assert config.metering is None
+    assert Metering(usage=_Unpriced(), hold_seconds=600).report_retention_days is None

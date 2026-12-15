@@ -1,7 +1,7 @@
 """The inference service's time: its setting, its signed time route and status.
 
 The real `main.app`, composed under ``time.source``, driven through the family's
-authority client signed as the operator's `admin` or as the gateway. The client
+authority client signed as the operator's `admin` or as the meter. The client
 and the service read this process's one time source, so a setting moves both.
 """
 
@@ -23,7 +23,7 @@ from market_identity import TrustedIdentitySet
 
 from tests.integration.signed_service import (
     AUTHORITY,
-    GATEWAY_SIGNER,
+    METER_SIGNER,
     OPERATOR_SIGNER,
     load_signed_app,
     signed_request,
@@ -77,15 +77,15 @@ async def test_an_injected_service_is_set_by_its_administrator_and_reports_it(co
     assert await admin.get_system_status() == {"time": {"source": "injected", "now": T + 900}, "last_unaddressed_issuance_at": None}
 
 
-async def test_the_gateway_cannot_set_or_read_the_time(composed):
+async def test_the_meter_s_role_reaches_neither_time_route(composed):
     app = composed("injected")
     injected_time.install(InjectedTime(start=T))
-    gateway = _client(app, signer=GATEWAY_SIGNER, role=SERVICE_ROLE)
+    meter = _client(app, signer=METER_SIGNER, role=SERVICE_ROLE)
 
     with pytest.raises(AuthorityError) as refused:
-        await gateway.set_time(T + 900)
+        await meter.set_time(T + 900)
     with pytest.raises(AuthorityError) as unread:
-        await gateway.get_system_status()
+        await meter.get_system_status()
 
     assert (refused.value.status_code, unread.value.status_code) == (403, 403)
     assert injected_time.now() == T

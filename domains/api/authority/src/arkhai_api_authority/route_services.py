@@ -8,6 +8,7 @@ from importlib.metadata import PackageNotFoundError, version as _distribution_ve
 from typing import Any
 
 import injected_time
+from arkhai_api.amounts import canonical_amounts
 from arkhai_api.issuance import SUPPORTED_RESULT_VERSIONS
 from arkhai_api_contracts.models import (
     IssuanceRequest,
@@ -18,6 +19,10 @@ from arkhai_api_contracts.models import (
     RouteDocument,
 )
 from arkhai_api_contracts.refusals import (
+    METERED_KEY,
+    OWNER_INVALID,
+    REQUEST_MISMATCH,
+    REQUEST_SETTLED,
     RESULT_VERSION_UNSUPPORTED,
     ROUTE_NOT_REGISTERED,
     ROUTE_POOL_UNKNOWN,
@@ -38,8 +43,10 @@ from arkhai_api_authority.keys_service import (
     KEY_REVOKED,
     QUOTA_EXHAUSTED,
     TERMS_DIGEST_MISMATCH,
+    InvalidOwner,
     IssuanceError,
     KeysService,
+    MeteringNotServed,
 )
 from arkhai_api_authority.routes import RouteRegistrationError, RouteRegistry
 
@@ -67,7 +74,16 @@ _CONSUME_STATUS = {
     KEY_REVOKED: 403,
     KEY_OUT_OF_SCOPE: 403,
     CHARGE_MISMATCH: 409,
+    METERED_KEY: 409,
     INSUFFICIENT_CREDITS: 402,
+}
+_METERED_STATUS = {
+    KEY_NOT_FOUND: 404,
+    KEY_REVOKED: 403,
+    KEY_OUT_OF_SCOPE: 403,
+    INSUFFICIENT_CREDITS: 402,
+    REQUEST_MISMATCH: 409,
+    REQUEST_SETTLED: 409,
 }
 # A registration the request alone, or its pool, makes invalid; every other
 # refusal is a conflict with what the authority holds.
@@ -80,7 +96,7 @@ class RouteRefusal(Exception):
     def __init__(self, status_code: int, body: Mapping[str, Any]) -> None:
         super().__init__(f"{status_code}: {dict(body)}")
         self.status_code = status_code
-        self.body = dict(body)
+        self.body = canonical_amounts(dict(body))
 
 
 def _issuance_refusal(error: IssuanceError) -> RouteRefusal:
@@ -94,8 +110,22 @@ def _not_found(key_id: str) -> RouteRefusal:
     return RouteRefusal(404, {"detail": f"key {key_id!r} not found"})
 
 
+def _metered_refusal(outcome: Mapping[str, Any]) -> RouteRefusal:
+    """A refused reserve or settle; a refusal for credit states the free allowance and the amount required."""
+    reason = outcome.get("reason")
+    body: dict[str, Any] = {"error": reason, "balance": outcome.get("balance", 0)}
+    for name in ("available", "required"):
+        if name in outcome:
+            body[name] = outcome[name]
+    return RouteRefusal(_METERED_STATUS.get(reason, 409), body)
+
+
 class AuthorityRouteService:
-    """Every authority route over the key service, one method per route."""
+    """Every authority route over the key service, one method per route.
+
+    Each answer writes its amounts by the family's rule: a JSON integer within
+    2^53 - 1, as every released reader parses one, and decimal text beyond.
+    """
 
     def __init__(self, keys: KeysService) -> None:
         self._keys = keys
@@ -131,7 +161,7 @@ class AuthorityRouteService:
             request.quantity,
             result["already_issued"],
         )
-        return result
+        return canonical_amounts(result)
 
     def get_issuance(
         self, fulfillment_id: str, *, result_versions: Sequence[int] | None = None
@@ -142,7 +172,7 @@ class AuthorityRouteService:
             raise _issuance_refusal(exc) from exc
         if result is None:
             raise RouteRefusal(404, {"detail": "issuance not found"})
-        return result
+        return canonical_amounts(result)
 
     def consume(
         self,
@@ -164,7 +194,7 @@ class AuthorityRouteService:
         except ValueError as exc:
             raise RouteRefusal(422, {"detail": str(exc)}) from exc
         if outcome.get("ok"):
-            return outcome
+            return canonical_amounts(outcome)
         reason = outcome.get("reason")
         raise RouteRefusal(
             _CONSUME_STATUS.get(reason, 402), {"error": reason, "balance": outcome.get("balance", 0)}
@@ -172,7 +202,7 @@ class AuthorityRouteService:
 
     def consume_batch(self, items: list[Mapping[str, Any]]) -> dict[str, Any]:
         """Items are independent; a failed item is an outcome in order, not a refusal."""
-        return {"results": self._keys.consume_batch(items)}
+        return canonical_amounts({"results": self._keys.consume_batch(items)})
 
     def verify(
         self,
@@ -182,25 +212,86 @@ class AuthorityRouteService:
         service: str | None = None,
         resource_id: str | None = None,
     ) -> dict[str, Any]:
-        return self._keys.verify(
-            key_id=key_id, secret=secret, service=service, resource_id=resource_id
+        return canonical_amounts(
+            self._keys.verify(key_id=key_id, secret=secret, service=service, resource_id=resource_id)
         )
+
+    def reserve(
+        self,
+        key_id: str,
+        *,
+        request_id: str,
+        bound: Mapping[str, Any],
+        service: str | None = None,
+        resource_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Hold a request's bound; an authority composing no metering answers 404, a bound it cannot read 422."""
+        try:
+            outcome = self._keys.reserve(
+                key_id=key_id, request_id=request_id, bound=bound, service=service, resource_id=resource_id
+            )
+        except MeteringNotServed as exc:
+            raise RouteRefusal(404, {"detail": str(exc)}) from exc
+        except ValueError as exc:
+            raise RouteRefusal(422, {"detail": str(exc)}) from exc
+        if not outcome.get("ok"):
+            raise _metered_refusal(outcome)
+        return canonical_amounts(outcome)
+
+    def settle(
+        self,
+        key_id: str,
+        *,
+        request_id: str,
+        usage: Mapping[str, Any],
+        service: str | None = None,
+        resource_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Settle a request's measured usage; an authority composing no metering answers 404, a usage it cannot read 422."""
+        try:
+            outcome = self._keys.settle(
+                key_id=key_id, request_id=request_id, usage=usage, service=service, resource_id=resource_id
+            )
+        except MeteringNotServed as exc:
+            raise RouteRefusal(404, {"detail": str(exc)}) from exc
+        except ValueError as exc:
+            raise RouteRefusal(422, {"detail": str(exc)}) from exc
+        if not outcome.get("ok"):
+            raise _metered_refusal(outcome)
+        return canonical_amounts(outcome)
+
+    def list_usage_reports(self, *, reader: str, after: int, limit: int) -> dict[str, Any]:
+        """The usage reports after ``after``, a page of at most ``limit``, in order of position.
+
+        ``reader`` is the admitted caller's role. The ``seller``'s read
+        acknowledges every report up to ``after``, which the retention may
+        prune from then on; the operator's acknowledges nothing.
+        """
+        return self._keys.list_usage_reports(reader=reader, after=after, limit=limit)
 
     def list_keys(self, *, status: str | None, owner_id: str | None) -> dict[str, Any]:
         keys = self._keys.list_keys(status=status, owner_id=owner_id)
-        return {"keys": keys, "total": len(keys)}
+        return canonical_amounts({"keys": keys, "total": len(keys)})
+
+    def list_owner_keys(self, owner: str) -> dict[str, Any]:
+        """Every key ``owner`` holds; an owner not written as a principal is refused 400, naming it."""
+        try:
+            keys = self._keys.list_owner_keys(owner)
+        except InvalidOwner as exc:
+            raise RouteRefusal(400, {"error": OWNER_INVALID, "detail": exc.message}) from exc
+        return canonical_amounts({"keys": keys})
 
     def get_key(self, key_id: str) -> dict[str, Any]:
         key = self._keys.get_key(key_id)
         if key is None:
             raise _not_found(key_id)
-        return key
+        return canonical_amounts(key)
 
     def revoke(self, key_id: str) -> dict[str, Any]:
         key = self._keys.revoke(key_id)
         if key is None:
             raise _not_found(key_id)
-        return key
+        return canonical_amounts(key)
 
     def adjust(self, key_id: str, *, delta: int, reason: str | None) -> dict[str, Any]:
         try:
@@ -209,15 +300,15 @@ class AuthorityRouteService:
             raise RouteRefusal(409, {"detail": str(exc)}) from exc
         if key is None:
             raise _not_found(key_id)
-        return key
+        return canonical_amounts(key)
 
     def list_grants(self, key_id: str) -> dict[str, Any]:
         grants = self._keys.list_grants(key_id)
-        return {"grants": grants, "total": len(grants)}
+        return canonical_amounts({"grants": grants, "total": len(grants)})
 
     def list_usage(self, key_id: str, *, after_id: int, limit: int) -> dict[str, Any]:
         events = self._keys.list_usage(key_id, after_id=after_id, limit=limit)
-        return {"events": events, "total": len(events)}
+        return canonical_amounts({"events": events, "total": len(events)})
 
 
 class ProviderRouteService:

@@ -12,9 +12,9 @@ from __future__ import annotations
 import json
 from typing import Any, Literal, get_args
 
-from market_core.schemas import OptionalUint256Amount, Uint256Amount
+from market_core.schemas import SettlementOption
 from market_identity import CanonicalizationError, Identity, canonical_json
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 INFERENCE_KIND = "inference.v1"
 INFERENCE_OFFERING_MODE = "inference"
@@ -27,54 +27,10 @@ QUANTIZATIONS: tuple[str, ...] = get_args(Quantization)
 
 MODEL_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,254}$"
 
-#: The largest base-unit amount a settlement mechanism can carry; every card
-#: amount and derived charge stays within it.
+#: The largest base-unit amount a settlement mechanism can carry; every credit
+#: total and derived charge stays within it.
 MAX_BASE_UNIT_AMOUNT = 2**256 - 1
 SHA256_PATTERN = r"^sha256:[0-9a-f]{64}$"
-
-
-class InferenceRateCard(BaseModel):
-    """Prices in base units of ``asset``, the one asset the listing settles in.
-
-    Every settlement option and escrow token on the listing must identify
-    ``asset``, so a rate bound compared against the card is compared within
-    one asset. Amounts are uint256-domain: Python integers in memory and
-    decimal-digit strings on the wire, because a card on an 18-decimal asset
-    exceeds the integer range canonical JSON carries, and both the published
-    listing and the usage evidence that pins the card are signed canonically.
-    ``model_dump`` therefore yields the string form in both modes; arithmetic
-    reads the attributes.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    asset: str = Field(min_length=1)
-    prompt_credits_per_million: Uint256Amount
-    completion_credits_per_million: Uint256Amount
-    request_credits: Uint256Amount = 0
-    cached_prompt_credits_per_million: OptionalUint256Amount = None
-    image_credits_per_unit: OptionalUint256Amount = None
-
-    @field_validator("asset")
-    @classmethod
-    def _non_blank_asset(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("rate_card.asset must be non-empty")
-        return value
-
-    @model_validator(mode="after")
-    def _within_uint256(self) -> "InferenceRateCard":
-        for name in (
-            "prompt_credits_per_million",
-            "completion_credits_per_million",
-            "request_credits",
-            "cached_prompt_credits_per_million",
-            "image_credits_per_unit",
-        ):
-            value = getattr(self, name)
-            if value is not None and value > MAX_BASE_UNIT_AMOUNT:
-                raise ValueError(f"rate_card.{name} exceeds uint256")
-        return self
 
 
 class InferenceArchitecture(BaseModel):
@@ -110,7 +66,9 @@ class InferenceModelCard(BaseModel):
     """``listing_resource`` payload for an inference listing.
 
     It states no address: a buyer's credential carries the address the
-    inference authority resolves from the listing's route at issuance.
+    inference authority resolves from the listing's route at issuance. It
+    states no price either: each settlement option's ``price`` carries its own
+    usage rates in its own asset.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -130,7 +88,6 @@ class InferenceModelCard(BaseModel):
     architecture: InferenceArchitecture
     supported_parameters: list[str]
     api_style: Literal["openai.v1"]
-    rate_card: InferenceRateCard
     attestation: AttestationEnvelope | None = None
     capacity_site_id: str = Field(min_length=1)
     resource_id: str | None = Field(default=None, min_length=1)
@@ -151,13 +108,14 @@ class InferenceModelCard(BaseModel):
         return value
 
 
-def accepted_terms(card: InferenceModelCard) -> dict[str, Any]:
-    """The terms a buyer accepts with ``card``: its rate card and attestation, as plain JSON.
+def accepted_terms(card: InferenceModelCard, option: SettlementOption) -> dict[str, Any]:
+    """The terms a buyer accepts: the selected option's price and the card's attestation, as plain JSON.
 
-    Storefront and gateway both build them here so the pinned and current terms agree.
+    The price is the option's whole ``price``, its usage rates among it, so the
+    grant pins what the buyer selected and not another option of the listing.
     """
     return {
-        "rate_card": card.rate_card.model_dump(mode="json"),
+        "price": None if option.price is None else option.price.model_dump(mode="json"),
         "attestation": None if card.attestation is None else card.attestation.model_dump(mode="json"),
     }
 

@@ -96,7 +96,7 @@ api_credits:
   compute_registry_scheme:       "eip191"
   compute_registry_identifier:   "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
 
-# The inference stack: the inference registry, service, gateway, model stub,
+# The inference stack: the inference registry, service, meter, model stub,
 # and storefront on their own dev chain. Every value is a committed development
 # value, never to be used on a public network; see
 # dev-env/identities/README.md, "The inference stack". What only the inference
@@ -105,7 +105,7 @@ inference:
   registry_url:      "http://inference-registry:8080"
   service_url:       "http://inference-service:8086"
   storefront_url:    "http://inference-storefront:8000"
-  gateway_url:       "http://inference-gateway:8090"
+  meter_url:         "http://inference-meter:8090"
   served_model_name: "stub-instruct"
   registry_authority_id: "inference-registry"
   registry_scheme:       "ed25519"

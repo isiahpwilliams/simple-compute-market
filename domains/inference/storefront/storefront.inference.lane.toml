@@ -1,6 +1,6 @@
 # Inference seller in the inference end-to-end lane: storefront.inference.toml
-# plus the lane's injected time and its second route's offer, which a unit test
-# holds the two files to.
+# plus the lane's injected time, its first offer's usage rates and its second
+# route's offer, which a unit test holds the two files to.
 # Deterministic local chain; DO NOT use these values on any public network.
 # See dev-env/identities/README.md for the identities.
 
@@ -92,18 +92,24 @@ default_min_price = "1"
 [[offers]]
 served_model_name = "stub-instruct"
 display_name      = "Arkhai stub instruct"
-token             = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
-chain             = "anvil"
-# The gate charges one fixed amount per request, so the token and image rates are zero.
-rate_card         = { asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", prompt_credits_per_million = 0, completion_credits_per_million = 0, request_credits = 1 }
+# Each settlement clause compiles one option, priced one base unit per credit
+# (the token's 18 decimals), with its own usage rates in that token's base
+# units, at which the authority charges each request what it used. The lane's
+# are token rates alone, 10^14 base units a prompt token and 2 * 10^15 a
+# completion token, so a request of the model stub's fixed usage is charged
+# beyond 2^53: each charge, the balance it leaves and the purchase that covers
+# it cross the range a JSON number holds exactly.
+settlement_clauses = [
+  { mechanism = "alkahest.v1", asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", rate = "0.000000000000000001", per = "credit", usage = [{ per = "million_prompt_tokens", value = "100000000000000000000" }, { per = "million_completion_tokens", value = "2000000000000000000000" }, { per = "request", value = "0" }], mechanism_input = { chain = "anvil", escrow_kind = "erc20_escrow_obligation_default" } },
+]
 
 # The lane's second route's model (domains/inference/routes.inference.lane.yaml),
-# at the gateway's address, which does not serve it.
+# at the metering service's address, which does not serve it.
 [[offers]]
 served_model_name = "other-instruct"
-token             = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
-chain             = "anvil"
-rate_card         = { asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", prompt_credits_per_million = 0, completion_credits_per_million = 0, request_credits = 1 }
+settlement_clauses = [
+  { mechanism = "alkahest.v1", asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", rate = "0.000000000000000001", per = "credit", usage = [{ per = "million_prompt_tokens", value = "0" }, { per = "million_completion_tokens", value = "0" }, { per = "request", value = "1" }], mechanism_input = { chain = "anvil", escrow_kind = "erc20_escrow_obligation_default" } },
+]
 
 # Every party of the lane runs one injected time, which the lane-time fixture
 # sets.

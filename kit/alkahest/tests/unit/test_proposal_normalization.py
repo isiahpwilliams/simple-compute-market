@@ -8,7 +8,9 @@ from market_alkahest.schemas import (
     accepted_demands,
     match_accepted_escrow,
     normalize_proposal_against_accepted_escrows,
+    primary_rate_value,
 )
+from market_core.schemas import SettlementOption, derive_settlement_option_id
 
 
 _ESCROW = "0x" + "11" * 20
@@ -116,3 +118,35 @@ def test_deprecated_proposal_demands_alias_rejects_multiple_items() -> None:
 
     with pytest.raises(ValidationError, match="at most one selected demand"):
         _proposal(demands=[demand, demand])
+
+
+def _option_with_usage() -> SettlementOption:
+    escrow = {
+        "chain_name": "anvil",
+        "escrow_address": _ESCROW,
+        "literal_fields": {"token": _TOKEN},
+        "rates": [{"field": "amount", "per": "credit", "value": "1"}],
+    }
+    body = {
+        "price": {
+            "asset": _TOKEN,
+            "rates": [{"field": "amount", "per": "credit", "value": "1"}],
+            "usage": [
+                {"per": "million_prompt_tokens", "value": "150000000000000000"},
+                {"per": "request", "value": "7.5"},
+            ],
+        },
+        "settlement": {"schema": "alkahest.v1", "accepted_escrow": escrow},
+    }
+    return SettlementOption(option_id=derive_settlement_option_id(**body), **body)
+
+
+def test_an_option_s_rate_is_read_from_its_rates_beside_usage_rates() -> None:
+    # The rate reader an option reaches is the one primary_rate_value and
+    # normalization share; a usage entry is not among the rates it reads.
+    option = _option_with_usage()
+    assert primary_rate_value(option) == 1
+    assert primary_rate_value(option.model_dump(mode="json")) == 1
+    rateless = {**option.model_dump(mode="json")}
+    rateless["price"] = {"asset": _TOKEN, "usage": rateless["price"]["usage"]}
+    assert primary_rate_value(rateless) is None

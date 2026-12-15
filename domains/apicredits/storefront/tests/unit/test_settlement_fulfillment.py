@@ -17,6 +17,7 @@ import httpx
 import pytest
 from market_alkahest import ALKAHEST_MECHANISM_ID
 from apicredits_storefront.settlement_models import ApiCreditsSettleRequest
+from market_capacity_publication import CapacityProjection
 from market_core import SettlementEvidence, SettlementStageTable
 from market_core.schemas import Agreement
 from market_identity import Ed25519Signer
@@ -247,7 +248,11 @@ async def test_payment_refusal_releases_the_negotiations_hold_by_its_reservation
         release=AsyncMock(return_value={
             "capacity_reservation_id": "alloc-refused", "resource_id": "svc-quota",
         }),
-        availability=AsyncMock(return_value={"svc-quota": 100}),
+        projections=AsyncMock(
+            return_value=(
+                CapacityProjection("tokens", ({"resource_id": "svc-quota", "available": {"units": 100}},)),
+            )
+        ),
     )
     reopen = AsyncMock(return_value=["L-tok"])
     events, stage_event = _events()
@@ -299,7 +304,7 @@ async def settled_db(tmp_path, monkeypatch, request):
             return FakeCapacity().site(site_id)
 
         async def snapshot(self):
-            return [{"resource_id": "svc-quota", "available_units": 100}]
+            return [{"resource_id": "svc-quota", "available": {"units": 100}}]
 
         async def reserve(self, **kwargs):
             return None  # no hold; issuance reserves fresh

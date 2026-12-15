@@ -89,6 +89,7 @@ ROLES: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/negotiate/{neg_id}"): "buyer",
     ("POST", "/api/v1/settle/{escrow_uid}"): "buyer",
     ("GET", "/api/v1/settle/{escrow_uid}/status"): "buyer",
+    ("GET", "/api/v1/keys"): "buyer",
     ("GET", "/api/v1/admin/settle/{escrow_uid}/wait"): "admin",
     ("POST", "/api/v1/settlements/{negotiation_id}/refund"): "seller",
     ("POST", "/api/v1/admin/lifecycle/pause"): "admin",

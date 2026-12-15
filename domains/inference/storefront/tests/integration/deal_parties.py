@@ -16,18 +16,21 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+from arkhai_api_buying.keys import read_storefront_keys
+from arkhai_api_contracts.models import OwnerKeysResponse
 from arkhai_api_selling.migrations import migrate_storefront_database
 from arkhai_inference.negotiation.terms import INFERENCE_PROVISION_KIND, INFERENCE_PROVISION_VERSION
 from market_identity import Ed25519Signer, TrustedIdentitySet
 from storefront_client import StorefrontClient
+from storefront_client.settlement_routes import SETTLE
 
 from inference_storefront import container, server
 from inference_storefront.migrate import CHAIN
 from inference_storefront.services import credits_service_client
 from inference_storefront.utils import config as storefront_config
+from tests.cards import clause
 from tests.integration.conftest import (
     ADMIN_SIGNER,
-    ESCROW,
     SELLER_SIGNER,
     QuotaSite,
     app,
@@ -37,7 +40,7 @@ from tests.integration.conftest import (
     open_listing,
     set_offers,
 )
-from tests.integration.issuance_authority import ScriptedAuthority
+from tests.integration.issuance_authority import ESCROW_UID, ScriptedAuthority
 
 BUYER_SIGNER = Ed25519Signer(bytes.fromhex("11" * 32))
 BUYER_WALLET = "0x" + "55" * 20
@@ -54,8 +57,8 @@ class NegotiableQuotaSite(QuotaSite):
             {
                 "resource_id": rid,
                 "resource_type": "inference",
-                "available_units": units,
-                "total_units": units,
+                "capacity": {"units": units},
+                "available": {"units": units},
                 "state": "available",
             }
             for rid, units in self.units.items()
@@ -135,9 +138,10 @@ async def running(monkeypatch, chain: ScriptedChain, authority: ScriptedAuthorit
             )
 
 
-async def offered_listing(parties: Parties, request_credits: int = 3) -> Any:
-    """The listing a derivation pass publishes, or refreshes, for the offer at ``request_credits``."""
-    set_offers(offer(request_credits=request_credits))
+async def offered_listing(parties: Parties, request: str = "3", **rates: str) -> Any:
+    """The listing a derivation pass publishes, or refreshes, for the offer whose
+    one clause charges ``request`` base units per request and ``rates`` beside it."""
+    set_offers(offer(settlement_clauses=[clause(request, **rates)]))
     await derive(parties.admin)
     return await open_listing(parties.public)
 
@@ -151,19 +155,56 @@ def provision_terms(quantity: int = QUANTITY) -> dict[str, Any]:
 
 
 async def open_negotiation(
-    parties: Parties, listing: Any, *, amount: int = QUANTITY, buyer: StorefrontClient | None = None
+    parties: Parties,
+    listing: Any,
+    *,
+    amount: int = QUANTITY,
+    buyer: StorefrontClient | None = None,
+    offered: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Open a negotiation on a published listing, as a buyer's client does."""
-    (release_condition,) = listing.extra["demands"]
+    """Open a negotiation proposing an option's escrow under its release condition,
+    as a buyer's Alkahest stage does: ``offered``, else the published listing's one
+    option. At one base unit per credit the amount is the quantity."""
+    if offered is None:
+        (offered,) = listing.extra["settlement_options"]
+    escrow = offered["settlement"]["accepted_escrow"]
     return await (buyer or parties.buyer).negotiate_new(
         listing_id=listing.listing_id,
         initial_amount=amount,
         provision_terms=provision_terms(),
-        proposal_fields={"token": ESCROW["literal_fields"]["token"]},
-        chain_name="anvil",
-        escrow_address=ESCROW["escrow_address"],
+        proposal_fields={"token": escrow["literal_fields"]["token"]},
+        chain_name=escrow["chain_name"],
+        escrow_address=escrow["escrow_address"],
         escrow_expiration_unix=1_900_000_000,
-        literal_fields=ESCROW["literal_fields"],
-        rates=ESCROW["rates"],
-        demands=[release_condition],
+        literal_fields=escrow["literal_fields"],
+        rates=escrow["rates"],
+        demands=[escrow["demand"]],
+    )
+
+
+async def settle(parties: Parties, opened: dict[str, Any]) -> None:
+    """Settle the opened deal at the scripted escrow as its buyer does, and wait until it is ready.
+
+    The client's typed settle names no chain, which the Alkahest stage requires.
+    """
+    await parties.buyer.authenticated_request(
+        "POST", SETTLE.path(ESCROW_UID), role=SETTLE.role, operation=SETTLE.operation, resource=ESCROW_UID,
+        body={
+            "negotiation_id": opened["negotiation_id"],
+            "buyer_principal": BUYER_SIGNER.identity.model_dump(mode="json"),
+            "buyer_evm_address": BUYER_WALLET,
+            "chain_name": "anvil",
+        },
+    )
+    settled = await parties.admin.wait_for_settlement(ESCROW_UID, timeout=10)
+    assert (settled.ready, settled.status) == (True, "ready"), settled
+
+
+async def read_keys(parties: Parties, signer: Ed25519Signer = BUYER_SIGNER) -> OwnerKeysResponse:
+    """``signer``'s keys through the buying library's typed call."""
+    return await read_storefront_keys(
+        "http://seller",
+        signer=signer,
+        publishers=TrustedIdentitySet(identities=(SELLER_SIGNER.identity,)),
+        transport=httpx.ASGITransport(app=parties.app),
     )

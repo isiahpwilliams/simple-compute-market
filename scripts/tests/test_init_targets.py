@@ -84,7 +84,8 @@ def test_init_creates_every_environment_the_helm_render_checks_load_with() -> No
     for project in ("domains/vms/storefront", "domains/bare_metal/storefront",
                     "domains/apicredits/storefront"):
         assert f"cd {project} && make init" in printed, project
-    assert "cd domains/apicredits/service && make install" in printed
+    for project in ("domains/apicredits/service", "domains/inference/meter-service"):
+        assert f"cd {project} && make install" in printed, project
 
 
 @pytest.mark.parametrize(("target", "project"), [
@@ -94,6 +95,7 @@ def test_init_creates_every_environment_the_helm_render_checks_load_with() -> No
     ("init-arkhai-core-registry", "core/registry"),
     ("init-apicredits-service", "domains/apicredits/service"),
     ("init-apicredits-storefront", "domains/apicredits/storefront"),
+    ("init-inference-meter", "domains/inference/meter-service"),
 ])
 def test_each_init_target_builds_every_wheel_its_lock_installs(tmp_path: Path, target: str,
                                                                 project: str) -> None:

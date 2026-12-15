@@ -1,0 +1,120 @@
+{{/*
+The meter's pods. Each keeps no state, reserving and settling every request at the
+authority, so the Deployment updates by rolling replacement and has no volume
+claim and no init container. A pod mounts its profile from the chart's ConfigMap
+and its credentials from existing Secrets; its environment carries only the
+resolver variables. Service links are off because Kubernetes would otherwise
+inject variables for every Service in the namespace, and one named for a Service
+whose name begins with the meter's prefix would land in its loader's override
+layer.
+
+checksum/config replaces the pods when the profile changes, its routes included,
+since the meter reads it only at startup.
+*/}}
+{{- $credential := .Values.identity.credentialSecret | default dict -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "inference-meter.fullname" . }}
+  labels:
+    {{- include "inference-meter.labels" . | nindent 4 }}
+spec:
+  replicas: {{ int .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "inference-meter.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "inference-meter.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      # Time for the requests the pod is serving, and their settles, to finish.
+      terminationGracePeriodSeconds: {{ int .Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: meter
+          image: {{ include "inference-meter.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: {{ list "uvicorn" "--factory" "inference_meter_service.main:configured_app" "--host" "0.0.0.0" "--port" (int .Values.port | toString) | toJson }}
+          ports:
+            - name: http
+              containerPort: {{ int .Values.port }}
+              protocol: TCP
+          env:
+            - name: CONFIG_DIRECTORY
+              value: {{ include "inference-meter.configDirectory" . | quote }}
+            - name: ACTIVE_PROFILES
+              value: production
+          volumeMounts:
+            - name: config
+              mountPath: {{ printf "%s/config-production.yml" (include "inference-meter.configDirectory" .) | quote }}
+              subPath: config-production.yml
+              readOnly: true
+            - name: credentials
+              mountPath: {{ include "inference-meter.secretsDirectory" . | quote }}
+              readOnly: true
+          lifecycle:
+            # The meter closes its port as soon as it is told to stop, so it is
+            # told only once the pod has had time to leave the Service.
+            preStop:
+              exec:
+                command: ["sleep", {{ int .Values.drainSeconds | toString | quote }}]
+          # The port opens whether or not the authority answers, so the meter
+          # starts and stays up through the authority's outage. /health answers 503
+          # until its routes are read, so only readiness asks it: a restart would
+          # cure neither an outage nor a route the authority refuses.
+          startupProbe:
+            tcpSocket:
+              port: http
+            failureThreshold: 30
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "inference-meter.configMapName" . | quote }}
+        # Every credential in one volume: the signing credential, and each
+        # route's for its model server under upstream/.
+        - name: credentials
+          projected:
+            sources:
+              - secret:
+                  name: {{ required "inference-meter identity.credentialSecret.name is required" $credential.name | quote }}
+                  items:
+                    - key: {{ required "inference-meter identity.credentialSecret.key is required" $credential.key | quote }}
+                      path: {{ include "inference-meter.credentialPath" . }}
+              {{- range $id, $route := include "inference-meter.routes" . | fromJson }}
+              {{- with $route.credentialSecret }}
+              - secret:
+                  name: {{ .name | quote }}
+                  items:
+                    - key: {{ .key | quote }}
+                      path: {{ include "inference-meter.upstreamCredentialPath" $id }}
+              {{- end }}
+              {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

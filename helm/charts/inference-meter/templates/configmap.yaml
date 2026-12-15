@@ -1,0 +1,12 @@
+{{/*
+The meter's profile, config-production.yml: its configuration and its routes.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "inference-meter.configMapName" . }}
+  labels:
+    {{- include "inference-meter.labels" . | nindent 4 }}
+data:
+  config-production.yml: |
+    {{- include "inference-meter.profile" . | nindent 4 }}

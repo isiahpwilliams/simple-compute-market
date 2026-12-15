@@ -381,6 +381,13 @@ APICREDITS_STOREFRONT_ENV_PYTHON="$CHART_DIR/../domains/apicredits/storefront/.v
 if [[ -z "${APICREDITS_STOREFRONT_PYTHON:-}" && -x "$APICREDITS_STOREFRONT_ENV_PYTHON" ]]; then
     export APICREDITS_STOREFRONT_PYTHON="$APICREDITS_STOREFRONT_ENV_PYTHON"
 fi
+# The inference meter chart's rendered profile is read with the meter's own loader
+# when its environment exists (make init-inference-meter); without it the check
+# says so and skips.
+INFERENCE_METER_ENV_PYTHON="$CHART_DIR/../domains/inference/meter-service/.venv/bin/python"
+if [[ -z "${INFERENCE_METER_PYTHON:-}" && -x "$INFERENCE_METER_ENV_PYTHON" ]]; then
+    export INFERENCE_METER_PYTHON="$INFERENCE_METER_ENV_PYTHON"
+fi
 # The umbrella's own Python render tests (helm/tests/), such as the two-release
 # topology's, run beside the charts'.
 for chart_test in "$CHART_DIR"/charts/*/tests/test_render.py "$CHART_DIR"/tests/test_*.py; do

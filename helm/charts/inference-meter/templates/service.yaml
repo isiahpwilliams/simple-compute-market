@@ -1,0 +1,19 @@
+{{/*
+ClusterIP by default: buyers reach the meter through whatever the deployment puts
+in front of it, and the chart renders no Ingress.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "inference-meter.fullname" . }}
+  labels:
+    {{- include "inference-meter.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "inference-meter.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ int .Values.port }}
+      targetPort: http
+      protocol: TCP

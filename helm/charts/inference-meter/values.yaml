@@ -1,0 +1,101 @@
+# The inference metering service (domains/inference/meter-service): the
+# OpenAI-compatible endpoint a buyer's key calls. It reserves each request's cost
+# at the inference authority, forwards the request to its route's model server, and
+# settles what the request used. It keeps no state, so it has no database, no
+# migration and no volume claim, and may run several replicas.
+
+global:
+  imageRepository: ""
+
+image:
+  repository: ""
+  name: arkhai
+  tag: inference-meter
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# How many meter pods serve. 0 drains the meter: each pod finishes the requests it
+# is serving and their settles, and none replaces it. Drain it before a change that
+# restarts the authority, since a settle the authority does not answer is lost.
+replicaCount: 1
+
+# The port the meter listens on and its Service exposes.
+port: 8090
+
+# How long a stopping pod waits before its meter is told to stop, in seconds. The
+# meter closes its port as soon as it is told, while Kubernetes is still taking the
+# pod out of the Service; the wait lets that finish, so no buyer's connection is
+# refused.
+drainSeconds: 10
+
+# How long a stopping pod is given before it is killed, the drain included, in
+# seconds. Every request the meter reserved, and its settle, ends within the
+# authority's hold (its metering.hold_seconds, 600 by default), so this is that hold,
+# the drain, and 50 seconds for reading a request's body and verifying its key before
+# the hold begins. Raise it by as much as the authority's hold is raised: a pod killed
+# earlier loses the settles of the requests it was serving. A pod that has finished
+# leaves at once.
+terminationGracePeriodSeconds: 660
+
+# The meter's signing credential, with which it signs its calls to the authority: one
+# key of an existing Secret, mounted as /run/secrets/arkhai/inference-meter/credential,
+# which the chart names in the profile as authority.identity_credential_file. A release
+# naming no Secret is refused.
+identity:
+  credentialSecret:
+    name: ""
+    key: credential
+
+# The meter's own configuration, rendered, with its null keys removed, as the profile
+# config-production.yml in the chart's ConfigMap, mounted under the configuration
+# directory; the pod's environment carries only CONFIG_DIRECTORY and ACTIVE_PROFILES.
+# The meter validates it at startup, so the chart types none of it but refuses, in any
+# spelling: routes, which the chart renders from its own `routes` below;
+# authority.identity_credential_file, which it derives from its mount; and
+# time.control_token, a secret. The last two are refused as one key joined by `.` or
+# `__` too, which the meter's loader reads as the nested setting. A config stating its
+# authority section in two spellings is refused as well.
+#
+# config:
+#   authority:
+#     service_url: http://seller-inference-authority:8086
+#     principals:
+#       - {scheme: ed25519, identifier: "<the authority's public key>"}
+#   market:
+#     storefront_url: https://storefront.example
+config: {}
+
+# The routes the meter serves, keyed by the identity the authority registers each
+# under, so an overlay changes one route alone. Each entry is a route of the meter's
+# configuration but for what the chart writes: its `route_id`, which is its key, and
+# its `upstream_credential_file`. `credentialSecret` names the Secret key holding the
+# credential the meter calls that route's model server with; the chart mounts it and
+# writes the file's path into the route, and an entry without one calls its model
+# server with no credential. Setting a route to null stops the meter serving it, and
+# leaves its registration at the authority unchanged. A release stating no route is
+# refused.
+#
+# routes:
+#   stub-instruct-quota:
+#     upstream_base_url: http://model-server:8000/v1
+#     continuous_usage: true
+#     credentialSecret: {name: model-server-key, key: api-key}
+routes: {}
+
+# Buyers reach the meter through whatever the deployment puts in front of this
+# Service; the chart renders no Ingress.
+service:
+  type: ClusterIP
+
+tests:
+  # The models the Helm test requires the meter to serve, each by the name a buyer
+  # requests. The meter skips a route the authority does not register and reports
+  # healthy without it, so a mistyped route identity shows only here. Empty checks the
+  # meter's health alone, which suits a release that configures the meter's route before
+  # the authority registers it.
+  servedModels: []
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -122,6 +122,7 @@ STOREFRONT_PROJECT = "domains/vms/storefront"
 BARE_METAL_STOREFRONT_PROJECT = "domains/bare_metal/storefront"
 APICREDITS_SERVICE_PROJECT = "domains/apicredits/service"
 APICREDITS_STOREFRONT_PROJECT = "domains/apicredits/storefront"
+INFERENCE_METER_PROJECT = "domains/inference/meter-service"
 # The environments the chart-to-loader checks load each chart's rendered
 # configuration with, by the step that reinstalls each and the `make` target that
 # creates it.
@@ -133,6 +134,7 @@ LOADER_ENVIRONMENTS = (
      "init-apicredits-service"),
     ("API-credit storefront environment", APICREDITS_STOREFRONT_PROJECT,
      "init-apicredits-storefront"),
+    ("inference meter environment", INFERENCE_METER_PROJECT, "init-inference-meter"),
 )
 # The end-to-end pipeline's scenario selections, one per lane; the Helm run reads
 # them from e2e-tests/Makefile so the two lists cannot drift apart.

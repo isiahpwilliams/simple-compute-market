@@ -23,7 +23,7 @@ GIT_NAME   ?= simple-compute-market
 FOUNDRY_VERSION := v1.5.1
 DIST_DIR := ${CURDIR}/.dist
 
-.PHONY: helm-values-schema review-wheelhouse review-wheelhouse-scope build build-dev build-seller build-apicredits-service build-apicredits-storefront build-apicredits-sample-app build-inference-service build-inference-storefront build-inference-meter build-inference-model-stub dist-inference-model-stub test test-core test-compute-provisioning-contracts test-compute-provisioning-client test-compute-provisioning test-compute-provisioning-ansible test-provisioning test-provisioning-iac test-registry test-kits dist dist-release dist-ci dist-ci-kits dist-storefront-client dist-policy dist-compute-provisioning-contracts dist-compute-provisioning-client dist-compute-provisioning dist-compute-provisioning-service dist-compute-provisioning-ansible dist-compute-provisioning-service dist-kits dist-registry-client dist-registry dist-identity dist-core dist-arkhai-core-buyer dist-arkhai-core-storefront dist-alkahest dist-config dist-clean init init-prerequisites init-submodules init-zero-tier init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront push-runtime-artifacts push-images push-dev-image check-packaging check-release-components check-workflow-credentials check-market-binary check-release-versions check-release-record check-uv-setup check-locks check-uv-version check-python-version check-build-requirements check-project-layout lock
+.PHONY: helm-values-schema review-wheelhouse review-wheelhouse-scope build build-dev build-seller build-apicredits-service build-apicredits-storefront build-apicredits-sample-app build-inference-service build-inference-storefront build-inference-meter build-inference-model-stub dist-inference-model-stub test test-core test-compute-provisioning-contracts test-compute-provisioning-client test-compute-provisioning test-compute-provisioning-ansible test-provisioning test-provisioning-iac test-registry test-kits dist dist-release dist-ci dist-ci-kits dist-storefront-client dist-policy dist-compute-provisioning-contracts dist-compute-provisioning-client dist-compute-provisioning dist-compute-provisioning-service dist-compute-provisioning-ansible dist-compute-provisioning-service dist-kits dist-registry-client dist-registry dist-identity dist-core dist-arkhai-core-buyer dist-arkhai-core-storefront dist-alkahest dist-config dist-clean init init-prerequisites init-submodules init-zero-tier init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront init-inference-meter push-runtime-artifacts push-images push-dev-image check-packaging check-release-components check-workflow-credentials check-market-binary check-release-versions check-release-record check-uv-setup check-locks check-uv-version check-python-version check-build-requirements check-project-layout lock
 .PHONY: check-architecture check-architecture-layers check-architecture-scope check-architecture-dependencies check-architecture-kinds check-architecture-change architecture-report
 .PHONY: test-release-tooling test-deployment-packaging test-registry-client test-registry-postgres test-e2e-unit
 .PHONY: test-frp-grant-admission test-frp-grant-admission-frp test-frp-grant-admission-floor build-frp-grant-admission
@@ -589,10 +589,10 @@ build-tools: ## Build the lane doubles' images
 #Init should complete all deployment times set up steps required prior to your standalone run statements
 #The less of these the better but sometimes you get things like helm repo add or terraform init that can't be avoided.
 # `make init` builds the internal wheels and resolves dependencies for the buyer,
-# both storefronts, the registry, and the API-credit service and storefront. Each project's
-# Makefile owns its own venv; we just delegate so a fresh clone has one entry
-# point. Run `make build` separately for Docker images.
-init: init-prerequisites init-submodules init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront
+# both storefronts, the registry, the API-credit service and storefront, and the
+# inference meter. Each project's Makefile owns its own venv; we just delegate so a
+# fresh clone has one entry point. Run `make build` separately for Docker images.
+init: init-prerequisites init-submodules init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront init-inference-meter
 
 # The uv installed here is the repository's minimum (scripts/check_uv_version.py):
 # init's reinit refuses an older one.
@@ -637,6 +637,11 @@ init-apicredits-service: dist-ci
 # without it the check skips, which validation fails.
 init-apicredits-storefront: dist-ci
 	cd domains/apicredits/storefront && make init
+
+# The inference meter chart's render check loads its rendered profile with this
+# environment's meter; without it the check skips, which validation fails.
+init-inference-meter: dist-ci
+	cd domains/inference/meter-service && make install
 
 deploy-compose:
 	docker compose up

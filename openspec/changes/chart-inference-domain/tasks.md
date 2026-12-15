@@ -90,7 +90,7 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
 (`init-inference-meter`, `init`), `scripts/validate_slice.py` (`LOADER_ENVIRONMENTS`),
 `scripts/tests/test_init_targets.py`, `scripts/tests/test_validate_slice.py`.
 
-- [ ] 2.1 Write the chart, version `0.1.0` (D4, D6, D7, D8): a Deployment with the
+- [x] 2.1 Write the chart, version `0.1.0` (D4, D6, D7, D8): a Deployment with the
       default rolling update, `replicaCount` 1 by default and 0 accepted,
       `enableServiceLinks: false`, no init container and no volume claim, running the
       image's `uvicorn` command on `port` 8090; `tcpSocket` startup and liveness
@@ -104,14 +104,22 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       into the `authority` section under whatever spelling `config` gives it, as the
       family charts' helpers fold keys
       (`helm/charts/api-family-storefront/templates/_helpers.tpl`).
-- [ ] 2.2 Render `routes`, a map from each route's identity to the rest of its entry,
+      Done. One projected volume holds every credential, mounted at
+      `/run/secrets/arkhai/inference-meter`: the signing credential as `credential` and
+      each route's under `upstream/`. Two volumes would nest one mount inside another's
+      read-only Secret volume, where the container runtime cannot make the directory.
+      The schema types `authority`, where `config` states it, as a mapping or `null`,
+      since the chart writes into it; everything else of `config` stays untyped.
+- [x] 2.2 Render `routes`, a map from each route's identity to the rest of its entry,
       as the profile's `routes` list (D5): each entry carries its key as `route_id`,
       every other key passes through, and an entry set to `null` is left out. Where
       an entry names `credentialSecret`, mount that Secret key under
       `/run/secrets/arkhai/inference-meter/upstream/`, the file named by a hash of the
       route's identity, and set `upstream_credential_file` to it; where it names
       none, render neither.
-- [ ] 2.3 Refuse, each naming the value (D4, D5): by the values schema, in any
+      Done. The hash is SHA-256, in hex. Routes render in the order of their
+      identities.
+- [x] 2.3 Refuse, each naming the value (D4, D5): by the values schema, in any
       spelling, `routes`, `authority.identity_credential_file` and
       `time.control_token` under `config`, and `route_id` and
       `upstream_credential_file` in a route; a `config` stating its authority section
@@ -119,18 +127,29 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       once `null` entries are removed; and a route's `credentialSecret` whose `name`
       or `key` is missing or empty, naming the route. The schema types the chart's own
       values and otherwise leaves `config` and a route's entry untyped.
-- [ ] 2.4 Write the Helm test pod (D4), labelled through the chart's own `testLabels`
+      Done. A route's incomplete `credentialSecret` is refused by the template, so the
+      message names the route and the missing field; the schema refuses any other key in
+      it. The two nested settings are refused under `config` as one joined key as well,
+      such as `time.control_token` or `time__control_token`: the meter's loader reads
+      either as the nested setting, so a token stated so took effect, and a stated
+      credential path replaced the mounted one's.
+- [x] 2.4 Write the Helm test pod (D4), labelled through the chart's own `testLabels`
       helper with no `app.kubernetes.io/name` (`helm-charts.md`, "Helm test pods
       carry no workload selector label"): it reads the Service's `/health`, and,
       where `tests.servedModels` names models, reads `/v1/models` and fails naming
       each one not listed.
-- [ ] 2.5 Add `inference-meter` to `helm/Chart.yaml`'s dependencies at its own
+      Done. It runs in the meter's own image, whose Python reads the listing; the family
+      charts' `busybox` has no JSON reader.
+- [x] 2.5 Add `inference-meter` to `helm/Chart.yaml`'s dependencies at its own
       version with an `enabled` condition, off in `helm/values.yaml` with its image
       `arkhai:inference-meter` and comments saying what each value is, and raise the
       umbrella to `0.10.0` (D4, D13; `package-versions.md`, "A version changes when
       its contents change"). It lands with the chart, since the umbrella renders
       every chart under `helm/charts/`.
-- [ ] 2.6 Write `helm/charts/inference-meter/tests/test_render.py` (standard library
+      Done. The umbrella names no default credential Secret, unlike the API-credits
+      aliases, so a release that names none is refused rather than left waiting on a
+      Secret nobody made.
+- [x] 2.6 Write `helm/charts/inference-meter/tests/test_render.py` (standard library
       only, values passed as JSON, as `chart-render-tests.md`, "Writing one here",
       requires), called from `helm/scripts/test-render.sh` (D11): no init container,
       volume claim or Ingress; the probes, the drain and the environment; a replica
@@ -146,7 +165,14 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       meter does: it passes with every named model listed and fails naming one that is
       not (scenario "A meter's route is not registered"). Break the credential mount
       and a route's mount once each while writing the test and confirm it fails.
-- [ ] 2.7 Load the rendered profile with the meter's own loader,
+      Done: 24 tests, the umbrella's rendering of the chart, off and on, among them:
+      static configuration tests, but for the Helm test pod's, which runs the rendered
+      script against a stand-in for the meter on a loopback port, not the meter. Broken
+      six ways, each failing a test: no credential mount, no route's Secret in the volume,
+      a route's path not written, a replica count of 0 read as unset, a grace period of
+      610, and liveness asking `/health`. `test-render.sh` finds the file by its pattern,
+      so it needed no line to call it.
+- [x] 2.7 Load the rendered profile with the meter's own loader,
       `inference_meter_service.config`, through the interpreter
       `INFERENCE_METER_PYTHON` names, and read back the routes the values stated and
       the credential paths (D11; scenario "The meter's rendered configuration is
@@ -155,7 +181,10 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       the root `Makefile` gains `init-inference-meter`, which `init` runs and the
       comment above `init` names; `LOADER_ENVIRONMENTS` gains the meter; and
       `test_init_targets.py` and `test_validate_slice.py` cover both.
-- [ ] 2.8 Verify: `make init-inference-meter`, then `make -C helm test-render` running
+      Done, for the profile with its authority section in lower case and as `Authority`.
+      The loader reads no credential file, so the check shows the paths are read, not
+      that the files are there.
+- [x] 2.8 Verify: `make init-inference-meter`, then `make -C helm test-render` running
       the meter's render and loader checks with none of them skipped (static
       configuration tests); `make test-release-tooling
       TESTS="scripts/tests/test_init_targets.py scripts/tests/test_validate_slice.py"`
@@ -165,6 +194,27 @@ Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
       End-to-end: none in the pipeline, which deploys no chart. The helm kind's render
       step runs these checks, and its `e2e_inference_deal` (section 7) buys through
       the deployed chart.
+      Done. Static configuration: `make -C helm test-render` passes with no check
+      skipped, on Helm 4.3.1 where `.helm-version` pins 4.3.0. Unit: the two tooling
+      files, 159 passed. The meter's suite, `test_readiness.py` in it, 101 passed. The
+      End-to-end lines above hold as written. `change-workflow run pre-commit` fails as
+      1.2 records and nowhere else: the macOS-only failure of
+      `domains/bare_metal/provisioning/iac`, which stops its run of the suites, and the
+      skills check. This section changes no Python package, so the suites past that stop
+      were not run again; those covering what it changes are the ones named here.
+
+      Handoff:
+      - A check in a fresh context found no breach of layering, packaging or
+        documentation placement. Fixed from it: the joined keys (2.3); a stand-in meter
+        that answered otherwise than the meter; two comments saying `/health` does not
+        answer, where it answers 503; the test server's poll interval; and two schema
+        refusals with no test. Nothing was declined.
+      - A release's values must name `identity.credentialSecret.name`, since the umbrella
+        gives none: the local release (section 5) states its own.
+      - A drained meter (`replicaCount: 0`) fails its Helm test, having no pod to answer.
+      - `docs/guidance/repository/chart-render-tests.md`, `helm-charts.md` and the
+        validation runbook's list of loader environments do not name this chart yet; the
+        documents are section 8's.
 
 ## 3. The inference registry, authority and storefront aliases
 

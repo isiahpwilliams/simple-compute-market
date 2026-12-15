@@ -495,6 +495,7 @@ def test_helm_runs_every_step_for_a_change_in_its_namespace(tmp_path: Path) -> N
         "make -C domains/bare_metal/storefront reinit",
         "make -C domains/apicredits/service reinit",
         "make -C domains/apicredits/storefront reinit",
+        "make -C domains/inference/meter-service reinit",
         "make -C helm test-render CHANGE=pilot",
         f"kubectl delete pods --namespace {NAMESPACE} --selector "
         f"app.kubernetes.io/instance={RELEASE} --ignore-not-found --wait=false",
@@ -1109,6 +1110,8 @@ def test_helm_pins_the_context_named_whatever_context_is_selected(tmp_path: Path
      "make init-apicredits-service"),
     ("domains/apicredits/storefront", "API-credit storefront environment",
      "make init-apicredits-storefront"),
+    ("domains/inference/meter-service", "inference meter environment",
+     "make init-inference-meter"),
 ])
 def test_helm_without_a_loader_environment_names_how_to_create_it(
         tmp_path: Path, missing: str, step: str, target: str) -> None:

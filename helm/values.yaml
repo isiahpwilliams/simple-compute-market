@@ -276,6 +276,28 @@ api-credits-sample-app:
     pullPolicy: IfNotPresent
 
 # ---------------------------------------------------------------------------
+# inference-meter subchart
+# The inference metering service: the endpoint a buyer's key calls, which
+# charges each request at the inference authority and forwards it to its route's
+# model server. Off by default. A release enabling it names the Secret holding
+# its signing credential (`identity.credentialSecret`), states its `config`, the
+# authority's URL and principals among it, and at least one of its `routes`, and
+# is refused without the Secret or a route
+# (helm/charts/inference-meter/values.yaml).
+# ---------------------------------------------------------------------------
+inference-meter:
+  enabled: false
+
+  # The metering service's image; a deployment names its release's tag or digest
+  # in its own values.
+  image:
+    repository: ""
+    name: arkhai
+    tag: inference-meter
+    digest: ""
+    pullPolicy: IfNotPresent
+
+# ---------------------------------------------------------------------------
 # storefront subchart
 # ---------------------------------------------------------------------------
 storefront:

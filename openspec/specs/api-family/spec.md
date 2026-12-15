@@ -2031,7 +2031,9 @@ the amount debited. A settle repeated under a recorded request identity with
 the usage it recorded MUST answer the recorded outcome and debit nothing; one
 with other usage or another scope MUST be refused `request_mismatch`, with
 nothing written. A reserve or settle of a request whose debit stands and whose
-report the retention has pruned MUST be refused `request_settled`.
+report the retention has pruned MUST be refused `request_settled`. A reserve or
+settle that no refusal above covers, and whose bound or usage the domain cannot
+read, MUST be refused as unreadable, with nothing written.
 
 A hold MUST lapse at a deadline the authority records from its own clock plus
 its configured hold period, after which it no longer counts against the
@@ -2069,6 +2071,13 @@ contribution MUST serve neither reserve nor settle.
   other usage
 - **THEN** it is refused `request_mismatch`, and the allowance and the
   reports are unchanged
+
+#### Scenario: A usage the domain cannot read is settled
+
+- **WHEN** a request held at 3 is settled with a usage that states no outcome,
+  which the domain requires
+- **THEN** it is refused as unreadable, the hold and the allowance are
+  unchanged, and no report is signed
 
 #### Scenario: A reserve is repeated
 
@@ -2196,14 +2205,14 @@ code and admits through the gate.
 A storefront whose domain contributes a usage verifier MUST read its
 authority's usage reports from its last recorded position, verify each against
 the grant it issued and the price it recorded at acceptance, derive the charge
-itself from the report's usage and that price, and record each key and request
-identity once, charging the amount the report states the authority debited
-and recording its own derived charge beside it; where the derived charge
+itself from the report's usage and that price, and charge each key and request
+identity once, at the amount the report states the authority debited,
+recording its own derived charge beside it; where the derived charge
 exceeds the debit, the entry MUST record the difference as the provider's
 loss, charged to no one. A report that does not verify, names a grant the
-storefront did not issue, or states a charge that differs from the
-storefront's derivation, MUST be recorded as refused, with its reason, and
-charge nothing. The instant a report states it was recorded MUST NOT decide
+storefront did not issue, repeats a request already charged at an earlier
+position, or states a charge that differs from the storefront's derivation,
+MUST be recorded as refused, with its reason, and charge nothing. The instant a report states it was recorded MUST NOT decide
 whether it is accepted. A position missing from the run the storefront
 reads MUST be recorded as a gap, naming it. An authority that cannot be read
 MUST leave the ledger and its position as they were. The ledger MUST keep
@@ -2250,6 +2259,13 @@ remaining.
 
 - **WHEN** the storefront reads again a report it has recorded
 - **THEN** the ledger records nothing more
+
+#### Scenario: A request is reported at a second position
+
+- **WHEN** the storefront reads, at position 2, a verified report of a request
+  its ledger charged 10 for at position 1
+- **THEN** the second report is recorded as refused, naming position 1, and the
+  key is charged 10 in all
 
 #### Scenario: A key is charged past its purchases
 

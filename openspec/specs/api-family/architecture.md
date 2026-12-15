@@ -819,7 +819,7 @@ records one entry:
   what is charged because it depends on the key's holds and top-ups at that instant,
   which the storefront does not see; the derivation is what checks it.
 - **refused**: a report that does not verify, names a grant the storefront did not
-  issue, repeats a request already recorded, or states a charge other than the one the
+  issue, repeats a request already charged, or states a charge other than the one the
   storefront derives. It charges nothing, and the entry keeps the reason.
 - **gap**: a run of positions the authority no longer serves.
 

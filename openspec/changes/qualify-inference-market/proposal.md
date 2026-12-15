@@ -18,18 +18,20 @@ inference and broadens the evidence to the cases that break real markets.
   double-charge, and the refused requests receive `402` with the purchase
   pointer.
 - **Streaming and cancellation.** Cancelled streams are charged for produced
-  tokens only; a client that disconnects before the first token is charged the
-  request floor only; the gate drains upstream in every case. Against live vLLM,
-  a stream of several choices and of several prompts cut short on a
+  tokens only. On a `continuous_usage` route the meter closes the upstream when
+  the client disconnects and charges the usage reported, so a client that leaves
+  before any usage is reported is charged the request rate only; on another
+  route the meter reads the upstream to its end and charges the whole response.
+  Against live vLLM, a stream of several choices and of several prompts cut short on a
   `continuous_usage` route is charged every choice's tokens and each prompt's
   once, which the metering service's own suite shows only over scripted chunks.
 - **Credential lifecycle.** Rotation of an unused newly issued key, revocation
   mid-stream (the current request completes and settles; the next is `403`),
   and top-up of an existing key while requests are in flight.
 - **Missing and late usage.** An upstream that returns no `usage` block is
-  settled from the pre-flight estimate with outcome recorded; a hold whose
-  settle never arrives is reclaimed by the sweeper and the reclaim is
-  observable.
+  settled `unmeasured`, charged nothing; a hold whose settle never arrives
+  lapses at its deadline and is charged nothing, and the free allowance the
+  key's next reserve states shows it released.
 - **Retry safety.** Repeated `settle` with one idempotency key charges once;
   repeated issuance for one obligation issues once; a lost settle
   acknowledgement is recovered by identity.

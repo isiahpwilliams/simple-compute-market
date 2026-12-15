@@ -527,7 +527,11 @@ project of its own:
   for and the client did not; a key bought under another listing is refused `403`; and
   a request answered after an hour of lane time is charged once. The stub answers with
   a digest of the prompt, so the scenario asserts exact responses. No step reads a
-  usage report or the storefront's ledger. The inference service applies the lane's
+  usage report or the storefront's ledger. The gate operations the meter admits and
+  settles through are pinned apart from the lane, by the metered conformance trace the
+  Python gate's own suite replays
+  ([`contract-conformance.md`](../guidance/repository/contract-conformance.md#cross-language-contract-conformance)).
+  The inference service applies the lane's
   route-definitions document, `domains/inference/routes.inference.lane.yaml`, mounted
   by `compose.inference-lane.yml` over the development stack's: two routes with their
   own served names, both at the meter's address, the second of them absent from the

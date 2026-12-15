@@ -163,8 +163,10 @@ engine and the lease lifecycle share, and three consumers: the operator's sinks,
 signed lease-end reports, and the capacity-released callback ("Release" below;
 [physical provisioning, "Operator events"](../../openspec/specs/physical-provisioning/architecture.md#operator-events)).
 
-The site's capacity-event feed and the storefronts' stage events are mechanisms of
-their own, outside the eventing system.
+The site's capacity-event feed, the storefronts' stage events, and the signed usage
+reports a metering api-family authority serves by position to its storefront
+([api family, "Usage reports and the commercial ledger"](../../openspec/specs/api-family/architecture.md#usage-reports-and-the-commercial-ledger))
+are mechanisms of their own, outside the eventing system.
 
 ## Runtime service map
 

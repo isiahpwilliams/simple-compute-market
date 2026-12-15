@@ -770,7 +770,9 @@ edit returns the change to implementation.
       the authority, signed usage reports, the storefront's commercial ledger, and no
       gateway; name the update in the design-promotion record.
       Done, as the task says; the paragraph on what is reusable, which still argued for
-      a metered route to come, is rewritten too. No other goal is affected.
+      a metered route to come, is rewritten too. No other goal is affected. 58 F1: the
+      end-to-end lane's gap row, which the metered scenario had largely closed, states
+      what is still open.
 - [x] 13.6 **Campaign index currency.** This change's row in
       `openspec/changes/README.md`, status `in closeout`, its notes rewritten; add
       the unowned rows the design names — the buyer's record of usage reports (D7,
@@ -863,6 +865,11 @@ edit returns the change to implementation.
       key's route is meant. The inference companion gains three headings under "Usage,
       charge, and evidence". Inference gets no `configuration.md`: each key's meaning is
       in its service's own `settings.toml`. `make check-spec-index` passes.
+      Closeout review 58 found three places short: `TESTING.md` did not name the metered
+      trace (F3); `ARCHITECTURE.md`, "Events", and the eventing companion did not name
+      the usage reports among the mechanisms outside the eventing system (F4); and
+      `qualify-inference-market`'s proposal asked for behaviour the specifications rule
+      out (F5). Each is written.
 - [x] 13.10 **Guidance placement.** The plan adds one guidance edit,
       `contract-conformance.md`'s metered trace (13.9, 18 F3); read it, and any
       other the change made, against the layer test and adjacency and record the
@@ -887,4 +894,6 @@ edit returns the change to implementation.
       changed. After it, the two Purposes and the scenario's title ("A key is presented
       at a meter for another route") are reworded, and text behind the code is fixed in
       `api-family`, `inference` and `test-compatibility`, as the design-promotion record
-      lists; none needs new behaviour.
+      lists; none needs new behaviour. 58 F2: two refusals the code makes were still
+      unstated in `api-family`, an unreadable bound or usage and a request reported
+      twice; both are stated, each with a scenario.

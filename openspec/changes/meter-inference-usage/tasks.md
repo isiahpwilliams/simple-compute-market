@@ -1442,7 +1442,7 @@ request-priced guard (`rate_card_guard.py` as the pricing change leaves it), pac
 `arkhai-inference-storefront`; and the family's signed issuance evidence,
 `domains/api/src/arkhai_api/evidence.py`, package `arkhai-api` (18 F3).
 
-- [ ] 8.1 The projection pins the selected option's price and no request charge
+- [x] 8.1 The projection pins the selected option's price and no request charge
       (D11). The signed issuance evidence (`IssuanceEvidenceBodyV1`) admits a
       terms digest with no request charge and refuses a charge without one, as
       section 3a left the issuance request; section 3a's handoff found it
@@ -1454,13 +1454,89 @@ request-priced guard (`rate_card_guard.py` as the pricing change leaves it), pac
       case "A token-priced option with no request rate is bought" in
       `domains/inference/storefront/tests/integration/` (issuance succeeds and the
       key's `verify` returns no charge).
-- [ ] 8.2 Replace the flat-charge guard by the image-rate guard (D11): an option with
+      `domains/api/tests/unit/test_evidence.py` (unit): terms with a charge
+      sign both, terms with no charge sign the digest alone and verify, a
+      charge with no terms is refused; `make -C domains/api test` 131
+      passed. The projection (`issuance.py`) pins the option's price and
+      digest and no `request_charge`;
+      `tests/unit/test_issuance_projection.py` (unit) shows it for a
+      token-priced option with no request rate and for two options of one
+      listing. "A token-priced option with no request rate is bought" is
+      `tests/integration/test_token_priced_purchase.py` (application
+      integration: the buyer negotiates and settles through the storefront's
+      typed client, the chain scripted at the escrow verifier and the
+      authority at its HTTP boundary): the deal settles and the issuance
+      request pins the option's price, its request rate zero, and no charge.
+      `tests/integration/test_issuance_request.py` (library integration: the
+      fulfillment over a migrated database, the authority scripted at its
+      HTTP boundary) shows the request's label, digest and terms and no
+      charge; `test_reprice_before_fulfillment.py` (application integration)
+      and `test_materialization_delivery.py` assert the request names no
+      charge. The authority here is scripted, so the key's `verify`
+      returning no charge for terms with none is the authority's own
+      evidence, `domains/api/authority/tests/integration/test_keys_service.py`'s
+      "an issuance with terms and no charge stores the terms alone"
+      (library integration), unchanged here; the two meet first in
+      `e2e_inference_deal` (8.3). The inference domain package re-exports
+      `IMAGE_RATE` beside its other rates for the guard; `arkhai-inference-domain`
+      stands at 0.4.0, one step above the landing branch's 0.3.0. Versions:
+      `arkhai-api` 0.4.0 and `arkhai-inference-storefront` 0.3.0 stand one
+      step above the landing branch's 0.3.0 and 0.2.0, so no bump.
+      `test-before` at section 7's commit: the evidence's two new cases fail
+      (the validator refused terms with no charge); the projection's two
+      cases fail (it pinned a charge); the issuance request's case fails;
+      the purchase case fails on the harness, whose `offered_listing` took
+      no token rates there, so it shows less than the behaviour.
+- [x] 8.2 Replace the flat-charge guard by the image-rate guard (D11): an option with
       token rates publishes; one with a non-zero image rate is refused naming it.
       Verify with the guard's unit tests and the application-integration case "An
       image rate is configured" (nothing published).
-- [ ] 8.3 Verification point: `make -C domains test-inference-storefront`
+      The guard is `option_guard.py` (the plan's `rate_card_guard.py` is
+      its earlier name): `image_rate_refusal` and `MeteredTerms` replace
+      `request_priced_refusal` and `RequestPricedTerms`. `tests/unit/test_option_guard.py`
+      (unit): an image rate refused naming it; token, free-request and
+      fractional-request options publishable.
+      `tests/integration/test_option_guard_refusal.py` (application
+      integration: the storefront's derivation route, with its own registries
+      double): "An image rate is configured" refused `payload_unbuildable`,
+      naming the image rate, nothing listed or published; one option priced
+      in tokens at a zero request rate publishes. `test-before` at section
+      7's commit: the unit file fails at collection (`image_rate_refusal`
+      absent); the publishing case fails (refused there); the image case passes there,
+      since the flat-charge guard refused an image rate as it refused every
+      non-request rate, so the case shows the refusal kept, not added.
+- [x] 8.3 Verification point: `make -C domains test-inference-storefront`
       (unit and application integration). End-to-end: `e2e_inference_deal` in
       section 9.
+      `make -C domains test-inference-storefront`: 136 passed, once `make -C
+      domains dist-api dist-inference-domain` rebuilt the wheels the
+      storefront reads from `.dist`; `make -C domains test-inference`: the
+      domain package 293, service 88, storefront 136, buyer 29, gateway
+      service 40, meter 85. End-to-end: `e2e_inference_deal` once section 9
+      runs the meter in the lane; nothing is owed by validation. From this
+      section's commit until section 9's, `e2e_inference_deal` is expected
+      to fail: the lane still runs the gateway, which charges a key's pinned
+      `request_charge`, else its offering's default of zero, so a key the
+      storefront now issues is served free, and the scenario's balances
+      after its charged requests do not hold. A validation of this commit
+      reads that failure as the section's, not the environment's.
+      Fresh-context check, once. Fixed: an unused import; the cards'
+      `usage` docstring; the guard's integration case narrowed to one
+      representative, the variants left to the unit test; the service
+      test's added `verify` assertion removed, the authority's own test
+      showing it; `IMAGE_RATE` re-exported rather than read from the
+      domain's submodule; a repeated assertion; the purchase case moved to
+      application integration and the library-integration test named as
+      such; the lane's expected failure until section 9, above.
+      Handoff for section 9: the domain package's `non_request_priced_rate`
+      and `request_charge` (`arkhai_inference/listings/pricing.py`) and
+      `domains/inference/tests/test_request_priced.py` have no production
+      caller left; `e2e-tests/tests/e2e/roles/scenarios/inference/test_inference_deal_buyer_cli.py`
+      imports `request_charge` and asserts it, which 9.4 rewrites, and the
+      helpers retire with it. The family's `request_charge` field (contracts,
+      selling, issuance request, evidence) stays: terms may still carry one.
+      The permanent documents naming the request-priced guard are
+      closeout's.
 
 ## 9. The gateway goes; the stack and the lane run the meter
 

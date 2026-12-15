@@ -113,4 +113,5 @@ async def test_the_public_result_carries_the_option_the_agreement_selected(tmp_p
     assert materialization.fulfillment_id == result["fulfillment_uid"]
     assert materialization.key_id == "ik_new"
     assert "s3cret" not in str(extension)
-    assert authority.requests[0]["request_charge"] == 3
+    # The key's charges are derived from the pinned price at settle: no charge is pinned.
+    assert "request_charge" not in authority.requests[0]

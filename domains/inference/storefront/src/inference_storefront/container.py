@@ -53,7 +53,7 @@ from inference_storefront.issuance import issuance_projection
 from inference_storefront.materialization import public_result_extension
 from inference_storefront.migrate import TABLE_PREFIX
 from inference_storefront.model_card import SERVED_FACTS, route_model_card
-from inference_storefront.option_guard import RequestPricedTerms
+from inference_storefront.option_guard import MeteredTerms
 from inference_storefront.utils import config
 
 if TYPE_CHECKING:
@@ -214,7 +214,7 @@ LISTING_DERIVATION = ListingDerivation(
     # No escrow mechanism: an inference listing prices only through its
     # settlement options, whose usage rates an accepted escrow has no price to
     # state, so the escrow wire a clause compiles is dropped with its demand.
-    settlement_terms=RequestPricedTerms(
+    settlement_terms=MeteredTerms(
         OfferSettlementTerms(
             composition=lambda: resolved_settlement_composition,
             seller_principal=lambda: config.resolve_identity_config().principal,

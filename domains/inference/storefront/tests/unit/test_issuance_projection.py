@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from arkhai_api.issuance import accepted_terms_digest
 from market_core.schemas import SettlementOption
 
@@ -34,25 +33,24 @@ def test_the_accepted_terms_are_the_selected_options_price_and_the_cards_attesta
         "attestation": ATTESTATION,
     }
     assert subject.terms_digest == accepted_terms_digest(dict(subject.accepted_terms))
-    assert subject.request_charge == 3
+    # The charges are derived from the pinned price at settle, the request rate among them.
+    assert subject.request_charge is None
 
 
 def test_a_card_with_no_attestation_pins_none() -> None:
     assert issuance_projection(bound_card(), _selected()).accepted_terms["attestation"] is None
 
 
-def test_two_options_of_one_listing_pin_their_own_price_and_request_rate() -> None:
+def test_two_options_of_one_listing_pin_their_own_price() -> None:
     card = bound_card()
+    one, three = _selected("1"), _selected("3")
 
-    one, three = issuance_projection(card, _selected("1")), issuance_projection(card, _selected("3"))
+    pinned = issuance_projection(card, one), issuance_projection(card, three)
 
-    assert (one.request_charge, three.request_charge) == (1, 3)
-    assert one.accepted_terms["price"] != three.accepted_terms["price"]
-    assert one.terms_digest != three.terms_digest
-
-
-def test_a_request_rate_beyond_the_json_safe_range_is_pinned_exactly() -> None:
-    assert issuance_projection(bound_card(), _selected(str(10**16))).request_charge == 10**16
+    assert [subject.accepted_terms["price"] for subject in pinned] == [
+        one.price.model_dump(mode="json"), three.price.model_dump(mode="json"),
+    ]
+    assert pinned[0].terms_digest != pinned[1].terms_digest
 
 
 def test_without_a_selected_option_nothing_is_pinned() -> None:
@@ -63,9 +61,13 @@ def test_without_a_selected_option_nothing_is_pinned() -> None:
     assert (subject.accepted_terms, subject.terms_digest, subject.request_charge) == (None, None, None)
 
 
-def test_an_option_that_is_not_request_priced_is_not_pinned() -> None:
-    with pytest.raises(ValueError, match="million_completion_tokens"):
-        issuance_projection(bound_card(), _selected("1", million_completion_tokens="2"))
+def test_a_token_priced_option_with_no_request_rate_is_pinned_with_no_charge() -> None:
+    selected = _selected("0", million_prompt_tokens="500", million_completion_tokens="1500")
+
+    subject = issuance_projection(bound_card(), selected)
+
+    assert subject.accepted_terms["price"] == selected.price.model_dump(mode="json")
+    assert subject.request_charge is None
 
 
 def test_two_listings_of_one_model_under_different_served_names_project_different_services() -> None:

@@ -25,6 +25,7 @@ from inference_storefront import container, server
 from inference_storefront.migrate import CHAIN
 from inference_storefront.services import credits_service_client
 from inference_storefront.utils import config as storefront_config
+from tests.cards import clause
 from tests.integration.conftest import (
     ADMIN_SIGNER,
     SELLER_SIGNER,
@@ -134,10 +135,10 @@ async def running(monkeypatch, chain: ScriptedChain, authority: ScriptedAuthorit
             )
 
 
-async def offered_listing(parties: Parties, request: str = "3") -> Any:
+async def offered_listing(parties: Parties, request: str = "3", **rates: str) -> Any:
     """The listing a derivation pass publishes, or refreshes, for the offer whose
-    one clause charges ``request`` base units per request."""
-    set_offers(offer(request=request))
+    one clause charges ``request`` base units per request and ``rates`` beside it."""
+    set_offers(offer(settlement_clauses=[clause(request, **rates)]))
     await derive(parties.admin)
     return await open_listing(parties.public)
 

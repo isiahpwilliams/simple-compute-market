@@ -1,4 +1,4 @@
-"""The option guard: only request-priced options a buyer can tell apart are publishable."""
+"""The option guard: only options the meter can charge, and a buyer can tell apart, are publishable."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import pytest
 from core_storefront.publication_runner import PublicationPayload
 
 from inference_storefront.option_guard import (
-    RequestPricedTerms,
-    request_priced_refusal,
+    MeteredTerms,
+    image_rate_refusal,
     unbuyable_refusal,
 )
 from tests.cards import escrow_option, option
@@ -15,28 +15,30 @@ from tests.cards import escrow_option, option
 _MAX_UINT256 = 2**256 - 1
 
 
-def test_a_request_priced_option_is_publishable() -> None:
-    assert request_priced_refusal([option("1"), option(str(_MAX_UINT256))]) is None
-
-
 @pytest.mark.parametrize(
-    "per",
-    ["million_prompt_tokens", "million_cached_prompt_tokens", "million_completion_tokens", "image"],
+    "priced",
+    [
+        option("1"),
+        option(str(_MAX_UINT256)),
+        option("0", million_prompt_tokens="500", million_completion_tokens="1500"),
+        option("0.5", million_cached_prompt_tokens="0.25"),
+    ],
+    ids=["request-rate", "uint256-request-rate", "token-rates", "fractional-rates"],
 )
-def test_a_non_zero_metered_rate_is_refused_naming_it(per: str) -> None:
-    priced = option("1", **{per: "0.001"})
-
-    reason = request_priced_refusal([option("1"), priced])
-
-    assert reason is not None
-    assert f"usage rate {per} must be zero" in reason and priced["option_id"] in reason
+def test_an_option_priced_in_tokens_and_requests_is_publishable(priced: dict) -> None:
+    assert image_rate_refusal([priced]) is None
 
 
-@pytest.mark.parametrize("value", ["0", "0.5", str(_MAX_UINT256 + 1)])
-def test_a_request_rate_the_ledger_cannot_charge_is_refused_naming_it(value: str) -> None:
-    reason = request_priced_refusal([option(value)])
+def test_a_non_zero_image_rate_is_refused_naming_it() -> None:
+    priced = option("1", image="0.001")
 
-    assert reason is not None and "usage rate request must be a whole number" in reason
+    reason = image_rate_refusal([option("1"), priced])
+
+    assert reason == f"settlement option {priced['option_id']}: usage rate image must be zero: the meter counts no image units"
+
+
+def test_a_zero_image_rate_is_publishable() -> None:
+    assert image_rate_refusal([option("1", image="0")]) is None
 
 
 class _Terms:
@@ -49,16 +51,16 @@ class _Terms:
         return self.payload
 
 
-async def test_the_terms_pass_a_request_priced_payload_through() -> None:
-    inner = _Terms(option("1"))
+async def test_the_terms_pass_a_token_priced_payload_through() -> None:
+    inner = _Terms(option("0", million_completion_tokens="2"))
 
-    assert await RequestPricedTerms(inner)({"offer": "o"}) is inner.payload
+    assert await MeteredTerms(inner)({"offer": "o"}) is inner.payload
     assert inner.seen == [{"offer": "o"}]
 
 
-async def test_the_terms_refuse_a_payload_with_a_metered_option() -> None:
-    with pytest.raises(ValueError, match="million_completion_tokens"):
-        await RequestPricedTerms(_Terms(option("1", million_completion_tokens="2")))({})
+async def test_the_terms_refuse_a_payload_with_an_image_rate() -> None:
+    with pytest.raises(ValueError, match="usage rate image"):
+        await MeteredTerms(_Terms(option("1", image="2")))({})
 
 
 def test_two_options_sharing_an_escrow_contract_in_different_tokens_are_refused_naming_both() -> None:
@@ -98,7 +100,7 @@ async def test_the_terms_refuse_a_payload_with_an_unbuyable_pair_naming_both() -
     first, second = escrow_option("1"), escrow_option("3")
 
     with pytest.raises(ValueError) as refused:
-        await RequestPricedTerms(_Terms(first, second))({})
+        await MeteredTerms(_Terms(first, second))({})
 
     assert str(refused.value) == (
         f"settlement options {first['option_id']} and {second['option_id']}: escrow_indistinguishable"
@@ -108,4 +110,4 @@ async def test_the_terms_refuse_a_payload_with_an_unbuyable_pair_naming_both() -
 async def test_the_terms_pass_options_a_proposal_tells_apart() -> None:
     inner = _Terms(escrow_option(), escrow_option(chain="devnet"))
 
-    assert await RequestPricedTerms(inner)({}) is inner.payload
+    assert await MeteredTerms(inner)({}) is inner.payload

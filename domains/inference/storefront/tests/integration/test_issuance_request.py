@@ -1,7 +1,7 @@
-"""The issuance request the storefront sends carries the accepted terms, digest, charge, and label.
+"""The issuance request the storefront sends carries the accepted terms, their digest and the label, and no charge.
 
-The terms are the selected option's price with the accepted card's attestation,
-and the charge that option's request rate.
+The terms are the selected option's price with the accepted card's attestation;
+a key's charges are derived from that price at settle, so none is pinned.
 """
 
 from __future__ import annotations
@@ -40,13 +40,13 @@ async def test_the_request_pins_the_selected_option_under_the_inference_label(tm
     assert (body["service"], body["resource_id"]) == ("stub-instruct", "svc-quota")
     assert body["accepted_terms"] == terms
     assert body["terms_digest"] == accepted_terms_digest(terms)
-    assert body["request_charge"] == 3
+    assert "request_charge" not in body
     request = IssuanceRequest.model_validate(body)
     assert body["request_digest"] == issuance_request_digest(INFERENCE_LABEL, request)
 
 
 async def test_evidence_naming_no_selected_option_issues_nothing(tmp_path):
-    # No key may be issued that pins no charge, which the gateway would charge nothing.
+    # No key may be issued that pins no price, which the meter would have nothing to charge by.
     stored = evidence(bound_card(), escrow_option("3"))
     del stored.evidence["delivery"]["settlement_option"]
     authority = ScriptedAuthority()

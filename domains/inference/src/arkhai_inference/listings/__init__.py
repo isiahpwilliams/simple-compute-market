@@ -6,6 +6,7 @@ from arkhai_inference.listings.identity import (
 )
 from arkhai_inference.listings.pricing import (
     COMPLETION_RATE,
+    IMAGE_RATE,
     METERED_USAGE_RATES,
     PROMPT_RATE,
     REQUEST_RATE,
@@ -28,6 +29,7 @@ from arkhai_inference.listings.models import (
 
 __all__ = [
     "COMPLETION_RATE",
+    "IMAGE_RATE",
     "INFERENCE_KIND",
     "INFERENCE_OFFERING_MODE",
     "METERED_USAGE_RATES",

@@ -30,7 +30,7 @@ _SERVED = (
 
 
 def usage(request: str = "3", **rates: str) -> list[dict[str, str]]:
-    """A request-priced option's usage rates, with any of ``rates`` in place of zero."""
+    """An option's usage rates: ``request`` per request and zero token rates, with ``rates`` beside them, a token rate in place of its zero."""
     values = {"million_prompt_tokens": "0", "million_completion_tokens": "0", "request": request, **rates}
     return [{"per": per, "value": value} for per, value in values.items()]
 
@@ -76,12 +76,13 @@ def escrow_option(
     escrow_address: str = ESCROW_ADDRESS,
     recipient: str = "0x" + "33" * 20,
     arbiter: str = RECIPIENT_ARBITER,
+    **rates: str,
 ) -> dict[str, Any]:
     """An Alkahest option as a clause compiles it: its escrow, under its release condition."""
     price = {
         "asset": asset,
         "rates": [{"field": "amount", "per": "credit", "value": "1"}],
-        "usage": usage(request),
+        "usage": usage(request, **rates),
     }
     settlement = {
         "schema": "alkahest.v1",

@@ -75,7 +75,7 @@ async def test_the_key_is_issued_on_the_accepted_terms_after_the_seller_reprices
     terms = accepted_terms(InferenceModelCard.model_validate(accepted_listing.listing_resource), selected)
     assert body["accepted_terms"] == terms
     assert body["terms_digest"] == accepted_terms_digest(terms)
-    assert body["request_charge"] == 3
+    assert "request_charge" not in body
     assert body["quantity"] == QUANTITY
     assert chain.attestations == [ESCROW_UID]
     assert status.status == "ready"

@@ -5,9 +5,10 @@ says (``mode``), and that section names the parties the run reaches, a list or a
 mapping keyed by name: in a Compose lane every party it runs — each service with
 its typed client and administrator credential, the lane doubles, the sample
 app and the inference metering service with their control tokens, the chain,
-and the buyer's lane-time file; in the local Helm release's validation its
-storefront, provisioning service and registry. A party the profile names but
-the run cannot reach fails the setup by name; nothing is skipped.
+and the buyer's lane-time file; in the local Helm release's validation each
+storefront and registry it runs and its provisioning service. A party the
+profile names but the run cannot reach fails the setup by name; nothing is
+skipped.
 
 In an injected run the harness installs an injected source in its own process,
 so its signing clients sign at lane time, and ``LaneTime.set(T)`` moves, in

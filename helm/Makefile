@@ -272,8 +272,9 @@ DEV_ACCOUNT_BARE_METAL_PROVISIONING := 9
 DEV_ACCOUNT_API_CREDITS_STOREFRONT  := 3
 DEV_ACCOUNT_API_CREDITS_REGISTRY    := 4
 # The inference storefront signs and settles as an account no other component of
-# these releases uses: the one its Compose stacks pin, account 0, sends other
-# transactions here, and two senders on one account race on its nonces.
+# these releases sends a transaction from: the one its Compose stacks pin,
+# account 0, sends others here, and two senders on one account race on its nonces.
+# The end-to-end session signs as it only to administer the storefront.
 DEV_ACCOUNT_INFERENCE_STOREFRONT    := 7
 
 # $(TOPOLOGY_VALUES) names both releases' Services by the release names above,

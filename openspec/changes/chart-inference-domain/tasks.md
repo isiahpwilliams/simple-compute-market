@@ -557,25 +557,36 @@ Touches `helm/local-values.yaml` (`e2e-tests.config`),
 `scripts/tests/test_validate_slice.py`,
 `scripts/tests/test_change_build_and_helm_targets.py`.
 
-- [ ] 7.1 State the scenario's settings in `e2e-tests.config.inference`: the meter's,
+- [x] 7.1 State the scenario's settings in `e2e-tests.config.inference`: the meter's,
       the storefront's and the registry's addresses, the served model, the stub's chunk
       delay, and the URL and pins of the inference, compute and API-credits registries,
       each a release Service or a committed development value. Write the seller's
       marketplace credential into the scenario pod's secret profile, since the
       e2e-tests chart refuses it as a value. Add the inference storefront and registry
       to `lane_time.parties` as wall-time parties (D9).
-- [ ] 7.2 Hold them in `helm/tests/test_release_topology.py`, as the API-credit deal's
+      Done. Beside the settings the scenario reads, the section states the storefront's
+      scheme and identifier, which its lane-time party names. Outside the section's
+      list, `inference-registry` layers the registry's secret profile, whose
+      administrator key its status route takes.
+- [x] 7.2 Hold them in `helm/tests/test_release_topology.py`, as the API-credit deal's
       are held: each setting
       `e2e-tests/tests/e2e/roles/scenarios/inference/` reads is stated and is the
       release's own; the meter's market addresses equal the scenario's storefront and
       registry addresses, which a refusal for credit names; and each lane-time party
       resolves to its Service and pins.
-- [ ] 7.3 Add `e2e_inference_deal` to `HELM_SCENARIOS` and `E2E_INFERENCE_MODULE` to
+      Done: one test added, and the lane-time test extended. The seller's account test
+      of 6.4 now admits the end-to-end tests, which pin the account and step its
+      storefront and send no transaction from it. Seven values broken one at a time — the meter's address,
+      a pin, the pause, the model, a missing setting, a party's address, and the
+      registry's secret profile — each failed a test.
+- [x] 7.3 Add `e2e_inference_deal` to `HELM_SCENARIOS` and `E2E_INFERENCE_MODULE` to
       `PIPELINE_MARKER_VARIABLES`, whose absence leaves the inference lane's scenario
       out of validation's account of the pipeline's scenarios, and correct the comment
       above `HELM_SCENARIOS`; `test_validate_slice.py`'s selection tests cover both
       (D11).
-- [ ] 7.4 Verify: `make -C helm test-render` (static configuration tests); `make
+      Done. `NOT_SERVED` reads as before: what it says of the scenarios left out still
+      holds.
+- [x] 7.4 Verify: `make -C helm test-render` (static configuration tests); `make
       test-release-tooling TESTS="scripts/tests/test_validate_slice.py
       scripts/tests/test_change_build_and_helm_targets.py"` (unit); then
       `change-workflow run pre-commit chart-inference-domain`. Where the session has a
@@ -586,6 +597,29 @@ Touches `helm/local-values.yaml` (`e2e-tests.config`),
       past the allowance refused, a top-up and a call again pass, and the stage needing
       injected time is a blocked skip, so the pod exits 0. In the pipeline's inference
       lane the same scenario runs whole.
+      Done. Static configuration: `make -C helm test-render` passes with every loader
+      environment present and no check skipped. Unit: the two tooling files, 220 passed.
+      `change-workflow run pre-commit` stops at the first of the suites 1.2 names and
+      fails its skills check as 1.2 records, and `make -k test`, run whole, fails only in
+      the three suites 1.2 names. The release was not deployed and the scenario did not run: the session's machine has a
+      cluster but neither Foundry's `cast`, which `topology-secrets` derives the
+      accounts with, nor this commit's images. That the deal completes against the
+      release rests on the helm kind's run.
+
+      Handoff:
+      - A check in a fresh context found no breach of layering, test level or packaging,
+        and reproduced the seven value breaks. Fixed from it: five comments that the
+        section made inaccurate, or that named too few lane-time parties, one of them
+        outside the section's list, in `e2e-tests`' `lane_time.py`; and the evidence
+        line above, which had been written before every suite had run.
+      - Section 8 owes three passages no task names, each made stale by this section or
+        before it: `DEPLOYMENT_AND_CONFIG.md`'s two lists of the lane-time parties, the
+        second saying each URL and pin is the `helm` profile's, and
+        `openspec/specs/buyer-compute-rfqs/configuration.md`'s "both local registry
+        instances read" of a secret profile three now mount.
+      - For triage: the `deployment-state` scenario "The local release is validated"
+        names three of the seven parties. It was short of API credits' two before this
+        change, stays true as far as it goes, and the delta does not modify it.
 
 ## 8. The documents
 

@@ -373,12 +373,13 @@ def _dotted(profile: dict, path: str) -> object:
 def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None:
     """local-values.yaml's lane_time, passed through e2e-tests.config, runs the
     release's scenarios in wall mode and names Bob's storefront, the
-    provisioning service, the registry, and the API-credits storefront and
-    registry, stating none of their topology or credentials: each URL and pin is
-    named by a setting of the profiles the scenario pods layer before the secret
-    one -- the shared helm profile the chart derives, or the e2e-tests profile's
-    api_credits section -- and each credential by the e2e-secret profile's key.
-    The doubles, the sample app and the API-credits authority are not named."""
+    provisioning service, the registry, and the API-credits and inference
+    storefronts and registries, stating none of their topology or credentials:
+    each URL and pin is named by a setting of the profiles the scenario pods
+    layer before the secret one -- the shared helm profile the chart derives, or
+    the e2e-tests profile's api_credits or inference section -- and each
+    credential by the e2e-secret profile's key. The doubles, the sample app, the
+    inference meter and the two domains' authorities are not named."""
     manifest = _release_one()
     profile = _smoke_profile(manifest)
     e2e = _e2e_profile(manifest)
@@ -393,7 +394,8 @@ def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None
     assert lane_time["mode"] == "wall" and lane_time["target"]
     assert {name: party["kind"] for name, party in parties.items()} == {
         "bob-storefront": "storefront", "provisioning": "provisioning", "registry": "registry",
-        "api-credits-storefront": "storefront", "api-credits-registry": "registry"}
+        "api-credits-storefront": "storefront", "api-credits-registry": "registry",
+        "inference-storefront": "storefront", "inference-registry": "registry"}
     for party in parties.values():
         assert not any(key.endswith(("url", "_identifier", "_id", "_credential", "_key"))
                        for key in party), party
@@ -418,13 +420,23 @@ def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None
     assert resolved["bob-storefront"]["publisher_identifier"] == bob["Identity"]["principal"]["identifier"]
     credits = _api_credits_storefront_document(manifest)
     assert resolved["api-credits-storefront"]["publisher_identifier"] == credits["identity"]["identifier"]
-    alias = _registry_profile(manifest, "api-credits-registry")
-    assert (resolved["api-credits-registry"]["authority_id"], resolved["api-credits-registry"]["authority_identifier"]) == (
-        alias["REGISTRY_AUTHORITY_ID"], alias["REGISTRY_AUTHORITY_IDENTIFIER"])
-    # The alias reads the registry's administrator key from the same secret
-    # profile.
-    assert parties["api-credits-registry"]["admin_key_setting"] == parties["registry"]["admin_key_setting"]
-    assert 'secretName: "arkhai-registry-runtime"' in _source(manifest, "charts/api-credits-registry/templates/deployment.yaml")
+    inference = _inference_storefront_document(manifest)["identity"]
+    party = resolved["inference-storefront"]
+    assert party["url"] == _service_url(manifest, f"{RELEASE_ONE}-inference-storefront")
+    assert (party["publisher_scheme"], party["publisher_identifier"]) == (inference["scheme"], inference["identifier"])
+    assert resolved["inference-registry"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-inference-registry")
+    for name in ("api-credits-registry", "inference-registry"):
+        alias = _registry_profile(manifest, name)
+        assert (resolved[name]["authority_id"], parties[name]["authority_scheme"],
+                resolved[name]["authority_identifier"]) == (
+            alias["REGISTRY_AUTHORITY_ID"], alias["REGISTRY_AUTHORITY_SCHEME"],
+            alias["REGISTRY_AUTHORITY_IDENTIFIER"]), name
+        # The alias reads the registry's administrator key from the same secret
+        # profile.
+        assert parties[name]["admin_key_setting"] == parties["registry"]["admin_key_setting"], name
+        deployment = _source(manifest, f"charts/{name}/templates/deployment.yaml")
+        assert _resolver_environment(deployment)["ACTIVE_PROFILES"] == "production,admin", name
+        assert 'secretName: "arkhai-registry-runtime"' in deployment, name
     # The registry's administrator key, which its status route takes, arrives
     # in the secret profile topology-secrets writes.
     registry = _source(manifest, "charts/registry/templates/deployment.yaml")
@@ -751,6 +763,7 @@ _INFERENCE = ("inference-registry", "inference-authority", "inference-storefront
 _INFERENCE_LANE = UMBRELLA.parent / "domains" / "inference"
 _LANE_ROUTES = _INFERENCE_LANE / "routes.inference.lane.yaml"
 _LANE_STOREFRONT = _INFERENCE_LANE / "storefront" / "storefront.inference.lane.toml"
+_INFERENCE_SCENARIO = _CREDITS_SCENARIO.parent / "inference"
 
 
 def _inference_storefront_document(manifest: str) -> dict:
@@ -910,11 +923,65 @@ def test_release_one_sells_the_inference_lanes_routes_and_offers() -> None:
     assert {name: json.loads(value) for name, value in re.findall(r"^  (\w+): (.+)$", settings, re.MULTILINE)} == stub
 
 
+def _inference_settings_read() -> set[str]:
+    """The ``INFERENCE`` settings the inference scenario reads, in lower case:
+    each name a ``lane_setting`` call states whole, and each a registry pin
+    builds from the prefixes its fixture lists."""
+    names: set[str] = set()
+    for source in _INFERENCE_SCENARIO.glob("*.py"):
+        text = source.read_text()
+        names |= set(re.findall(r'"INFERENCE\.([A-Z_]+)"', text))
+        suffixes = re.findall(r'"INFERENCE\.\{prefix\}_([A-Z_]+)"', text)
+        for listed in re.findall(r"_registry_pin\(p\) for p in \(([^)]*)\)", text):
+            names |= {f"{prefix}_{suffix}" for prefix in re.findall(r'"([A-Z_]+)"', listed) for suffix in suffixes}
+    return {name.lower() for name in names}
+
+
+def test_release_ones_inference_deal_settings_are_the_release_s_own() -> None:
+    """Every INFERENCE setting the inference deal reads is in release 1's
+    e2e-tests profile or, a credential, in the e2e-secret profile
+    topology-secrets writes; each URL is a Service the release renders, each pin
+    the identity its component signs as, and the model and pause the stub's. The
+    meter names the same storefront and registry, since the deal holds a refusal
+    for credit to the addresses it bought at."""
+    manifest = _release_one()
+    settings = _e2e_profile(manifest)["inference"]
+    secrets = {path.split(".", 1)[1] for path in _e2e_secret_settings() if path.startswith("inference.")}
+    read = _inference_settings_read()
+
+    assert {"meter_url", "registry_identifier", "compute_registry_url", "api_credits_registry_scheme"} <= read, read
+    assert read <= set(settings) | secrets, sorted(read - set(settings) - secrets)
+    assert secrets == {"seller_marketplace_credential"}
+    assert not set(settings) & secrets
+    for setting, service in (("meter_url", "inference-meter"), ("storefront_url", "inference-storefront"),
+                             ("registry_url", "inference-registry"), ("compute_registry_url", "registry"),
+                             ("api_credits_registry_url", "api-credits-registry")):
+        assert settings[setting] == _service_url(manifest, f"{RELEASE_ONE}-{service}"), setting
+    for prefix, chart in (("registry", "inference-registry"), ("compute_registry", "registry"),
+                          ("api_credits_registry", "api-credits-registry")):
+        registry = _registry_profile(manifest, chart)
+        assert (settings[f"{prefix}_authority_id"], settings[f"{prefix}_scheme"],
+                settings[f"{prefix}_identifier"]) == (
+            registry["REGISTRY_AUTHORITY_ID"], registry["REGISTRY_AUTHORITY_SCHEME"],
+            registry["REGISTRY_AUTHORITY_IDENTIFIER"]), prefix
+    storefront = _inference_storefront_document(manifest)["identity"]
+    assert (settings["storefront_scheme"], settings["storefront_identifier"]) == (
+        storefront["scheme"], storefront["identifier"])
+    market = _inference_meter_profile(manifest)["market"]
+    assert market["storefront_url"] == settings["storefront_url"]
+    assert market["registry_url"] == settings["registry_url"]
+    stub = _source(manifest, "charts/inference-model-stub/templates/configmap.yaml")
+    assert f'MODEL_STUB_MODEL: "{settings["served_model_name"]}"' in stub, stub
+    assert f'MODEL_STUB_CHUNK_DELAY_SECONDS: "{settings["stub_chunk_delay_seconds"]}"' in stub, stub
+
+
 def test_the_inference_storefronts_account_is_no_other_components_signer() -> None:
     """Two senders on one account race on its nonces, so the inference
     storefront's principal and wallet appear in no other component of either
-    release but its authority, which trusts it as the seller, and
-    `topology-secrets` derives no other key at its index."""
+    release but its authority, which trusts it as the seller, and the
+    end-to-end tests, which pin it and sign administrator requests as it but
+    send no transaction, and `topology-secrets` derives no other key at its
+    index."""
     release_one = _release_one()
     account = _inference_storefront_document(release_one)["identity"]["identifier"]
     naming = {line.split("/")[2] for manifest in (release_one, _release_two())
@@ -922,7 +989,7 @@ def test_the_inference_storefronts_account_is_no_other_components_signer() -> No
               for line in document.splitlines() if line.startswith("# Source: ")}
     accounts = dict(re.findall(r"^DEV_ACCOUNT_(\w+)\s*:= (\d+)$", MAKEFILE.read_text(), re.MULTILINE))
 
-    assert naming == {"inference-storefront", "inference-authority"}, naming
+    assert naming == {"inference-storefront", "inference-authority", "e2e-tests"}, naming
     index = accounts.pop("INFERENCE_STOREFRONT")
     assert index not in accounts.values(), accounts
 

@@ -32,6 +32,7 @@ CHANGED_TREE = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 VM_MARKERS = "e2e_deal or multi_registry or e2e_listing_shapes"
 BARE_METAL_MARKERS = "e2e_bare_metal_publication"
 APICREDITS_MARKERS = "e2e_credits_deal"
+INFERENCE_MARKERS = "e2e_inference_deal"
 CHANGE = "pilot"
 NAMESPACE = "validate-pilot"
 RELEASE = "arkhai-node-operator"
@@ -98,7 +99,8 @@ class Fake:
         self.kubeconfigs: list[tuple[str | None, str | None]] = []
         self.markers = markers or {"E2E_MODULE": VM_MARKERS,
                                    "E2E_BARE_METAL_MODULE": BARE_METAL_MARKERS,
-                                   "E2E_APICREDITS_MODULE": APICREDITS_MARKERS}
+                                   "E2E_APICREDITS_MODULE": APICREDITS_MARKERS,
+                                   "E2E_INFERENCE_MODULE": INFERENCE_MARKERS}
         self.nodes = nodes
         self.docker_up = docker_up
         self.cast = cast
@@ -544,7 +546,7 @@ def test_the_overlay_names_the_changes_images_and_the_scenarios(tmp_path: Path) 
     assert images["e2e-tests"]["integrationTests"]["tag"] == "e2e-tests-pilot"
     assert scenarios == {"e2e-tests": {"scenarios": {
         "markers": "contracts or e2e_alkahest_escrow_codecs or e2e_alkahest_trusted_oracle "
-                   "or e2e_credits_deal"}}}
+                   "or e2e_credits_deal or e2e_inference_deal"}}}
 
 
 def test_no_namespace_but_the_changes_is_scaled_deleted_or_deployed(tmp_path: Path) -> None:
@@ -1242,8 +1244,8 @@ def test_all_scenarios_runs_every_pipeline_scenario_and_the_served_list(
     scenarios = json.loads((_attempt(tmp_path) / "scenarios.json").read_text("utf-8"))
     assert scenarios["e2e-tests"]["scenarios"]["markers"] == (
         "e2e_deal or multi_registry or e2e_listing_shapes or e2e_bare_metal_publication or "
-        "e2e_credits_deal or contracts or e2e_alkahest_escrow_codecs or "
-        "e2e_alkahest_trusted_oracle")
+        "e2e_credits_deal or e2e_inference_deal or contracts or "
+        "e2e_alkahest_escrow_codecs or e2e_alkahest_trusted_oracle")
 
 
 # --- the capacity figure and memory quantities ----------------------------------
@@ -1970,6 +1972,7 @@ def test_the_pipeline_marker_variables_exist_and_are_plain_disjunctions() -> Non
 
     assert "e2e_deal" in markers
     assert "e2e_credits_deal" in markers
+    assert "e2e_inference_deal" in markers
     assert "e2e_bare_metal_publication" in markers
 
 

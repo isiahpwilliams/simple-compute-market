@@ -636,7 +636,9 @@ def test_topology_secrets_gives_the_inference_domain_its_development_credentials
     """The inference storefront signs and settles as Anvil account 7, and its
     overlay holds that account's wallet key alone, since it composes no payments
     client; the registry alias, the authority and the meter sign with the
-    committed Ed25519 credentials the Compose stacks mount."""
+    committed Ed25519 credentials the Compose stacks mount. The end-to-end
+    profile holds the seller's credential, account 7 again, which the inference
+    deal steps the storefront with."""
     stored = tmp_path / "secrets"
     _fake_kubectl(tmp_path, tmp_path / "kubectl.log", namespaces=NAMESPACE, secrets=stored)
     # Development values only: cast answers with the published key of the Anvil
@@ -662,6 +664,8 @@ def test_topology_secrets_gives_the_inference_domain_its_development_credentials
         ("arkhai-inference-meter-identity", "inference-meter.ed25519"),
     ):
         assert (stored / secret / "credential").read_bytes() == (identities / committed).read_bytes(), secret
+    end_to_end = yaml.safe_load((stored / "arkhai-e2e-credentials" / "config-e2e-secret.yml").read_text())
+    assert end_to_end["inference"] == {"seller_marketplace_credential": key}
 
 
 def _cast_answering_account_zero(tmp_path: Path) -> None:
@@ -837,7 +841,8 @@ def test_topology_secrets_holds_every_credential_the_helm_lane_time_parties_name
     assert lane_time["mode"] == "wall"
     assert named == {"seller.admin_credential", "provisioning.admin_credential",
                      "buyer.marketplace_credential", "registry.admin_key",
-                     "api_credits.storefront_admin_credential"}
+                     "api_credits.storefront_admin_credential",
+                     "inference.seller_marketplace_credential"}
     assert all(_dotted(secret, path) for path in named), named
     profile = local["registry"]["secretProfile"]
     admin_env = (stored / profile["secretName"] / f"config-{profile['profile']}.env").read_text()

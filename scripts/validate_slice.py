@@ -145,21 +145,23 @@ LOADER_ENVIRONMENTS = (
 # The end-to-end pipeline's scenario selections, one per lane; the Helm run reads
 # them from e2e-tests/Makefile so the two lists cannot drift apart.
 PIPELINE_MARKER_VARIABLES = ("E2E_MODULE", "E2E_BARE_METAL_MODULE",
-                             "E2E_APICREDITS_MODULE")
+                             "E2E_APICREDITS_MODULE", "E2E_INFERENCE_MODULE")
 # The scenarios run against the Helm deployment. The local release enables
 # Alkahest, contact exchange, and Arkhai payments against the payments lane double
-# for its one compute storefront, and runs the API-credits domain: its registry,
-# authority, storefront and sample app, which the API-credit deal buys from and
-# consumes through, reporting its lane-time stage blocked on the release's wall
-# time. The charts deploy no second compute storefront and registry, none of the
-# bare-metal services, and no Mailpit, and give the scenario pod no payments
-# credential, so a scenario that needs any of those cannot pass there. Every
-# other pipeline scenario is reported as not run against Helm, never as passed. A
-# scenario joins this list when the Helm deployment serves what it needs, and
-# reads nothing from the checkout that the e2e-tests image does not hold, since
-# it runs from that image inside the cluster.
+# for its one compute storefront, and runs the API-credits and inference domains,
+# each one's registry, authority and storefront with the application its deal
+# calls: the sample app, or the metering service in front of the model stub. Each
+# deal buys and consumes there, reporting its lane-time stage blocked on the
+# release's wall time. The charts deploy no second compute storefront and
+# registry, none of the bare-metal services, and no Mailpit, and give the scenario
+# pod no payments credential, so a scenario that needs any of those cannot pass
+# there. Every other pipeline scenario is reported as not run against Helm, never
+# as passed. A scenario joins this list when the Helm deployment serves what it
+# needs, and reads nothing from the checkout that the e2e-tests image does not
+# hold, since it runs from that image inside the cluster.
 HELM_SCENARIOS = ("contracts", "e2e_alkahest_escrow_codecs",
-                  "e2e_alkahest_trusted_oracle", "e2e_credits_deal")
+                  "e2e_alkahest_trusted_oracle", "e2e_credits_deal",
+                  "e2e_inference_deal")
 NOT_SERVED = ("the local release does not serve it: not every service, Mailpit or "
               "credential the pipeline's compose stacks give it")
 # The e2e-tests chart's scenario test pod, which runs the selected scenarios.

@@ -366,9 +366,11 @@ prompt tokens as the body's UTF-8 byte length capped at k times the route's
 `context_length`, or k times the route's `context_length` where a chat message
 carries any content part that is not text; completion tokens as k times the
 greater of the request's `n` and `best_of` times the least of its
-`max_completion_tokens` or `max_tokens` where given, the route's
+`max_completion_tokens` or `max_tokens` where given — the greater of the two
+where it gives both, since a model server honours one of them —, the route's
 `max_completion_tokens` where registered, and its `context_length`; no cached
-prompt tokens and no image units. The authority
+prompt tokens and no image units. The body MUST be read as UTF-8 and a body
+that is not refused, since its byte length bounds the prompt only in UTF-8. The authority
 MUST price the bound's prompt tokens at the higher of the prompt and
 cached-prompt rates.
 

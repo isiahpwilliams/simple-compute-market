@@ -35,6 +35,7 @@ def test_domain_wheel_owns_every_module(wheels: dict[str, Path]) -> None:
         "arkhai_inference/listings/pricing.py",
         "arkhai_inference/negotiation/__init__.py",
         "arkhai_inference/negotiation/terms.py",
+        "arkhai_inference/openai.py",
         "arkhai_inference/usage/__init__.py",
         "arkhai_inference/usage/evidence.py",
         "arkhai_inference/usage/models.py",

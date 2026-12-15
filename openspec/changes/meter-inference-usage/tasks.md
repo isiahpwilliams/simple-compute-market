@@ -1062,19 +1062,105 @@ stream, and the count of content-bearing deltas (D4, D5, D14); implements infere
 "The pre-flight bound is computed without a tokenizer". Touches
 `domains/inference/src/arkhai_inference/openai.py` (package `arkhai-inference-domain`).
 
-- [ ] 6.1 Compute the bound (D4): prompt tokens per prompt form, a non-text chat part
+- [x] 6.1 Compute the bound (D4): prompt tokens per prompt form, a non-text chat part
       bounded by the route's context, completion tokens by prompts, `n`, `best_of`
       and the least limit. Verify with `domains/inference/tests/test_openai.py`
       (unit): "A request states its completion limit", "A chat request carries an
       image", "A completions request carries several prompts", "A completions prompt
       is a list of token ids", "A request states no completion limit".
-- [ ] 6.2 Rewrite a streamed request's `stream_options` (`include_usage`, and
+      `parse_request(endpoint, body)` reads an `OpenAIRequest` — its model,
+      stream flag, prompt count, whether a chat message carries a part that is
+      not text, its completion limit, the greater of `n` and `best_of`,
+      and what its own `stream_options` ask — and `preflight_bound(request,
+      context_length=, max_completion_tokens=)` answers the bound as the
+      authority's `UsageBound` fields. A body a bound cannot be computed for —
+      not UTF-8, not a JSON object, no model, a non-boolean `stream`, a limit,
+      `n` or `best_of` that is not a positive whole number, a completions
+      `prompt` neither a string nor a non-empty list of token ids, or of
+      strings and token-id lists (whose inner lists are not read) — raises
+      `InvalidRequest`, which the meter answers `400` before anything is
+      charged (section 7). Unit: the five scenarios with bodies of exactly the
+      sizes they name (the token-id prompt is 1,000 single-digit ids padded to
+      5,200 bytes), a string prompt, a prompt of three token-id lists, a chat
+      message of text parts alone bounded by its bytes, the route's limit,
+      both request limits on either endpoint, the context cap for one prompt
+      and for two, `n` on a chat request, and thirteen unreadable bodies, a
+      UTF-16 one among them.
+      Outside the plan, in the delta: a request giving both
+      `max_completion_tokens` and `max_tokens` is bounded by the greater, not
+      the least, since a model server honours one of them — vLLM's chat
+      endpoint the first and its completions endpoint the second — so the
+      least let a buyer reserve one token and be served many; and a body is
+      read as UTF-8 alone, since `json.loads` accepts UTF-16 and UTF-32,
+      whose bytes undercut a UTF-8 bound. "The pre-flight bound is computed
+      without a tokenizer" says both; D4's "the least of the request's
+      `max_completion_tokens` or `max_tokens` where given" reads as either
+      where one is given, and is the design's to restate at closeout.
+- [x] 6.2 Rewrite a streamed request's `stream_options` (`include_usage`, and
       `continuous_usage_stats` for a `continuous_usage` route), read usage from a body
       and from an event stream, strip a usage-only chunk and per-chunk usage the
       client did not ask for, and count content-bearing deltas (D5). Verify in
       `domains/inference/tests/test_openai.py` (unit) over recorded event streams.
-- [ ] 6.3 Verification point: `make -C domains test-inference` (unit). End-to-end:
+      `forwarded_body` leaves an unstreamed body as received and adds the two
+      options beside the client's own to a streamed one. `usage_counts` maps an
+      OpenAI usage block onto the record's counts, the cached tokens
+      (`prompt_tokens_details.cached_tokens`) taken out of the prompt tokens;
+      a block it cannot read — a missing or negative count, a boolean, more
+      cached than prompt tokens — reports nothing, so the meter settles such a
+      response `unmeasured`. `usage_from_body` reads an unstreamed response's.
+      `EventStream` reads a stream one whole event at a time as it is relayed,
+      in any of the format's line endings: `feed` answers the events to relay,
+      the usage-only chunk dropped unless the client asked for usage and a
+      chunk's own usage removed unless it asked for continuous usage, every
+      other event relayed byte for byte; it keeps the last usage reported, the
+      count of choices carrying generated content (chat `content`,
+      `reasoning_content`, `refusal` or `tool_calls`, completions `text`), and
+      whether `[DONE]` was read; `finish` answers the bytes after the last
+      whole event. An event ends at a blank line in one line-ending form, as
+      the servers write it, and the framing is read here because an
+      event-stream parser answers fields, not the bytes the relay passes on.
+      Unit, over two hand-written streams in the OpenAI interface's shape, one
+      with usage at the end and one with cumulative usage on every chunk: the
+      first relayed with and without the usage-only chunk; the second relayed
+      whole with no usage, with the usage-only chunk alone, and as sent; an
+      unrelated client stream option forwarded beside the usage; an event
+      split across three reads relayed once whole, carriage-return line
+      endings with an `id:` line kept on a rewritten event, the per-choice
+      count, and a trailing partial event; 49 passed. The streams are the
+      repository's own claim of a server's shape; the lane's model stub and a
+      real server are section 9's and validation's. Against the round's base
+      (`test-before`) the file fails at collection, the module absent there,
+      which shows the module is new rather than each rule.
+- [x] 6.3 Verification point: `make -C domains test-inference` (unit). End-to-end:
       none until section 9.
+      `make -C domains test-inference`: the domain package 293 (244 before,
+      this section's 49), service 84, storefront 139, buyer 29, gateway
+      service 40; `test_distribution.py`'s wheel check names `openai.py`. The
+      domain package's version stays 0.4.0, one step above the landing branch
+      since the dependency merge. End-to-end: none until section 9 puts the
+      meter in the lane.
+      `change-workflow run pre-commit`: the relock, `make check-packaging`
+      and every repository check passed; `make test` stopped at the
+      bare-metal infrastructure-as-code suite, Linux-only, before the suites
+      above, which ran directly; the skills check failed as before this
+      change. After the fixes below, `openspec validate --strict` and `make
+      check-repository` passed again.
+      Fresh-context check: fixed the bound of a request giving both limits
+      and of a body not in UTF-8 (above), test comments calling hand-written
+      streams recorded, the claim that a client's other stream options are
+      kept (now tested), the continuous stream relayed unasked and the
+      usage-only chunk asked alone (now tested), the string, token-id-list and
+      text-part prompt forms (now tested), the verification point run
+      narrower than it names, the prompt forms' wording, the framing's reason
+      and its line endings, and the wheel check's module list. Declined: none.
+      Handoff for section 7: the meter reads a request with
+      `parse_request`, answers `InvalidRequest` `400`, reserves
+      `preflight_bound` over the route's `context_length` and
+      `max_completion_tokens`, forwards `forwarded_body`, reads an unstreamed
+      answer with `usage_from_body` and relays a stream through an
+      `EventStream` built from the request's `usage_asked` and
+      `continuous_usage_asked`, settling from its `usage`, or, cut off on a
+      route without continuous usage, from its `content_deltas`.
 
 ## 7. The metering service
 

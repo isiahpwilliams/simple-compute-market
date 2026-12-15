@@ -851,7 +851,10 @@ inference-meter:
 
 The chart mounts each credential and writes its path, so state neither
 `identity_credential_file` nor `upstream_credential_file`. A changed entry replaces the
-meter's pods, and an entry set to `null` is no longer served. Name a model in
+meter's pods, and an entry set to `null` is no longer served. A Secret whose content
+changes under the same name replaces none, and the meter reads its credentials only at
+startup, so restart it after changing one: `kubectl rollout restart
+deployment/<release>-inference-meter`. Name a model in
 `tests.servedModels` once its route is registered and enabled: `helm test` then fails
 naming one the meter does not list, as it does for a mistyped `route_id`, which the meter
 passes over while reporting itself healthy.
@@ -927,7 +930,8 @@ Two settings of metered usage are the inference service's, not the meter's:
 
 - **`metering.hold_seconds` must exceed each route's longest generation.** It is
   how long a request's credits are held, 600 seconds by default
-  (`INFERENCE_METERING__HOLD_SECONDS`). The meter stops a request still running
+  (`INFERENCE_METERING__HOLD_SECONDS`, or under Helm the chart value
+  `inference-authority.config.metering.hold_seconds`). The meter stops a request still running
   shortly before its hold lapses, keeping time to report the usage: 32 seconds
   under the meter's default `authority` settings, the most its settle and its
   retries can take (`settle_attempts` × `request_timeout_seconds`, and

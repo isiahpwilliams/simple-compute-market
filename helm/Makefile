@@ -77,7 +77,7 @@ INFERENCE_METER_CREDENTIAL_FILE := ../dev-env/identities/inference-meter.ed25519
 STOREFRONT_CA_BUNDLE_FILE := /etc/arkhai/ca/ca-bundle.pem
 
 # The Secrets the release's `helm test` reads beyond a deploy's: the e2e-tests
-# chart's deal test credentials, which under local-values.yaml the registry smoke
+# chart's deal test credentials, which under local-values.yaml each registry's smoke
 # test also layers for the buyer's credential, and the buyer CLI's profile
 # credential.
 TEST_SECRETS := arkhai-e2e-credentials arkhai-buyer-profile-credential
@@ -368,9 +368,9 @@ topology-down:
 ## tests read beyond a deploy's ($(TEST_SECRETS)) and the deal test's volume
 ## ($(TEST_VOLUMES)). Release 1's: contract validation, which checks the chain's ID (its fixtures also read the buyer's
 ## and Bob's wallet addresses, from the generated smoke profile); the
-## registry smoke test, which reads health and publishers through the typed
-## client, pinned to the release's registry signer and authority from that
-## profile and signed as the development buyer from arkhai-e2e-credentials'
+## registries' smoke tests, each reading its own registry's health and publishers
+## through the typed client, pinned to the signer and authority its chart states
+## and signed as the development buyer from arkhai-e2e-credentials'
 ## e2e-secret profile; the storefront smoke test, signed as Bob from
 ## arkhai-bob-runtime's seller profile; the provisioning smoke test, whose
 ## signed cases skip without an administrator credential, the one input its

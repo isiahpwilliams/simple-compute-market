@@ -361,7 +361,7 @@ apply arkhai-inference-meter-identity "credential=$INFERENCE_METER_CREDENTIAL_FI
 echo "  arkhai-inference-meter-identity: $INFERENCE_METER_CREDENTIAL_FILE"
 
 # Release 1's Helm tests: the e2e-tests chart's deal test, whose
-# config-e2e-secret.yml the registry smoke test also layers for the buyer's
+# config-e2e-secret.yml each registry's smoke test also layers for the buyer's
 # credential, and the buyer CLI's profile credential. The end-to-end session's
 # lane_time parties (local-values.yaml's e2e-tests.config) name the
 # administrator credentials here by key: Bob's, provisioning's, the registry's

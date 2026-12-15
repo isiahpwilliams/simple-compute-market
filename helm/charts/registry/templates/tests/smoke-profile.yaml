@@ -1,0 +1,22 @@
+{{- /*
+  The smoke test's `registry` profile: this registry's own Service address and
+  signing identity, read from the values its Deployment renders from, so each
+  instance in a release checks itself whichever registry the release's shared
+  profile names. JSON syntax keeps a 0x-prefixed identifier a string.
+*/}}
+{{- $identity := .Values.identity -}}
+{{- $registry := dict
+  "api_url" (printf "http://%s:%d" (include "registry.fullname" .) (int .Values.service.port))
+  "authority_id" $identity.authority
+  "authority_scheme" $identity.principal.scheme
+  "identifier" $identity.principal.identifier
+-}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "registry.smokeTestProfileName" . }}
+  labels:
+    {{- include "registry.testLabels" . | nindent 4 }}
+data:
+  config-registry.yml: |
+    {{- toPrettyJson (dict "registry" $registry) | nindent 4 }}

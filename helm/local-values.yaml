@@ -153,7 +153,8 @@ registry:
   # as an integer) the deal test reads too, so one Secret holds the one copy.
   # `make -C helm topology-secrets` creates that Secret from Anvil's
   # deterministic development accounts (never for a public network);
-  # `topology-check`, `test`, and `test-module MODULE=registry` require it.
+  # `topology-check`, `test`, and `test-module MODULE=registry` require it. The
+  # API-credits and inference registries' smoke tests sign with it too.
   tests:
     credentialProfile:
       secretName: arkhai-e2e-credentials
@@ -191,6 +192,11 @@ api-credits-registry:
   secretProfile:
     secretName: arkhai-registry-runtime
     profile: admin
+  # The development buyer its smoke test signs as, as the registry's above.
+  tests:
+    credentialProfile:
+      secretName: arkhai-e2e-credentials
+      profile: e2e-secret
 api-credits-authority:
   enabled: true
   persistence:
@@ -376,6 +382,11 @@ inference-registry:
   secretProfile:
     secretName: arkhai-registry-runtime
     profile: admin
+  # The development buyer its smoke test signs as, as the registry's above.
+  tests:
+    credentialProfile:
+      secretName: arkhai-e2e-credentials
+      profile: e2e-secret
 inference-authority:
   enabled: true
   persistence:

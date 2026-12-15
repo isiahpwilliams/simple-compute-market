@@ -82,6 +82,10 @@ Rejected: inference-specific charts, which would duplicate the family templates.
 sets `config.rfqsEnabled: false`: the chart's default is on, and the registry refuses to
 start with RFQs enabled over a schema that cannot derive them, as inference's cannot.
 
+The registry chart's smoke test reads a profile of its own, over the release's: the
+instance's Service and the identity it signs as. The release's shared profile names the
+compute registry alone, so without it an alias's test would check that one.
+
 A seller publishing to another party's registry leaves it off. It deploys no hosted
 registry, so that non-goal stands.
 
@@ -100,7 +104,8 @@ The Helm test reads more where `tests.servedModels` names served models: it then
 `/v1/models` too and fails naming one the meter does not list. The meter skips a
 configured route the authority does not register, so `/health` alone passes on a mistyped
 route identity. The test is opt-in because an operator adds the meter's entry before
-enabling the route; the local release names its one model.
+enabling the route; the local release names its one model, and validation runs the test
+against it.
 
 `config` passes through untyped into the mounted profile, as JSON syntax with null keys
 removed, and the meter validates it at startup. The chart mounts the meter's signing
@@ -302,9 +307,12 @@ Rejected: teaching the stub to read a file first, work on a test tool
   settles. It runs the meter under `uvicorn`, as its image does, against the in-process
   authority, stops it as `SIGTERM` does while a stream is in flight, then releases the rest
   of the stream: the client receives all of it, the server stops only after the settle,
-  and the key's balance shows the charge. It adds a test, and no change, to the service.
+  and the key's balance shows the charge. A second case stops the meter while it reads a
+  departed client's stream to its end, which only the meter's own wait for its work
+  covers. It adds tests, and no change, to the service.
   The render tests prove only that the pod is given the time.
-- `e2e_inference_deal` joins the scenarios validation runs against release 1.
+- `e2e_inference_deal` joins the scenarios validation runs against release 1, and each
+  registry's smoke test and the meter's Helm test join the check pods it runs after them.
 
 Rejected: render tests alone, which show neither that a service accepts its configuration
 nor that a deal completes; and deleting the meter's pod during a stream in Helm
@@ -327,8 +335,9 @@ Rejected: deferring it, which publishes a chart naming images no release provide
 ### D13 — No compatibility path is owed
 
 The latest release tag, `marketplace-v0.4.0`, carries no inference service, no gateway and
-no api-family chart, so nothing deployed is migrated. Every addition is off by default, so
-an existing release renders as before. The umbrella chart takes a minor version, 0.10.0,
+no api-family chart, so nothing deployed is migrated. Every component added is off by default,
+so an existing release renders as before but for its registry's smoke test, which gains a
+profile of its own. The umbrella chart takes a minor version, 0.10.0,
 and each new subchart starts at 0.1.0.
 
 Rejected: an upgrade from the gateway, which no release carried.

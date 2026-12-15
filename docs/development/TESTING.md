@@ -606,7 +606,9 @@ blocked.
 After the scenario pod, validation runs every storefront payments-check test pod
 the release's hooks render (`helm get hooks`, each pod named
 `<release>-…-payments-check`), then every mediation-check test pod
-(`<release>-…-mediation-check`), each as its own step and likewise counted as
+(`<release>-…-mediation-check`), then each registry's smoke test
+(`<release>-…registry-smoke-test`) and the metering service's Helm test
+(`<release>-inference-meter-health-test`), each as its own step and likewise counted as
 passed only on its own exit status of 0; a pod with no exit status is stopped.
 Each pod's log is kept as evidence beside the scenario pod's, and a release
 that renders no check pod of a kind is warned, never passed. The payments-check
@@ -616,8 +618,11 @@ key and service URL working together. The mediation-check pod runs the VM
 storefront's `check-mediation --origin` against the release's mediation double,
 so it shows the dispute credential copied into the runtime overlay, its
 rewritten `ca_bundle_path`, the Service name and the token working together; it
-asserts nothing about the read's answer. The release serves no payment or
-dispute scenario.
+asserts nothing about the read's answer. A registry's smoke test reads that
+registry's health and publishers, pinned to the identity it signs as, so it shows each
+registry answering as itself. The metering service's Helm test requires the model
+`tests.servedModels` names in the deployed meter's listing. The release serves no
+payment or dispute scenario.
 
 A mock-provisioned deal proves the services compose into a working deal, not
 that a real resource was delivered. Bare metal's release-qualified deal

@@ -40,7 +40,8 @@ helper. No file under `domains/inference/meter-service/src/` changes.
       own wait, `Meter.idle`, does not fail this test, since the gate's `aclose` waits
       for its calls to the authority too. `Meter.idle` alone covers a stop while the
       meter reads a departed client's stream to its end, on a route without
-      `continuous_usage`; no test stops the meter there, and neither scenario asks it.
+      `continuous_usage`, which the file's second test stops it in (review 12, F1;
+      "Implementation review 12" under section 8).
 - [x] 1.2 Verify: the meter's unit and integration suites (`make -C
       domains/inference/meter-service test`, after `make dist`), 1.1 being this
       section's application-integration case; then `change-workflow run pre-commit
@@ -537,12 +538,9 @@ credential files), `helm/scripts/topology-secrets.sh`,
         key, so `inference-registry` must layer the registry's secret profile,
         `arkhai-registry-runtime`, as `api-credits-registry` does; with RFQs off the
         registry does not read the keyset beside it.
-      - Found, not changed: the smoke test a registry alias renders reads the shared
-        `helm` profile's registry, the compute one, so neither
-        `api-credits-registry-smoke-test` nor `inference-registry-smoke-test` reaches its
-        own registry. The API-credits alias has had it since before this change. Pointing
-        each at its own needs a profile per alias, and an Ed25519 pin the smoke profile
-        does not carry.
+      - Found here and fixed at review 12, F2: the smoke test a registry alias rendered
+        read the shared `helm` profile's registry, the compute one, and no credential to
+        sign with. The API-credits alias had it since before this change.
 
 ## 7. The Helm release completes an inference deal
 
@@ -617,9 +615,8 @@ Touches `helm/local-values.yaml` (`e2e-tests.config`),
         second saying each URL and pin is the `helm` profile's, and
         `openspec/specs/buyer-compute-rfqs/configuration.md`'s "both local registry
         instances read" of a secret profile three now mount.
-      - For triage: the `deployment-state` scenario "The local release is validated"
-        names three of the seven parties. It was short of API credits' two before this
-        change, stays true as far as it goes, and the delta does not modify it.
+      - The `deployment-state` scenario "The local release is validated" named three of
+        the seven parties; the delta states it for all of them (review 12, F5).
 
 ## 8. The documents
 
@@ -711,7 +708,51 @@ Touches the files each task names.
         chart left out; the drain, now linked from the two procedures that restart the
         authority; and the companion's line on draining, stated as the operator's step.
       - The triage of the design review kept 8.3's question for the owner. It was answered
-        under their standing delegation, so the owner may want to confirm it.
+        under their standing delegation.
+
+### Implementation review 12
+
+The triage's fixes, in one commit. F2 and F4 reach outside sections 1–8's lists: the
+registry chart, the end-to-end suite's registry smoke test and validation's check pods.
+
+- **F1** (section 1): `test_shutdown.py` gains a second case, a stop while the meter reads
+  a departed client's stream to its end.
+- **F2** (section 6): the registry chart, 0.4.1, gives each instance's smoke test a profile
+  of its own, its Service and signing identity, and the test takes the identity's scheme
+  from it. The local release names the development buyer's credential for both aliases,
+  without which their tests failed before reading any registry. The chart refuses
+  another smoke profile named `registry`, which would take its profile's place.
+- **F4** (sections 2 and 7): validation runs the meter's Helm test, and each registry's
+  smoke test, after the storefronts' checks.
+- **F5** (section 7), **F6** to **F8** (section 8): the delta's scenario, the handbook, the
+  Helm evidence guide, and the proposal and index row.
+- **F3**: no change to the record; 9.8 reads the attempt's log.
+
+Evidence:
+
+- **Application integration**: the meter's suite, 102 passed. With `Meter.idle` made to
+  wait for nothing, the new case fails every time, nothing settled as the server stops,
+  and the first case still passes.
+- **Static configuration**: `make -C helm test-render`, 307 ok and none skipped. Broken
+  three ways, the smoke profile's new test fails each time: another registry's address,
+  a fixed scheme, and the profile mounted but not layered.
+- **Unit**: the release tooling's suite whole, 1630 passed and 22 skipped. The end-to-end
+  suite's unit tests do not collect on macOS, as 1.2 records.
+- **Smoke**: the changed test, over the rendered profile with a loopback address, ran
+  against this checkout's registry serving the inference schema as a local process: it
+  passes, and fails with another identity pinned or with no credential, as the alias's
+  pod was rendered before. No pod ran: the next validation's `registry check` and `meter
+  check` are the first runs of either against a deployed release.
+- **`change-workflow run pre-commit`**: `after-functional-change` passed, exit 0.
+  `pre-commit-functional` failed, exit 2: packaging passed, and `make test` stopped at
+  the first suite 1.2 names, `domains/bare_metal/provisioning/iac`, so the suites after
+  it did not run there; those covering the fixes are the ones above. `pre-commit`
+  failed, exit 1, at the skills check alone, as 1.2 records.
+- **A check in a fresh context** found no breach of layering, test level, packaging or
+  versions. Fixed from it: a smoke profile another source names `registry`, now refused;
+  the evidence guide's list of warnings; the claim that an existing release renders
+  exactly as before; the credential's Secret and mount, now asserted; and comments that
+  claimed too much or were made stale. Nothing was declined.
 
 ## 9. Closeout
 
@@ -748,13 +789,20 @@ implementation.
       with `e2e_inference_deal` as the scenario exercising section 4's images, and the
       helm kind's run against release 1 — every inference workload ready, and
       `e2e_inference_deal` with its lane-time stage the one blocked skip it has — as the
-      evidence for sections 2–7. The meter's shutdown rests on section 1's test, and its
-      Helm test of served models on 2.6's.
+      evidence for sections 2–7. Name the stages the Helm run reached, from its attempt's
+      `scenarios.log`: validation 11's record says the refusal past the allowance and the
+      top-up were not shown there, and its log shows both (review 12, F3). The meter's
+      shutdown rests on section 1's tests, its Helm test of served models on 2.6's and
+      the kind's `meter check`, and each registry's smoke test on the kind's `registry
+      check`.
 - [ ] 9.9 **Promotion.** Confirm section 8's documents and write the rest:
       `docs/development/ARCHITECTURE.md`, "Deployment topology", the metering service
       and the inference domain among the umbrella's selectable components (D2, D4); the
       delta merged into `openspec/specs/deployment-state/spec.md` by the archive below
-      (D2–D9, D12); correct, where they say or imply that inference has no chart,
+      (D2–D9, D12), whose "Evidence" section, which the delta does not reach, gains the
+      api-family charts', the inference aliases' and the meter chart's render tests and
+      the meter's shutdown tests; correct, where they say or imply that inference has
+      no chart,
       `openspec/specs/inference/architecture.md`,
       `openspec/specs/marketplace-identity/configuration.md` and
       `openspec/specs/storefront-publication/configuration.md`; complete `design.md`'s

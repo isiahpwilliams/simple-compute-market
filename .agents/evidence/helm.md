@@ -21,10 +21,10 @@ Where Docker Desktop is absent, as on Linux with Podman, a kind cluster stands i
 create cluster --name <cluster>` once, then `HELM_CONTEXT=kind-<cluster>` and
 `KIND_EXPERIMENTAL_PROVIDER=podman` in the owner's environment.
 
-1. **Preflights**, before anything slow: the kube context; the VM and bare-metal
-   storefront environments the chart-to-loader checks run in, which the checkout's
-   bootstrap creates, so their absence is environmental, its remedy that bootstrap
-   (`make init`); the Docker daemon; a
+1. **Preflights**, before anything slow: the kube context; every
+   environment the chart-to-loader checks run in, as `LOADER_ENVIRONMENTS` in
+   `scripts/validate_slice.py` lists them, which the checkout's bootstrap creates, so
+   one's absence is environmental, its remedy that bootstrap (`make init`); the Docker daemon; a
    `Ready` node; Foundry's `cast`, which derives the namespace's Secrets; a warning if
    the Docker credential helper does not answer; and the capacity preflight — a
    warning when no metrics source answers (`metrics`), so no memory is recorded, a
@@ -36,7 +36,7 @@ create cluster --name <cluster>` once, then `HELM_CONTEXT=kind-<cluster>` and
    the change's own tags; on a kind cluster, a context named `kind-<cluster>`, those
    images loaded into its node (`kind-load`, `scripts/kind_load.py`), since a kind
    node does not share the daemon that built them as Docker Desktop's cluster does;
-   and both storefront environments reinstalled from the wheelhouse.
+   and each of those environments reinstalled from the wheelhouse.
 3. **The render checks**, with the chart-to-loader checks running this tree's code; a
    skipped check fails the kind.
 4. **The release replaced**: workloads an earlier run left up scaled to zero, its
@@ -45,10 +45,13 @@ create cluster --name <cluster>` once, then `HELM_CONTEXT=kind-<cluster>` and
    the upgrade, a warning on the `deploy` step — resumed, and each workload rolled
    out.
 5. **The served scenarios**, as a pod in the namespace (`helm test`), reaching
-   services by name; then the release's storefront check pods, each its own step —
-   `payments check <pod>` and `mediation check <pod>` — passing only on the pod's own
-   exit status of 0, their logs `<pod>.log` and their records in `summary.json`'s
-   `evidence.payments_checks` and `evidence.mediation_checks`.
+   services by name; then the release's check pods, each its own step —
+   `payments check <pod>` and `mediation check <pod>` for the storefronts', `registry
+   check <pod>` for each registry's smoke test and `meter check <pod>` for the metering
+   service's Helm test — passing only on the pod's own exit status of 0, their logs
+   `<pod>.log` and their records in `summary.json`'s `evidence.payments_checks`,
+   `evidence.mediation_checks`, `evidence.registry_checks` and
+   `evidence.meter_checks`.
 6. **Afterwards**, once the release has been touched, whatever the deploy or the
    scenarios did: the namespace's evidence kept and its workloads scaled to zero —
    only the scale-down when the checkout no longer holds the tree. An attempt that
@@ -140,8 +143,9 @@ that failed because the cluster could not be read is diagnosed like any failure.
 - `memory`: a memory sample failed;
 - `evidence`: that evidence was not kept, and its key is empty;
 - `scenario pod`: its exit status could not be read;
-- `payments check` or `mediation check`: the release renders no such check pod, so
-  no storefront's access is shown, or a check pod's exit status could not be read.
+- `payments check`, `mediation check`, `registry check` or `meter check`: the release
+  renders no such check pod, so what it checks is not shown, or a check pod's exit status
+  could not be read.
 
 **Every scenario.** When the owner's environment set `HELM_ALL_SCENARIOS=1` — the
 summary then lists no scenario as not run against Helm — the scenarios outside the

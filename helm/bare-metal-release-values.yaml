@@ -41,7 +41,7 @@
 # key, since mock provisioning opens no connection. `topology-check` also needs
 # release 1's e2e-tests Secrets: arkhai-buyer-profile-credential (`credential`,
 # Anvil account 1's key) and arkhai-e2e-credentials, whose
-# `config-e2e-secret.yml` the deal test and the registry smoke test layer as
+# `config-e2e-secret.yml` the deal test and each registry's smoke test layer as
 # their `e2e-secret` profile:
 #   buyer:        marketplace_credential, private_key: "<account 1's key>"
 #   seller:       private_key, admin_credential: "<account 2's key>" (Bob)

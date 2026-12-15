@@ -21,7 +21,14 @@
   {{- $itImage = printf "%s@%s" $itImageName $itDigest -}}
 {{- end -}}
 {{- $credentialProfile := $tests.credentialProfile | default dict -}}
+{{- /* The registry's own profile follows the release's, so the test reads the
+registry this chart runs, and not the one those name. A profile of its name from
+anywhere else would be mounted at its path, or layered before the release's. */ -}}
 {{- $profiles := $tests.activeProfiles | default (include "registry.smokeTestActiveProfiles" .) -}}
+{{- if or (has "registry" (splitList "," $profiles)) (and $credentialProfile.secretName (eq (toString $credentialProfile.profile) "registry")) -}}
+  {{- fail "registry tests.activeProfiles, tests.credentialProfile and global.smokeTests must name no profile registry, the profile the chart renders its smoke test from its own values" -}}
+{{- end -}}
+{{- $profiles = join "," (compact (list $profiles "registry")) -}}
 {{- if $credentialProfile.secretName -}}
   {{- $credential := required "registry tests.credentialProfile.profile is required with its secretName" $credentialProfile.profile -}}
   {{- if not (has $credential (splitList "," $profiles)) -}}
@@ -51,6 +58,10 @@ spec:
         - name: ACTIVE_PROFILES
           value: {{ $profiles | quote }}
       volumeMounts:
+        - name: registry-profile
+          mountPath: /app/config/config-registry.yml
+          subPath: config-registry.yml
+          readOnly: true
         {{- include "registry.smokeTestConfigVolumeMounts" . | nindent 8 }}
         {{- include "registry.smokeTestSecretVolumeMounts" . | nindent 8 }}
         {{- if $credentialProfile.secretName }}
@@ -60,6 +71,9 @@ spec:
           readOnly: true
         {{- end }}
   volumes:
+    - name: registry-profile
+      configMap:
+        name: {{ include "registry.smokeTestProfileName" . }}
     - name: helm-profile
       configMap:
         name: {{ .Release.Name }}-helm-profile

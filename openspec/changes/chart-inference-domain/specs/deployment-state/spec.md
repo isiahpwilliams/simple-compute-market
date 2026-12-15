@@ -117,7 +117,8 @@ registry service. Each enabled instance MUST select exactly one filter
 specification and MUST have independent authority identity, credential Secret,
 descriptor, authentication, Service, persistence, and workload coordinates.
 Disabling an optional instance MUST emit no resource for that instance and MUST
-preserve the existing compute-registry render.
+preserve the existing compute-registry render. Each instance's Helm smoke test MUST
+read that instance, at its own Service and pinned to the identity it signs as.
 
 The compute-family instance MUST select its filter specification by the schema
 identity naming the family rather than one domain within it, since that
@@ -152,6 +153,13 @@ querying it MUST move together.
 - **WHEN** two registry aliases configure different authority principals
 - **THEN** each registry process uses its own identity and credential Secret
   without requiring either to equal an umbrella-global identity
+
+#### Scenario: A registry's smoke test runs in a release of several
+
+- **WHEN** a release enables several registry instances and an operator runs its Helm
+  tests
+- **THEN** each instance's smoke test reads that instance's own Service and verifies its
+  answers against that instance's own authority, scheme and identifier
 
 ### Requirement: Service-owned migration history
 Each stateful service — compute provisioning, the VM storefront, the bare-metal storefront, the API-credit storefront, the inference storefront, the API-credit service, the inference service, and the registry — MUST run and record its own ordered migration chain against its owned database through its packaged migration command, before its application starts, and MUST NOT apply migrations in-process. Its application startup MUST check its database without issuing DDL and MUST refuse a database that is absent, behind its chain, ahead of its chain, or below its supported baseline, naming the migration command and the migration IDs that differ. A database is compatible only when its recorded migrations are exactly its chain's. A database is ahead only when it records its chain's baselines and a migration its chain does not list, or, for the registry, when its one recorded revision is neither in its chain nor a revision of its history at or before its floor revision, since only an image newer than this one leaves such a ledger. The migration command MUST receive only its database location and log level and MUST NOT read operational configuration; configuration-driven seeding belongs to runtime initialization, after the startup check passes.
@@ -416,3 +424,17 @@ inference aliases deploy.
 - **THEN** a buyer discovers the listing, buys a key and calls the model through the meter,
   a request bounded past the key's allowance is refused, the buyer tops the key up and
   calls again, and the stage needing injected time reports blocked on the wall-time release
+
+### Requirement: Committed configuration outside the lanes never injects time
+
+A static check MUST refuse `"injected"` as any party's time source in committed configuration outside the lanes' own: chart defaults, the local Helm release's values, production examples and shipped presets. The local Helm release MUST run on wall time; its validation scenarios MUST run in wall mode.
+
+#### Scenario: A production example sets injected time
+
+- **WHEN** a chart's production example values set a storefront's `[Time] source` to `"injected"`
+- **THEN** the static check fails naming the file and the party
+
+#### Scenario: The local release is validated
+
+- **WHEN** pre-review validation runs its scenarios against the local Helm release
+- **THEN** the session reads the status of every storefront, provisioning service and registry the release runs and finds each on wall time, and the scenarios set no time

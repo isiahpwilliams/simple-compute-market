@@ -1,4 +1,4 @@
-"""A meter told to stop while it serves a stream: the stream reaches its client whole and is charged before the meter stops.
+"""A meter told to stop while it reads a stream charges it before stopping: one its client stays for, and one its client left.
 
 Application integration: the meter composed by its own ``create_app`` and served
 by ``uvicorn`` on a loopback port, as its image's command serves it, against the
@@ -66,6 +66,8 @@ class ServedMeter(uvicorn.Server):
     def __init__(self, app: Any) -> None:
         super().__init__(uvicorn.Config(self._observed(app), log_level="warning"))
         self.serving = asyncio.Event()
+        #: Set once the meter has stopped answering a request, its client answered whole or gone.
+        self.answered = asyncio.Event()
         #: Set once the server, told to stop, has begun to.
         self.stopping = asyncio.Event()
         #: Set once every connection has ended and the meter itself is asked to shut down.
@@ -81,6 +83,8 @@ class ServedMeter(uvicorn.Server):
                 return message
 
             await app(scope, received, send)
+            if scope["type"] == "http":
+                self.answered.set()
 
         return observed
 
@@ -179,4 +183,50 @@ async def test_a_meter_told_to_stop_finishes_its_stream_and_settles_it_before_st
         settles.released.set()
         await bounded(service.meter.idle())
 
+    assert await balance(authority, issued, **STUB) == 97
+
+
+async def test_a_meter_told_to_stop_reads_a_departed_clients_stream_to_its_end_and_settles_it_before_stopping(
+    authority, tmp_path: Path,
+):
+    """On a route without ``continuous_usage``, whose abandoned stream is read to its end.
+
+    No connection and no call to the authority is open as the meter stops, so
+    only its own wait for its work holds it.
+    """
+    issued = await issue(authority, quantity=100, **STUB)
+    stream = SteppedStream([delta("one"), delta("two"), delta("three"), usage_chunk(), DONE])
+    watched = WatchedAuthority(authority)
+    service = meter(
+        tmp_path, watched, ModelServers({"stub-model.test": ModelServer(stream)}),
+        routes=[{"route_id": STUB_ROUTE, "upstream_base_url": STUB_UPSTREAM}],
+    )
+
+    try:
+        async with served(service) as (server, running, base_url):
+            await bounded(service.loaded.wait())
+            async with httpx.AsyncClient(base_url=base_url, timeout=WAIT_SECONDS) as buyer:
+                request = asked(issued.secret, STUB_MODEL, stream=True)
+                async with buyer.stream("POST", "/v1/chat/completions", **request) as response:
+                    assert response.status_code == 200
+                    stream.release()
+                    assert await anext(response.aiter_raw()) == delta("one")
+            # The stream is still held, so the meter stops answering only because its client left.
+            await bounded(server.answered.wait())
+
+            signal.raise_signal(signal.SIGTERM)
+            await bounded(server.closing.wait())
+            assert watched.settled == []
+            assert not running.done()
+
+            stream.release_all()
+            await bounded(asyncio.shield(running))
+            # Read as the server stops, with nothing else awaited: a settle still on its way is not here yet.
+            assert [usage["outcome"] for usage in watched.settled] == ["cancelled"]
+    finally:
+        # A failed test leaves neither the stream nor its settle in progress.
+        stream.release_all()
+        await bounded(service.meter.idle())
+
+    # The whole stream's usage, as a client that stayed is charged.
     assert await balance(authority, issued, **STUB) == 97

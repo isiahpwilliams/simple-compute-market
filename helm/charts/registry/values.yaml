@@ -116,6 +116,9 @@ secretProfile:
 tests:
   # The smoke test's profiles, comma-separated. Empty derives them from
   # global.smokeTests: its generated profile, then any global smoke Secret's.
+  # The chart adds its own profile, `registry`, after them, and refuses another of
+  # that name: this registry's Service address and signing identity, so the test
+  # checks this registry.
   activeProfiles: ""
   # A pre-existing Secret holding one Dynaconf profile file,
   # config-<profile>.yml, mounted into the smoke test and appended to its

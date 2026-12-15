@@ -39,6 +39,8 @@ RELEASE = "arkhai-node-operator"
 POD = f"{RELEASE}-e2e-tests-e2e-scenarios"
 PAYMENTS_POD = f"{RELEASE}-storefront-bob-payments-check"
 MEDIATION_POD = f"{RELEASE}-storefront-bob-mediation-check"
+REGISTRY_PODS = (f"{RELEASE}-inference-registry-smoke-test", f"{RELEASE}-registry-smoke-test")
+METER_POD = f"{RELEASE}-inference-meter-health-test"
 GIB = 2**30
 NOW = datetime(2026, 10, 22, 7, 0, tzinfo=timezone.utc)
 # The attempt an attempt started at NOW is kept in.
@@ -76,14 +78,17 @@ class Fake:
                  payments_pods: Sequence[str] = (PAYMENTS_POD,),
                  payments_exit: str = "0",
                  mediation_pods: Sequence[str] = (MEDIATION_POD,),
-                 mediation_exit: str = "0") -> None:
+                 mediation_exit: str = "0",
+                 registry_exit: str = "0", meter_exit: str = "0") -> None:
         self.fail = set(fail)
-        # The payments- and mediation-check pods the release's hooks render, and
-        # each kind's exit status.
+        # The payments- and mediation-check pods the release's hooks render, beside
+        # its registries' and its meter's, and each kind's exit status.
         self.payments_pods = list(payments_pods)
         self.payments_exit = payments_exit
         self.mediation_pods = list(mediation_pods)
         self.mediation_exit = mediation_exit
+        self.registry_exit = registry_exit
+        self.meter_exit = meter_exit
         self.output = output or {}
         # The step after which a tracked file is rewritten, changing the worktree's tree.
         self.dirty_after = dirty_after
@@ -244,9 +249,13 @@ class Fake:
                 return self.payments_exit
             if command[3].endswith(validator.MEDIATION_CHECK_SUFFIX):
                 return self.mediation_exit
+            if command[3].endswith(validator.REGISTRY_CHECK_SUFFIX):
+                return self.registry_exit
+            if command[3].endswith(validator.METER_CHECK_SUFFIX):
+                return self.meter_exit
             return self.exit_code
         if command[:3] == ["helm", "get", "hooks"]:
-            return _hooks(POD, *self.payments_pods, *self.mediation_pods)
+            return _hooks(POD, *self.payments_pods, *self.mediation_pods, *REGISTRY_PODS, METER_POD)
         if command[:2] == ["make", "-s"]:
             name = command[command.index("--eval") + 2].removeprefix("print-")
             settings = {"RELEASE": RELEASE, "TEST_VOLUMES": "arkhai-buyer-profiles"}
@@ -521,6 +530,9 @@ def test_helm_runs_every_step_for_a_change_in_its_namespace(tmp_path: Path) -> N
         f"kubectl logs --namespace {NAMESPACE} {PAYMENTS_POD}",
         f"helm test {RELEASE} --namespace {NAMESPACE} --filter name={MEDIATION_POD} --timeout 5m",
         f"kubectl logs --namespace {NAMESPACE} {MEDIATION_POD}",
+        *(command for pod in (*REGISTRY_PODS, METER_POD) for command in (
+            f"helm test {RELEASE} --namespace {NAMESPACE} --filter name={pod} --timeout 5m",
+            f"kubectl logs --namespace {NAMESPACE} {pod}")),
         f"kubectl logs --namespace {NAMESPACE} {RELEASE}-registry-1 --all-containers --prefix",
         f"kubectl logs --namespace {NAMESPACE} {POD} --all-containers --prefix",
         f"kubectl get pods --namespace {NAMESPACE} --selector "
@@ -831,9 +843,11 @@ def test_hooks_that_cannot_be_read_fail_the_payments_check(tmp_path: Path) -> No
 
 
 def test_only_each_kinds_pods_are_read_from_the_hooks() -> None:
-    hooks = _hooks(POD, PAYMENTS_POD, MEDIATION_POD)
+    hooks = _hooks(POD, PAYMENTS_POD, MEDIATION_POD, *REGISTRY_PODS, METER_POD)
     assert validator.check_pods(hooks, validator.PAYMENTS_CHECK_SUFFIX) == [PAYMENTS_POD]
     assert validator.check_pods(hooks, validator.MEDIATION_CHECK_SUFFIX) == [MEDIATION_POD]
+    assert validator.check_pods(hooks, validator.REGISTRY_CHECK_SUFFIX) == list(REGISTRY_PODS)
+    assert validator.check_pods(hooks, validator.METER_CHECK_SUFFIX) == [METER_POD]
 
 
 def test_the_payments_check_suffix_is_the_one_both_storefront_charts_render() -> None:
@@ -847,6 +861,41 @@ def test_the_mediation_check_suffix_is_the_one_the_storefront_chart_renders() ->
     root = Path(__file__).resolve().parents[2]
     template = root / "helm/charts/storefront/templates/tests/mediation-check-test.yaml"
     assert f"}}}}{validator.MEDIATION_CHECK_SUFFIX}\n" in template.read_text("utf-8")
+
+
+def test_the_registry_and_meter_check_suffixes_are_the_ones_their_charts_render() -> None:
+    # Each chart's fullname ends in the component's name, which a registry alias's
+    # ends in too.
+    charts = Path(__file__).resolve().parents[2] / "helm/charts"
+    for suffix, name, template in (
+            (validator.REGISTRY_CHECK_SUFFIX, "registry", "registry-environment-test.yaml"),
+            (validator.METER_CHECK_SUFFIX, "inference-meter", "health-test.yaml")):
+        rendered = (charts / name / "templates/tests" / template).read_text("utf-8")
+        assert f'name: {{{{ include "{name}.fullname" . }}}}{suffix.removeprefix(f"-{name}")}\n' in rendered
+
+
+def test_every_registry_and_the_meter_are_checked_after_the_storefronts(tmp_path: Path) -> None:
+    fake = Fake()
+    summary = _helm(tmp_path, fake)
+
+    logs = _attempt(tmp_path)
+    assert summary.passed, validator.render(summary)
+    for evidence, pods in (("registry_checks", REGISTRY_PODS), ("meter_checks", (METER_POD,))):
+        assert summary.evidence[evidence] == [
+            {"pod": pod, "log": str((logs / f"{pod}.log").relative_to(tmp_path)), "exit_code": 0}
+            for pod in pods]
+    ran = [event for event in fake.events if " check " in event]
+    assert ran == [f"payments check {PAYMENTS_POD}", f"mediation check {MEDIATION_POD}",
+                   *(f"registry check {pod}" for pod in REGISTRY_PODS), f"meter check {METER_POD}"]
+
+
+def test_a_registry_or_meter_check_that_exited_non_zero_fails_the_part(tmp_path: Path) -> None:
+    summary = _helm(tmp_path, Fake(registry_exit="1", meter_exit="1"))
+
+    assert not summary.passed
+    for step, pod in ((f"registry check {REGISTRY_PODS[0]}", REGISTRY_PODS[0]),
+                      (f"meter check {METER_POD}", METER_POD)):
+        assert _step(summary, step).detail == f"{pod} exited 1"
 
 
 def test_each_mediation_check_pod_runs_after_the_payments_checks_and_keeps_its_evidence(

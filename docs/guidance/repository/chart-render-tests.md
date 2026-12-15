@@ -191,6 +191,9 @@ gives obtaining one).
   bound parsing to the same entry, and a secret profile after it carrying the
   Compose stacks' development custody keyset line, which the loader reads as the
   keyset RFQs need; without it that check reports a skip.
+- `helm/tests/test_release_topology.py` also asserts that each registry's smoke test in
+  release 1 layers a profile stating that registry's own Service and signing identity,
+  and then the development buyer's credential.
 - `helm/tests/test_release_topology.py` also asserts that release 1 renders the
   API-credits components and their test pods and release 2 none of them; that
   they name each other by the release's Services, each pin the principal the

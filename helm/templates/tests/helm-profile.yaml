@@ -81,8 +81,9 @@ and both are stated, they are one identity. */ -}}
 {{- include "arkhai.dropNulls" $bareMetalConfig -}}
 {{- if .Values.storefront.enabled -}}
 {{- /* A release running the VM storefront: provisioning calls back one of its
-agents and must trust that agent's signer, and the smoke tests target an agent
-and the registry it publishes to. */ -}}
+agents and must trust that agent's signer, and the storefront smoke test and the
+end-to-end session target an agent, the session the registry it publishes to
+too. */ -}}
 {{- $agents := dict -}}
 {{- include "arkhai.storefrontAgents" (dict "root" . "into" $agents) -}}
 {{- $provisioningTargetName := .Values.provisioning.storefront.agentName -}}
@@ -135,8 +136,8 @@ no sites when the bare-metal chart derives `default` on that service. */ -}}
 {{- end -}}
 {{- $targetAgent := merge (dict "name" $targetName) (index $agents $targetName) -}}
 {{- $targetConfig := $targetAgent.config | default dict -}}
-{{- /* Smoke tests talk to the registry the target storefront uses: its first
-configured URL and that URL's trust entry, or the internal registry and the
+{{- /* The registry the target storefront uses, which the end-to-end session
+reads: its first configured URL and that URL's trust entry, or the internal registry and the
 agent's internalRegistryTrust. */ -}}
 {{- $targetRegistry := include "arkhai.storefrontConfigSection" (dict "doc" $targetConfig "name" "registry") | fromJson -}}
 {{- $targetUrlsKey := include "arkhai.storefrontConfigKey" (dict "doc" $targetRegistry "name" "urls") -}}
@@ -163,11 +164,12 @@ agent's internalRegistryTrust. */ -}}
     "principals" (required "storefront test target registry trust requires principals" $registryAuthority.principals)
   ))
 -}}
-{{- /* The registry smoke test pins one EIP-191 registry signer under one
-authority. For the internal registry those are what the release's clients trust,
+{{- /* One registry signer under one authority, which the end-to-end session pins.
+For the internal registry those are what the release's clients trust,
 global.registryIdentity, which the registry's own identity matches (checked
-above). It verifies only EIP-191 signatures, so another scheme's identity is not
-pinned; and a registry the agent names in registry.urls is not the release's, so
+above). The pins carry no scheme and are read as EIP-191's, so another scheme's
+identity is not pinned; each registry's smoke test reads its own chart's profile
+over these. A registry the agent names in registry.urls is not the release's, so
 its pins come only from config.values. */ -}}
 {{- $releaseRegistry := .Values.global.registryIdentity | default dict -}}
 {{- $releaseRegistryPrincipal := $releaseRegistry.principal | default dict -}}

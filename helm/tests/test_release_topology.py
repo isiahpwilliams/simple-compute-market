@@ -445,7 +445,7 @@ def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None
 
 
 def test_release_ones_smoke_profile_carries_the_pins_and_wallets_the_release_states() -> None:
-    """The registry smoke test's pins are the registry the release's clients
+    """The registry pins are the registry the release's clients
     trust, which is the identity release 1's registry signs as; contract
     validation's wallets are the e2e-tests chart's buyer and Bob's
     `[Wallet].address`; the registry smoke test's buyer credential comes from
@@ -468,8 +468,38 @@ def test_release_ones_smoke_profile_carries_the_pins_and_wallets_the_release_sta
     secret = re.search(r"secretName: \"([^\"]+)\"", smoke)
     assert secret and secret.group(1) == "arkhai-e2e-credentials" in _make_words("TEST_SECRETS")
     assert f"secretName: {secret.group(1)}" in {line.strip() for line in deal.splitlines()}
-    assert _env(smoke, "ACTIVE_PROFILES") == "helm,e2e-secret"
+    assert _env(smoke, "ACTIVE_PROFILES") == "helm,registry,e2e-secret"
     assert "mountPath: /app/config/config-e2e-secret.yml" in {line.strip() for line in smoke.splitlines()}
+
+
+def test_each_registrys_smoke_test_reads_its_own_registry() -> None:
+    """deployment-state, "Schema-isolated registry composition", scenario "A
+    registry's smoke test runs in a release of several": the profile each
+    instance's test layers over the release's states that instance's Service and
+    the identity it signs as, an Ed25519 one among them, and the Secret holding
+    the development buyer's credential is mounted as the profile after it."""
+    manifest = _release_one()
+    schemes = set()
+    for chart in ("registry", "api-credits-registry", "inference-registry"):
+        smoke = _source(manifest, f"charts/{chart}/templates/tests/registry-environment-test.yaml")
+        mount = re.search(r"- name: (\S+)\n\s+mountPath: /app/config/config-registry\.yml\n", smoke)
+        assert mount, f"{chart}'s smoke test mounts no registry profile"
+        configmap = re.search(rf"- name: {mount.group(1)}\n\s+configMap:\n\s+name: (\S+)\n", smoke)
+        assert configmap, f"{chart}'s smoke test mounts its registry profile from no ConfigMap"
+        profile = json.loads(_block(_named(manifest, "ConfigMap", configmap.group(1)), "config-registry.yml"))
+        signs = _registry_profile(manifest, chart)
+
+        assert profile == {"registry": {
+            "api_url": _service_url(manifest, f"{RELEASE_ONE}-{chart}"),
+            "authority_id": signs["REGISTRY_AUTHORITY_ID"],
+            "authority_scheme": signs["REGISTRY_AUTHORITY_SCHEME"],
+            "identifier": signs["REGISTRY_AUTHORITY_IDENTIFIER"],
+        }}
+        assert _env(smoke, "ACTIVE_PROFILES") == "helm,registry,e2e-secret", chart
+        assert re.search(r"- name: credential-profile\n\s+mountPath: /app/config/config-e2e-secret\.yml\n", smoke), chart
+        assert re.search(r'- name: credential-profile\n\s+secret:\n\s+secretName: "arkhai-e2e-credentials"\n', smoke), chart
+        schemes.add(profile["registry"]["authority_scheme"])
+    assert schemes == {"eip191", "ed25519"}
 
 
 def test_the_smoke_profile_pins_each_releases_provisioning_signer() -> None:
@@ -507,16 +537,30 @@ def test_each_registry_keeps_its_database_on_its_volume() -> None:
         _named(manifest, "PersistentVolumeClaim", claim.group(1))
 
 
-def test_the_registry_smoke_test_appends_its_credential_profile_once() -> None:
-    """The credential profile follows the test's profiles whether the chart
-    states them or global.smokeTests derives them, and is not listed twice."""
+def test_the_registry_smoke_test_appends_its_own_and_its_credential_profile_once() -> None:
+    """The registry's own profile and then the credential profile follow the
+    test's profiles whether the chart states them or global.smokeTests derives
+    them, and neither is listed twice."""
     def profiles(active: str) -> str:
         overlay = {"registry": {"tests": {"activeProfiles": active}}}
         smoke = _source(_release_one(overlay), "charts/registry/templates/tests/registry-environment-test.yaml")
         return _env(smoke, "ACTIVE_PROFILES")
 
-    assert profiles("helm,extra") == "helm,extra,e2e-secret"
-    assert profiles("e2e-secret,helm") == "e2e-secret,helm"
+    assert profiles("helm,extra") == "helm,extra,registry,e2e-secret"
+    assert profiles("e2e-secret,helm") == "e2e-secret,helm,registry"
+
+
+def test_a_smoke_profile_named_as_the_registrys_own_is_refused() -> None:
+    """It would be mounted at the own profile's path, or layered before the
+    release's, whose registry the test would then read."""
+    for overlay in (
+        {"registry": {"tests": {"activeProfiles": "registry,helm"}}},
+        {"registry": {"tests": {"credentialProfile": {"profile": "registry"}}}},
+        {"global": {"smokeTests": {"config": {"profile": "registry"}}}},
+    ):
+        refused = _render(RELEASE_ONE, RELEASE_ONE_VALUES, overlay)
+        assert refused.returncode != 0, overlay
+        assert "must name no profile registry" in refused.stderr, refused.stderr
 
 
 def test_the_smoke_profile_carries_only_what_the_release_states() -> None:
@@ -528,10 +572,9 @@ def test_the_smoke_profile_carries_only_what_the_release_states() -> None:
     assert "wallet_address" not in profile["seller"]
     assert profile["registry"]["authority_id"] == "registry-a"
     smoke = _source(defaults, "charts/registry/templates/tests/registry-environment-test.yaml")
-    assert "credential-profile" not in smoke and _env(smoke, "ACTIVE_PROFILES") == "helm"
+    assert "credential-profile" not in smoke and _env(smoke, "ACTIVE_PROFILES") == "helm,registry"
 
-    # The smoke test verifies only EIP-191 signatures, so an ed25519 registry
-    # identity is not pinned.
+    # These pins carry no scheme, so an ed25519 registry identity is not pinned.
     ed25519 = _ok(_render(RELEASE_ONE, (UMBRELLA / "values.yaml", UMBRELLA / "fixtures/payments-ed25519-values.yaml")))
     registry = _smoke_profile(ed25519)["registry"]
     assert registry["authorities"] and "authority_id" not in registry and "identifier" not in registry

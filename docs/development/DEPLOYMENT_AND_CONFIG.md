@@ -240,8 +240,8 @@ the end-to-end pods mount, carries the topology the release's values state and
 those pods read: the
 registry pins `registry.authority_id` and `registry.identifier`, which are what the
 release's clients trust (`global.registryIdentity`), carried only for the internal
-registry and only for an EIP-191 identity, the one scheme the registry smoke test
-verifies; `buyer.wallet_address`, from the e2e-tests chart's development buyer
+registry and only for an EIP-191 identity, since the pins state no scheme;
+`buyer.wallet_address`, from the e2e-tests chart's development buyer
 identity; `seller.wallet_address`, from the target agent's `[Wallet].address` when its
 configuration states one, and absent when the agent derives its address from
 its key; `seller.publisher_scheme` and `seller.publisher_identifier`, the
@@ -256,12 +256,18 @@ release whose registry chart signs as an `identity` other than the one its clien
 trust. Signing material no values carry reaches a smoke pod
 as a profile file from a pre-existing Secret: the registry chart's
 `tests.credentialProfile` (`secretName`, `profile`) mounts `config-<profile>.yml`
-into the registry smoke pod alone and appends the profile, once, to its
-`ACTIVE_PROFILES`. `helm/local-values.yaml` points it at `arkhai-e2e-credentials`'
+into that registry's smoke pod alone and appends the profile, once, to its
+`ACTIVE_PROFILES`. `helm/local-values.yaml` points each registry's at `arkhai-e2e-credentials`'
 `e2e-secret` profile, which already carries the buyer's marketplace credential for
 the deal test, so one Secret holds one copy. A Secret's profile file quotes every
 hex value
 ([`helm.md`, "A hex value stays a string"](../guidance/engineering/helm.md#a-hex-value-stays-a-string)).
+
+**A registry's smoke profile.** The registry chart renders its smoke test a `registry`
+profile of its own, in the `<registry>-smoke-profile` ConfigMap, layered over the
+release's: the registry's Service address, and the authority, scheme and identifier its
+`identity` states. Each registry instance's smoke test therefore checks that instance,
+whatever its identity's scheme, and not the one the `helm` profile names.
 
 **The e2e-tests profile.** The e2e-tests chart's `config` passes through whole as
 the `e2e-tests` profile, `config-e2e-tests.yml` in the chart's own ConfigMap, which

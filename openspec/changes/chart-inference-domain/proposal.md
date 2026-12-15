@@ -21,14 +21,19 @@ the metering service `meter-inference-usage` adds, which had no design then.
   so the chart runs no migration.
 - **The inference images published**: the images these charts deploy become
   release images.
+- **Each registry's smoke test** checks its own registry: the registry chart gives it
+  that instance's Service and identity, where the release's shared profile names the
+  compute registry alone. The API-credits alias gains it too.
 - **Local Helm validation**: render tests and loader checks, and release 1 of the
   local topology completing `e2e_inference_deal` with a model stub in place of a
-  model server.
+  model server. Validation also runs each registry's smoke test and the meter's
+  Helm test there.
 - **The payments requirements scoped**: the local release's payments rehearsal and
   the storefront's payments check are required of storefronts that compose Arkhai
   payments, which the inference storefront does not.
 
-Every addition is off by default, so an existing release renders as before.
+Every component added is off by default, so an existing release renders as before
+but for its registry's smoke test, which gains a profile of its own.
 
 ## Capabilities
 
@@ -66,11 +71,13 @@ Every addition is off by default, so an existing release renders as before.
 ## Impact
 
 - Touched: `helm/` (the inference aliases, the meter's and the model stub's
-  charts, umbrella values, render tests, both local releases, the local Secrets),
+  charts, the registry chart's smoke test, umbrella values, render tests, both local
+  releases, the local Secrets),
   `manifests/release-components.json`, the inference images' Dockerfiles and build
   targets, the inference Compose stack's image names,
-  `scripts/validate_slice.py`, the Helm scenarios' settings, and the metering
-  service's integration tests.
+  `scripts/validate_slice.py` and the Helm evidence guide, the Helm scenarios'
+  settings, the end-to-end suite's registry smoke test, and the metering service's
+  integration tests.
 - Wire: none. Database: none. Deployment: the inference domain installs from
   the umbrella chart, whose version becomes 0.10.0.
 - Compatibility: none owed. The latest release tag, `marketplace-v0.4.0`, carries
@@ -96,6 +103,12 @@ Every addition is off by default, so an existing release renders as before.
 - [x] `docs/guidance/repository/helm-charts.md`, `chart-render-tests.md`,
       `migrations-at-startup.md`, `published-packages.md` — the meter's chart and
       probes, its tests, the inference init containers, release images (ten).
+- [x] `openspec/specs/inference/exceptions.md` — the meter's exception to the shared
+      rule on an unreachable dependency.
+- [x] `openspec/specs/inference/architecture.md`,
+      `openspec/specs/buyer-compute-rfqs/configuration.md` and
+      `docs/guidance/repository/local-clusters.md` — statements the domain's charts and
+      its registry without RFQs made inaccurate.
 
 ### Knowledge to promote
 
@@ -106,7 +119,8 @@ Every addition is off by default, so an existing release renders as before.
   `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Kubernetes: ConfigMap and
   Secret mounting"; `docs/guidance/repository/migrations-at-startup.md`'s table;
   the operator handbook's "Route definitions".
-- D3: the inference registry alias, RFQs off —
+- D3: the inference registry alias, RFQs off, and each registry's smoke test reading
+  its own instance —
   `openspec/specs/deployment-state/spec.md`;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`.
 - D4: the meter's stateless chart, its pass-through, its refusals and its Helm
@@ -120,7 +134,8 @@ Every addition is off by default, so an existing release renders as before.
   inference meter".
 - D6: probes that do not read a health route reporting a dependency —
   `openspec/specs/deployment-state/spec.md`;
-  `docs/guidance/repository/helm-charts.md`.
+  `docs/guidance/repository/helm-charts.md`; the meter's exception,
+  `openspec/specs/inference/exceptions.md`.
 - D7: the meter's drain delay and grace period beside the authority's hold, the
   settle promised only while the authority answers, and draining the meter before
   an authority restart, with its cost —
@@ -156,8 +171,10 @@ The paths this change creates:
 
 - `helm/charts/inference-meter/`
 - `helm/charts/inference-model-stub/`
+- `helm/charts/registry/templates/tests/smoke-profile.yaml`
 - `helm/tests/test_inference_aliases.py`
 - `domains/inference/meter-service/tests/integration/test_shutdown.py`
+- `openspec/specs/inference/exceptions.md`
 
 ## Status
 

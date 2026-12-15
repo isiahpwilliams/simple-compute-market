@@ -30,13 +30,17 @@ Delivers this change's deltas, rebased onto the specifications its dependencies 
 (D11, D12, and the design's "Notes for planning", "Before implementation"). Touches
 only `openspec/changes/settle-inference-through-arkhai-payments/specs/`.
 
-- [ ] 1.1 Confirm the three dependency branches are in this branch, merged by the
+- [x] 1.1 Confirm the three dependency branches are in this branch, merged by the
       orchestrator before the session starts: `git merge-base --is-ancestor` holds
       for each branch's head. `openspec/specs/api-family/spec.md` carries the report
       change's buyer key read, the pricing change's "Quantities and balances are
       exact beyond 2^53", and the meter's commercial-ledger requirement. If any is
       missing, stop: the section cannot start.
-- [ ] 1.2 Rebase the deltas (D12). The `inference` delta's ADDED "Inference settles
+      The three branches' heads are ancestors of `03b4b70d3`, and the specification
+      carries all three: "A buyer reads its own keys through its storefront",
+      "Quantities and balances are exact beyond 2^53" and "A storefront keeps a
+      commercial ledger of reported usage".
+- [x] 1.2 Rebase the deltas (D12). The `inference` delta's ADDED "Inference settles
       through Alkahest and Arkhai payments" and REMOVED "Alkahest is the only
       inference settlement mechanism" are checked against the inference
       requirements the pricing change modifies. The `api-family` delta's "The
@@ -48,10 +52,30 @@ only `openspec/changes/settle-inference-through-arkhai-payments/specs/`.
       servicing is composed by the compute domains" is re-copied from the
       specification as it then stands. Verify with `change-workflow openspec
       validate settle-inference-through-arkhai-payments --strict`.
-- [ ] 1.3 Verification point: `change-workflow openspec validate
+      Three `api-family` requirements the dependencies left state what a cancellation
+      changes, and are copied as MODIFIED: "A buyer reads its own keys through its
+      storefront" (the `ledger`'s `cancelled`), "The buying library reports a
+      principal's keys" (the command shows it) and "A key's grant is a spending
+      allowance enforced at admission" (the allowance less what was cancelled). The
+      ledger requirement itself states nothing this change alters, so "The commercial
+      ledger states what the authority cancelled" stays ADDED, its `remaining` bounded
+      below by zero as the key read bounds it. The cancellation's amounts are stated in
+      the exact forms. "A ruling reverses part of a purchase" now says no reversal is
+      recorded, as D2 and task 4.1 have it; it said the reverse was recorded. The
+      `inference` and `deal-lifecycle` deltas already match the specifications. The
+      strict validation passes.
+- [x] 1.3 Verification point: `change-workflow openspec validate
       settle-inference-through-arkhai-payments --strict` and `change-workflow run
       pre-commit settle-inference-through-arkhai-payments`. End-to-end: none; the
       section changes specifications only.
+      The strict validation passes, and the pre-commit but for the `skills` check,
+      which fails on this branch without the section: `.codex/skills` has no link to
+      `.agents/skills/engineering-guidance-intake`.
+
+Handoff: no task named the buyer's `keys` command showing the ledger's `cancelled`
+amount (MODIFIED "The buying library reports a principal's keys"), nor the `api-family`
+companion's account of the key read's `ledger` as purchased, charged and their
+difference; 10.1 and 13.9 now do.
 
 ## 2. The authority cancels a grant's unused allowance, first in, first out
 
@@ -338,7 +362,7 @@ payment purchase with its usage reports". Touches
 - [ ] 9.1 Record each cancellation the reversal pass makes in the commercial ledger,
       at the amount the authority answered, when the domain contributes a ledger.
       The key read's `ledger` gains `cancelled`, with `remaining = purchased −
-      charged − cancelled` (D6). Any column the ledger needs is a migration appended
+      charged − cancelled`, never below zero (D6). Any column the ledger needs is a migration appended
       to `selling`'s chain. Verify with the meter's `test_usage_ledger.py` (library
       integration): "A metered key's purchase is reversed". Also verify with
       `domains/api/selling/tests/integration/test_migrations.py`.
@@ -371,7 +395,9 @@ also touches the inference and API-credits buyers' command registration
 
 - [ ] 10.1 On each `keys` read of a metered key, sync its reports after the last
       position kept, verify them against the named principal, and keep them in the
-      run store with refused and missing positions marked (D10). Verify with a new
+      run store with refused and missing positions marked (D10). The command shows a
+      ledger's `cancelled` amount beside its others: "A buyer lists a metered key", in
+      `domains/api/buying/tests/unit/test_keys.py` (unit). Verify with a new
       `test_report_sync.py`, in a new integration directory under
       `domains/api/buying/tests/` (library integration against a scripted storefront): "The buyer keeps its reports
       before any dispute", including a storefront that later refuses to relay.
@@ -509,6 +535,7 @@ to implementation.
         - "Mechanism stages": the reversal pass, its paging, the whole-or-partial
           rule, the reversal record, the refund's cancellation, the once-only
           clause check and the `dispute` command (D1, D2, D5, D9, D10);
+        - the account of the key read's `ledger`: its `cancelled` amount (D6);
         - "Current limits": a cancelled grant's quota stays committed (D4).
       - `openspec/specs/inference/architecture.md`:
         - "Role composition over the family kit": both mechanisms, the dispute

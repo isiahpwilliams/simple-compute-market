@@ -583,12 +583,13 @@ prescribed tasks").
 | D13, compatibility with the latest release | None: a reading of this change against that release; its migrations are D4's and D5's |
 | D14, lanes and test levels | `docs/development/TESTING.md`, "4. System Integration Tests (End-to-End)"; `openspec/specs/test-compatibility/spec.md`, "The in-lane payments double mirrors the service and proves its engine's surface"; `openspec/specs/test-compatibility/architecture.md#the-in-lane-payments-double` and `#current-limits` |
 | D15, the implementation cadence | None: sequencing, held by this change |
-| The roadmap's account (27 F1) | `docs/development/ROADMAP.md`: Goal 10's current state, its card-payment gap row removed; Goal 8's current state and its two dispute gap rows, narrowed to the seller's half and to the compute domains; Goals 5 and 6's current states, inference added |
-| The change index | `openspec/changes/README.md`: this change's row; the unowned row on a buyer's record of a usage report removed. The rows on a cancelled grant's quota (03 F8), an endless `observed` reversal, and a filing's size (21 F2, 27 F2) stay unowned |
+| The roadmap's account (27 F1) | `docs/development/ROADMAP.md`: Goal 10's current state, its card-payment gap row removed; Goal 8's current state and its two dispute gap rows, narrowed to the seller's half and to the compute domains; Goals 4, 5 and 6's current states, inference added; Goal 10's gap row on the inference lane, its unread balance, usage reports and ledger narrowed to the escrow scenario, since the card scenario reads all three (32 F1) |
+| The change index | `openspec/changes/README.md`: this change's row; the unowned row on a buyer's record of a usage report removed. The rows on a cancelled grant's quota (03 F8), an endless `observed` reversal, and a filing's size (21 F2, 27 F2) stay unowned. The rows on a buyer's balance record and on the ledger's refused reports are narrowed by the usage-report read (32 F2); qualifying a card purchase against the hosted payments service (32 F3), and the statements outside `openspec/` and `docs/` that omit inference (32 F2), are unowned rows |
 
 No guidance section states a decision of this change. Text no decision named, and the
 change made incomplete, is corrected with them, inference added where only API credits
 was named: the companions and the specifications of `openspec/specs/buyer-orchestration/`
-and `openspec/specs/settlement-servicing/`, and the specifications of
+and `openspec/specs/settlement-servicing/`, the companion of
+`openspec/specs/deployment-state/` (32 F2), and the specifications of
 `storefront-publication`, `settlement-configuration`, `test-compatibility` and
 `deployment-state` beside them (`tasks.md`, 13.12).

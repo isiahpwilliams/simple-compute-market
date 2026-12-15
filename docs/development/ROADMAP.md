@@ -221,7 +221,7 @@ connection details, credentials, capacity repair, refund,
 and issuance rollback remain at their real domain boundaries rather than
 becoming generic settlement state.
 
-VMs, bare metal, and API credits compose Arkhai payments and Alkahest as peer settlement mechanisms. Exact Agreements and seller-derived mandates feed receipt-gated selected-site fulfillment or idempotent credit issuance. Payment-only Ed25519 paths need no wallet or chain; live ledger and domain delivery qualification remain separate evidence boundaries.
+VMs, bare metal, API credits, and inference compose Arkhai payments and Alkahest as peer settlement mechanisms. Exact Agreements and seller-derived mandates feed receipt-gated selected-site fulfillment or idempotent credit issuance. Payment-only Ed25519 paths need no wallet or chain; live ledger and domain delivery qualification remain separate evidence boundaries.
 
 The domain layer's own structure is better than the duplication suggests. All three domains follow one pattern — a base contract with a storefront-side extension — and all three pass the shared conformance suite, which works without assuming a repository layout. Only the directory conventions differ, and a composed domain is small enough that relocating them buys nothing.
 
@@ -482,7 +482,7 @@ goal's changes and their readiness.
 | Open gap | Owned by |
 |---|---|
 | An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
-| The lane checks an unlisted model's refusal by a status the model stub shares, judges a streamed answer by a timed measure, and reads no balance through the buyer's key read, no usage report and no storefront ledger | [`strengthen-inference-end-to-end`](../../openspec/changes/strengthen-inference-end-to-end/) |
+| The lane checks an unlisted model's refusal by a status the model stub shares, and judges a streamed answer by a timed measure; and its escrow scenario, `e2e_inference_deal`, the only one whose amounts pass 2^53, reads no balance through the buyer's key read, no usage report and no storefront ledger, which the card scenario reads | [`strengthen-inference-end-to-end`](../../openspec/changes/strengthen-inference-end-to-end/) |
 | Neither api-family domain can be deployed with Helm | [`chart-api-family-domains`](../../openspec/changes/chart-api-family-domains/) |
 | Becoming a seller requires a repository checkout, hand-written configuration, and manual identity generation, and a hand-assembled stack drifts as soon as its pinned versions move | [`package-inference-seller`](../../openspec/changes/package-inference-seller/) |
 | No multi-seller, concurrency, cancellation, lifecycle, late-usage, buyer-profile, or cross-language evidence; the per-domain deal path is not release-qualified | [`qualify-inference-market`](../../openspec/changes/qualify-inference-market/) |

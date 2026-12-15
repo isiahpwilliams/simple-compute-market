@@ -143,7 +143,7 @@ would falsely advertise collectability.
 
 Each domain composes independent buyer and seller role tables. Registrations
 control fresh admission; accepted work resolves its recorded Agreement through
-the table even when publication is disabled. VM and API-credit tables bind
+the table even when publication is disabled. VM, API-credit and inference tables bind
 Alkahest and payments; bare-metal purchase binds payments while its seller also
 binds Alkahest and contact exchange. Delivery consumes validated source
 and domain facts, not the mechanism ID or an escrow-shaped progress row.

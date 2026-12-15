@@ -1026,9 +1026,11 @@ highest entry, so the two cannot disagree, and every entry is kept.
 - A buyer reads its keys' balances from its storefront's account of the
   authority's answer, not from the authority, which departs from
   [`adversarial-design.md`, "An authority speaks for its own records and nothing else"](../../../docs/guidance/engineering/adversarial-design.md#an-authority-speaks-for-its-own-records-and-nothing-else):
-  the storefront keeps no copy of the authority's signed answer and does not
-  name the authority's principal. The storefront passing the authority's
-  signed owner read through verbatim, naming its principal, would remedy it.
+  the storefront keeps no copy of the authority's signed answer, and the key
+  read names no principal to check a balance against; only a metering
+  storefront's [usage-report read](#a-buyers-key-reads) names the authority's.
+  The storefront passing the authority's signed owner read through verbatim,
+  naming its principal, would remedy it.
 - A buyer that keeps no run log has no record of its keys while its
   storefront cannot read its authority: the `keys` command's fallback is the
   buyer's own delivery records. The run log lives under the buyer's state

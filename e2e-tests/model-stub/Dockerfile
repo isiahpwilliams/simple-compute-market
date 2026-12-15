@@ -1,7 +1,8 @@
 ARG PYTHON_VERSION=3.13
 
 # Stage 1: install the locked dependencies and the stub's own wheel into a venv.
-# Built from the repository root after `make dist-inference-model-stub`.
+# Built from the repository root once .dist/ holds the stub's wheel and the
+# internal wheels its lock installs: `make dist`, then `make dist-inference-model-stub`.
 FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:python${PYTHON_VERSION}-bookworm-slim AS builder
 
 ENV UV_LINK_MODE=copy

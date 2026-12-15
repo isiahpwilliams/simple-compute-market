@@ -93,7 +93,8 @@ included, and `GET /test/journal` answers `{"entries": [{"seq", "path", "body",
 "authorization"}], "last"}` (`Journal`): the requests after `after`, or from the
 first when `after` is absent, in the order received, and the last sequence number
 of all. `body` is the JSON body as received, and `null` where the body is not
-JSON; `authorization` says whether the request carried an `Authorization` header,
+JSON or holds a value the answer cannot carry back, such as an unpaired surrogate;
+`authorization` says whether the request carried an `Authorization` header,
 whose value is never recorded. An `after` at or past the last sequence number
 answers no entries and the same `last`, and one that is not a whole number from 0
 is refused. The journal is never reset, so a scenario asserting that no request

@@ -182,19 +182,19 @@ stub's exception in "Each lane double reads injected time the scenario sets". To
 `tests/`) and the root `Makefile`'s `dist-inference-model-stub` and
 `build-inference-model-stub`; package `arkhai-inference-model-stub`.
 
-- [ ] 3.1 Replace the stub's word-count usage with the token table and its default row
+- [x] 3.1 Replace the stub's word-count usage with the token table and its default row
       (D3), each row's counts reported alike for an unstreamed reply and in the
       usage-only final chunk the meter asks for with `include_usage`, keeping the
       section-9 behaviour `meter-inference-usage` gave the stub. Verify with
       `e2e-tests/model-stub/tests/test_app.py` (application integration over the app):
       "Usage comes from the table", streamed and not, and the default row.
-- [ ] 3.2 Add the stub's dependency on `lane-double-controls`, built from the
+- [x] 3.2 Add the stub's dependency on `lane-double-controls`, built from the
       wheelhouse as the doubles take it: the `pyproject.toml` bound and lock, the
       `Dockerfile`'s builder copying `.dist/` and installing through
       `scripts/uv_project.py image`, and `dist-inference-model-stub` depending on
       `dist-lane-double-controls`. Verify with `make build-inference-model-stub` and
       `make check-packaging`.
-- [ ] 3.3 Serve the controls (D4, D5) in `controls.py`, mounted only when the
+- [x] 3.3 Serve the controls (D4, D5) in `controls.py`, mounted only when the
       configuration names a control token file, read once at startup: the journal of
       every `/v1/` request received, never reset, with its edge cases; the rules
       matching `route`, `model` and `stream`; a refusal answered in OpenAI's error
@@ -213,12 +213,54 @@ stub's exception in "Each lane double reads injected time the scenario sets". To
       section 2's check): a held stream whose client leaves no longer waits, a stream
       reaching its count after a resume is held in its turn, one with fewer chunks
       ends unheld, and a `route` or `stream` value no request has is refused.
-- [ ] 3.4 Verify "The full local stack's stub serves no control" in
+- [x] 3.4 Verify "The full local stack's stub serves no control" in
       `e2e-tests/model-stub/tests/test_app.py` (application integration): with no
       token file every `/test/` path answers `404`.
-- [ ] 3.5 Verification point: `make -C e2e-tests/model-stub test`, `make
+- [x] 3.5 Verification point: `make -C e2e-tests/model-stub test`, `make
       test-lane-double-controls` and `make check-packaging`. End-to-end:
       `e2e_inference_deal` runs the stub; its controls are first driven by section 6.
+
+**Notes (section 3).**
+
+- Evidence: `make -C e2e-tests/model-stub test`, 78 passed. Application integration:
+  `tests/test_app.py` runs the app in process, and on a loopback socket for the one
+  stream read as it arrives: each table row, the default among them, streamed and not,
+  on both routes; and with no token file every path the contract declares answers
+  exactly as a path the stub does not serve. `tests/test_controls.py` runs it on a
+  loopback socket and drives its controls through `ControlClient`: every case task 3.3
+  lists. There a control is called raw only for what the typed client cannot send, an
+  `after` that is no number or is given twice and a call with no token, and only the
+  status is asserted. Unit, under `tests/unit/`: what counts as a JSON body and as a
+  whole number, and a token file that is missing, empty or holds two words refusing
+  the start. At section 2's commit `test_app.py` fails only as it is collected, importing
+  `lane_double_controls`, so nothing is claimed of its cases there.
+- `make build-inference-model-stub` and `make check-packaging` passed, and the 179
+  cases of `scripts/tests` that read the build targets. The image was run once under the
+  stack's 128 MB limit, with a token file and without: the journal answered, the
+  controls were `404` without the file, a missing file refused the start, and the stub
+  held about 78 MB, emulated. Both containers were removed.
+- The table keeps `hello` at 12 prompt and 5 completion tokens, what the present
+  scenario's `STUB_USAGE` states, so the lane passes unchanged until section 6. Section
+  6's fractional charge can come from `count to three`, 11 and 7; any other prompt
+  reports 16 and 8.
+- A stream counts as waiting before its last free chunk is sent, so a scenario that has
+  read that chunk finds `waiting` 1 at its first read and needs no poll.
+- `{}` matches every `/v1/` request, `GET /v1/models` among them; `route`, `model` and
+  `stream` are properties of a completion request alone. Of two matching rules the
+  first installed meets the request, as at the account double.
+- A body that is not a JSON object is answered `400` in OpenAI's envelope; it was a
+  `500` from the parser, which no model server answers.
+- Outside the plan: `build` and `build-e2e-inference` build the stub's image on a line
+  of its own before the parallel images, since `dist-inference-model-stub` now rewrites
+  the control contract's wheel in `.dist/`, which the lane doubles' images copy.
+- `tests/test_app.py` and `tests/test_controls.py` stay directly under `tests/`, where
+  the tasks name them, rather than under an `integration/` directory.
+- The stub's image records no wheelhouse digest, as the lane doubles' record none: no
+  release carries it.
+- The pre-commit passed but for what section 2's notes record of the host: `make test`
+  stopped at `test-bare-metal-iac`, and the skills check.
+- End-to-end scenarios confirmed: `e2e_inference_deal` runs the stub, its controls not
+  yet among what it drives. Not run here.
 
 ## 4. The lane configures the stub
 

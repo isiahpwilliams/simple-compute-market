@@ -271,7 +271,7 @@ model stub keeps no time". Touches `compose.inference-lane.yml`,
 `meter-inference-usage` left it, and the committed lane token file under
 `dev-env/identities/`.
 
-- [ ] 4.1 Mount the stub's control token file in `compose.inference-lane.yml`, a public
+- [x] 4.1 Mount the stub's control token file in `compose.inference-lane.yml`, a public
       development value committed beside the lane's other development identities and
       named as one (D4); remove `MODEL_STUB_CHUNK_DELAY_SECONDS` (D8); keep every meter
       gate setting at its deployed value (D7); and confirm the lane's meter routes name
@@ -279,7 +279,7 @@ model stub keeps no time". Touches `compose.inference-lane.yml`,
       `e2e-tests/tests/unit/test_domain_stack_configuration.py` and
       `scripts/tests/test_lane_compose.py` (unit): the token file mounted only in the
       lane, no chunk delay, no gate override, no upstream credential.
-- [ ] 4.2 In `e2e-tests/config/config-inference-lane.yml` remove
+- [x] 4.2 In `e2e-tests/config/config-inference-lane.yml` remove
       `stub_chunk_delay_seconds` and add the stub's control URL and token, and the
       meter's lane development signing credential and the authority's URL for D10's
       re-drive, each a public development value with its comment. Leave the stub out of
@@ -288,8 +288,48 @@ model stub keeps no time". Touches `compose.inference-lane.yml`,
       names no stub party ("The model stub keeps no time"), and
       `e2e-tests/tests/unit/test_lane_identity_settings.py` (unit) for the new
       credential setting.
-- [ ] 4.3 Verification point: `make test-e2e-unit`. End-to-end: `e2e_inference_deal`
+- [x] 4.3 Verification point: `make test-e2e-unit`. End-to-end: `e2e_inference_deal`
       runs on this configuration once section 6 rewrites it.
+
+**Notes (section 4).**
+
+- Evidence, all static configuration tests or unit: `scripts/tests/test_lane_compose.py`,
+  66 passed, over `docker compose config` renders; and `make -C e2e-tests test-unit` with
+  section 2's `--ignore`, 1720 passed and the two lane-hold cases failing as section 2
+  records; `make -C e2e-tests test-integration`, 8 passed, and `make -C
+  e2e-tests/model-stub test`, 78 passed, which `make test-e2e-unit` reaches only where
+  its unit run passes. Each new or changed case fails at section 3's commit, though
+  `test_lane_time_profiles.py`'s only for want of the stub's setting: that the stub is
+  no party of lane time held already. The stub alone was
+  brought up from the lane's compose files under a project of this change's own: the
+  journal answered the mounted token and was `401` without it. It was then taken down.
+  The lane itself was not run.
+- The lane did override a gate setting, through the stack profile it shares with the
+  full local stack: `config-inference-stack.yml` set `verify_ttl_seconds: 3.0`, "so a
+  top-up is visible". The line is removed, so both stacks run the meter's default, 30
+  seconds (D7). A top-up needs no short cache, since every admission reserves at the
+  authority.
+- The authority's URL for D10's re-drive is the runner's `inference.service_url`, which
+  `config-docker.yml` already gives the lane, so the lane profile does not state it
+  again. The lane's new settings are `inference.stub_url`, `stub_control_token` and
+  `meter_marketplace_credential`, each with its blank default in `e2e-tests/settings.toml`.
+- Outside the plan's files: the scenario's stage h read the removed
+  `stub_chunk_delay_seconds`, so its arrival-spread assertion is gone with the setting.
+  Until section 6 steps that stage on a held stream, it shows the stream relayed whole
+  and its usage chunk withheld, and not that the relay is unbuffered. The overlay's row
+  in `docs/development/DEPLOYMENT_AND_CONFIG.md` names the stub's control token where it
+  named its pace, and `dev-env/identities/README.md` documents the token.
+- The stub's own pace variable is gone too: no configuration set it any more. It keeps
+  its short pause between chunks.
+- `docs/development/ROADMAP.md`'s row for this change still says the lane judges a
+  stream by a timed measure, and `TESTING.md` that the stub reports 12 and 5 tokens on
+  every answer; tasks 8.5 and 8.9 rewrite both.
+- `make test-release-tooling`, 1593 passed. The pre-commit passed but for what section
+  2's notes record of the host: `make test` stopped at `test-bare-metal-iac`, and the
+  skills check.
+- End-to-end scenarios, as planned: `e2e_inference_deal` reads this configuration and
+  does not yet drive the stub's controls. Not run here, its changed stage h and the
+  meter's 30-second verify cache included; the round's validation is their first run.
 
 ## 5. The inference lane holds its timers
 

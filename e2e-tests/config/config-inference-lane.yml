@@ -10,8 +10,13 @@
 # ---------------------------------------------------------------------------
 
 inference:
-  # The model stub's pause between streamed chunks.
-  stub_chunk_delay_seconds: "0.3"
+  # The model stub, and the bearer token its controls take: the committed
+  # `model-stub-control-token`.
+  stub_url:           "http://model-stub:8000"
+  stub_control_token: "model-stub-lane-control-public-development-token"
+  # The metering service's signer, the committed `inference-meter.ed25519`: the
+  # `service` principal of the authority at `service_url` (config-docker.yml).
+  meter_marketplace_credential: "wjBlbQtOSo7_ESmmuuW9T5qbFHSxOK7ILUt5FqqGrDI"
   # The compute and API-credit registries the scenario's discovery is routed
   # away from. Their signers are the committed `registry-a.eip191` (Anvil 3)
   # and `api-credits-registry.ed25519` development identities.

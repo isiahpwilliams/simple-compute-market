@@ -275,6 +275,33 @@ def test_the_inference_meter_s_credential_is_bound_where_its_profile_reads_it() 
         assert set(meter["environment"]) == {"ACTIVE_PROFILES"}
 
 
+def test_the_inference_meter_runs_its_deployed_gate_settings_and_sends_no_upstream_credential() -> None:
+    """The stack's profiles state only what the meter needs to reach its
+    authority, so every setting of its gate — its verify cache among them — is
+    the service's own default, in the lane as in the full local stack."""
+    for stack in ("inference", "full"):
+        meter = _render(stack)["services"]["inference-meter"]
+        for name, profile in _meter_profiles(meter).items():
+            assert set(profile) <= {"authority", "market", "routes", "time"}, (stack, name)
+            assert set(profile.get("authority", {})) <= {
+                "service_url", "identity_credential_file", "principals"}, (stack, name)
+            for route in profile.get("routes", []):
+                assert "upstream_credential_file" not in route, (stack, name)
+
+
+def test_only_the_inference_lane_gives_the_model_stub_a_control_token() -> None:
+    """The stub serves its controls where its environment names a token file, and
+    a stack states nothing else of it but its model."""
+    lane = _render("inference")["services"]["model-stub"]
+    full = _render("full")["services"]["model-stub"]
+
+    token_file = lane["environment"]["MODEL_STUB_CONTROL_TOKEN_FILE"]
+    assert _mounts(lane) == {token_file: str(REPO_ROOT / "dev-env/identities/model-stub-control-token")}
+    assert set(lane["environment"]) == {"MODEL_STUB_MODEL", "MODEL_STUB_CONTROL_TOKEN_FILE"}
+    assert set(full["environment"]) == {"MODEL_STUB_MODEL"}
+    assert not full.get("volumes")
+
+
 def test_only_the_inference_lane_runs_its_service_meter_and_storefront_on_injected_time() -> None:
     """The lane sets the service's source in its environment and the meter's in
     a profile beside the one holding its control token, trusts its operator as

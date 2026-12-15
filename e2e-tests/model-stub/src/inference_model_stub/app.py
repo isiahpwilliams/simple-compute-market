@@ -23,7 +23,7 @@ from inference_model_stub.controls import Hold, serve_controls
 from inference_model_stub.wire import error_body, json_body
 
 DEFAULT_MODEL = "stub-model"
-DEFAULT_CHUNK_DELAY_SECONDS = 0.05
+CHUNK_DELAY_SECONDS = 0.05
 CONTROL_TOKEN_FILE = "MODEL_STUB_CONTROL_TOKEN_FILE"
 
 
@@ -72,16 +72,15 @@ def _prompt_of_completion(body: dict[str, Any]) -> str:
 def create_app(
     *,
     model: str = DEFAULT_MODEL,
-    chunk_delay_seconds: float = DEFAULT_CHUNK_DELAY_SECONDS,
     pause: Callable[[], Awaitable[None]] | None = None,
     control_token: str | None = None,
 ) -> FastAPI:
-    """The stub; ``pause`` runs between streamed chunks, by default a ``chunk_delay_seconds`` sleep.
+    """The stub; ``pause`` runs between streamed chunks, by default a ``CHUNK_DELAY_SECONDS`` sleep.
 
     The controls are served only given ``control_token``, the bearer token they admit.
     """
     app = FastAPI(title="inference-model-stub")
-    between = pause or (lambda: asyncio.sleep(chunk_delay_seconds))
+    between = pause or (lambda: asyncio.sleep(CHUNK_DELAY_SECONDS))
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -176,7 +175,6 @@ def configured_app(environ: Mapping[str, str]) -> FastAPI:
     token_file = environ.get(CONTROL_TOKEN_FILE)
     return create_app(
         model=environ.get("MODEL_STUB_MODEL", DEFAULT_MODEL),
-        chunk_delay_seconds=float(environ.get("MODEL_STUB_CHUNK_DELAY_SECONDS", DEFAULT_CHUNK_DELAY_SECONDS)),
         control_token=None if token_file is None else _control_token(Path(token_file)),
     )
 

@@ -260,6 +260,15 @@ def test_the_inference_meter_s_control_token_is_the_one_the_lane_gives_it() -> N
         _meter_time("compose.inference-lane.yml")["control_token"])
 
 
+def test_the_model_stub_is_no_party_of_the_lane_s_time() -> None:
+    """`test-compatibility`'s "The model stub keeps no time": the address the
+    lane's profile gives the stub is no party's, so the fixture sets no time there."""
+    profile = yaml.safe_load((E2E / "config" / "config-inference-lane.yml").read_text())
+    stub = profile["inference"]["stub_url"]
+
+    assert stub not in {entry.get("url") for entry in profile["lane_time"]["parties"]}
+
+
 def test_the_sample_app_s_control_token_is_the_one_the_lane_gives_it() -> None:
     environment = _environment("compose.apicredits-lane.yml", "sample-app")
 

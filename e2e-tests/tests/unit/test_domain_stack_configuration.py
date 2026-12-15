@@ -401,9 +401,10 @@ def test_the_inference_lane_profile_adds_only_inference_settings():
     resolved = {str(key).lower(): value for key, value in loaded.items()}
     assert profile["inference"].items() <= resolved.items()
     assert resolved["registry_url"] and resolved["meter_url"]
-    overlay = (_REPO_ROOT / "compose.inference-lane.yml").read_text(encoding="utf-8")
-    delay = profile["inference"]["stub_chunk_delay_seconds"]
-    assert f"MODEL_STUB_CHUNK_DELAY_SECONDS={delay}\n" in overlay
+    # The stub's controls take the token the lane's overlay mounts into it.
+    token_file = _REPO_ROOT / "dev-env/identities/model-stub-control-token"
+    assert profile["inference"]["stub_control_token"] == token_file.read_text(encoding="utf-8").strip()
+    assert profile["inference"]["stub_url"] == "http://model-stub:8000"
     for prefix, registry in (
         ("compute_registry", "compute-registry"),
         ("api_credits_registry", "api-credits-registry"),

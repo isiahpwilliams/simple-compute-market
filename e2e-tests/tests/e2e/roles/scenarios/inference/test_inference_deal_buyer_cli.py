@@ -26,7 +26,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import time
 from typing import Any
 
 import httpx
@@ -64,7 +63,7 @@ MODEL_QUERY = (
 OTHER_MODEL = "other-instruct"
 PROMPT = "hello"
 MAX_TOKENS = 8
-#: What the model stub reports every answer used, and so what each is charged.
+#: What the model stub reports each answer to ``PROMPT`` used, and so what each is charged.
 STUB_USAGE = {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}
 REQUEST_CHARGE = 12 * PROMPT_TOKEN + 5 * COMPLETION_TOKEN
 
@@ -278,8 +277,8 @@ def test_inference_full_deal(
     topup.wait_for_event("run_ended", predicate=lambda e: e.get("status") == "ready", timeout=10.0)
     _assert_answered(_chat(base_url, secret, model=served_model))
 
-    # --- h. A streamed completion is relayed as it is produced ---------------
-    arrivals: list[tuple[float, str]] = []
+    # --- h. A streamed completion is relayed whole ---------------------------
+    events: list[str] = []
     with httpx.Client(timeout=15) as client, client.stream(
         "POST",
         f"{base_url.rstrip('/')}/chat/completions",
@@ -289,16 +288,12 @@ def test_inference_full_deal(
         assert response.status_code == 200
         for line in response.iter_lines():
             if line.startswith("data: "):
-                arrivals.append((time.monotonic(), line.removeprefix("data: ")))
-    assert arrivals and arrivals[-1][1] == "[DONE]"
+                events.append(line.removeprefix("data: "))
+    assert events and events[-1] == "[DONE]"
     # Every event but the last carries a piece of the reply: the usage the meter
     # asked the model for is not relayed to a client that did not ask.
-    pieces = [json.loads(data)["choices"][0]["delta"]["content"] for _, data in arrivals[:-1]]
+    pieces = [json.loads(data)["choices"][0]["delta"]["content"] for data in events[:-1]]
     assert "".join(pieces) == _stub_reply(PROMPT)
-    # The stub pauses after every chunk, so a relayed stream spreads its events
-    # over at least that long; a buffered one delivers them all at once.
-    pause = float(lane_setting("INFERENCE.STUB_CHUNK_DELAY_SECONDS"))
-    assert arrivals[-1][0] - arrivals[0][0] >= 0.5 * pause * len(pieces), arrivals
 
     # --- i. A key bought under another listing is refused here ---------------
     other_query = f'model_id="arkhai/{OTHER_MODEL}"'

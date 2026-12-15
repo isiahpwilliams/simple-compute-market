@@ -4,5 +4,5 @@
 routes:
   - route_id: stub-instruct-quota
     upstream_base_url: "http://model-server:8000/v1"
-    # vLLM reports cumulative usage on every streamed chunk when asked.
+    # vLLM reports usage on every streamed chunk when asked.
     continuous_usage: true

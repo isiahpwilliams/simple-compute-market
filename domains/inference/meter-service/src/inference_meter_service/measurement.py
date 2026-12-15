@@ -3,15 +3,18 @@
 A settle carries the usage record's counts and an outcome:
 
 - ``completed``: a response read to its end, from the usage it reported.
-- ``cancelled``: a stream not read to its end for its client — its client
-  left, or the meter's deadline cut it off — from the last usage reported;
-  where none was, from the content-bearing deltas the meter read, as that
-  many completion tokens and no prompt tokens. Each such delta carries at
-  least one whole token, so the count never charges a token not produced.
-- ``failed``: a non-2xx answer, or a transport failure before any answer;
+- ``cancelled``: a stream whose client left, or one not read to its end — the
+  meter's deadline cut it off, or its model server broke it off — from the
+  usage reported; where none was, from the content-bearing deltas the meter
+  read, as that many completion tokens and no prompt tokens. Each such delta
+  carries at least one whole token, so the count never charges a token not
+  produced.
+- ``failed``: a non-2xx answer, a transport failure before a stream began or
+  before another answer was read whole, or an error of the meter's own;
   charged nothing.
 - ``unmeasured``: a 2xx answer read to its end that reported no usage, or a
-  request cut off before its answer began, streamed or not; charged nothing.
+  request cut off at the deadline that was not streamed or whose stream had not
+  begun; charged nothing.
 """
 
 from __future__ import annotations

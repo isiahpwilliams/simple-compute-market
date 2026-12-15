@@ -33,6 +33,7 @@ from tests.integration.meter import (
     meter,
     payloads,
     running,
+    text,
     usage_chunk,
 )
 from tests.market import STUB_MODEL, STUB_ROUTE, STUB_UPSTREAM, route_document
@@ -148,6 +149,36 @@ async def test_a_client_leaving_a_continuous_route_closes_the_upstream_and_settl
     assert streamed.watched.settled == [_settled(prompt_tokens=20, completion_tokens=2, outcome="cancelled")]
 
 
+async def test_a_client_leaving_several_prompts_choices_is_charged_each_choice_and_each_prompt_once(
+    authority, tmp_path: Path,
+):
+    issued = await issue(authority, quantity=100, **STUB)
+
+    def counted(prompt_tokens: int, completion_tokens: int) -> dict[str, int]:
+        return {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}
+
+    # Two prompts of two choices each: the first prompt's are 0 and 1.
+    events = [
+        text("a", counted(20, 1), index=0), text("b", counted(20, 2), index=1),
+        text("c", counted(30, 3), index=2), text("d", counted(30, 4), index=3),
+        text("e", counted(20, 5), index=0), DONE,
+    ]
+    streamed = Streamed(tmp_path, authority, events, continuous_usage=True)
+
+    async with running(streamed.service):
+        body = {"model": STUB_MODEL, "prompt": ["one", "two"], "n": 2, "stream": True, "max_tokens": 100}
+        exchange = Exchange(streamed.service, "/v1/completions", body, secret=issued.secret)
+        streamed.stream.release(5)
+        assert await exchange.status() == 200
+        for _ in range(5):
+            await exchange.part()
+        await exchange.leave()
+        await bounded(streamed.service.meter.idle())
+
+    assert (streamed.stream.closed, streamed.stream.sent) == (True, 5)
+    assert streamed.watched.settled == [_settled(prompt_tokens=50, completion_tokens=14, outcome="cancelled")]
+
+
 async def test_a_client_leaving_a_route_reporting_usage_at_the_end_is_read_to_its_end(authority, tmp_path: Path):
     issued = await issue(authority, quantity=100, **STUB)
     streamed = Streamed(
@@ -222,9 +253,14 @@ async def test_a_request_unanswered_at_the_deadline_is_504_and_settled_unmeasure
     issued = await issue(authority, quantity=100, **STUB)
     never = ModelServer()
 
+    closed = asyncio.Event()
+
     async def hang(_: httpx.Request) -> httpx.Response:
         # Never answered: the meter's deadline cuts the request off.
-        await asyncio.Event().wait()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            closed.set()
         return completion()
 
     never.answer = hang
@@ -243,6 +279,7 @@ async def test_a_request_unanswered_at_the_deadline_is_504_and_settled_unmeasure
         await bounded(service.meter.idle())
 
     assert (status, json.loads(body)) == (504, {"error": "upstream_timeout"})
+    assert closed.is_set()
     assert watched.settled == [_settled(outcome="unmeasured")]
     assert await balance(authority, issued, **STUB) == 100
 
@@ -406,4 +443,99 @@ async def test_a_failed_stream_whose_body_breaks_is_relayed_empty_and_settled_fa
 
     assert (response.status_code, response.content) == (503, b"")
     assert watched.settled == [_settled(outcome="failed")]
+    assert await balance(authority, issued, **STUB) == 100
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_an_unexpected_error_after_the_reserve_settles_failed_and_releases_the_hold(
+    authority, tmp_path: Path, stream: bool,
+):
+    # The route's context bounds a request stating no limit: 14 held of 17.
+    issued = await issue(authority, quantity=17, **STUB)
+
+    def broken(_: httpx.Request) -> httpx.Response:
+        raise RuntimeError("no transport failure")
+
+    server = ModelServer(broken)
+    watched = WatchedAuthority(authority)
+    service = meter(tmp_path, watched, ModelServers({"stub-model.test": server}))
+
+    async with running(service):
+        # The error is the HTTP server's to answer, as 500.
+        transport = httpx.ASGITransport(app=service, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://meter.test") as client:
+            first = await client.post("/v1/chat/completions", **asked(issued.secret, STUB_MODEL, stream=stream))
+            settled = list(watched.settled)
+            server.answer = lambda _: completion()
+            second = await client.post("/v1/chat/completions", **asked(issued.secret, STUB_MODEL))
+
+    assert (first.status_code, second.status_code) == (500, 200)
+    assert settled == [_settled(outcome="failed")]
+
+
+class _Unclosable(httpx.AsyncByteStream):
+    """A streamed answer that never ends and whose closing fails."""
+
+    async def __aiter__(self):
+        yield delta("one")
+        await asyncio.Event().wait()
+
+    async def aclose(self) -> None:
+        raise RuntimeError("the connection could not be closed")
+
+
+async def test_a_stream_whose_closing_fails_ends_for_its_client_and_is_settled(authority, tmp_path: Path):
+    issued = await issue(authority, quantity=100, **STUB)
+    server = ModelServer(
+        lambda _: httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=_Unclosable()),
+    )
+    watched = WatchedAuthority(authority)
+    deadline = Deadline()
+    service = meter(tmp_path, watched, ModelServers({"stub-model.test": server}), deadline=deadline)
+
+    async with running(service):
+        exchange = Exchange(service, "/v1/chat/completions", {**CHAT, "stream": True}, secret=issued.secret)
+        assert await exchange.status() == 200
+        first = await exchange.part()
+        deadline.pass_()
+        ended = await exchange.part()
+        await bounded(service.meter.idle())
+
+    assert (first, ended) == (delta("one"), b"")
+    assert watched.settled == [_settled(outcome="failed")]
+
+
+async def test_an_unstreamed_answer_broken_while_it_is_read_is_502_and_settled_failed(authority, tmp_path: Path):
+    issued = await issue(authority, quantity=100, **STUB)
+
+    async def broken() -> object:
+        yield b'{"choices": ['
+        raise httpx.ReadError("connection reset")
+
+    server = ModelServer(lambda _: httpx.Response(200, content=broken()))
+    watched = WatchedAuthority(authority)
+
+    async with running(meter(tmp_path, watched, ModelServers({"stub-model.test": server}))) as client:
+        response = await client.post("/v1/chat/completions", **asked(issued.secret, STUB_MODEL))
+
+    assert (response.status_code, response.json()) == (502, {"error": "upstream_unavailable"})
+    assert watched.settled == [_settled(outcome="failed")]
+    assert await balance(authority, issued, **STUB) == 100
+
+
+async def test_a_stream_the_meter_cannot_read_ends_for_its_client_and_is_settled_failed(authority, tmp_path: Path):
+    issued = await issue(authority, quantity=100, **STUB)
+    # JSON nested past the parser's recursion limit, which raises no ValueError.
+    unreadable = b"data: " + b"[" * 200_000 + b"\n\n"
+    streamed = Streamed(tmp_path, authority, [delta("one"), unreadable, DONE], continuous_usage=False)
+
+    async with running(streamed.service):
+        exchange = await streamed.ask(issued.secret)
+        streamed.stream.release_all()
+        assert await exchange.status() == 200
+        relayed = await exchange.rest()
+        await bounded(streamed.service.meter.idle())
+
+    assert relayed == delta("one")
+    assert streamed.watched.settled == [_settled(outcome="failed")]
     assert await balance(authority, issued, **STUB) == 100

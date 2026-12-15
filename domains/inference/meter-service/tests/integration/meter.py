@@ -86,6 +86,11 @@ def delta(content: str, usage: dict[str, int] | None = None) -> bytes:
     return event(chunk)
 
 
+def text(content: str, usage: dict[str, int], *, index: int) -> bytes:
+    """A completions stream's chunk of choice ``index``, its usage counting that choice alone."""
+    return event({"object": "text_completion", "choices": [{"index": index, "text": content}], "usage": usage})
+
+
 def usage_chunk(usage: dict[str, int] = USAGE) -> bytes:
     return event({"object": "chat.completion.chunk", "choices": [], "usage": usage})
 
@@ -163,17 +168,20 @@ class Periods:
 def meter(
     directory: Path,
     authority: httpx.AsyncBaseTransport,
-    servers: ModelServers,
+    servers: ModelServers | None,
     *,
     deadline: Deadline | None = None,
     verification: VerificationHook = admit_all,
     **settings: Any,
 ) -> MeterService:
-    """The meter as ``create_app`` composes it; its routes are read once, and again only through ``refresh_routes``."""
+    """The meter as ``create_app`` composes it; its routes are read once, and again only through ``refresh_routes``.
+
+    It forwards to ``servers``, or through its own client with none.
+    """
     return create_app(
         meter_settings(directory, **settings),
         authority_transport=authority,
-        upstream=httpx.AsyncClient(transport=httpx.MockTransport(servers.handle)),
+        upstream=None if servers is None else httpx.AsyncClient(transport=httpx.MockTransport(servers.handle)),
         verification=verification,
         expire=deadline or Deadline(),
         pause=Periods(),

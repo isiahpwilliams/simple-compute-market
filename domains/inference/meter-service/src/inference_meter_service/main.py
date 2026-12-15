@@ -244,6 +244,10 @@ def create_app(
     )
     forwarding = upstream or httpx.AsyncClient(
         timeout=httpx.Timeout(None, connect=settings.upstream.connect_timeout_seconds),
+        # httpx's default admits 100 connections over every route together, so
+        # one model's long streams would leave another's requests waiting here
+        # with credits held. Each model server queues its own requests.
+        limits=httpx.Limits(max_connections=None, max_keepalive_connections=None),
     )
     meter = Meter(
         GateConfig(

@@ -9,6 +9,7 @@ the typed clients the storefront and the operator use.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ from tests.integration.meter import (
     ModelServers,
     SteppedStream,
     asked,
+    completion,
     delta,
     meter,
     running,
@@ -50,6 +52,8 @@ from tests.market import (
 )
 
 STUB = {"service": STUB_MODEL, "resource_id": STUB_ROUTE}
+#: How long a hundred requests are given to be reserved and reach one server before the test fails.
+REACH_SECONDS = 60
 OTHER = {"service": OTHER_MODEL, "resource_id": OTHER_ROUTE}
 
 
@@ -249,6 +253,67 @@ async def test_a_forwarded_request_carries_no_credential_of_the_buyer(
     expected = None if credential is None else f"Bearer {credential}"
     assert forwarded.headers.get("authorization") == expected
     assert issued.secret not in forwarded.headers.get("authorization", "")
+
+
+async def test_a_client_s_header_bytes_are_forwarded_as_sent(authority, servers, tmp_path: Path):
+    stub, _, by_host = servers
+    issued = await issue(authority, quantity=100, **STUB)
+    request = asked(issued.secret, STUB_MODEL)
+    # A header value may hold bytes that are no ASCII text.
+    request["headers"] = [*((name.encode(), value.encode()) for name, value in request["headers"].items()), (b"accept", b"text/\xe9")]
+
+    async with running(meter(tmp_path, WatchedAuthority(authority), by_host)) as client:
+        response = await client.post("/v1/chat/completions", **request)
+
+    assert response.status_code == 200
+    assert (b"accept", b"text/\xe9") in [(name.lower(), value) for name, value in stub.received[0].headers.raw]
+    assert await balance(authority, issued, **STUB) == 97
+
+
+async def test_more_requests_than_an_http_client_s_default_connections_reach_the_model_server_at_once(
+    authority, tmp_path: Path,
+):
+    # A real socket, since the meter's own client holds the limit: httpx's
+    # default admits 100 connections.
+    count = 101
+    arrived, all_arrived, release = 0, asyncio.Event(), asyncio.Event()
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal arrived
+        head = await reader.readuntil(b"\r\n\r\n")
+        length = next(line for line in head.lower().split(b"\r\n") if line.startswith(b"content-length:"))
+        await reader.readexactly(int(length.partition(b":")[2]))
+        arrived += 1
+        if arrived == count:
+            all_arrived.set()
+        await release.wait()
+        body = completion().content
+        status = f"HTTP/1.1 200 OK\r\ncontent-length: {len(body)}\r\nconnection: close\r\n\r\n"
+        writer.write(status.encode() + body)
+        await writer.drain()
+        writer.close()
+
+    issued = await issue(authority, quantity=1000, **STUB)
+    server = await asyncio.start_server(answer, "127.0.0.1", 0, backlog=count)
+    port = server.sockets[0].getsockname()[1]
+    routes = [{"route_id": STUB_ROUTE, "upstream_base_url": f"http://127.0.0.1:{port}/v1"}]
+    try:
+        async with running(meter(tmp_path, WatchedAuthority(authority), None, routes=routes)) as client:
+            requests = [
+                asyncio.ensure_future(
+                    client.post("/v1/chat/completions", **asked(issued.secret, STUB_MODEL, max_tokens=1)),
+                )
+                for _ in range(count)
+            ]
+            try:
+                await asyncio.wait_for(all_arrived.wait(), REACH_SECONDS)
+            finally:
+                release.set()
+                responses = await asyncio.gather(*requests)
+    finally:
+        server.close()
+
+    assert {response.status_code for response in responses} == {200}
 
 
 async def test_a_completion_is_streamed_before_the_model_server_sends_its_last_event(

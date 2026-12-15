@@ -316,6 +316,45 @@ def test_a_client_asking_for_usage_receives_the_usage_only_chunk():
     assert relayed == b"".join(END_USAGE_STREAM)
 
 
+def _choice(index: int, prompt_tokens: int, completion_tokens: int) -> bytes:
+    """A chunk of one choice, its usage counting that choice alone, as vLLM's continuous usage does."""
+    usage = {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}
+    return _event({"object": "text_completion", "choices": [{"index": index, "text": "x"}], "usage": usage})
+
+
+def test_interleaved_choices_usage_is_summed_and_their_one_prompt_counted_once():
+    stream, _ = _relay([_choice(0, 20, 1), _choice(1, 20, 1), _choice(0, 20, 4), _choice(1, 20, 3)], choices_per_prompt=2)
+
+    assert stream.usage == {"prompt_tokens": 20, "completion_tokens": 7, "cached_prompt_tokens": 0, "image_units": 0}
+
+
+def test_each_prompt_of_several_is_counted_once_however_many_choices_answer_it():
+    events = [_choice(0, 20, 5), _choice(1, 20, 6), _choice(2, 30, 7), _choice(3, 30, 8)]
+
+    stream, _ = _relay(events, choices_per_prompt=2)
+
+    assert (stream.usage["prompt_tokens"], stream.usage["completion_tokens"]) == (50, 26)
+
+
+@pytest.mark.parametrize("choices", [[], [{"index": 0, "text": "x"}, {"index": 1, "text": "y"}]])
+def test_a_usage_on_a_chunk_of_no_choice_or_several_is_the_whole_response_s(choices):
+    # vLLM ends a stream with the first, and answers a request whose best_of
+    # exceeds its n in one event, the second.
+    whole = _event({"choices": choices, "usage": {"prompt_tokens": 20, "completion_tokens": 9}})
+
+    stream, _ = _relay([_choice(0, 20, 4), _choice(1, 20, 3), whole], choices_per_prompt=2)
+
+    assert stream.usage == {"prompt_tokens": 20, "completion_tokens": 9, "cached_prompt_tokens": 0, "image_units": 0}
+
+
+def test_the_choices_of_each_prompt_are_the_request_s_n():
+    def read(**fields: Any) -> tuple[int, int]:
+        request = parse_request(COMPLETIONS, json.dumps({"model": "m", "prompt": "p", **fields}).encode())
+        return request.choices_per_prompt, request.choices
+
+    assert (read(), read(n=2, best_of=4)) == ((1, 1), (2, 4))
+
+
 def test_per_chunk_usage_is_read_and_stripped_where_the_client_did_not_ask_for_it():
     stream = EventStream(relay_usage_chunk=False, relay_chunk_usage=False)
 

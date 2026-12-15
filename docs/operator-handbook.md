@@ -715,11 +715,13 @@ for, and one stating a served fact is refused.
   document can withdraw a route and enable another with its service, or
   exchange two routes' pools. A route's service never changes under its
   `route_id`; register another route instead.
-- **The address is the one buyers call.** Register what answers buyers — the
-  gateway that checks their keys, never the model server behind it. It is kept
-  as given and never probed. It is in no listing: a buyer is given it with
-  their key, and keeps the address issued even after you change it in place,
-  which changes neither the listing nor the scope of a key sold on the route.
+- **The address is the one buyers call.** Register what checks their keys: for
+  inference, the metering service, at the address your ingress gives it; for API
+  credits, the gated application. Never register what sits behind either.
+  The address is kept as given and never probed. It is in no listing: a buyer is
+  given it with their key, and keeps the address issued even after you change it
+  in place, which changes neither the listing nor the scope of a key sold on the
+  route.
 - **Validation is strict and whole.** A quoted number is an error, and any
   problem applies nothing.
 

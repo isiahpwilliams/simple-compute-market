@@ -19,7 +19,10 @@ inference and broadens the evidence to the cases that break real markets.
   pointer.
 - **Streaming and cancellation.** Cancelled streams are charged for produced
   tokens only; a client that disconnects before the first token is charged the
-  request floor only; the gate drains upstream in every case.
+  request floor only; the gate drains upstream in every case. Against live vLLM,
+  a stream of several choices and of several prompts cut short on a
+  `continuous_usage` route is charged every choice's tokens and each prompt's
+  once, which the metering service's own suite shows only over scripted chunks.
 - **Credential lifecycle.** Rotation of an unused newly issued key, revocation
   mid-stream (the current request completes and settles; the next is `403`),
   and top-up of an existing key while requests are in flight.

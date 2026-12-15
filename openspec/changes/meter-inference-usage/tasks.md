@@ -1430,6 +1430,68 @@ its time through its own control" (the meter's part). Touches
       the suite against both). A key's grant pins usage prices and no
       request charge here, through the authority client's issuance; the
       storefront's signed evidence still refuses that until section 8.
+      Implementation review 35's triage, the fixes (D2, D3 and D5 amended,
+      the delta with them):
+      - 35 F1: on a `continuous_usage` route a stream stopped early is settled
+        from the last usage of each choice, summed, each prompt counted once,
+        since vLLM's chunk counts its own choice alone and its final chunk the
+        whole response (`EventStream.usage`, `OpenAIRequest.choices_per_prompt`;
+        read in vLLM 0.10.2's source, not run). Unit, `test_openai.py`:
+        interleaved choices of one prompt, two choices of each of two prompts,
+        a whole-response usage on a chunk of no choice and of several, and `n`
+        read apart from `best_of`. Application integration, `test_streams.py`:
+        a client leaving two prompts' two choices, settled 50 and 14.
+        `settings.toml` says which form `continuous_usage` names.
+      - 35 F2: what is forwarded, and the stream's reader, are built before the
+        reserve, the client's `Content-Type` and `Accept` as raw bytes, and an
+        error after the reserve settles the request `failed` before it
+        propagates (`_Settle.ensured`). Application integration: a non-ASCII
+        `Accept` forwarded as sent and charged; a send raising an unexpected
+        error, streamed or not, answered `500`, settled `failed`, and the key's
+        next request admitted where its hold would have refused it; a stream
+        whose closing fails after the cut-off, ended for its client and settled
+        `failed`. A stream the meter itself cannot read is one of those errors,
+        and is not taken for one its server broke off: a chunk nested past the
+        parser's limit ends the client's stream, settled `failed`. D6 stands
+        (18 F5): the leak came from the meter's order of work, not from the
+        gate's map.
+      - 35 F3: the behaviour stands, and the delta, D5, D2 and
+        `measurement.py` say it: a stream unanswered at the deadline `504` and
+        `unmeasured`; one its model server breaks off `cancelled` from what was
+        read; an unstreamed answer broken while it is read `failed`; two routes
+        serving one model leaving the meter unready.
+      - 35 F4: the upstream client has no connection limit (`main.py`).
+        Application integration, over a loopback socket since the limit is the
+        client's own: 101 requests all reach a server answering none until then.
+      - 35 F5, outside the plan: the operator handbook's "The address is the one
+        buyers call" names what checks the key, not the removed gateway.
+      Evidence: `make -C domains test-inference`: the domain package 288
+      (unit), service 97, storefront 136, buyer 29, meter 96 (unit and
+      application integration). `test-before` at `ad601c95e`, the meter's files
+      over wheels rebuilt from that commit: the five new domain cases fail, the
+      names they read absent there; in the meter's, the two-prompt case settles
+      20 and 5, the unexpected errors leave the next request `402`, the failed
+      close and the 101 requests time out, the non-ASCII header raises, and the
+      unreadable chunk settles `cancelled`. The unstreamed answer broken while
+      it is read passes there, so it shows that behaviour kept.
+      `change-workflow run pre-commit`: the relock, `make check-packaging` and
+      strict validation pass; `make test` stops at the Linux-only bare-metal
+      infrastructure-as-code suite, so the suites above ran directly; the
+      skills check fails on the missing Codex link, and the citation check on
+      the two passages of `openspec/specs/api-family/architecture.md` 13.9
+      rewrites, all as before this fix. End-to-end: `e2e_inference_deal` runs
+      the meter, with one choice and one prompt; validation's pipeline runs it.
+      Fresh-context check, once. Fixed: the meter's own error in reading a
+      stream, settled `cancelled` and unreported; two delta scenarios and D5's
+      loss still at the single counter; `unmeasured`'s definition; the
+      completions case answered with chat chunks; the upstream's closing at the
+      deadline, unasserted; an unstreamed answer broken mid-read, untested; the
+      loopback server answering before it read a body; wording that called
+      per-choice usage cumulative; the handbook's sentence, which fitted
+      inference alone. Declined: settling a stream whose closing fails from
+      what was read, since it is an error of the meter's own and charges the
+      buyer nothing; `EventStream`'s `choices_per_prompt` without a default, its
+      one production caller passing it and the two-prompt case proving so.
 
 ## 8. The inference storefront: no pinned charge, no image rate
 
@@ -1836,10 +1898,10 @@ procedure in the handbook. Touches `docs/development/DEPLOYMENT_AND_CONFIG.md` a
       check-doc-citations CHANGE=meter-inference-usage`.
 - [ ] 12.2 In `docs/operator-handbook.md`, a new "The inference meter" after "Route
       definitions", under "Definition documents": the meter's `[[routes]]` against
-      the registered routes, `continuous_usage`, and setting
-      `metering.hold_seconds` above each route's longest generation, with
-      `metering.report_retention_days` pruning only reports the storefront has
-      read (D2, D5, D7, 18 F2).
+      the registered routes, `continuous_usage` and the per-choice usage it names
+      (35 F1), and setting `metering.hold_seconds` above each route's longest
+      generation, with `metering.report_retention_days` pruning only reports the
+      storefront has read (D2, D5, D7, 18 F2).
       Verify with `make check-doc-citations CHANGE=meter-inference-usage`.
 - [ ] 12.3 Verification point: `make check-doc-citations CHANGE=meter-inference-usage`
       and `change-workflow run pre-commit meter-inference-usage`. End-to-end: none;

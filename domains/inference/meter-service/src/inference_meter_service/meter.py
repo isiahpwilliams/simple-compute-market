@@ -6,7 +6,9 @@ verification hook runs on the key's accepted terms, and the request's
 pre-flight bound is reserved at the authority. Only a reserved request is
 forwarded, with the buyer's credential replaced by the route's own, and every
 reserved request is settled with what its response consumed, or released
-unserved.
+unserved. What is forwarded is built before the reserve, so a request that
+cannot be forwarded holds nothing, and an error after it settles the request
+``failed`` rather than leaving its hold to lapse.
 
 The reserve answers how long its usage hold stands, as a duration, so the
 meter needs no clock agreement with the authority: it stops reading a request
@@ -60,7 +62,7 @@ HOLD_TOO_SHORT = "hold_too_short"
 Expire = Callable[[float], Awaitable[object]]
 
 # The buyer's Authorization must never reach the model server.
-_FORWARDED_REQUEST_HEADERS = ("content-type", "accept")
+_FORWARDED_REQUEST_HEADERS = frozenset({b"content-type", b"accept"})
 
 # Hop-by-hop headers, plus encoding and length (the body is relayed decoded,
 # and a stream rewritten) and the date and server name the meter's server
@@ -193,6 +195,24 @@ class Meter:
         refusal = await self._verification(verified.accepted_terms, verified.terms_digest)
         if refusal is not None:
             return JSONResponse({"error": refusal.error}, status_code=refusal.status)
+        # Raw pairs: a header's bytes need not be text any encoding reads.
+        headers = [(name, value) for name, value in request.headers.raw if name in _FORWARDED_REQUEST_HEADERS]
+        if route.upstream_credential is not None:
+            headers.append((b"authorization", f"Bearer {route.upstream_credential}".encode()))
+        upstream = self._http.build_request(
+            "POST",
+            route.upstream_base_url + path,
+            content=forwarded_body(parsed, continuous_usage=route.continuous_usage),
+            headers=headers,
+        )
+        relay = _Relay(
+            EventStream(
+                relay_usage_chunk=parsed.usage_asked,
+                relay_chunk_usage=parsed.continuous_usage_asked,
+                choices_per_prompt=parsed.choices_per_prompt,
+            ),
+            continuous_usage=route.continuous_usage,
+        )
         request_id = self._request_ids()
         loop = asyncio.get_running_loop()
         # Taken before the reserve is sent, so the deadline falls no later
@@ -209,34 +229,12 @@ class Meter:
             gate.release(request_id)
             return JSONResponse({"error": HOLD_TOO_SHORT}, status_code=503)
         deadline = sent + reservation.hold_seconds - self.settle_margin
-        headers = {
-            name: request.headers[name] for name in _FORWARDED_REQUEST_HEADERS if name in request.headers
-        }
-        if route.upstream_credential is not None:
-            headers["authorization"] = f"Bearer {route.upstream_credential}"
-        upstream = self._http.build_request(
-            "POST",
-            route.upstream_base_url + path,
-            content=forwarded_body(parsed, continuous_usage=route.continuous_usage),
-            headers=headers,
-        )
-
-        def settle(usage: dict[str, Any]) -> Awaitable[Any]:
-            return self._track(gate.settle(request_id, usage))
-
+        settle = _Settle(lambda usage: self._track(gate.settle(request_id, usage)))
         if not parsed.stream:
-            return await self._forwarding(self._unstreamed(upstream, deadline, settle))
-        relay = _Relay(
-            EventStream(
-                relay_usage_chunk=parsed.usage_asked, relay_chunk_usage=parsed.continuous_usage_asked,
-            ),
-            continuous_usage=route.continuous_usage,
-        )
-        return await self._forwarding(self._streamed(upstream, deadline, relay, settle))
+            return await self._forwarding(settle.ensured(self._unstreamed(upstream, deadline, settle)))
+        return await self._forwarding(settle.ensured(self._streamed(upstream, deadline, relay, settle)))
 
-    async def _unstreamed(
-        self, upstream: httpx.Request, deadline: float, settle: Callable[[dict[str, Any]], Awaitable[Any]],
-    ) -> Response:
+    async def _unstreamed(self, upstream: httpx.Request, deadline: float, settle: _Settle) -> Response:
         async def exchange() -> tuple[httpx.Response, bytes]:
             response = await self._http.send(upstream, stream=True)
             try:
@@ -257,11 +255,7 @@ class Meter:
         return _relayed(content, response)
 
     async def _streamed(
-        self,
-        upstream: httpx.Request,
-        deadline: float,
-        relay: _Relay,
-        settle: Callable[[dict[str, Any]], Awaitable[Any]],
+        self, upstream: httpx.Request, deadline: float, relay: _Relay, settle: _Settle,
     ) -> Response:
         try:
             response = await self._within(self._http.send(upstream, stream=True), deadline)
@@ -286,7 +280,7 @@ class Meter:
             end = await relay.read(response, self._remaining(deadline), self._expire)
             await settle(streamed_usage(relay.events, end))
 
-        self._track(measure_and_settle())
+        self._track(settle.ensured(measure_and_settle()))
         return _RelayedStream(relay, response.status_code, _relayed_headers(response.headers))
 
     def _remaining(self, deadline: float) -> float:
@@ -319,12 +313,33 @@ class Meter:
         return None if running.cancelled() else running.result()
 
 
+class _Settle:
+    """One reserved request's settle: called with its usage, once."""
+
+    def __init__(self, send: Callable[[dict[str, Any]], Awaitable[Any]]) -> None:
+        self._send = send
+        self._sent = False
+
+    def __call__(self, usage: dict[str, Any]) -> Awaitable[Any]:
+        self._sent = True
+        return self._send(usage)
+
+    async def ensured(self, work: Awaitable[_T]) -> _T:
+        """``work``'s result; an error raised before it settled settles the request ``failed``, then propagates."""
+        try:
+            return await work
+        except Exception:
+            if not self._sent:
+                await self(failed())
+            raise
+
+
 class _Relay:
     """One streamed response's events, read from the model server and queued for its client.
 
     The read runs apart from the client, so a client leaving stops only the
-    relaying: on a route reporting cumulative usage the read stops there, at
-    the last usage reported; on another the stream is read to its end, the
+    relaying: on a route reporting usage on every chunk the read stops there, at
+    the usage reported; on another the stream is read to its end, the
     one measurement such a server gives. The queue is unbounded, so a slow
     client never slows the read, and nothing is queued once the client left.
     """
@@ -337,7 +352,11 @@ class _Relay:
         self._reading: asyncio.Task[None] | None = None
 
     async def read(self, response: httpx.Response, remaining: float, expire: Expire) -> StreamEnd:
-        """Read ``response`` until it ends, its client leaves a route reporting cumulative usage, or ``remaining`` passes."""
+        """Read ``response`` until it ends, its client leaves a route reporting usage on every chunk, or ``remaining`` passes.
+
+        A transport failure is the stream broken off, an end like any other;
+        any other error is the meter's own, and is raised.
+        """
         self._reading = asyncio.ensure_future(self._relay(response))
         if self.gone and self._continuous_usage:
             self._reading.cancel()
@@ -349,10 +368,14 @@ class _Relay:
             if not self._reading.done():
                 self._reading.cancel()
                 await asyncio.wait({self._reading})
-            await response.aclose()
+            # Before the close, so the client's answer ends whatever the close raises.
             self.queue.put_nowait(None)
-        ended = not self._reading.cancelled() and self._reading.exception() is None
-        return StreamEnd(ended=ended, client_left=self.gone)
+            await response.aclose()
+        cut = self._reading.cancelled()
+        error = None if cut else self._reading.exception()
+        if error is not None and not isinstance(error, httpx.HTTPError):
+            raise error
+        return StreamEnd(ended=not cut and error is None, client_left=self.gone)
 
     async def _relay(self, response: httpx.Response) -> None:
         async for data in response.aiter_bytes():

@@ -20,10 +20,13 @@ log_level = "info"
 #                             ending in /v1
 #   upstream_credential_file  a mounted file holding the bearer credential
 #                             the model server requires; unset sends none
-#   continuous_usage          whether the model server reports cumulative
-#                             usage on every streamed chunk when asked
-#                             (vLLM's continuous_usage_stats); false unless
-#                             set
+#   continuous_usage          whether the model server reports usage on every
+#                             streamed chunk when asked, as vLLM's
+#                             continuous_usage_stats does: cumulative for the
+#                             chunk's own choice. A server whose chunks count
+#                             every choice together is not such a one: several
+#                             choices would be charged more than they produced.
+#                             False unless set.
 # Each configuration layer's routes are added to the earlier layers', so a
 # profile can add a route; one route_id named twice is refused at startup,
 # and two routes serving one model name when the routes are read.
@@ -66,6 +69,9 @@ storefront_url = ""
 registry_url = ""
 
 [upstream]
+# The meter limits no model server's concurrent requests: each server queues
+# its own, and every request's usage hold bounds how long it waits.
+#
 # Seconds to connect to a model server. Generation is bounded by the usage
 # hold's deadline, not by a read timeout.
 connect_timeout_seconds = 10.0

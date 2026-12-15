@@ -50,7 +50,8 @@ class OpenAIRequest:
     own completions; ``non_text`` whether a chat message carries a content part
     that is not text; ``completion_limit`` the greater of the completion limits
     the request states, if any; ``choices`` the greater of its ``n`` and
-    ``best_of``. ``usage_asked`` and ``continuous_usage_asked`` are what the
+    ``best_of``, and ``choices_per_prompt`` its ``n``, the choices answered for
+    each prompt. ``usage_asked`` and ``continuous_usage_asked`` are what the
     client's own ``stream_options`` ask of a stream.
     """
 
@@ -63,6 +64,7 @@ class OpenAIRequest:
     non_text: bool
     completion_limit: int | None
     choices: int
+    choices_per_prompt: int
     usage_asked: bool
     continuous_usage_asked: bool
 
@@ -98,6 +100,7 @@ def parse_request(endpoint: Endpoint, body: bytes) -> OpenAIRequest:
         for limit in (_positive(payload, "max_tokens"), _positive(payload, "max_completion_tokens"))
         if limit is not None
     ]
+    choices_per_prompt = _positive(payload, "n") or 1
     prompts, non_text = _chat_prompts(payload) if endpoint == CHAT else _completion_prompts(payload)
     return OpenAIRequest(
         endpoint=endpoint,
@@ -110,7 +113,8 @@ def parse_request(endpoint: Endpoint, body: bytes) -> OpenAIRequest:
         # A model server honours one of the two limits, which one depending on
         # the server and the endpoint, so the greater bounds what it generates.
         completion_limit=max(limits) if limits else None,
-        choices=max(_positive(payload, "n") or 1, _positive(payload, "best_of") or 1),
+        choices=max(choices_per_prompt, _positive(payload, "best_of") or 1),
+        choices_per_prompt=choices_per_prompt,
         usage_asked=options.get("include_usage") is True,
         continuous_usage_asked=options.get("continuous_usage_stats") is True,
     )
@@ -184,7 +188,7 @@ def forwarded_body(request: OpenAIRequest, *, continuous_usage: bool) -> bytes:
     """The body sent to the model server: unchanged unless streamed.
 
     A streamed request asks for usage at the stream's end, and, where the
-    route's server reports cumulative usage on every chunk, for that too; the
+    route's server reports usage on every chunk, for that too; the
     client's own stream options are kept beside them.
     """
     if not request.stream:
@@ -243,23 +247,47 @@ class EventStream:
     chunk from which nothing is removed. ``finish`` answers what follows the
     last whole event.
 
-    Read so far: ``usage``, the counts of the last usage reported, which the
-    server reports cumulatively; ``content_deltas``, the choices relayed
-    carrying generated content; and ``done``, whether ``[DONE]`` was read.
+    Read so far: ``usage``, what the usage reported says the whole response
+    consumed; ``content_deltas``, the choices relayed carrying generated
+    content; and ``done``, whether ``[DONE]`` was read.
 
     The framing is read here rather than by an event-stream parser, which
     answers an event's fields and not its bytes: the relay passes on as sent
     every event it does not change. An event ends at a blank line written
     in one line-ending form, as the servers sending these streams write it.
+
+    A usage on a chunk of one choice is cumulative for that choice alone, as
+    vLLM's ``continuous_usage_stats`` reports it, its prompt tokens those of
+    the choice's own prompt; a usage on any other chunk is the whole
+    response's. A request's choices are indexed prompt by prompt,
+    ``choices_per_prompt`` for each.
     """
 
-    def __init__(self, *, relay_usage_chunk: bool, relay_chunk_usage: bool) -> None:
+    def __init__(self, *, relay_usage_chunk: bool, relay_chunk_usage: bool, choices_per_prompt: int = 1) -> None:
         self._relay_usage_chunk = relay_usage_chunk
         self._relay_chunk_usage = relay_chunk_usage
+        self._choices_per_prompt = choices_per_prompt
         self._buffer = b""
-        self.usage: dict[str, int] | None = None
+        self._whole_usage: dict[str, int] | None = None
+        self._choice_usage: dict[int, dict[str, int]] = {}
         self.content_deltas = 0
         self.done = False
+
+    @property
+    def usage(self) -> dict[str, int] | None:
+        """The whole response's usage where it was reported, else each choice's last summed, or ``None`` with neither.
+
+        A prompt's tokens are counted once, however many choices answer it.
+        """
+        if self._whole_usage is not None or not self._choice_usage:
+            return self._whole_usage
+        by_prompt = {index // self._choices_per_prompt: counts for index, counts in self._choice_usage.items()}
+        return {
+            "prompt_tokens": sum(counts["prompt_tokens"] for counts in by_prompt.values()),
+            "completion_tokens": sum(counts["completion_tokens"] for counts in self._choice_usage.values()),
+            "cached_prompt_tokens": sum(counts["cached_prompt_tokens"] for counts in by_prompt.values()),
+            "image_units": 0,
+        }
 
     def feed(self, data: bytes) -> bytes:
         self._buffer += data
@@ -291,10 +319,13 @@ class EventStream:
             return event + terminator
         if not isinstance(chunk, dict):
             return event + terminator
+        choices = chunk.get("choices")
         counts = usage_counts(chunk.get("usage"))
         if counts is not None:
-            self.usage = counts
-        choices = chunk.get("choices")
+            if isinstance(choices, list) and len(choices) == 1:
+                self._choice_usage[_choice_index(choices[0])] = counts
+            else:
+                self._whole_usage = counts
         self.content_deltas += sum(_carries_content(choice) for choice in choices) if isinstance(choices, list) else 0
         if chunk.get("usage") is None:
             return event + terminator
@@ -307,6 +338,11 @@ class EventStream:
         newline = terminator[: len(terminator) // 2]
         others = [line for line in lines if not line.startswith(b"data:")]
         return newline.join([*others, b"data: " + json.dumps(stripped).encode()]) + terminator
+
+
+def _choice_index(choice: object) -> int:
+    index = choice.get("index") if isinstance(choice, dict) else None
+    return index if _count(index) else 0
 
 
 def _carries_content(choice: object) -> bool:

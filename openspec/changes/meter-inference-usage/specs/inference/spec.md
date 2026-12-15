@@ -276,7 +276,7 @@ balance, its free allowance as `available`, and the amount required, beside a
 purchase pointer naming the route's served model and the storefront and
 registry addresses the meter's configuration names. Only a reserved request
 is forwarded, and every reserved request MUST be settled with what its
-response consumed.
+response consumed, or, on an error of the meter's own, as `failed`.
 
 #### Scenario: A request names an unlisted model
 
@@ -308,12 +308,20 @@ response consumed.
 - **THEN** the key's balance falls by exactly 3, the ceiling of
   2.068, and its hold is released
 
+#### Scenario: The meter fails after the reserve
+
+- **WHEN** the meter meets an error of its own after a request's reserve and
+  before its settle
+- **THEN** the request is settled `failed`, charged nothing, and its hold is
+  released
+
 ### Requirement: One meter serves the routes its configuration names
 
 A meter's configuration MUST name each route it serves by its `route_id`, with
 that route's upstream address, an optional upstream credential reference,
-and whether its model server reports cumulative usage on every chunk, and
-MUST name the storefront's and the registry's addresses once. The meter MUST
+and whether its model server reports usage on every chunk, cumulative for the
+chunk's own choice, and MUST name the storefront's and the registry's addresses
+once. The meter MUST
 read the routes from its authority and serve a request whose `model` is the
 `served_model_name` of an enabled route it is configured for, admitting it
 through a gate of that route's own, which sends that route's service and
@@ -323,7 +331,8 @@ other. A configuration naming one route twice MUST be refused at startup, and
 one whose routes the authority registers under one served model name MUST
 leave the meter unready, its health naming the two routes, its routes not read
 again. A route withdrawn at the authority MUST stop being served
-once the meter has read its routes again.
+once the meter has read its routes again. The meter MUST NOT hold a reserved
+request back for the number of requests it is already forwarding.
 
 #### Scenario: One meter serves two models
 
@@ -331,6 +340,12 @@ once the meter has read its routes again.
   from two model servers
 - **THEN** a request naming each model reaches that model's server alone, and
   each is charged against its own key's scope
+
+#### Scenario: More than a hundred requests are forwarded at once
+
+- **WHEN** 101 funded requests reach a meter whose model server answers none of
+  them until it has received them all
+- **THEN** the model server receives all 101
 
 #### Scenario: A client lists the models
 
@@ -413,21 +428,27 @@ cached-prompt rates.
 
 The meter MUST set `stream_options.include_usage` on every streamed request it
 forwards, and, for a route whose configuration says its server reports
-cumulative usage on every chunk, `stream_options.continuous_usage_stats`; it
+usage on every chunk, `stream_options.continuous_usage_stats`; it
 MUST remove from the stream it relays the usage the client did not ask for. It
 MUST settle a request from the usage the model server reported: `completed`
 for a response read to its end; `cancelled` when the client disconnected —
-on a route reporting cumulative usage, after closing the upstream, from the
-last usage reported, and on another, after reading the upstream to its end;
-`failed` for a non-2xx answer or a transport failure before any answer; and
-`unmeasured` for a 2xx answer that reported no usage. The meter MUST stop
+on a route reporting usage on every chunk, after closing the upstream, from the
+usage reported, and on another, after reading the upstream to its end;
+`failed` for a non-2xx answer, or a transport failure before a streamed answer
+begins or before another is read whole; and `unmeasured` for a 2xx answer that
+reported no usage. Where a stream stopped before its whole response's usage was
+reported, the usage reported MUST be read as the last of each choice, their
+completion tokens summed and each prompt's tokens counted once. The meter MUST
+stop
 reading a forwarded request at the instant it sent the reserve plus the hold
 period the reserve answered, less the worst case of its settle and its
 retries, closing the upstream and ending a streamed client's stream, and
-settle it: `cancelled` from the last cumulative usage on a route reporting it;
-for a streamed request on another route, `cancelled` with as many completion
-tokens as the content-bearing deltas the meter read and no prompt tokens; and
-for a request that is not streamed, `unmeasured`, answering the client `504`.
+settle it: for a stream that has begun, `cancelled` from the usage reported,
+or, where none was, with as many completion tokens as the content-bearing
+deltas the meter read and no prompt tokens; and for a request that is not
+streamed, or whose stream has not begun, `unmeasured`, answering the client
+`504`. A stream the model server breaks off MUST be settled as one the meter
+cuts off.
 Where the hold period a reserve answers does not exceed that worst case, the
 meter MUST forward nothing and answer `503`, settling nothing.
 
@@ -441,9 +462,18 @@ meter MUST forward nothing and answer `503`, settling nothing.
 #### Scenario: A client disconnects mid-stream
 
 - **WHEN** a client disconnects after receiving part of a streamed completion
-  from a route whose server reports cumulative usage on every chunk
-- **THEN** the meter closes the upstream and settles `cancelled` with the last
+  from a route whose server reports usage on every chunk
+- **THEN** the meter closes the upstream and settles `cancelled` with the
   usage the model server reported
+
+#### Scenario: A client disconnects from a stream of several choices
+
+- **WHEN** a completions request of two prompts with `n` of two, on a route
+  whose server reports usage on every chunk, loses its client after the last
+  chunks of the first prompt's choices reported 20 prompt tokens with 5 and 2
+  completion tokens, and of the second's 30 with 3 and 4
+- **THEN** the request is settled `cancelled` with 50 prompt and 14 completion
+  tokens
 
 #### Scenario: A client disconnects from a server reporting usage at the end
 
@@ -454,9 +484,9 @@ meter MUST forward nothing and answer `503`, settling nothing.
 
 #### Scenario: A stream outlives the meter's deadline
 
-- **WHEN** a streamed completion on a route reporting cumulative usage is
+- **WHEN** a streamed completion on a route reporting usage on every chunk is
   still running at the meter's deadline for its hold
-- **THEN** the meter closes it and settles `cancelled` with the last usage
+- **THEN** the meter closes it and settles `cancelled` with the usage
   reported, before the hold lapses
 
 #### Scenario: A stream outlives the deadline on a server reporting usage at the end
@@ -475,6 +505,12 @@ meter MUST forward nothing and answer `503`, settling nothing.
 - **THEN** the meter closes the upstream, answers the client `504`, and
   settles the request `unmeasured`, charged nothing
 
+#### Scenario: A streamed request is unanswered at the deadline
+
+- **WHEN** a streamed request's answer has not begun at the meter's deadline
+- **THEN** the meter closes the upstream, answers the client `504`, and
+  settles the request `unmeasured`, charged nothing
+
 #### Scenario: The hold period leaves no time to settle
 
 - **WHEN** a reserve answers a hold period no longer than the meter's worst
@@ -486,6 +522,13 @@ meter MUST forward nothing and answer `503`, settling nothing.
 
 - **WHEN** the model server answers a forwarded request with a `5xx`
 - **THEN** the request is settled `failed` and the key's balance is unchanged
+
+#### Scenario: The model server breaks off a stream
+
+- **WHEN** a model server reporting usage only at the end breaks off a stream
+  after the meter read two content-bearing deltas
+- **THEN** the client's stream ends and the request is settled `cancelled` with
+  two completion tokens and no prompt tokens
 
 #### Scenario: The model server reports no usage
 

@@ -56,7 +56,8 @@ on the same delegation; each amendment names its finding, `03 F<n>`. The
 triage of design review 06 amended D4, D5 and D7–D9 on the same delegation,
 each amendment naming its finding, `06 F<n>`. The triage of implementation
 review 18 amended D3, D6, D7, D9 and D15 on the same delegation, each amendment
-naming its finding, `18 F<n>`.
+naming its finding, `18 F<n>`, and that of implementation review 35 D2, D3 and
+D5, `35 F<n>`.
 
 ### D1 — The meter is the upstream the deployment's own ingress forwards to
 
@@ -105,8 +106,10 @@ already admits that role) and refreshes them on a period. It maps a request's
 `model` to the one enabled configured route whose `served_model_name` it is,
 sends that service and route as the key scope on every authority call, and
 answers a model with no such route — unknown, unconfigured or withdrawn —
-`404 model_not_found` before anything is charged. A configuration naming two
-routes with one served name is refused at startup. The route's registered
+`404 model_not_found` before anything is charged. A configuration naming one
+`route_id` twice is refused at startup. Two configured routes with one served
+name are known only once the authority's routes are read, so they leave the
+meter unready, its health naming both (35 F3). The route's registered
 address is the address the deployment's ingress exposes for the meter.
 `GET /v1/models` lists the served model names of the enabled routes it is
 configured for, and nothing else (03 F11).
@@ -119,6 +122,14 @@ purchase pointer is its served model name with those two addresses, and names
 no listing, since the meter reads none and a buyer finds the listing by its
 served model (03 F2). Rejected: a scope and pointer passed per call, which
 changes the gate's interface and its cache's key for no caller that needs it.
+
+The meter limits no model server's concurrent requests (35 F4). It waits for a
+connection after the reserve, so a limit shared by every route would let one
+model's long streams leave another's requests waiting with credits held. Each
+model server queues its own requests, and each request's hold bounds its wait.
+Rejected: a limit per route, refused before the reserve (a setting and a refusal
+no deployment has asked for; its trigger is a model server that needs one); one
+shared limit as a setting (one model still starves another).
 
 Convention: the gateway's configured upstream and credential file. Rejected:
 the upstream in the route document, which would make the authority hold the
@@ -213,7 +224,10 @@ authority before the hold lapses, as "The party that must react has the later
 deadline" asks (03 F8). A lapsed hold no longer counts against the allowance,
 and is deleted when the key is next reserved or settled; a settle deletes the
 hold it closes, so the holds table keeps only open holds and needs no
-retention (03 F12). No sweeper worker runs. Rejected: a route renewing a hold
+retention (03 F12). The meter builds what it forwards before it reserves, so a
+request it cannot forward holds nothing, and settles `failed` on any error of
+its own after the reserve, so none leaves a hold to lapse (35 F2). No sweeper
+worker runs. Rejected: a route renewing a hold
 while its stream runs (a fourth operation for what a deadline the meter derives
 decides); a startup check comparing the meter's configured timeout with the
 authority's period (two services' configurations, checked by neither).
@@ -272,23 +286,27 @@ alone (refuses balances that would have covered the request).
   stream when the client did not ask for it, so a client receives the stream
   it requested.
 - **Disconnect.** A route's configuration states whether its model server
-  reports cumulative usage on every chunk (`continuous_usage`, false by
-  default); for such a route the meter also requests
+  reports usage on every chunk as vLLM does, cumulative for the chunk's own
+  choice (`continuous_usage`, false by default); for such a route the meter also
+  requests
   `stream_options.continuous_usage_stats` and strips the per-chunk usage the
   client did not ask for. When a client disconnects mid-stream from such a
   route, the meter closes the upstream, which stops generation, and settles
-  `cancelled` from the last cumulative usage the server reported: the buyer
+  `cancelled` from the usage the server reported: the last of each choice,
+  their completion tokens summed and each prompt's tokens counted once, since
+  only the stream's final chunk reports the whole response (35 F1). The buyer
   pays for what was produced before it left, and the provider generates
-  nothing for no one; tokens generated between that chunk and the close are
-  the provider's loss. For a route whose server reports usage only at the end,
-  the meter drains the upstream to its end and settles `cancelled` with the
+  nothing for no one; tokens generated between a choice's last chunk and the
+  close are the provider's loss. For a route whose server reports usage only at
+  the end, the meter drains the upstream to its end and settles `cancelled` with
+  the
   measured counts, the only measurement such a server gives; the hold already
   covers the drained maximum (03 F7).
 - **Deadline.** A request the meter is still reading at its deadline (D3) is
   cut off: the meter closes the upstream, and a streamed client's stream ends
   where it stands (06 F1).
-  - On a `continuous_usage` route it settles `cancelled` from the last
-    cumulative usage the server reported.
+  - On a `continuous_usage` route it settles `cancelled` from the usage the
+    server reported, as on a disconnect.
   - On another route a streamed request — relayed, or drained after a
     disconnect — settles `cancelled` with as many completion tokens as the
     content-bearing deltas the meter read and no prompt tokens. Every such
@@ -296,8 +314,8 @@ alone (refuses balances that would have covered the request).
     incomplete character sends no delta and adds the token to the next, so
     the count is a lower bound of what was produced: the buyer pays at least
     for every token the meter read and never for one not produced.
-  - A request that is not streamed has relayed nothing: the meter answers it
-    `504` and settles it `unmeasured`.
+  - A request that is not streamed, or whose stream has not begun, has relayed
+    nothing: the meter answers it `504` and settles it `unmeasured` (35 F3).
   - Where the reserve answers a `hold_seconds` no longer than the meter's
     settle margin, the meter forwards nothing, answers `503`, and leaves the
     hold to lapse unsettled within that margin: nothing was served, so nothing
@@ -307,15 +325,22 @@ alone (refuses balances that would have covered the request).
   or loaded route — so the free service it leaves is bounded, as
   `adversarial-design.md`, "A move that is cheap to make and costly to suffer
   is priced, or its abuse is bounded", asks. On a `continuous_usage` route the
-  loss is the tokens generated after the last reported chunk. On another, it
-  is a cut-off stream's prompt and the tokens its counted deltas carried
-  beyond one each, and, for a request that is not streamed, the generation
-  until the deadline, of which the buyer receives nothing. Each request's loss
+  loss is the tokens each choice generated after its last reported chunk, and
+  the work on every prompt none of whose choices had reported usage yet, all of
+  them where the client left or the cut-off fell before any chunk did; an
+  option's request rate prices that, since every `cancelled` request pays it
+  (35 F1). On another, it is a cut-off stream's prompt and the tokens its
+  counted deltas carried beyond one each. On either, for a request that is not
+  streamed, or whose stream has not begun, it is the work until the deadline,
+  of which the buyer receives nothing. Each request's loss
   is bounded by what the route can generate within one hold, and an operator
-  makes the unstreamed loss unreachable by setting `metering.hold_seconds`
+  makes that last loss unreachable by setting `metering.hold_seconds`
   above the route's longest generation, which the operator handbook states.
-- **Upstream failure.** A non-2xx answer, or a transport failure before an
-  answer, settles `failed` and is charged nothing.
+- **Upstream failure.** A non-2xx answer, or a transport failure before a
+  stream begins or before another answer is read whole, settles `failed` and is
+  charged nothing. A stream its model server breaks off settles `cancelled`, as
+  a cut-off one does, from the usage reported or the deltas read: the buyer
+  received that part (35 F3).
 - **No usage reported.** A 2xx answer with no usage block settles under a new
   outcome, `unmeasured`, charged nothing: the provider's loss for a model server
   that did not report what it consumed. Inference is unreleased, so adding the
@@ -333,7 +358,12 @@ never pays", and signs counts nobody measured, 06 F1); settling every
 cut-off on a route without `continuous_usage` `unmeasured` (a stream outliving
 the hold is free on the default route, 06 F1); requesting `continuous_usage_stats` of every
 server (not part of the OpenAI interface, so a server that does not know it
-may refuse the request); charging the pre-flight estimate when usage is
+may refuse the request); on a `continuous_usage` route, reading a request of
+several choices to its end (generates for no one), refusing it (D4 prices it),
+or charging one choice's usage and stating the loss (a buyer repeats it at
+will) (35 F1); settling a stream its model server broke off `failed` (gives
+away what the buyer received, 35 F3); charging the pre-flight estimate when
+usage is
 missing (charges more than the derived amount, against the roadmap's
 completion test).
 

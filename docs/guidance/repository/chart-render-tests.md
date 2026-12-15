@@ -133,7 +133,7 @@ gives obtaining one).
   chart no init container and no volume claim; startup and liveness probes on the port
   and readiness alone on `/health`; the drain before the meter is told to stop, and a
   default grace period longer than the hold the authority's `settings.toml` states by
-  at least the drain; a `replicaCount` of 0; each credential's derived path together
+  more than the drain; a `replicaCount` of 0; each credential's derived path together
   with its mount; each refusal, in another spelling too; and the Helm test requiring
   each model `tests.servedModels` names. Through `INFERENCE_METER_PYTHON`, which
   `test-render.sh` sets when `domains/inference/meter-service/.venv` exists (`make

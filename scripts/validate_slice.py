@@ -37,8 +37,9 @@ tree; it is ignored, so the tree is unchanged.
   with the chart-to-loader check able to run against this tree's code, then
   replaces the change's release: its workloads scaled to zero if a crashed run
   left any up, its volumes deleted, the namespace's Secrets created, and the
-  release upgraded in place from zero, so every pod starts new on the images just
-  built against empty volumes. The pipeline's scenarios run as a pod inside the
+  release upgraded in place from zero, so every pod starts new against empty
+  volumes, on the images just built wherever the node holds no earlier one under
+  their tags. The pipeline's scenarios run as a pod inside the
   namespace, reaching services by name, so no local port is used. Afterwards it
   always keeps the namespace's evidence and scales its workloads to zero, leaving
   objects and volumes for the next validation to replace.
@@ -944,8 +945,9 @@ def validate_helm(validation: Validation, *, change: str | None = None,
 def _image_steps(run: HelmRun, context: str) -> list[tuple[str, list[str]]]:
     """Build the images and, on a kind cluster, load them into its node.
 
-    Docker Desktop's cluster shares the daemon that builds the images; a kind
-    node does not, so its context, `kind-<cluster>`, adds the load.
+    Docker Desktop's node can fetch an image it lacks from the daemon that builds
+    them, and keeps one it already holds under the tag; a kind node fetches none,
+    so its context, `kind-<cluster>`, adds the load.
     """
     steps = [("build-dev", ["make", "build-dev", f"IMAGE_SUFFIX={run.image_suffix}"])]
     if context.startswith(KIND_CONTEXT_PREFIX):

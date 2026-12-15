@@ -754,6 +754,46 @@ Evidence:
   exactly as before; the credential's Secret and mount, now asserted; and comments that
   claimed too much or were made stale. Nothing was declined.
 
+### Pre-closeout review 19
+
+The triage's fixes, in one commit. Most reach outside sections 1–8's lists.
+
+- **F1** (section 6): an unset `registry.authority_scheme` reads as `eip191` again, as the
+  end-to-end README documents, so the registry smoke test runs under the `local` and
+  `docker` profiles. Review 12's F2 had made the setting mandatory. `settings.toml`'s own
+  default never loads: an unowned row.
+- **F2** (section 7): a Docker Desktop node running containerd can run an earlier build of
+  a change's images. Recorded as an unowned row; the Helm evidence guide says how an
+  attempt shows it, and the statements that such a node shares the daemon's images are
+  corrected. The development node holds an earlier build of this change's images, so
+  **they are removed from it before this commit's Helm validation**, which could
+  otherwise pass on the old end-to-end image.
+- **F3** (sections 2 and 8): the grace period's margin is "more than the drain", as the
+  delta and the test have it; the proposal's status.
+
+Evidence:
+
+- **Unit**: `test_lane_identity_settings.py`, 9 passed. Against `636e0f290` with
+  `change-workflow run test-before`, its two new `local` and `docker` cases fail and the
+  stated `ed25519` one passes. The end-to-end suite's unit tests, without
+  `test_vm_guest_isolation.py`, which does not collect on macOS: 1721 passed, 2 failed on
+  that same module. The release tooling's suite whole, 1630 passed and 22 skipped.
+- **Smoke**: under the `local` profile, with no registry running, the registry smoke test
+  now gets past its fixture and fails on its requests. It was not run against a live
+  registry outside Helm; validation's `registry check` runs it on Helm.
+- **The evidence guide's procedure**, followed on validation 18's passing attempt: the
+  end-to-end image is the one built, 12 older ones are the same image, and `dev-env` is
+  the exception the guide names.
+- **`change-workflow run pre-commit`**: `after-functional-change` passed, exit 0.
+  `pre-commit-functional` failed, exit 2: packaging passed, and `make test` stopped at
+  `domains/bare_metal/provisioning/iac`, as 1.2 records. `pre-commit` failed, exit 1, at
+  the skills check alone, as 1.2 records.
+- **A check in a fresh context** found the code and tests sound. Fixed from it: the
+  guide's procedure, which would have refused a sound attempt for `dev-env` and misread
+  interleaved builds; four more statements that pods always start on the images just
+  built or that cleanup removes every copy; and this note's account of the paths touched.
+  Nothing was declined.
+
 ## 9. Closeout
 
 Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in

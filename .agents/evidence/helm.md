@@ -35,8 +35,10 @@ create cluster --name <cluster>` once, then `HELM_CONTEXT=kind-<cluster>` and
    tree's own rather than one another branch left in `.dist`; the images built under
    the change's own tags; on a kind cluster, a context named `kind-<cluster>`, those
    images loaded into its node (`kind-load`, `scripts/kind_load.py`), since a kind
-   node does not share the daemon that built them as Docker Desktop's cluster does;
-   and each of those environments reinstalled from the wheelhouse.
+   node holds its own image store; and each of those environments reinstalled from the
+   wheelhouse. Nothing is loaded into Docker Desktop's node. Where that node runs
+   containerd, it too holds its own store: it fetches an image it lacks from the daemon
+   and keeps the one it has, so it can run an earlier build ("A stale image" below).
 3. **The render checks**, with the chart-to-loader checks running this tree's code; a
    skipped check fails the kind.
 4. **The release replaced**: workloads an earlier run left up scaled to zero, its
@@ -124,6 +126,27 @@ raises a request, lowers a limit, or leaks fails the same way:
   pressure, contention only from `default`, or evidence an `evidence` warning left
   empty.
 
+**A stale image.** The change's tags stay the same from build to build and the pods
+pull `IfNotPresent`, so a Docker Desktop node running containerd (`kubectl get node -o
+wide` names the runtime) runs the build it already holds under a tag. No step reports it,
+and it can make a passing attempt as wrong as a failing one, so check it in every attempt
+on such a node. In `pods.json`, each container's `imageID` ends in the digest of the image
+it ran. Search this attempt's `build-dev.log` for that digest, on an `exporting manifest
+list` line: there, the pod ran the image just built. Otherwise:
+
+1. find the digest in an earlier attempt's `build-dev.log`, whose build the node kept, and
+   take the digest on that build's `exporting manifest` line, the nearest one above it
+   with the same `#<number>`;
+2. search this attempt's log for that second digest. There, the two builds are the same
+   image, since a build that changes nothing still writes a new manifest list, and the
+   attempt stands for it.
+
+An image found neither way is an earlier build: environmental, its remedy removing the
+change's images from the node (`crictl rmi` there), then a new attempt. `dev-env` is the
+exception: each build regenerates its chain state (`make build-anvil-state`), so it is
+never found the second way, and is stale only where the commit changed what it is built
+from since the build that ran.
+
 **Capacity.** A `capacity` step failed with a detail beginning `environmental:` is the
 preflight finding the release would not fit: environmental, its remedy the one the
 detail gives. A `capacity` failure without that prefix — an unreadable capacity file,
@@ -186,8 +209,8 @@ message naming the change and the figure. The figure is advisory and overwritten
 often, so a merge conflict over it keeps the figure whose `measured_at` is later.
 
 The cleanup then removes the change's namespace, with its release, volumes, and
-Secrets, and the images its validation built under the change's tags; a namespace or
-image already gone is no failure. When Docker or the cluster does not answer, or an
+Secrets, and, from the Docker daemon, the images its validation built under the change's
+tags; a namespace or image already gone is no failure. When Docker or the cluster does not answer, or an
 image is in use, the cleanup fails, and is rerun once the cause is gone.
 
 ## In a plan

@@ -297,7 +297,7 @@ Rejected: teaching the stub to read a file first, work on a test tool
 - Render tests assert the meter's configuration, probes, drain and grace period, the
   absence of any init container or volume claim, every refusal, in another spelling too,
   and each derived path together with its mount, both present or both absent. The grace
-  period's is held above the hold the authority's `settings.toml` states by at least the
+  period's is held above the hold the authority's `settings.toml` states by more than the
   drain, so a change to either default fails it. Others assert the aliases, and that the defaults
   render nothing of the domain.
 - Each service's own loader reads its rendered configuration: the authority's profile and

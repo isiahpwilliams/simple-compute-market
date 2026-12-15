@@ -44,16 +44,17 @@ def registry_client(
     """One RegistryClient instance shared across all tests in this module."""
     credential = buyer_settings.get("marketplace_credential")
     authority = registry_settings.get("authority_id")
-    scheme = registry_settings.get("authority_scheme")
     identifier = registry_settings.get("identifier")
-    if not credential or not authority or not scheme or not identifier:
+    if not credential or not authority or not identifier:
         pytest.fail("registry smoke requires buyer signer and registry authority trust")
     client = RegistryClient(
         base_url=registry_api_url,
         signer=create_signer("eip191", credential),
         caller_role="buyer",
         expected_registries=TrustedIdentitySet(
-            identities=(Identity(scheme=scheme, identifier=identifier),)
+            identities=(
+                Identity(scheme=registry_settings["authority_scheme"], identifier=identifier),
+            )
         ),
         registry_authority=authority,
     )

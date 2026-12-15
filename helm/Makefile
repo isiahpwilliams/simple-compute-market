@@ -166,7 +166,7 @@ ifeq ($(CHANGE),)
 	$(error teardown needs CHANGE=<change>: it deletes that change's validation namespace, never $(NAMESPACE))
 endif
 	kubectl delete namespace $(NAMESPACE) --context $(HELM_CONTEXT) --ignore-not-found --wait
-	@# A cluster whose kubelet runs on this Docker daemon, as Docker Desktop's does,
+	@# A cluster whose kubelet runs on this Docker daemon, as Docker Desktop's can,
 	@# leaves the namespace's exited pod containers until its own collection removes
 	@# them, and an image a container still references cannot be removed: remove
 	@# them first, each labelled with the namespace it ran in.

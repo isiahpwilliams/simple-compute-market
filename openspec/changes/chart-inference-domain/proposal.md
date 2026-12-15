@@ -178,4 +178,4 @@ The paths this change creates:
 
 ## Status
 
-Planned; ready for implementation.
+Design settled; sections 1–8 implemented, validated and reviewed. Closeout remains.

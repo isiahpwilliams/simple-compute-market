@@ -21,8 +21,8 @@ configuration generator and a Compose file, not a wizard.
     route-definitions document, the storefront's offers, a Compose file and its `.env`.
     It validates first, and writes nothing where anything is wrong.
   - `check` reports whether the stack is selling: the public addresses, the storefront's
-    status, each model's listing, and the models the meter serves. It says what this host
-    cannot see.
+    status, each model's listing at the registry, and the models the meter serves. It says
+    what this host cannot see.
 - **The generated stack**: the authority, the metering service and the storefront, from
   release images. The seller brings the model server, the wallet and the ingress.
 - **Documentation.** An inference seller quickstart beside the existing ones; the vLLM
@@ -34,7 +34,8 @@ configuration generator and a Compose file, not a wizard.
 ### Modified Capabilities
 
 - `deployment-state`: the generated Compose stack is a supported deployment shape with
-  its own configuration contract.
+  its own configuration contract, and the rule that a stack's configuration is committed
+  admits a stack the tool generates from committed input.
 
 ## Non-Goals
 
@@ -92,6 +93,8 @@ because until then they are guesses.
 - [x] `docs/development/TESTING.md` and `docs/development/VALIDATION_RUNBOOK.md` — the
       running-stack target, and how to run it.
 - [x] `docs/guidance/repository/published-packages.md` — the distribution's row.
+- [x] `docs/guidance/repository/compose-stacks.md` — the generated stack's committed
+      inputs.
 - [x] `docs/development/ROADMAP.md` — the gap this change closes.
 - [x] `docs/inference-seller-quickstart.md` — the seller's steps.
 
@@ -104,8 +107,8 @@ because until then they are guesses.
   `openspec/specs/deployment-state/spec.md` and its companion;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`.
 - D3: the commands — `docs/development/DEPLOYMENT_AND_CONFIG.md`; the quickstart.
-- D4: the stack's services, its stop period, its replacement on a changed file and its
-  ports — `openspec/specs/deployment-state/spec.md`;
+- D4: the stack's services, its stop order and period, its project name, its replacement
+  on a changed file and its ports — `openspec/specs/deployment-state/spec.md`;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`; `docs/development/ARCHITECTURE.md`,
   "Deployment topology".
 - D5: the seller brings the model server — `openspec/specs/deployment-state/spec.md`; the
@@ -117,17 +120,20 @@ because until then they are guesses.
   quickstart.
 - D9: the registry's pin, trusted on first use —
   `openspec/specs/deployment-state/spec.md`; the quickstart.
-- D10: prices in whole tokens, converted exactly —
+- D10: prices in whole tokens, converted exactly, and the cached prompt rate —
   `openspec/specs/deployment-state/spec.md` and its companion; the quickstart.
-- D11: the images the seller names — `openspec/specs/deployment-state/spec.md`;
-  `docs/development/DEPLOYMENT_AND_CONFIG.md`.
+- D11: the images the seller names, and the tool upgraded with its release —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`; the quickstart.
 - D12: what `check` proves and what it cannot, and the refusal of plain HTTP —
   `openspec/specs/deployment-state/spec.md` and its companion; the quickstart.
 - D13: a model is withdrawn, never dropped, and how a change is applied —
   `openspec/specs/deployment-state/spec.md`; the quickstart.
 - D14: the pointer to the umbrella chart for Kubernetes sellers —
   `docs/inference-seller-quickstart.md`.
-- D15: the running-stack target — `docs/development/TESTING.md`;
+- D15: the running-stack target and its committed inputs —
+  `openspec/specs/deployment-state/spec.md`;
+  `docs/guidance/repository/compose-stacks.md`; `docs/development/TESTING.md`;
   `docs/development/VALIDATION_RUNBOOK.md`.
 - D16: no permanent destination — it names where the other decisions go, and what
   compatibility is owed is change history.
@@ -142,4 +148,4 @@ The paths this change creates:
 
 ## Status
 
-Design settled; its design review is next.
+Design settled, and amended by its design review's triage; planning is next.

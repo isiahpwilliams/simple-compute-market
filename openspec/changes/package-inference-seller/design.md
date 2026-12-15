@@ -35,7 +35,13 @@ Facts the design rests on:
   without checking its mode, and run as uid 1000. The storefront takes its key from
   `ARKHAI_IDENTITY_CREDENTIAL`, the exception `AGENTS.md` declares.
 - The meter finishes the requests it is serving, and their settles, before it stops; one
-  killed earlier loses those settles.
+  killed earlier loses those settles. It gives up a settle after about two seconds of
+  refused connections, so a settle that falls due while the authority is down is lost too.
+- A storefront keeps a listing open when a registry does not take it, for a later pass to
+  repair, and its status's `registry` check only probes that the registry answers. An open
+  listing at the storefront is therefore no proof that buyers can find it.
+- A usage rate an option does not state is zero, and the meter counts the cached prompt
+  tokens a model server reports apart from the rest of the prompt.
 - The authority keeps a route its document stops naming. A route withdrawn by
   `enabled: false` closes its listing, and the meter then refuses requests on the keys
   already sold on it (`docs/operator-handbook.md`, "Route definitions" and "The inference
@@ -51,7 +57,9 @@ The change was split from the work it depends on before those changes were desig
 maintainers' review of 2026-11-11 keeps its Compose generation and drops the gateway.
 
 The design was settled by the orchestrating session's answer under the owner's standing
-delegation (workflow log seq 4), which accepted every decision as recommended.
+delegation (workflow log seq 4), which accepted every decision as recommended. Design
+review 03's findings amended D2, D4, D10 to D13 and D15, under the same delegation
+(workflow log seq 9).
 
 ## Decisions
 
@@ -74,14 +82,17 @@ a light install.
 The seller edits `seller.toml`, and `render` writes everything else from it.
 
 ```toml
+project = "my-seller-3f9a1c"      # written by init; names the stack's databases, so keep it
 images  = "<public image repository>"
 release = "<marketplace release>"
 
 [storefront]
 public_url = "https://market.seller.example"
+listen     = "127.0.0.1:8103"    # optional; this is the default
 
 [meter]
 public_url = "https://api.seller.example/v1"
+listen     = "127.0.0.1:8105"    # optional; this is the default
 
 [registry]                       # written by init from the registry itself
 url        = "https://registry.example"
@@ -107,26 +118,36 @@ provenance           = "self-hosted"
 upstream_base_url    = "http://vllm:8000/v1"
 continuous_usage     = true
 sales_limit          = "5000"    # whole tokens' worth of credit on sale
-price = { prompt = "0.10", completion = "0.40" }   # whole tokens, per million
+price = { prompt = "0.10", cached_prompt = "0.05", completion = "0.40" }   # whole tokens, per million
 ```
 
-Two keys are optional: a model's `enabled`, `true` by default (D13), and a top-level
-`allow_insecure_http`, `false` by default (D12).
+These keys are optional:
+
+| Key | Where it is absent |
+|---|---|
+| `[storefront].listen`, `[meter].listen` | `127.0.0.1:8103` and `127.0.0.1:8105`, the ports of the domain's own stack (D4) |
+| A model's `price.cached_prompt` | The model's `prompt` price (D10) |
+| A model's `enabled` | `true` (D13) |
+| `allow_insecure_http`, at the top level | `false` (D12) |
 
 Each model becomes a route of the authority's document, an entry of the meter's `routes`
 and an offer of the storefront's, under one route identity derived from its
 `served_model_name`. Its `model_id` is derived from `artifact_ref` by the domain
 package's own rule (`arkhai_inference/listings/identity.py`). The route's address is
-`[meter].public_url`, which ends in `/v1`.
+`[meter].public_url`, which ends in `/v1`. The meter's profile also takes the
+storefront's public address and the registry's, as `market.storefront_url` and
+`market.registry_url`, which tell a buyer refused for credit where to buy more.
 
 `render` validates the whole document first, names every problem it finds, and writes
-nothing where there is one. An unknown section or key is a problem, named. Two models
-that would share a served name or a route identity are a problem too. It is offline, and
-running it again on an unchanged document changes nothing.
+nothing where there is one. An unknown section or key is a problem, named. So are two
+models that would share a served name or a route identity, and a document with no model,
+since the meter refuses to start without a route. It is offline, and running it again on
+an unchanged document changes nothing.
 
 When `settle-inference-through-arkhai-payments` gives the storefront a second mechanism,
-its settings are a section beside `[alkahest]`. An older tool refuses that section by
-name, and an older document renders as before.
+its settings are a section beside `[alkahest]`, and each model also needs a price in that
+mechanism's asset. An older tool refuses what it does not know by name, and an older
+document renders as before.
 
 Rejected: prompts that write every file, whose answers are lost, so that each later
 change needs a command of its own. Both together, which is more to build; prompts can be
@@ -155,24 +176,39 @@ listing.
 
 `render` copies one Compose file from the package, unaltered, as `compose.yml`. It runs
 the authority, the meter and the storefront. Every value particular to a seller reaches
-it through the generated `.env`: the three image names, the host ports and the
-configuration digests.
+it through the generated `.env`: the project name, the three image names, the two listen
+addresses and the configuration digests.
 
-- No service has a `depends_on`.
+- The meter `depends_on` the authority, with `condition: service_started` and
+  `restart: true`, and no other service depends on one. Compose then stops the meter
+  before the authority on `stop` and `down`, and on an `up` that replaces the authority,
+  so requests in flight settle first. It waits for no health and validates nothing: the
+  meter still starts, and retries, while the authority is not ready. Triage confirmed each
+  order with stand-in containers under Compose 5.5.0. `restart` needs Compose 2.17, which
+  the quickstart states.
+- The project name comes from the document, as `COMPOSE_PROJECT_NAME`. `init` writes it
+  from the directory's name and a random suffix. Compose names the volumes after it, so a
+  seller who renames the directory keeps their databases, and two sellers on one host
+  never share them.
 - The meter's stop period is 660 seconds, the chart's
   (`helm/charts/inference-meter/values.yaml`), so a stopped meter finishes and settles its
   requests. Compose's default is ten seconds.
 - Each service carries, as a label, the digest of every file mounted into it and of the
   storefront's environment file. Compose replaces a container whose label changed, so a
   changed file takes effect at the next `up`, as the charts' checksum annotations do it.
-- The storefront's and the meter's ports bind to `127.0.0.1` by default, for the seller's
-  own ingress to forward to. The authority publishes none.
+- The storefront's and the meter's ports bind to the document's `listen` addresses, by
+  default on `127.0.0.1`, for the seller's own ingress to forward to. The authority
+  publishes none.
 - The databases are in named volumes.
 - The meter resolves `host.docker.internal`, so it can reach a model server on the host.
 
 Rejected: an overlay over the domain's own file, whose environment would override the
 seller's trust list. A file rendered from a template, which adds a template engine for
-about six values.
+a few values. No `depends_on` at all: Compose then stops the three services together, the
+authority exits at once, and the meter drains requests it can no longer charge for. A
+fixed project name in the file, which would make two sellers on one host share databases.
+Ports changed only in an override file, which needs Compose's `!override` tag, since an
+override otherwise adds a binding and keeps the first.
 
 ### D5 — The seller brings the model server
 
@@ -235,13 +271,21 @@ never reads the registry, so a pin changes only where the seller changes it.
 ### D10 — Prices are in whole tokens
 
 Prices, and the sales limit, are decimal strings in whole tokens, beside the token's
-stated `decimals`. `render` converts them exactly, refuses one finer than a base unit,
-and prints both forms for the seller to confirm. With the wrong `decimals`, the rendered
+stated `decimals`. `render` converts them exactly and prints both forms for the seller to
+confirm. It refuses a sales limit finer than a base unit, since credits are whole base
+units. A usage price may be a fraction of one, as the inference contract allows, and is
+written as exact decimal text.
+
+A model with no `cached_prompt` price is rendered with its `prompt` price for cached
+prompt tokens, so a model server that reports them does not give them away, and `render`
+prints that rate with the others. A seller who wants them free states `"0"`. With the wrong `decimals`, the rendered
 purchase rate is not one base unit per credit by the chain's own count, so the storefront
 refuses the option: nothing is sold at a wrong price.
 
 Rejected: base units as the services read them, where one zero is a tenfold error.
-Reading `decimals` from the chain, which needs the network at `render`.
+Reading `decimals` from the chain, which needs the network at `render`. Only warning where
+`cached_prompt` is absent, which keeps the free default. A per-request price, which no
+seller has asked for and whose absence shows in the price.
 
 ### D11 — The seller names the images
 
@@ -253,7 +297,13 @@ No public image path is confirmed, and that the public registry uses this tag fo
 assumption. Both are an unowned row of `openspec/changes/README.md`; settling them adds a
 default or changes one line of the tool.
 
-Rejected: a default repository, which would be a guess.
+A version of the tool generates for the release it ships in, so upgrading means upgrading
+both. A wheel does not know its release's number, so the tool cannot check the pairing:
+`render` prints its own version beside the stated release, and the quickstart upgrades the
+two together.
+
+Rejected: a default repository, which would be a guess. A minimum release stated by each
+tool version, which would catch an older release and miss a newer one, the likelier case.
 
 ### D12 — `check` states what it saw, from where it stands
 
@@ -261,13 +311,29 @@ Rejected: a default repository, which would be a guess.
 
 - refuses a public name that resolves to a private or loopback address;
 - reads the storefront's signed status through the storefront's public URL, which proves
-  that the address reaches this storefront;
-- names each enabled model with no open listing, with the storefront's reason;
+  that the address reaches this storefront, and where the status is degraded names each
+  failing check and each settlement mechanism that is not ready;
+- reads the pinned registry's open listings under the storefront's principal, and names
+  each enabled model they lack. Where the storefront holds no open listing for the model
+  it gives the storefront's reason; where it holds one, it says the registry has not
+  taken it, and points to the registry's write token and pin;
 - confirms that the meter's public `/v1/models` lists each enabled model;
 - ends by asking the seller to open one URL from another network, since no host can prove
   that others reach it.
 
-It reports every problem rather than the first, and exits non-zero where there is one.
+The registry read is what says a buyer can find the model. `check` compares the id of the
+storefront's open listing, so an earlier listing left at the registry does not stand in
+for the current one; where the storefront cannot be read, it matches the model card's
+`served_model_name`. The registry client verifies each answer against the pinned key, and
+sends the secret overlay's token where it holds one.
+
+Many routers do not carry a connection from inside a network back to its own public
+address. A public address that does not answer is therefore reported as not confirmed from
+this host, with the test from another network, and apart from one that answers as another
+storefront. The other reads still run.
+
+It reports every problem rather than the first, and exits non-zero where there is one, an
+unconfirmed address included. Before anything is rendered, it says so and exits non-zero.
 `--allow-private-addresses` drops the first refusal alone, for a stack on a private
 network, the running-stack proof among them (D15).
 
@@ -275,20 +341,24 @@ network, the running-stack proof among them (D15).
 `allow_insecure_http = true`, because buyers' keys cross that connection. `init` takes the
 same permission as a flag, since it reads the registry before the document exists.
 
-Rejected: a checking service outside the seller's network. It is the only real proof, and
-it needs something hosted.
+Rejected: the storefront's own listings and status alone, which pass while a registry
+holds nothing. A checking service outside the seller's network. That is the only real proof
+that others reach it, and it needs something hosted.
 
 ### D13 — A model is withdrawn, never dropped
 
 `render` refuses a document that no longer names a model it rendered before, and names
-`enabled = false` instead. It knows them from the route document it last wrote. A
-withdrawn model keeps its route, its meter entry and its offer, with the route disabled.
-`render` says, for each model a document withdraws, that keys already sold on it stop
-working until it is enabled again.
+`enabled = false` instead. It knows them from the route document it last wrote, or from
+the meter's profile where that document is missing, since each names every model. Where
+both are missing and another generated file remains, it warns that it cannot tell
+whether a model was dropped. A withdrawn model keeps its route, its meter entry and its
+offer, with the route disabled. `render` says, for each model a document withdraws, that
+keys already sold on it stop working until it is enabled again.
 
-To apply a change, the seller runs `render`, then `docker compose stop inference-meter`,
-then `docker compose up -d --wait`. Stopping the meter first lets the requests it is
-serving settle before the authority restarts.
+To apply a change, the seller runs `render`, then `docker compose up -d --wait`. Where the
+authority is replaced, Compose stops the meter first (D4), so the requests it is serving
+settle. The command can take as long as the meter's stop period, and buyers are refused
+meanwhile; the quickstart says both.
 
 Rejected: dropping the model in silence, which would leave it on sale.
 
@@ -303,20 +373,35 @@ Rejected: generating Helm values too, a second output no seller has asked for.
 
 Provisional, for planning and review to place:
 
-- **Unit:** the conversion, each refusal, the file modes, and that no output carries a
-  secret.
-- **Loader checks:** each service's own loader reads its rendered file, and the
-  storefront's startup refusal accepts it. The services are test-only dependencies.
+- **Unit:** the conversion, each refusal, each problem `check` reports, the file modes, and
+  that no output carries a secret.
+- **Loader checks:** each service's own loader reads its rendered file with the shared
+  facts in it, the meter's two market addresses included, and the storefront's startup
+  refusal accepts it. The services are test-only dependencies.
 - **Static:** `docker compose config` accepts the rendered stack, and its images, ports
-  and mount paths agree with `domains/inference/compose.yml`.
+  and mount paths agree with `domains/inference/compose.yml`. The meter's dependency on
+  the authority, and no other, is asserted.
 - **Running stack:** one make target generates a seller on locally built images, beside
   the development registry and chain, and requires `check` to pass with
   `--allow-private-addresses`. The tool runs in a container on that network, so each
   address means the same to it and to the services. What only the development chain needs,
   its Alkahest address book, is the target's own `compose.override.yml` and secret
-  overlay, and no key of `seller.toml`.
+  overlay, and no key of `seller.toml`. The target then stops the stack and requires that
+  the meter exited before the authority was stopped.
 
-This proves that a generated stack starts and publishes. A purchase from one is
+The target's inputs are committed: its `seller.toml`, its `compose.override.yml`, and its
+secret overlay of public development values. It runs `init` into a directory Git ignores,
+requires the pin `init` wrote to equal the committed document's, and puts the committed
+files in place before `render`. Only the three signing keys are generated, by `init` as a
+seller's are. The delta amends "A stack's configuration lives in committed files" to admit
+such a stack. A person runs the target by hand, and the session that builds it records its
+run; no lane or scheduled run does.
+
+Rejected: an exception to the engineering rule in `AGENTS.md`, which would leave this
+stack's inputs unruled. Committed signing keys, which would leave `init`'s unproved.
+
+This proves that a generated stack starts, publishes, and stops in order. A purchase from
+one, and the settle of a request in flight as the stack stops, are
 `qualify-inference-market`'s, which depends on this change.
 
 ### D16 — Specifications, documents and compatibility

@@ -391,6 +391,11 @@
       "dist": "arkhai-inference-meter-service"
     },
     {
+      "key": "inference-seller",
+      "path": "domains/inference/seller",
+      "dist": "arkhai-inference-seller"
+    },
+    {
       "key": "apicredits-buyer",
       "path": "domains/apicredits/buyer",
       "dist": "arkhai-apicredits-buyer"

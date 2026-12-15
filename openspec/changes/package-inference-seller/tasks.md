@@ -32,7 +32,7 @@ Touches `domains/inference/seller/` (`pyproject.toml`, `uv.lock`, `Makefile`,
 `docs/guidance/repository/published-packages.md`, and the tests under `scripts/tests/`
 that enumerate distributions.
 
-- [ ] 1.1 Create the distribution `arkhai-inference-seller`, version `0.1.0`, with the
+- [x] 1.1 Create the distribution `arkhai-inference-seller`, version `0.1.0`, with the
       one import package `arkhai_inference_seller` and the console script
       `arkhai-inference` (D1; `project-layout.md`). Its runtime dependencies are
       `arkhai-inference-domain`, `arkhai-kit-identity`, `arkhai-core-registry-client`,
@@ -44,7 +44,17 @@ that enumerate distributions.
       module of the package imports a service, a storefront package or
       `market_alkahest`. Verify: `make check-architecture` passes with no new row in
       `docs/development/ARCHITECTURE.toml`.
-- [ ] 1.2 Wire it into the build and the release (D1, D16; `published-packages.md`,
+      Done. `test_packaging.py` (unit) walks every import form in `src/` and, from the
+      lock, every distribution an install reaches, and refuses the two services, any
+      storefront or selling package but the storefront client, and anything named for
+      Alkahest. `make check-architecture` passes with no new row; it warns that the
+      registry and storefront clients are declared and not yet imported, which sections 2
+      and 4 settle. Differs from the plan: `arkhai-api-contracts` is a fifth internal
+      runtime dependency, since the reader holds addresses and limits to the authority's
+      route models and must declare what it imports, and `arkhai-core` is in `dev` for the
+      settlement price 1.5's test validates. The console script answers `--version` alone
+      until section 2 adds its first command.
+- [x] 1.2 Wire it into the build and the release (D1, D16; `published-packages.md`,
       "Published packages"): `dist-inference-seller` and `test-inference-seller` in
       `domains/Makefile`, the first in `dist-release`; `test-seller` in
       `domains/inference/Makefile`, within its `test`, so `make test` and CI's
@@ -52,7 +62,12 @@ that enumerate distributions.
       the packages it depends on; and its row in the published-packages table, which
       `test_publish_matrix.py` holds to the declaration. Verify: `make
       check-release-components` and `make test-release-tooling`.
-- [ ] 1.3 Read `seller.toml` into a typed document holding exactly D2's keys, its
+      Done. `make check-release-components` passes; `make test-release-tooling` passes, 1633
+      passed and 22 skipped for tools this host's run does not require (static
+      configuration and script unit tests). The tests there that name inference
+      projects by hand list buyer contributions, environments `make init` prepares and
+      images, none of which this is, so none needed an entry.
+- [x] 1.3 Read `seller.toml` into a typed document holding exactly D2's keys, its
       optional ones defaulted as D2's table gives them. Collect every problem before
       reporting any, each naming its key: an unknown section or key; a missing or blank
       required key, `images` and `release` among them (D11); a `project` Compose would
@@ -63,22 +78,61 @@ that enumerate distributions.
       Where the inference domain package already validates a field of a route or a
       listing, use its model rather than a second rule. Verify: unit, a case for each
       problem and one document with several, all named.
-- [ ] 1.4 Derive each model's route identity from its `served_model_name` by one
+      Done. `test_document.py` (unit) has a case for each problem, one document with six,
+      and pairs in one table, where a problem in one key could hide another's, all named.
+      A model's served facts are validated by `InferenceRouteResource`, strictly as the
+      authority reads them; every HTTP address by `RouteEndpoint`, the chain's RPC address
+      by a rule of its own, since it may be a WebSocket; and the registry's pin by
+      `TrustedIdentitySet`.
+      Beyond the list: a served name with surrounding whitespace or a control character is
+      refused, because the authority refuses its whole route document for one and would not
+      start; `images` is an image repository with no tag and `release` the characters of one,
+      since both go into `.env`, where Compose expands a `$`; and `[registry].url` needs
+      `https` or `allow_insecure_http` as the two public URLs do, since the meter gives that
+      address to buyers and the write token crosses it. A blank string is named
+      as blank for a key of any type, which is how 2.3's document can leave numbers to
+      fill.
+- [x] 1.4 Derive each model's route identity from its `served_model_name` by one
       deterministic function, whose result the authority's contract admits
       (`RouteDefinition.route_id`, which refuses `/`) (D2). Verify: unit, a served name
       holding `/`, and two names that derive the same identity refused by 1.3.
-- [ ] 1.5 Convert prices and sales limits from whole tokens to base units exactly, on
+      Done. `route_identity` replaces `/` with `-`, and the dots of `.` and `..`. Unit: the
+      results validate as `arkhai_api_contracts.models.Route`, the contract's present name
+      for `RouteDefinition`, for a name holding `/`, the two dot names, a non-ASCII name and
+      one of 255 characters; `org/model` beside `org-model` is refused.
+- [x] 1.5 Convert prices and sales limits from whole tokens to base units exactly, on
       the text's digits and never through a float (D10): a sales limit finer than a base
       unit is a problem; a usage price keeps its fraction as exact decimal text; an
       absent `cached_prompt` is the `prompt` price, and `"0"` is free. Return both forms
       for the commands to print. Verify: unit, the delta's two price scenarios with
       their figures, the cached default, an 18-decimal token, and the domain package's
       own price validation accepting every result.
-- [ ] 1.6 Verify the section: the unit suite through `make -C domains/inference/seller
+      Done. `test_amounts.py` and `test_document.py` (unit): `0.10` at six decimals is
+      `100000`, `0.075` at two is `7.5`, the cached default, `"0"`, an 18-decimal token and
+      a 33-digit amount; `arkhai_inference`'s `validate_price` accepts the prices of four
+      documents, the delta's two among them.
+- [x] 1.6 Verify the section: the unit suite through `make -C domains/inference/seller
       test` after `make dist`; `make check-packaging`; then `change-workflow run
       pre-commit package-inference-seller`.
       End-to-end: none covers the tool, and none is owed (D15: a person runs the
       running-stack target, section 5).
+      Done. Unit suite: 115 passed through `make -C domains/inference/seller test`, run also
+      as `make -C domains test-inference-seller`. `make check-packaging` passes, inside
+      `change-workflow run pre-commit`, which failed only as the preamble says: `make
+      validate-local` stops on macOS at the bare-metal IaC suite, then the skills check and
+      the quickstart's citation. `make test` therefore never reached the inference suites
+      there; this section changes none of their code.
+      End-to-end confirmed: none covers the tool, and nothing is owed by validation.
+      Fresh-context check: it found that a problem in one key hid another's in the same
+      table, a quoted or boolean `context_length` accepted, and `images` values that form no
+      reference; all fixed, each with a case. Declined: `arkhai-kit-identity==0.8.0` stays an
+      exact pin, as every sibling has it and the domain package requires it; the two client
+      dependencies stay declared ahead of their imports, as 1.1 asks; and `one_base_unit` and
+      `Reading.served_model_names` stay ahead of their first use in section 3.
+      Handoff: `arkhai_inference_seller/__init__.py` silences pydantic's warning that the api
+      family's wire models shadow `schema`, which would otherwise open every command's
+      output. `read_document` never raises; a caller reads `Reading.problems`, and
+      `served_model_names` is there even where the document is refused, for D13's check.
 
 ## 2. Creating a seller
 

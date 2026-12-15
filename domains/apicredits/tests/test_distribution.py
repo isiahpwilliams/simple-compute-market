@@ -89,7 +89,6 @@ def test_role_wheels_do_not_duplicate_shared_concepts(
     } == {
         "arkhai_apicredits_buyer/__init__.py",
         "arkhai_apicredits_buyer/cli.py",
-        "arkhai_apicredits_buyer/disputes.py",
     }
     assert "apicredits_storefront/domain_runtime.py" in storefront_files
 

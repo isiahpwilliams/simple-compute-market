@@ -1,8 +1,6 @@
-"""The buyer opens the mediation adapter for an Agreement's authority under its own credential.
+"""A role opens the adapter for an Agreement's authority under its own credential.
 
-The adapter runs against the mediation kit's contract peer, which refuses a
-token it does not know. What a filing carries is proven with the command, in
-the payments buying library.
+The adapter runs against the contract peer, which refuses a token it does not know.
 """
 
 from __future__ import annotations
@@ -10,13 +8,13 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from market_arkhai_mediation.fixtures.authority import MediationContractFake
 from market_deal_lifecycle.adapters import DisputeBinding
 from market_deal_lifecycle.configuration import DisputeCredential
 from market_deal_lifecycle.terms import DisputeAuthority
 from market_deal_lifecycle_contracts.models import Accepted, Rejected
 
-from arkhai_apicredits_buyer.disputes import open_mediation
+from market_arkhai_mediation.adapter import open_mediation
+from market_arkhai_mediation.fixtures.authority import MediationContractFake
 
 
 def _read(token: dict[str, str]):

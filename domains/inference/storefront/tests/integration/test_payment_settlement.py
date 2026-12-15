@@ -107,7 +107,7 @@ async def test_an_offers_payment_clause_publishes_its_option_with_its_usage_rate
     assert {item["settlement"]["schema"] for item in listing.extra["settlement_options"]} == {
         "alkahest.v1", PAYMENTS,
     }
-    assert option["price"]["asset"] == "USD/2"
+    assert option["price"]["asset"] == "USD/6"
     assert option["price"]["usage"] == CARD_USAGE
     assert option["lifecycle"]["adjudication"]["dispute"]["account"] == DISPUTE_ACCOUNT
     assert len(registries.published) == 1
@@ -138,7 +138,7 @@ async def test_a_card_purchase_issues_its_key_once_its_signed_receipt_verifies(
     (issued,) = authority.requests
     assert (issued["service"], issued["quantity"]) == ("stub-instruct", QUANTITY)
     # The key is pinned to the option the buyer paid through.
-    assert issued["accepted_terms"]["price"]["asset"] == "USD/2"
+    assert issued["accepted_terms"]["price"]["asset"] == "USD/6"
     assert issued["accepted_terms"]["price"]["usage"] == CARD_USAGE
     delivered = status.tenant_credentials
     assert (delivered["secret"], delivered["base_url"]) == ("ik_new.s3cret", ROUTE_ADDRESS)
@@ -180,10 +180,10 @@ async def test_a_reversed_purchases_ledger_agrees_with_the_balance_a_running_ser
             _approve(payments, opened)
             await parties.buyer.settle_agreement(opened["negotiation_id"])
             (bought,) = (await read_keys(parties)).keys
-            # 3 cents for its prompt and 12 for its completion under the option's rates.
+            # 3 base units for its prompt and 12 for its completion under the option's rates.
             debited = await authority.meter(
                 bought.key_id, "req-1",
-                {"prompt_tokens": 400_000, "completion_tokens": 400_000, "outcome": "completed"},
+                {"prompt_tokens": 40, "completion_tokens": 40, "outcome": "completed"},
                 scope={"service": "stub-instruct", "resource_id": "svc-quota"},
             )
             _reverse_wholly(payments, opened)

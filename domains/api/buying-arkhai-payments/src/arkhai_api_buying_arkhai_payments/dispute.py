@@ -2,8 +2,11 @@
 
 The buyer files from what it holds. The accepted Agreement, the delivery and the
 key's usage reports come from its own run logs, and the receipt from the
-payments authority, so neither the seller nor a registry is asked for anything.
-The authority's operator rules the case; nothing here computes a remedy.
+payments authority. A purchase has one case and no later way to add to it, so a
+metered key's newest reports are asked of the storefront before a new filing. The
+filing never depends on the answer: a storefront that gives none, or a bad one,
+costs the case only the reports the buyer had not yet kept. The authority's
+operator rules the case; nothing here computes a remedy.
 
 The command knows no dispute interface. The buyer composing it hands it one
 ``OpenCaseFiler`` for each interface it can file through, and the Agreement's
@@ -226,6 +229,10 @@ def _delivery(purchase: Purchase) -> tuple[dict[str, Any], int] | None:
     return {"negotiation_id": purchase.negotiation_id, **stated}, _instant(delivered)
 
 
+#: The evidence kind of one report the authority signed.
+_REPORT_KIND = "arkhai.api.usage-report.v1"
+
+
 def _report_items(kept: KeptReports, *, key_id: str, buyer: str) -> list[dict[str, Any]]:
     """Each report the authority signed, byte for byte, then the buyer's account of every position it kept.
 
@@ -237,7 +244,7 @@ def _report_items(kept: KeptReports, *, key_id: str, buyer: str) -> list[dict[st
         return []
     signed = [
         _item(
-            "arkhai.api.usage-report.v1",
+            _REPORT_KIND,
             report.evidence.encode(),
             producer=principal_text(report.issuer),
             at=report.recorded_at,
@@ -300,6 +307,40 @@ def evidence(purchase: Purchase, receipt: SignedReceipt, runs: keys.Runs) -> lis
     return items
 
 
+def sync_reports(purchase: Purchase, runs: keys.Runs, settlement: BuyerSettlementComposition) -> tuple[str, ...]:
+    """Keep the purchased key's newest reports as `keys` keeps them; answers what the buyer should know of it.
+
+    It never raises for what the storefront does: the seller is the other party
+    to the case, and its answer must not decide whether the case is filed.
+    """
+    verify = settlement.contributions.verify_usage_report
+    delivery = _delivery(purchase)
+    if verify is None or delivery is None:
+        return ()
+    key_id = delivery[0].get("key_id")
+    seller_url, _publishers = keys.run_storefront(purchase.events)
+    storefront = next(
+        (
+            recorded
+            for recorded in keys.recorded_storefronts(runs, command_path=settlement.contributions.command_path)
+            if recorded.seller_url == seller_url and key_id in {key.key_id for key in recorded.keys}
+        ),
+        None,
+    )
+    unread = f"{key_id}: the newest usage reports could not be read"
+    if storefront is None:
+        return (f"{unread}: no run records a storefront to ask",)
+    try:
+        answer = keys.read_storefront(storefront, runs=runs, verify_usage_report=verify, only_key=key_id)
+    except Exception as exc:  # whatever the other party answered, the case is filed
+        return (f"{unread}: the storefront's answer could not be read: {type(exc).__name__}",)
+    if answer.keys is None:
+        return (*answer.notes, f"{unread}: {answer.unreadable or f'the storefront refused: {answer.refusal}'}")
+    if not any(key.key_id == key_id and key.ledger is not None for key in answer.keys.keys):
+        return (*answer.notes, f"{unread}: the storefront answered no ledger of the key")
+    return answer.notes or (f"{key_id}: the storefront relayed no newer usage reports",)
+
+
 def read_receipt(purchase: Purchase, config: ArkhaiPaymentsConfig) -> SignedReceipt:
     """The purchase's signed receipt, from the payments authority's verified record."""
     payments = PaymentAdapter(
@@ -323,6 +364,7 @@ class Filing:
     claim: str
     effects: list[dict[str, Any]]
     request: dict[str, Any]
+    reports: int
     exchanges: tuple[Mapping[str, Any], ...]
 
     @property
@@ -358,6 +400,7 @@ def recorded_filings(events: Sequence[Mapping[str, Any]]) -> list[Filing]:
             claim=filing["claim"],
             effects=filing["effects"],
             request=filing["request"],
+            reports=filing["reports"],
             exchanges=tuple(
                 event
                 for event in events
@@ -431,15 +474,15 @@ async def _file(
                 _record_answer(log, filing, answer)
                 return answer
             config = serviceable_payments_config(settlement.resolve_policy(document).config)
-            request = filer.effects_request(
-                effects, claim=claim, items=evidence(purchase, read_receipt(purchase, config), runs)
-            )
+            items = evidence(purchase, read_receipt(purchase, config), runs)
+            request = filer.effects_request(effects, claim=claim, items=items)
             log.event(
                 FILING_EVENT,
                 operation_key=f"dispute:{len(filings) + 1}",
                 claim=claim,
                 effects=effects,
                 request=request.model_dump(mode="json"),
+                reports=sum(item["kind"] == _REPORT_KIND for item in items),
             )
             filing = recorded_filings(read_run(purchase.run_id, signer=identity.signer))[-1]
             if filing.asks != (claim, effects):
@@ -454,6 +497,7 @@ async def _file(
                 OperationKeys(purchase.negotiation_id, filing.operation_key),
             )
         )
+    answer["reports"] = filing.reports
     _record_answer(log, filing, answer)
     return answer
 
@@ -468,7 +512,11 @@ def file_case(
 ) -> dict[str, Any]:
     """File the purchase's one case, or send again the filing whose answer was lost, and record the answer.
 
-    Raises ``ValueError`` for what cannot be filed, before anything is sent.
+    The answer states how many signed usage reports the filing carries as
+    ``reports``, but for a case found in the authority's record, which any
+    earlier filing may have opened. A new filing's ``notes`` say what came of
+    reading the key's newest reports first. Raises ``ValueError`` for what
+    cannot be filed, before anything is sent.
     """
     runs = keys.delivery_runs()
     purchase = find_purchase(runs, negotiation_id, command_path=settlement.contributions.command_path)
@@ -486,13 +534,19 @@ def file_case(
             f"repeat it: --claim {filing.claim!r} --outcome {json.dumps({'effects': filing.effects})!r}"
         )
     if filing is not None and filing.accepted is not None:
-        return {name: filing.accepted[name] for name in ("status", "case_ref", "parts")}
-    return asyncio.run(
+        case = filing.accepted
+        return {name: case[name] for name in ("status", "case_ref", "parts", "reports") if name in case}
+    notes: tuple[str, ...] = ()
+    if filing is None or filing.refused:
+        notes = sync_reports(purchase, runs, settlement)
+        runs = keys.delivery_runs()
+    answer = asyncio.run(
         _file(
             settlement, purchase, runs, open_filer,
             claim=claim, effects=effects, filings=filings,
         )
     )
+    return {**answer, "notes": list(notes)} if notes else answer
 
 
 # --- the command --------------------------------------------------------------------
@@ -533,7 +587,12 @@ def _render(negotiation_id: str, answer: Mapping[str, Any]) -> None:
         table.add_row("Reason", escape(answer["reason"]))
         table.add_row("Next", "Run the same command again: it sends this filing, not a second one.")
         title, border = "The filing's answer is not known", "yellow"
-    Console().print(Panel(table, title=title, border_style=border))
+    if "reports" in answer:
+        table.add_row("Usage reports", f"{answer['reports']} signed by the key's authority")
+    console = Console()
+    console.print(Panel(table, title=title, border_style=border))
+    for note in answer.get("notes", ()):
+        console.print(f"[dim]{escape(note)}[/dim]")
 
 
 def register(
@@ -556,8 +615,10 @@ def register(
 
         The case carries your claim, the outcome you ask for, and the evidence
         you hold: the exact Agreement, the payment receipt, what was delivered
-        without the key's secret, and the key's usage reports that `keys` kept.
-        An operator rules it.
+        without the key's secret, and the key's usage reports. Those `keys` kept
+        are joined by any newer ones the storefront still relays; if it gives
+        none, the case is filed all the same and the command says so. An
+        operator rules it.
 
         A purchase has one case. Run the same command again after a lost
         answer, and it sends the same filing. Exits non-zero unless the

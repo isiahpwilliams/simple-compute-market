@@ -334,9 +334,9 @@ its usage rates in base units of its asset, with the one purchase rate of one ba
 unit per credit (provisional; planning places it):
 
 ```toml
-{ mechanism = "arkhai.payments.v1", asset = "USD/2", rate = "1", per = "credit",
-  usage = [{ per = "million_prompt_tokens", value = "7.5" }, { per = "million_completion_tokens", value = "30" }],
-  mechanism_input = { payee_account = "00000000-0000-4000-8000-0000000000b2", asset = "USD/2", window = "P7D", dispute_window_seconds = 1296000 } }
+{ mechanism = "arkhai.payments.v1", asset = "USD/6", rate = "1", per = "credit",
+  usage = [{ per = "million_prompt_tokens", value = "75000" }, { per = "million_completion_tokens", value = "300000" }],
+  mechanism_input = { payee_account = "00000000-0000-4000-8000-0000000000b2", asset = "USD/6", window = "P7D", dispute_window_seconds = 1296000 } }
 ```
 
 The family's payment-clause check (`validate_payment_publication_clause`) also
@@ -388,8 +388,16 @@ and the positions it found pruned or missing, each marked as such, and names the
 authority's principal the buyer verifies the bytes against. The buyer does not wait
 for a dispute to read them: each `keys` read syncs the key's reports after the last
 position it kept, verifies them against the principal, and keeps them in its run
-store, so `dispute` files what the buyer already holds, and a later refusal to
-relay costs it only reports not yet read. Its protection is then its own act at the
+store, so a later refusal to relay costs it only reports not yet read. A purchase
+has one case and the buyer no command that adds to it, so `dispute` syncs the key
+once more before a new filing, within a bounded time, and files whatever the
+storefront answers: a seller that gives nothing costs the case only the reports not
+yet kept, and the command says so and states how many it carries. A page holding a
+value that no case could state is not kept, so it cannot stop a later filing (21 F1). The buyer
+is told which positions a sync found refused or missing, since a missing run's end is
+the storefront's word and the next sync starts after it (21 F3). A filing carries every
+report kept for the key; bounding it is unowned work in `openspec/changes/README.md`,
+as the mediation contract states no limit (21 F2). Its protection is then its own act at the
 dispute authority with the evidence it kept (`adversarial-design.md`, "No party's
 protection depends on its counterparty"). This closes the meter's unowned row on
 the buyer's record of a report, which asks for exactly the signed reports, the
@@ -445,7 +453,7 @@ Convention: the API-credits lane's `e2e_credits_payment_deal`. Provisional for
 planning and review:
 
 - The inference lane gains its payment storefront's `check-payments` and a scenario
-  that buys in `USD/2`, uses the key, tops it up, files a case, has the mediation
+  that buys in `USD/6`, uses the key, tops it up, files a case, has the mediation
   double's operator ruling reverse the first purchase wholly, and reads that only
   that purchase's unused allowance is cancelled.
 - The API-credits payment scenario adds that a refund after issuance cancels the

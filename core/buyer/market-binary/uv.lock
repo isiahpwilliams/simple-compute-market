@@ -204,8 +204,6 @@ dependencies = [
     { name = "arkhai-core" },
     { name = "arkhai-core-buyer" },
     { name = "arkhai-kit-arkhai-mediation" },
-    { name = "arkhai-kit-deal-lifecycle" },
-    { name = "httpx" },
     { name = "typer" },
 ]
 wheels = [
@@ -355,9 +353,7 @@ dependencies = [
     { name = "arkhai-core-buyer" },
     { name = "arkhai-inference-domain" },
     { name = "arkhai-kit-arkhai-mediation" },
-    { name = "arkhai-kit-deal-lifecycle" },
     { name = "arkhai-kit-identity" },
-    { name = "httpx" },
     { name = "pydantic" },
     { name = "typer" },
 ]
@@ -409,7 +405,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-kit-arkhai-mediation"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-injected-time" },
@@ -421,7 +417,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_kit_arkhai_mediation-0.4.0-py3-none-any.whl" },
+    { path = "arkhai_kit_arkhai_mediation-0.5.0-py3-none-any.whl" },
 ]
 
 [[package]]

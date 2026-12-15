@@ -4,9 +4,8 @@ Library integration: the ``dispute`` command over real run logs and the private
 credential store, filing through the mediation adapter a buyer composes, against
 the mediation kit's contract peer and the payments kit's client double. The
 buyer's identity, its configuration and the payments client are the command's
-factories, and the adapter is handed to it as a buyer hands its own. No storefront
-is reachable from ``dispute``: the reports it files were kept beforehand, by the
-buying library's own sync.
+factories, and the adapter is handed to it as a buyer hands its own. The storefront
+is a double that signs its answers, reached through the key read's factories.
 
 Every key, account and token is a deterministic development value, never used
 on any network.
@@ -14,12 +13,14 @@ on any network.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -85,10 +86,57 @@ def _verify_report(evidence: str, trusted: TrustedIdentitySet) -> VerifiedUsageR
     return VerifiedUsageReport(KEY, trusted.identities[0], NOW - 60)
 
 
-class Purchase:
-    """A buyer holding one delivered card purchase, and the two authorities its ``dispute`` reaches."""
+_LEDGER = {"purchased": 1000, "charged": 100, "cancelled": 0, "remaining": 900}
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+
+def _key(key_id: str, *, ledger: dict[str, int] | None) -> dict[str, Any]:
+    return {
+        "key_id": key_id, "status": "active", "balance": 900, "scope": None, "route": None, "recent_usage": [],
+        "ledger": ledger,
+    }
+
+
+class Storefront:
+    """The seller's storefront: the buyer's one metered key, and the reports its ledger holds of it."""
+
+    def __init__(self) -> None:
+        self.reports: list[dict[str, Any]] = []
+        self.requests: list[str] = []
+        self.signer = SELLER
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request.url.path)
+        if request.url.path == "/api/v1/keys":
+            return self.answer(request, {"keys": [_key(KEY, ledger=_LEDGER)]})
+        after = int(request.url.params["after"])
+        page = [report for report in self.reports if report["position"] > after]
+        return self.answer(request, {
+            "key_id": KEY, "authority": [AUTHORITY.identity.model_dump(mode="json")], "reports": page,
+            "next": page[-1]["last_position"] if page else after,
+        })
+
+    def answer(self, request: httpx.Request, body: Any, status: int = 200) -> httpx.Response:
+        binding = stated_request_binding(method=request.method, headers=request.headers)
+        assert binding is not None
+        content = body if isinstance(body, bytes) else json.dumps(body).encode()
+        signed = sign_market_response(
+            signer=self.signer, status=status, body=content, request=binding, created=injected_time.now()
+        )
+        return httpx.Response(
+            status, content=content, headers={"Content-Type": "application/json", **signed.headers}, request=request
+        )
+
+
+class Purchase:
+    """A buyer holding one delivered card purchase, its storefront, and the two authorities ``dispute`` reaches."""
+
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, contributions: BuyingContributions = CONTRIBUTIONS
+    ) -> None:
+        self.storefront = Storefront()
+        self.relay: Any = self.storefront
+        monkeypatch.setattr(keys, "run_signer", lambda run_id: BUYER)
+        monkeypatch.setattr(keys, "storefront_transport", lambda: httpx.MockTransport(lambda r: self.relay(r)))
         self.mediation = MediationContractFake()
         self.payments = FakePaymentsClient(signer=PAYMENTS, observed_at=NOW)
         self.configuration: dict[str, Any] = {
@@ -108,7 +156,7 @@ class Purchase:
         self.group = typer.Typer()
         self.group.callback()(lambda: None)
         dispute.register(self.group, settlement=BuyerSettlementComposition(
-            CONTRIBUTIONS,
+            contributions,
             SettlementStageTable({ARKHAI_PAYMENTS_MECHANISM: PaymentBuyerStage(
                 "example", dispute_interfaces=frozenset({INTERFACE}),
             )}),
@@ -166,28 +214,14 @@ class Purchase:
 
     def keep(self, *reports: dict[str, Any]) -> None:
         """Sync ``reports`` from the storefront into the buyer's run log, as a ``keys`` read does."""
-        pages = iter((list(reports), []))
-
-        def relay(request: httpx.Request) -> httpx.Response:
-            binding = stated_request_binding(method=request.method, headers=request.headers)
-            assert binding is not None
-            page = next(pages)
-            body = json.dumps({
-                "key_id": KEY, "authority": [AUTHORITY.identity.model_dump(mode="json")], "reports": page,
-                "next": page[-1]["last_position"] if page else reports[-1]["last_position"],
-            }).encode()
-            signed = sign_market_response(
-                signer=SELLER, status=200, body=body, request=binding, created=injected_time.now()
-            )
-            return httpx.Response(
-                200, content=body, headers={"Content-Type": "application/json", **signed.headers}, request=request
-            )
-
+        self.storefront.reports += reports
         notes = usage_reports.sync(
             STOREFRONT, KEY, run_id=self.run_id, runs=keys.delivery_runs(), verify=_verify_report, signer=BUYER,
-            publishers=TrustedIdentitySet(identities=(SELLER.identity,)), transport=httpx.MockTransport(relay),
+            publishers=TrustedIdentitySet(identities=(SELLER.identity,)), transport=httpx.MockTransport(self.storefront),
         )
-        assert notes[0] == f"{KEY}: kept {len(reports)} new usage report{'s' if len(reports) > 1 else ''}"
+        self.storefront.requests.clear()
+        sent = sum(report["status"] != "missing" for report in reports)
+        assert notes[0] == f"{KEY}: kept {sent} new usage report{'s' if sent > 1 else ''}"
 
     def dispute(self, *, claim: str = CLAIM, outcome: str = OUTCOME, negotiation: str = NEGOTIATION):
         return CliRunner().invoke(
@@ -203,13 +237,24 @@ class Purchase:
 
 
 @pytest.fixture
-def purchase(monkeypatch, tmp_path) -> Iterator[Purchase]:
+def _buyers_files(monkeypatch, tmp_path) -> Iterator[None]:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     before = injected_time.installed()
     injected_time.install(InjectedTime(start=NOW))
-    yield Purchase(monkeypatch)
+    yield
     injected_time.install(before)
+
+
+@pytest.fixture
+def purchase(monkeypatch, _buyers_files) -> Purchase:
+    return Purchase(monkeypatch)
+
+
+@pytest.fixture
+def metered(monkeypatch, _buyers_files) -> Purchase:
+    """A purchase in a domain that meters usage, whose storefront relays the key's reports."""
+    return Purchase(monkeypatch, replace(CONTRIBUTIONS, verify_usage_report=_verify_report))
 
 
 def _report(position: int, evidence: str | None, status: str = "charged", **fields: Any) -> dict[str, Any]:
@@ -300,6 +345,134 @@ def test_a_purchase_whose_key_has_no_reports_is_filed_with_the_rest(purchase):
     ]
 
 
+def _signed_reports(filing: httpx.Request) -> list[bytes]:
+    return [body for kind, body in _evidence(filing) if kind == "arkhai.api.usage-report.v1"]
+
+
+def test_a_new_filing_first_keeps_the_keys_newest_reports(metered):
+    metered.keep(_report(1, "report-1"))
+    metered.storefront.reports.append(_report(2, "report-2"))
+
+    result = metered.dispute()
+
+    _case(result)
+    (filing,) = metered.filings
+    assert _signed_reports(filing) == [b"report-1", b"report-2"]
+    answer = json.loads(result.output)
+    assert (answer["reports"], answer["notes"]) == (2, [f"{KEY}: kept 1 new usage report"])
+
+
+def test_a_repeated_filing_asks_the_storefront_nothing(metered):
+    metered.storefront.reports.append(_report(1, "report-1"))
+    metered.mediation.lose_next_response = True
+    metered.dispute()
+    metered.storefront.reports.append(_report(2, "report-2"))
+    metered.storefront.requests.clear()
+
+    repeated, recorded = metered.dispute(), metered.dispute()
+
+    assert _case(repeated) == _case(recorded)
+    first, second = metered.filings
+    assert first.content == second.content
+    assert metered.storefront.requests == []
+    assert [json.loads(result.output)["reports"] for result in (repeated, recorded)] == [1, 1]
+
+
+def test_a_domain_that_meters_nothing_asks_the_storefront_nothing(purchase):
+    result = purchase.dispute()
+
+    _case(result)
+    assert purchase.storefront.requests == []
+    assert json.loads(result.output)["reports"] == 0
+
+
+def _unreachable(purchase: Purchase, request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("no route", request=request)
+
+
+def _refusing(purchase: Purchase, request: httpx.Request) -> httpx.Response:
+    return purchase.storefront.answer(request, {"error": "forbidden"}, 403)
+
+
+def _relay_refused(purchase: Purchase, request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/v1/keys":
+        return purchase.storefront(request)
+    return purchase.storefront.answer(request, {"error": "key_not_found"}, 404)
+
+
+async def _never(purchase: Purchase, request: httpx.Request) -> httpx.Response:
+    await asyncio.sleep(3600)
+    raise AssertionError("unreachable")
+
+
+def _answering_keys(*keys_listed: dict[str, Any]):
+    def answer(purchase: Purchase, request: httpx.Request) -> httpx.Response:
+        return purchase.storefront.answer(request, {"keys": list(keys_listed)})
+
+    return answer
+
+
+def _unstatable(purchase: Purchase, request: httpx.Request) -> httpx.Response:
+    """A report under a reason that canonical JSON, and so a case, cannot carry."""
+    purchase.storefront.reports[-1]["reason"] = "\ud800"
+    return purchase.storefront(request)
+
+
+def _nested_past_reading(purchase: Purchase, request: httpx.Request) -> httpx.Response:
+    return purchase.storefront.answer(request, b"[" * 200_000 + b"]" * 200_000)
+
+
+@pytest.mark.parametrize(
+    ("failing", "why"),
+    [
+        (_unreachable, "could not be reached"),
+        (_refusing, "the storefront refused: forbidden"),
+        (_relay_refused, "the storefront refused with 404"),
+        (_never, "did not answer within"),
+        (_nested_past_reading, "answer could not be read"),
+        (_answering_keys(), "no ledger of the key"),
+        (_answering_keys(_key("ak_another", ledger=_LEDGER)), "no ledger of the key"),
+        (_answering_keys(_key(KEY, ledger=None)), "no ledger of the key"),
+        (_unstatable, "a value no case could state"),
+    ],
+)
+def test_a_storefront_that_gives_no_reports_does_not_stop_the_filing(metered, monkeypatch, failing, why):
+    metered.keep(_report(1, "report-1"))
+    metered.storefront.reports.append(_report(2, "report-2"))
+    monkeypatch.setattr(keys, "READ_SECONDS", 0.05)
+    metered.relay = lambda request: failing(metered, request)
+
+    result = metered.dispute()
+
+    _case(result)
+    (filing,) = metered.filings
+    assert _signed_reports(filing) == [b"report-1"]
+    answer = json.loads(result.output)
+    (note,) = answer["notes"]
+    assert (answer["reports"], why in note) == (1, True), note
+
+
+def test_a_storefront_that_relays_nothing_newer_is_named(metered):
+    metered.keep(_report(1, "report-1"))
+
+    result = metered.dispute()
+
+    _case(result)
+    answer = json.loads(result.output)
+    assert (answer["reports"], answer["notes"]) == (
+        1, [f"{KEY}: the storefront relayed no newer usage reports"],
+    )
+
+
+def test_a_filing_whose_answer_is_lost_still_shows_how_many_reports_it_carries(metered):
+    metered.storefront.reports.append(_report(1, "report-1"))
+    metered.mediation.lose_next_response = True
+
+    shown = CliRunner().invoke(metered.group, ["dispute", NEGOTIATION, "--claim", CLAIM, "--outcome", OUTCOME])
+
+    assert (shown.exit_code, "1 signed by the key's authority" in shown.output) == (1, True), shown.output
+
+
 # --- one case ---------------------------------------------------------------------
 
 
@@ -383,10 +556,13 @@ def test_a_case_whose_answer_was_lost_is_adopted_from_the_record(refused_after_a
     purchase = refused_after_a_lost_case
     filed = len(purchase.filings)
 
-    case_ref = _case(purchase.dispute())
+    adopted, recorded = purchase.dispute(), purchase.dispute()
 
-    assert list(purchase.mediation.cases) == [case_ref]
+    case_ref = _case(adopted)
+    assert (_case(recorded), list(purchase.mediation.cases)) == (case_ref, [case_ref])
     assert len(purchase.filings) == filed
+    # Which filing opened the case is not known, so neither answer counts its reports.
+    assert ["reports" in json.loads(result.output) for result in (adopted, recorded)] == [False, False]
 
 
 def test_another_claim_never_files_beside_a_case_whose_answer_was_lost(refused_after_a_lost_case):

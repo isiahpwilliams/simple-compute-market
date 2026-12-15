@@ -663,6 +663,12 @@ No change owns this yet. It was found in `settle-inference-through-arkhai-paymen
 |---|---|
 | A purchase refunded while its issuance's outcome is unknown, and whose grant the api-family authority never commits, has its reversal asked about at every payment-reconciliation pass without end: the authority answers an unknown grant, which a grant still committing would also be answered, so the storefront cannot tell that none will come. Nothing is wrongly cancelled, and each such purchase takes one place in the pass. Ending it would need the authority to refuse that grant's later issuance. Its trigger is enough such purchases to crowd a pass's limit | `settle-inference-through-arkhai-payments` section 4's handoff |
 
+No change owns this yet. It was found in `settle-inference-through-arkhai-payments`' implementation review 21.
+
+| Item | Origin |
+|---|---|
+| A buyer's case about a metered purchase carries every usage report the buyer keeps of the key, one for each request and for every purchase on the key, with no limit and no way to file fewer (`domains/api/buying-arkhai-payments/src/arkhai_api_buying_arkhai_payments/dispute.py`). The review measured 1,440 characters a report, so 10,000 requests make a filing of more than 14 MB, which the purchase's run log keeps too. The mediation contract states no size limit. Were a dispute authority to refuse a filing for its size, the buyer could not file, since a new filing is built from the same reports. The remedy is choosing the positions or the period to file, with the case's account of positions still stating what was left out. Its trigger is the first dispute authority that states a size limit or refuses a filing for its size | `settle-inference-through-arkhai-payments` implementation review 21, F2 |
+
 No change owns these yet. They were found in `meter-inference-usage`'s design.
 
 | Item | Origin |

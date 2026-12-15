@@ -240,8 +240,6 @@ dependencies = [
     { name = "arkhai-core" },
     { name = "arkhai-core-buyer" },
     { name = "arkhai-kit-arkhai-mediation" },
-    { name = "arkhai-kit-deal-lifecycle" },
-    { name = "httpx" },
     { name = "typer" },
 ]
 
@@ -254,7 +252,7 @@ test = [
 dev = [
     { name = "arkhai-kit-alkahest" },
     { name = "arkhai-kit-config" },
-    { name = "arkhai-kit-deal-lifecycle-contracts" },
+    { name = "arkhai-kit-deal-lifecycle" },
     { name = "arkhai-kit-identity" },
     { name = "arkhai-kit-policy" },
     { name = "pytest" },
@@ -268,9 +266,7 @@ requires-dist = [
     { name = "arkhai-apicredits-domain", specifier = ">=0.11.0" },
     { name = "arkhai-core", specifier = ">=0.8.0" },
     { name = "arkhai-core-buyer", specifier = ">=0.9.0" },
-    { name = "arkhai-kit-arkhai-mediation", specifier = ">=0.4.0" },
-    { name = "arkhai-kit-deal-lifecycle", specifier = ">=0.6.0" },
-    { name = "httpx", specifier = ">=0.27" },
+    { name = "arkhai-kit-arkhai-mediation", specifier = ">=0.5.0" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8.0.0" },
     { name = "typer", specifier = ">=0.12.0" },
 ]
@@ -280,7 +276,7 @@ provides-extras = ["test"]
 dev = [
     { name = "arkhai-kit-alkahest", specifier = ">=0.8.0" },
     { name = "arkhai-kit-config", specifier = ">=0.4.0" },
-    { name = "arkhai-kit-deal-lifecycle-contracts", specifier = ">=0.4.0" },
+    { name = "arkhai-kit-deal-lifecycle", specifier = ">=0.6.0" },
     { name = "arkhai-kit-identity", specifier = "==0.8.0" },
     { name = "arkhai-kit-policy", specifier = ">=0.5.0" },
     { name = "pytest", specifier = ">=8.0.0" },
@@ -390,7 +386,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-kit-arkhai-mediation"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-injected-time" },
@@ -402,7 +398,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_kit_arkhai_mediation-0.4.0-py3-none-any.whl" },
+    { path = "arkhai_kit_arkhai_mediation-0.5.0-py3-none-any.whl" },
 ]
 
 [[package]]

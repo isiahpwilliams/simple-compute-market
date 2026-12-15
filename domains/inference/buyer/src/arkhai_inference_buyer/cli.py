@@ -16,6 +16,7 @@ from arkhai_inference.listings import coerce_resource_dict
 from arkhai_inference.negotiation import InferenceProvisionTerms, make_inference_provision_terms
 from core_buyer.cli import build_app
 from core_buyer.policy_surface import configured_buyer_policy
+from market_arkhai_mediation.adapter import open_mediation
 from market_arkhai_mediation.contract import INTERFACE as MEDIATION_INTERFACE
 from market_core import (
     BUYER_IDENTITY_INJECTION_CONTRACT,
@@ -25,7 +26,6 @@ from market_core import (
     SettlementStageTable,
 )
 
-from arkhai_inference_buyer.disputes import open_mediation
 from arkhai_inference_buyer.usage_reports import verify_usage_report
 from arkhai_inference_buyer.verification import VerifyingAlkahestStage, VerifyingPaymentsStage
 

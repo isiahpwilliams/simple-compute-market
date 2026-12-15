@@ -13,10 +13,8 @@ dependencies = [
   "arkhai-apicredits-domain>=0.11.0",
   "arkhai-core-buyer>=0.9.0",
   "arkhai-core>=0.8.0",
-  # `dispute` files through the mediation adapter, under the buyer's lifecycle credential.
-  "arkhai-kit-arkhai-mediation>=0.4.0",
-  "arkhai-kit-deal-lifecycle>=0.6.0",
-  "httpx>=0.27",
+  # `dispute` files through the mediation kit's adapter.
+  "arkhai-kit-arkhai-mediation>=0.5.0",
 ]
 
 [project.optional-dependencies]
@@ -35,7 +33,7 @@ dev = [
   # The configuration, identity, mechanism, and policy types the CLI tests build. Test-only.
   "arkhai-kit-alkahest>=0.8.0",
   "arkhai-kit-config>=0.4.0",
-  "arkhai-kit-deal-lifecycle-contracts>=0.4.0",
+  "arkhai-kit-deal-lifecycle>=0.6.0",
   "arkhai-kit-identity==0.8.0",
   "arkhai-kit-policy>=0.5.0",
 ]

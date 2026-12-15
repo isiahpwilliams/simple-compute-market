@@ -22,6 +22,7 @@ from arkhai_api.issuance import fulfillment_id
 from arkhai_api.labels import IssuanceLabel
 from arkhai_api_client import AuthorityClient
 from arkhai_api_selling.contributions import IssuanceSubject, SellingContributions
+from arkhai_api_selling.issuance import SettlementRefusal
 from arkhai_api_selling.migrations import migrate_storefront_database, storefront_chain
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from injected_time import InjectedTime
@@ -93,6 +94,9 @@ class PaymentsService:
     def get_transaction(self, transaction: str) -> Any:
         self.reads.append(transaction)
         return self.transactions[transaction].get_transaction(transaction)
+
+    def ensure_agreement_attached(self, transaction: str, *agreed: Any) -> Any:
+        return self.transactions[transaction].ensure_agreement_attached(transaction, *agreed)
 
 
 class CreditsAuthority:
@@ -175,12 +179,14 @@ class Storefront:
         self.delivered.append(evidence.negotiation_id)
         return {"status": "fulfilled", "fulfillment_uid": grant_of(evidence.negotiation_id)}
 
-    async def purchase(self, negotiation_id: str = "neg-1", *, issued: int | None = None) -> str:
+    async def purchase(
+        self, negotiation_id: str = "neg-1", *, issued: int | None = None, deposit: bool = False
+    ) -> str:
         """A paid purchase with its verified evidence, ``issued`` credits of it unused where it was delivered."""
         body = {
             "price": {"asset": "USD/2", "rates": []},
             "settlement": {"schema": ARKHAI_PAYMENTS_MECHANISM, "payee_account": PAYEE, "window": "P7D",
-                           "deposit_agreement": False},
+                           "deposit_agreement": deposit},
             "lifecycle": dispute_lifecycle(DISPUTE),
         }
         agreement = Agreement(
@@ -378,6 +384,21 @@ async def test_a_delivery_is_not_held_up_by_a_payment_record_that_cannot_be_read
     assert await storefront.reconcile() == (1, 0)
 
     assert (await storefront.reversal())["cancelled"] == 3
+
+
+async def test_a_delivery_waits_for_an_advertised_deposit_that_cannot_be_made(storefront):
+    """The buyer may have chosen the option for its deposit, so a verified receipt alone does not deliver."""
+    transaction = await storefront.purchase(deposit=True)
+    payments = storefront.payments.transactions[transaction]
+    payments.unavailable = payments.attach_unavailable = True
+
+    with pytest.raises(SettlementRefusal, match="deposit is unavailable") as refused:
+        await _settle(storefront)
+    assert (refused.value.status_code, storefront.delivered) == (503, [])
+
+    payments.unavailable = payments.attach_unavailable = False
+    assert await _settle(storefront) == "ready"
+    assert (len(payments.attachments), storefront.delivered) == (1, ["neg-1"])
 
 
 async def test_a_reverse_that_arrives_while_issuance_is_in_flight_waits_for_the_grant(storefront):

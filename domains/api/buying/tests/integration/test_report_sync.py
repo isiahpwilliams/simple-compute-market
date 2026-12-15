@@ -8,6 +8,7 @@ factories.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from collections.abc import Callable, Iterator
@@ -123,7 +124,11 @@ def test_each_read_keeps_the_new_reports_and_marks_the_refused_and_missing_ones(
 
     entry = read_keys(storefront)
 
-    assert entry["notes"] == [f"{KEY}: kept 3 new usage reports"]
+    assert entry["notes"] == [
+        f"{KEY}: kept 2 new usage reports",
+        f"{KEY}: the storefront refused the reports at positions 4",
+        f"{KEY}: the storefront says no report is held at positions 5 to 7; later reads go on after them",
+    ]
     kept = _kept()
     assert (kept.last_position, kept.authority) == (7, (AUTHORITY.identity,))
     assert [(r.position, r.last_position, r.status, r.evidence, r.reason) for r in kept.reports] == [
@@ -181,7 +186,7 @@ def test_one_read_takes_a_bounded_number_of_pages_and_the_next_goes_on(read_keys
 
     assert read_keys(storefront)["notes"] == [
         f"{KEY}: kept 2 new usage reports",
-        f"{KEY}: its later usage reports were not kept: one read takes no more; run the command again for any left",
+        f"{KEY}: its later usage reports were not kept: one read takes no more, and the next `keys` goes on from there",
     ]
     assert read_keys(storefront)["notes"] == [f"{KEY}: kept 1 new usage report"]
     assert [report.position for report in _kept().reports] == [1, 2, 3]
@@ -196,6 +201,17 @@ def test_a_position_named_past_the_reports_sent_skips_none_of_them(read_keys):
     read_keys(storefront)
 
     assert [report.position for report in _kept().reports] == [1, 2]
+
+
+def test_a_long_missing_run_is_named_to_the_buyer(read_keys):
+    """A run's end is the storefront's word and the next read starts after it, so the buyer is told of it."""
+    storefront = MeteringStorefront([
+        {"position": 1, "last_position": 10**12, "status": "missing", "evidence": None, "reason": None},
+    ])
+
+    assert read_keys(storefront)["notes"] == [
+        f"{KEY}: the storefront says no report is held at positions 1 to 1000000000000; later reads go on after them"
+    ]
 
 
 def test_a_report_that_does_not_verify_is_kept_as_unverified_and_named(read_keys):
@@ -273,6 +289,48 @@ def test_an_answer_whose_positions_do_not_advance_is_not_kept(read_keys, positio
 
     assert "not the key's reports in order" in entry["notes"][0]
     assert _kept().reports == ()
+
+
+@pytest.mark.parametrize(
+    "unstatable",
+    [
+        {"position": 2, "last_position": 10**30, "status": "missing", "evidence": None, "reason": None},
+        {"position": 2, "last_position": 2, "status": "refused", "evidence": None, "reason": "\ud800"},
+        _charged(2, "\ud800"),
+    ],
+    ids=["a position past what JSON numbers carry", "a reason that is no text", "evidence that is no text"],
+)
+def test_a_value_no_case_could_state_is_not_kept(read_keys, unstatable):
+    """A case carries every position kept, so one that cannot be stated would stop every case."""
+    storefront = MeteringStorefront([_charged(1, signed_report(AUTHORITY, KEY, "req-1", at=_NOW)), unstatable])
+    storefront.page_size = 1
+
+    assert read_keys(storefront)["notes"] == [
+        f"{KEY}: kept 1 new usage report",
+        f"{KEY}: its later usage reports were not kept: the storefront's answer holds a value no case could state",
+    ]
+    assert [report.position for report in _kept().reports] == [1]
+
+
+async def _never(request: httpx.Request) -> httpx.Response:
+    await asyncio.sleep(3600)
+    raise AssertionError("unreachable")
+
+
+def test_a_relay_that_never_answers_holds_the_buyer_no_longer_than_one_sync(read_keys, monkeypatch):
+    """The buyer's bound is on the whole sync: the client's own timeout is on each step of an answer."""
+    monkeypatch.setattr(usage_reports, "SYNC_SECONDS", 0.05)
+    storefront = MeteringStorefront([])
+
+    def answer(request: httpx.Request) -> Any:
+        return _never(request) if request.url.path.endswith("/usage-reports") else storefront(request)
+
+    entry = read_keys(answer)
+
+    assert entry["keys"][0]["balance"] == 90
+    assert entry["notes"] == [
+        f"{KEY}: its later usage reports were not kept: the storefront did not answer within 0.05 seconds"
+    ]
 
 
 def test_a_domain_that_verifies_no_reports_reads_none(read_keys):

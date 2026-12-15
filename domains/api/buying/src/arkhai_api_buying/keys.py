@@ -59,6 +59,9 @@ Runs = Sequence[tuple[str, Sequence[Mapping[str, Any]]]]
 #: authority answered.
 SHOWN_USAGE = 5
 
+#: The seconds one key read waits on a storefront in all, whatever pace it answers at.
+READ_SECONDS = 60.0
+
 
 # --- the typed call ------------------------------------------------------------
 
@@ -371,12 +374,19 @@ def _attempt(
     """One read: the answer, a final outcome, or the client's error for the caller to judge."""
     try:
         return asyncio.run(
-            read_storefront_keys(
-                storefront.seller_url,
-                signer=signer,
-                publishers=publishers,
-                transport=storefront_transport(),
+            asyncio.wait_for(
+                read_storefront_keys(
+                    storefront.seller_url,
+                    signer=signer,
+                    publishers=publishers,
+                    transport=storefront_transport(),
+                ),
+                READ_SECONDS,
             )
+        )
+    except TimeoutError:
+        return StorefrontKeys(
+            storefront, unreadable=f"the storefront did not answer within {READ_SECONDS:g} seconds"
         )
     except StorefrontClientError as exc:
         if exc.body is None:
@@ -401,14 +411,15 @@ def _keep_reports(
     publishers: TrustedIdentitySet,
     runs: Runs,
     verify: VerifyUsageReport | None,
+    only_key: str | None,
 ) -> tuple[str, ...]:
-    """Keep the new reports of every metered key read, answering what the buyer should know of it."""
+    """Keep the new reports of each metered key read, answering what the buyer should know of it."""
     if verify is None:
         return ()
     return tuple(
         note
         for key in keys.keys
-        if key.ledger is not None
+        if key.ledger is not None and only_key in (None, key.key_id)
         for note in usage_reports.sync(
             storefront.seller_url,
             key.key_id,
@@ -423,14 +434,18 @@ def _keep_reports(
 
 
 def read_storefront(
-    storefront: RecordedStorefront, *, runs: Runs = (), verify_usage_report: VerifyUsageReport | None = None
+    storefront: RecordedStorefront,
+    *,
+    runs: Runs = (),
+    verify_usage_report: VerifyUsageReport | None = None,
+    only_key: str | None = None,
 ) -> StorefrontKeys:
     """Ask one storefront for the buyer's keys, refreshing its principals at most once.
 
     Only an answer with no verified body -- one that did not authenticate --
     is read again, after the run's signed listing refresh. A domain that meters
     usage gives ``verify_usage_report``, and each metered key's reports past
-    those ``runs`` keep are then kept too.
+    those ``runs`` keep are then kept too, or ``only_key``'s alone.
     """
     try:
         signer = run_signer(storefront.run_id)
@@ -443,7 +458,7 @@ def read_storefront(
         return StorefrontKeys(
             storefront,
             keys=first,
-            notes=_keep_reports(storefront, first, signer, storefront.publishers, runs, verify_usage_report),
+            notes=_keep_reports(storefront, first, signer, storefront.publishers, runs, verify_usage_report, only_key),
         )
     if isinstance(first, StorefrontKeys):
         return first
@@ -460,7 +475,7 @@ def read_storefront(
     )
     second = _attempt(storefront, signer, refreshed)
     if isinstance(second, OwnerKeysResponse):
-        kept = _keep_reports(storefront, second, signer, refreshed, runs, verify_usage_report)
+        kept = _keep_reports(storefront, second, signer, refreshed, runs, verify_usage_report, only_key)
         return StorefrontKeys(storefront, keys=second, notes=(*notes, *kept))
     if isinstance(second, StorefrontKeys):
         return replace(second, notes=notes)

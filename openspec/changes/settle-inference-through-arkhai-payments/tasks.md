@@ -374,6 +374,12 @@ this note overstating them, all corrected; it also asked for the event log to be
 through the typed client, declined, since the route has its own tests and this harness
 mounts the settle routes alone.
 
+Triage of review 21, F4: `test_reversal_pass.py` (library integration) holds the deposit
+exception: while the deposit cannot be made the settle is refused 503 and delivers
+nothing, and a later settle deposits and delivers. The behaviour predates this change, so
+the case passes against the commit before; it fails with the deposit call removed.
+`make -C domains test-api-selling-arkhai-payments`: 35 passed.
+
 ## 5. An api-family payment option is a once-only purchase
 
 Delivers the startup refusal of a periodic payment clause for both api-family
@@ -556,6 +562,15 @@ which the plan does not name.
 
 Outside the plan: `deterministic-tests.md`'s row of storefront loops, which said the
 inference storefront runs no `payment-reconciliation`.
+
+Fix of the owner's record 22 (O1): the example's clause, D9's and D14's, the delta's scenario
+"A storefront publishes a payment option" and the storefront's card tests are in
+`USD/6`, the asset the payments service admits, at the same dollar rates. The design
+recorded no reason for `USD/2`. Outside the plan: `docs/seller-quickstart.md`'s VM
+payments clause named `USD/2` too, and now states `rate = "2"` in `USD/6`, $2 an hour as
+its Alkahest clause does: an hourly rate is in major units, so its `"200"` was $200.
+`make -C domains test-inference-storefront`: 170 passed (unit and application
+integration).
 
 Handoff: a payment option in the lane is `USD/6`, so section 11's scenario buys in
 `USD/6`. `deal_parties.running` takes a `FakePaymentsClient`, and `ScriptedAuthority`
@@ -750,6 +765,53 @@ also touches the inference and API-credits buyers' command registration
       as it is collected, for want of the new module, which shows less than a failing
       assertion.
 
+Fixes of implementation review 21:
+
+- **F1.** Before a new filing, `dispute` reads the key at its storefront as `keys`
+  does, the trust refresh included, and syncs that key alone. Whatever the storefront
+  answers, the case is filed, with a note, an answer without the key's ledger and one
+  with nothing newer included. A sync keeps no page holding a value canonical JSON
+  cannot carry: a case states every position kept, so one such entry would stop every
+  case about the key. The key read and one sync each wait at most
+  60 seconds in all, since the client's timeout bounds only each step of an answer. The
+  command states how many signed reports the filing carries, in `--json` as `reports`
+  beside `notes`, but not for a case adopted from the authority's record, which any
+  earlier filing may have opened. A repeat sends the recorded bytes and asks the
+  storefront nothing. `test_dispute.py` covers each, and nine ways a storefront gives no
+  reports.
+- **F2.** No change: the limit is an unowned row in `openspec/changes/README.md`.
+- **F3.** A sync names the positions refused and missing, and no longer counts a
+  missing run as a report kept. It still goes on after a missing run: the storefront's
+  ledger never reads an earlier position again, so asking again recovers nothing.
+- **F5.** `open_mediation` is in `kit/arkhai-mediation` (0.5.0), with its test, and
+  each buyer passes the kit's. The buyers' copies, their tests and the dependencies
+  those brought are gone, and the 20 locks naming the kit are relocked.
+
+Evidence: library integration and unit, `test-api-buying` 122 passed,
+`test-api-buying-arkhai-payments` 42; `test-inference-buyer` 39 (unit); the mediation
+kit 143; `test-apicredits` 27, 181, 324, 75 and 13. The end-to-end unit suites of the
+lane's stack, time profiles and holds pass, 239. Against
+`c4ad36ee9`, 14 cases of `test_dispute.py` and 7 of `test_report_sync.py` fail.
+`make check-packaging`, `check-architecture`, `check-locks` and `check-version-bumps`
+pass, as do the chart render tests and the three scripts' test files reading the edited
+configuration (77). The lane's scenario
+now holds the case to the number of requests charged; no stack was run, so validation's
+pipeline run is its evidence.
+
+The fresh-context check of these fixes found six defects, all fixed: a storefront's
+answer that canonical JSON cannot carry was kept and stopped every later filing; an
+answer without the key's ledger was filed on with no note; the quickstart's hourly rate
+was in minor units; a repeat of an adopted case counted the wrong filing's reports; an
+unresolved or refused filing did not show its count; and a failed sync's note said the
+case carries the kept reports, which an adopted case may not. The check was not repeated on those corrections; removing the canonical-form
+check fails the four cases that cover it.
+
+Hooks, at `c4ad36ee9` with the fixes staged: `after-functional-change` passed;
+`pre-commit-functional` failed, exit 2, `check-packaging` passing and `make test`
+stopping at `test-bare-metal-iac` (2 failed, 82 errors), which needs Linux's `/proc`, so
+the suites after it did not run there; `pre-commit` failed, exit 1, on the `skills` check
+alone, the missing `.codex/skills` link of 1.3's note.
+
 Handoff: `dispute` needs `--claim` and `--outcome` on every run, and `--json` answers
 `status` (`accepted`, `rejected` or `unresolved`) with `case_ref`. A case holds one
 purchase: another claim about a filed one is refused, naming the case. The credential is
@@ -912,7 +974,7 @@ to implementation.
       change's row to status `in closeout` and rewrite its notes. Remove
       `meter-inference-usage`'s unowned row on the buyer's record of a usage report,
       which D10 closes. Keep the unowned row on a cancelled grant's committed quota
-      (03 F8). Leave the goal's graph lines unchanged, since dependents are released
+      (03 F8) and the one on a filing's size (21 F2). Leave the goal's graph lines unchanged, since dependents are released
       at archive cleanup. Run `make check-change-index`, and name the update in the
       design-promotion record.
 - [ ] 13.7 **Packaging.** Run `make check-packaging`, then `make
@@ -932,7 +994,8 @@ to implementation.
           delivery starts and why a failed one does not hold it up, the
           whole-or-partial rule, the reversal record and the stage events it reports,
           the refund's cancellation, the once-only clause check and the `dispute`
-          command (D1, D2, D5, D9, D10);
+          command, with its sync before a new filing and what a storefront that
+          gives no reports costs it (D1, D2, D5, D9, D10, 21 F1);
         - the table of distributions: the `contracts` row's storefront routes and
           models, which the usage-report read joins (D10);
         - "A buyer's key reads": the `cancelled` amount of the key read's `ledger`

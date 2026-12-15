@@ -19,9 +19,9 @@ one deal is a later addition to that list rather than a new mechanism.
 
 #### Scenario: A storefront publishes a payment option
 
-- **WHEN** a configured offer states an `arkhai.payments.v1` clause in `USD/2`
+- **WHEN** a configured offer states an `arkhai.payments.v1` clause in `USD/6`
   with its usage rates
-- **THEN** the route's listing carries an `arkhai.payments.v1` option in `USD/2`
+- **THEN** the route's listing carries an `arkhai.payments.v1` option in `USD/6`
   whose price carries those usage rates and whose lifecycle names a dispute
   authority from the storefront's authority list
 

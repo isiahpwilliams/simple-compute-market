@@ -255,6 +255,7 @@ def test_the_buyer_files_a_case_on_the_first_purchase(
     card_buyer_cli: BuyerCli, deal: DomainDealState, key: _Key,
 ) -> None:
     require_state(deal, "negotiation_id", "delivery")
+    require_state(key, "ledger_read")
     asked = {"effects": [{"kind": "reverse", "part": 0, "amount": str(FIRST_PURCHASE)}]}
     filed = card_buyer_cli.run([
         "inference", "dispute", str(deal.negotiation_id),
@@ -266,6 +267,7 @@ def test_the_buyer_files_a_case_on_the_first_purchase(
     answer = json.loads(filed.stdout())
     assert answer["status"] == "accepted", answer
     assert [part["status"] for part in answer["parts"]] == ["held"], answer
+    assert answer["reports"] == key.answered, answer
     key.case_ref = answer["case_ref"]
 
 

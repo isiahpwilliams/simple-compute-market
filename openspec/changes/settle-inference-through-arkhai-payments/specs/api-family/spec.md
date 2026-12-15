@@ -194,7 +194,12 @@ requested outcome the buyer states and, as evidence, the exact Agreement, the
 payment receipt, the purchase's public delivery result, and the key's usage
 reports the buyer kept. The delivery item MUST NOT carry the key's secret. The
 buyer MUST keep the filing's operation key and case reference, so a repeated
-`dispute` files one case. An api-family storefront whose domain meters usage MUST
+`dispute` files one case. Before a new filing about a metered key's purchase, the
+command MUST sync the key's reports from its storefront; a storefront that gives
+none, refuses, does not answer in a bounded time, or answers what a case cannot
+state MUST NOT stop the filing, and the command MUST say so. It MUST state how many signed usage reports the filing
+carries. A repeat MUST send the recorded filing unchanged and ask the storefront
+nothing. An api-family storefront whose domain meters usage MUST
 serve the key's owner `GET /api/v1/keys/{key_id}/usage-reports` by position,
 relaying the exact signed report bytes its ledger keeps, the reports it refused
 and the positions it found missing, each marked as such, and naming the
@@ -203,7 +208,8 @@ a key the signer does not own as one that does not exist. A refused report that
 names no key the storefront can read MUST be marked without its bytes, since it
 may be another buyer's. The buyer
 MUST sync and keep a metered key's reports, verified against that principal, as it
-reads the key, not only when it disputes.
+reads the key, not only when it disputes, and MUST tell the buyer the positions a
+sync found refused and missing.
 
 #### Scenario: A buyer disputes a metered charge
 
@@ -217,6 +223,25 @@ reads the key, not only when it disputes.
 - **WHEN** a buyer reads a metered key with `keys`
 - **THEN** it keeps each new report, refused and missing positions marked, and a
   later `dispute` files them even if the storefront no longer relays them
+
+#### Scenario: A dispute reads the newest reports first
+
+- **WHEN** a buyer runs `dispute` for a metered key charged since its last `keys`
+- **THEN** the case carries the later reports too, and the command states how many
+  signed reports it carries
+
+#### Scenario: The storefront gives no reports as a case is filed
+
+- **WHEN** a buyer runs `dispute` and the key's storefront cannot be reached,
+  refuses the read, or does not answer in time
+- **THEN** the case is filed with the reports the buyer had kept, and the command
+  says the newest could not be read
+
+#### Scenario: A storefront reports a long missing run
+
+- **WHEN** a storefront answers a sync that the positions 1 to 1000000000000 are
+  missing
+- **THEN** the command names those positions and says later reads go on after them
 
 #### Scenario: The filed delivery carries no secret
 

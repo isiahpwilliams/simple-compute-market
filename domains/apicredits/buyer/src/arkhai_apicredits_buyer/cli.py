@@ -19,6 +19,7 @@ from arkhai_apicredits.listings import coerce_resource_dict
 from arkhai_apicredits.negotiation import ApiCreditsProvisionTerms, make_api_credits_provision_terms
 from core_buyer.cli import build_app
 from core_buyer.policy_surface import configured_buyer_policy
+from market_arkhai_mediation.adapter import open_mediation
 from market_arkhai_mediation.contract import INTERFACE as MEDIATION_INTERFACE
 from market_core import (
     BUYER_IDENTITY_INJECTION_CONTRACT,
@@ -27,8 +28,6 @@ from market_core import (
     MarketDomainContract,
     SettlementStageTable,
 )
-
-from arkhai_apicredits_buyer.disputes import open_mediation
 
 
 def _summary(resource: Mapping[str, Any]) -> str:

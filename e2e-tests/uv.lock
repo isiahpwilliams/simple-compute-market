@@ -506,7 +506,9 @@ version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "alkahest-py" },
+    { name = "arkhai-api-buying" },
     { name = "arkhai-api-client" },
+    { name = "arkhai-api-contracts" },
     { name = "arkhai-apicredits-buyer" },
     { name = "arkhai-apicredits-domain" },
     { name = "arkhai-bare-metal" },
@@ -569,7 +571,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alkahest-py", specifier = "==1.1.2" },
-    { name = "arkhai-api-client", specifier = ">=0.1.0" },
+    { name = "arkhai-api-buying", specifier = ">=0.5.0" },
+    { name = "arkhai-api-client", specifier = ">=0.3.0" },
+    { name = "arkhai-api-contracts", specifier = ">=0.7.0" },
     { name = "arkhai-apicredits-buyer", specifier = ">=0.7.0" },
     { name = "arkhai-apicredits-domain", specifier = ">=0.11.0" },
     { name = "arkhai-bare-metal", specifier = ">=0.13.0" },
@@ -610,7 +614,7 @@ requires-dist = [
     { name = "isort", marker = "extra == 'dev'", specifier = ">=5.13" },
     { name = "joserfc", specifier = ">=1.7" },
     { name = "jsonschema", specifier = ">=4.21" },
-    { name = "lane-double-controls", specifier = ">=0.3.0" },
+    { name = "lane-double-controls", specifier = ">=0.4.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.8" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pytest", specifier = ">=8.0" },

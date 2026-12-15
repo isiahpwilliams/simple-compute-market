@@ -401,7 +401,7 @@ deal scenarios. Touches
 `e2e-tests/tests/unit/test_inference_deal_stages.py` and the
 `e2e_inference_deal` marker's description in `e2e-tests/pyproject.toml`.
 
-- [ ] 6.1 Set the lane offer's usage rates in `storefront.inference.lane.toml` and the
+- [x] 6.1 Set the lane offer's usage rates in `storefront.inference.lane.toml` and the
       scenario's literal charges together over section 3's table (D3): at least one
       expected charge a fractional sum, each charge's arithmetic in a comment; requests
       sent as fixed bytes with `max_tokens`, so the reserved bound and the `402`'s
@@ -409,12 +409,12 @@ deal scenarios. Touches
       table. Verify with a unit case in `test_inference_deal_stages.py` reading the
       module's source: no `usage` read from a response and no import from
       `inference_model_stub`.
-- [ ] 6.2 Add the conftest fixtures the stages read through: the buyer's key read with
+- [x] 6.2 Add the conftest fixtures the stages read through: the buyer's key read with
       `read_storefront_keys`, signed as the lane's buyer and verified against the
       storefront's publisher principal (D1), and the stub's control client (D4). Every
       rule a stage installs is deleted in a finaliser whatever its outcome (D8, D9;
       design review 03, F4).
-- [ ] 6.3 Rewrite the deal's stages (D1, D6, D7, D8, D11, D14): record the key ids
+- [x] 6.3 Rewrite the deal's stages (D1, D6, D7, D8, D11, D14): record the key ids
       before the purchase; after it, exactly one new key holding the quantity; each
       request's balance its literal charge less; the three refusals asserted by status,
       code and whole body with the journal unchanged and the balance unchanged, stage
@@ -427,13 +427,13 @@ deal scenarios. Touches
       `listing-derivation` stepped before discovery and no other held loop but the
       usage-ledger loop (design, "Notes for planning", "The held loops the deal
       steps"). Record the streamed request's identity in the deal state for section 7.
-- [ ] 6.4 Assert the ledger after stepping the usage-ledger loop once (D2): `charged`
+- [x] 6.4 Assert the ledger after stepping the usage-ledger loop once (D2): `charged`
       the sum of the literal charges, `remaining` equal to `balance`.
-- [ ] 6.5 Keep `test_inference_deal_stages.py`'s checks holding with D12's second test:
+- [x] 6.5 Keep `test_inference_deal_stages.py`'s checks holding with D12's second test:
       the deal's stages still completed once each in `test_inference_full_deal`, its
       docstring saying so; update the marker's description in `e2e-tests/pyproject.toml`.
       Verify with `make test-e2e-unit` (unit).
-- [ ] 6.6 Verification point: `make test-e2e-unit`, and the inference lane run locally
+- [x] 6.6 Verification point: `make test-e2e-unit`, and the inference lane run locally
       as `docs/development/VALIDATION_RUNBOOK.md` runs a lane (`make -C e2e-tests
       test-e2e-inference`), or a note recording that validation's pipeline evidence
       stands for it. End-to-end: `e2e_inference_deal` — "A purchase is read through
@@ -441,6 +441,59 @@ deal scenarios. Touches
       apart", "A top-up is seen by the next request", "A streamed completion is relayed
       and charged", "A stage installing a rule fails", "The ledger charges what the
       authority debited".
+
+**Notes (section 6).**
+
+- System evidence: the inference lane run locally, `make -C e2e-tests test-e2e-inference`
+  under a Compose project of this change's own, `test_inference_full_deal` passed, and
+  passed again against the same running stack. With the stream stage made to fail while
+  the stub held its stream, the next run passed, so the failed stage left no rule.
+- The rest of `make test-e2e-unit`: section 5's command, so but for
+  `test_vm_guest_isolation.py`, 1734 passed and 1 skipped (unit); `make -C e2e-tests
+  test-integration`, 8 passed; the model stub's suite, 78 passed.
+  `test_inference_deal_stages.py` reads the scenario's source: the stages once each, all
+  in the deal's own test, and no `usage` read from an answer or import from
+  `inference_model_stub`, the last with planted cases. `test_inference_lane_helper.py`,
+  over doubled clients: a programmed rule is deleted when its stage fails, and a key's
+  reports are read through every page.
+- The lane on Apple silicon needs two things in the environment, and no file changed:
+  Foundry's `anvil` on `PATH`, for the chain image's state, and
+  `DOCKER_DEFAULT_PLATFORM=linux/amd64`. Without the second, Compose cannot find
+  `arkhai:inference-storefront`, the one service that pins its platform, and tries to
+  pull it. A later run against a stack already up is `make -C e2e-tests
+  test-buyer-machine NETWORK=<project>_default BUYER_MODULE=e2e_inference_deal
+  RUNNER_PROFILES=docker,payments-lane,inference-lane`, which mounts the tests.
+- The meter names each request itself and answers its identity to no one, and it settles
+  a stream after the client's stream has ended, so a balance read at once could precede
+  the debit. The stream's stage therefore awaits, bounded, the request's usage report,
+  which is the effect of its own request; the report gives the identity section 7 takes,
+  and the balance is read once after it. The report read as `seller`, which 7.3 plans,
+  is so added here. An unstreamed request is settled before it is answered.
+- The stage's rule goes through `programmed`, not `lane_double_rules`, which deletes a
+  module's rules on the payments and mediation doubles when the module ends: the stub's
+  rules match any chat request, so each is deleted with its stage.
+- D6's table gives the `403`'s body as its error alone. The meter's carries the purchase
+  pointer too, as its `402` does, and the scenario asserts the body whole with it. The
+  delta states no body, so only the design's table differs.
+- The rates are 100000000000000.25 credits a prompt token and 2000000000000000 a
+  completion token: `hello` is charged 11200000000000003, `count to three`
+  15100000000000003 from a sum ending .75, and `hello`'s bound is a fractional sum too.
+  Charges stay beyond 2^53, as metering's rewrite had them.
+- Outside the plan's files: `helpers/inference_lane.py` holds the rule's finaliser and
+  the report read; `test_lane_time_profiles.py` states the lane's rates; and `e2e-tests`
+  names `arkhai-api-buying` and `arkhai-api-contracts`, which it now imports, and raises
+  `arkhai-api-client` to 0.3.0 and `lane-double-controls` to 0.4.0, relocked.
+- With the loops held, the purchase, the top-up and every charge needed no loop but the
+  three the design names.
+- For closeout: the lane's bullet in `docs/development/TESTING.md` also states the old
+  rates, four requests and that "No step reads a usage report or the storefront's
+  ledger", which 8.9 does not name.
+- The pre-commit passed but for what section 2's notes record of the host: `make test`
+  stopped at `test-bare-metal-iac`, and the skills check.
+- End-to-end scenarios: `e2e_inference_deal` covers what 6.6 lists, but for two. "The
+  ledger charges what the authority debited" is covered for its first step; its second is
+  7.3's. "A stage installing a rule fails" is no stage of a passing run: its evidence is
+  the failure planted above and the helper's unit case, for a hold rule.
 
 ## 7. The metering test: an upstream failure and a settle re-driven
 

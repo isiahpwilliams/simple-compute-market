@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Callable
 from contextlib import ExitStack
 from typing import Any
 
 import pytest
-from market_identity import IdentityScheme, TrustedIdentitySet, create_signer
+from arkhai_api_buying.keys import read_storefront_keys
+from arkhai_api_client import SyncAuthorityClient
+from arkhai_api_contracts.models import OwnerKey
+from arkhai_inference.label import INFERENCE_LABEL
+from lane_double_controls import ControlClient
+from market_identity import Identity, IdentityScheme, TrustedIdentitySet, create_signer
 from storefront_client import SyncStorefrontClient
 
 from e2e_harness.settings import settings
@@ -94,16 +101,64 @@ def inference_buyer_cli(buyer_cli_binary, tmp_path_factory) -> BuyerCli:
     )
 
 
+def _storefront_signer() -> Any:
+    """The inference storefront's principal: its seller, its administrator, and
+    what its responses are signed by."""
+    return create_signer(IdentityScheme.EIP191, lane_setting("INFERENCE.SELLER_MARKETPLACE_CREDENTIAL"))
+
+
 @pytest.fixture(scope="module")
 def inference_storefront_admin():
-    """The inference storefront's administrator, its seller principal, which
-    steps its loops and signs its responses."""
-    signer = create_signer(IdentityScheme.EIP191, lane_setting("INFERENCE.SELLER_MARKETPLACE_CREDENTIAL"))
+    """The inference storefront's administrator, which steps its loops."""
+    signer = _storefront_signer()
     client = SyncStorefrontClient(
         lane_setting("INFERENCE.STOREFRONT_URL"),
         signer,
         caller_role="admin",
         expected_publishers=TrustedIdentitySet(identities=(signer.identity,)),
+    )
+    yield client
+    client.close()
+
+
+@pytest.fixture(scope="module")
+def inference_buyer_keys() -> Callable[[], dict[str, OwnerKey]]:
+    """The buyer's keys at the inference storefront, by key id: each call is one
+    read of its key route, signed as the lane's buyer."""
+    signer = create_signer(IdentityScheme.EIP191, lane_setting("BUYER.MARKETPLACE_CREDENTIAL"))
+    publishers = TrustedIdentitySet(identities=(_storefront_signer().identity,))
+    url = lane_setting("INFERENCE.STOREFRONT_URL")
+
+    def read() -> dict[str, OwnerKey]:
+        answer = asyncio.run(read_storefront_keys(url, signer=signer, publishers=publishers))
+        return {key.key_id: key for key in answer.keys}
+
+    return read
+
+
+@pytest.fixture(scope="module")
+def model_stub():
+    """The lane's model stub: its journal of what reached it, and its rules."""
+    client = ControlClient(
+        lane_setting("INFERENCE.STUB_URL"), token=lane_setting("INFERENCE.STUB_CONTROL_TOKEN"),
+    )
+    yield client
+    client.close()
+
+
+@pytest.fixture(scope="module")
+def inference_usage_seller():
+    """The authority's usage reports, read as the storefront they are signed for."""
+    client = SyncAuthorityClient(
+        lane_setting("INFERENCE.SERVICE_URL"),
+        label=INFERENCE_LABEL,
+        signer=_storefront_signer(),
+        expected_authorities=TrustedIdentitySet(identities=(
+            Identity(
+                scheme=IdentityScheme.ED25519,
+                identifier=lane_setting("INFERENCE.SERVICE_AUTHORITY_IDENTIFIER"),
+            ),
+        )),
     )
     yield client
     client.close()

@@ -228,7 +228,7 @@ def test_the_inference_lane_configuration_is_its_full_stack_one_with_the_lane_s_
         offer["settlement_clauses"] for offer in (offers[0], full["offers"][0]))
     # Priced by the token alone, so the lane's deal is charged what it used.
     assert {rate["per"]: rate["value"] for rate in lane_clause["usage"]} == {
-        "million_prompt_tokens": str(10**20), "million_completion_tokens": str(2 * 10**21), "request": "0",
+        "million_prompt_tokens": str(10**20 + 250_000), "million_completion_tokens": str(2 * 10**21), "request": "0",
     }
     lane_clause["usage"] = full_clause["usage"]
     assert offers[: len(full["offers"])] == full.pop("offers")

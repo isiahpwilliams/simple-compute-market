@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from arkhai_api_buying.keys import read_key_usage_reports
+from arkhai_api_buying.usage_reports import read_key_usage_reports
 from arkhai_api_contracts.models import KeyUsageReportsResponse
 from market_identity import Ed25519Signer, TrustedIdentitySet
 from storefront_client.client import StorefrontClientError

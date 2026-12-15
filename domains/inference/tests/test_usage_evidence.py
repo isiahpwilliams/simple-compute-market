@@ -17,6 +17,7 @@ from arkhai_inference.usage.evidence import (
     sign_inference_usage_evidence,
     usage_evidence_digest,
     verify_inference_usage_evidence,
+    verify_signed_usage_evidence,
 )
 from arkhai_inference.usage.models import UNCHARGED_OUTCOMES
 
@@ -142,6 +143,11 @@ def test_unmeasured_request_evidence_carries_zero_charge_and_debit():
     assert (body.charge, body.debited) == (0, 0)
 
 
+def test_evidence_nested_past_the_parser_is_refused():
+    with pytest.raises(UsageEvidenceError, match="invalid signed usage evidence"):
+        decode_signed_usage_evidence("[" * 30_000)
+
+
 def test_tampered_charge_fails_to_decode():
     signer, body = _fixture()
     encoded = canonical_signed_usage_evidence(sign_inference_usage_evidence(body, signer))
@@ -265,3 +271,18 @@ def test_the_pinned_price_cannot_carry_a_secret_or_a_text(rates):
     # fixed names, so none can carry free text into the signed record.
     with pytest.raises(ValidationError, match="amount rate|per credit"):
         _fixture(price={**_PRICE, "rates": rates})
+
+
+def test_a_reader_holding_no_grant_verifies_the_issuer_and_signature_alone():
+    signer, body = _fixture()
+    evidence = sign_inference_usage_evidence(body, signer)
+    stranger = Ed25519Signer(bytes(range(1, 33)))
+
+    assert verify_signed_usage_evidence(
+        evidence, trusted_issuers=TrustedIdentitySet(identities=(signer.identity,))
+    ) == body
+    with pytest.raises(UsageEvidenceError, match="issuer is not trusted"):
+        verify_signed_usage_evidence(evidence, trusted_issuers=TrustedIdentitySet(identities=(stranger.identity,)))
+    altered = evidence.model_copy(update={"body": body.model_copy(update={"recorded_at_unix": _NOW + 1})})
+    with pytest.raises(UsageEvidenceError, match="signature is invalid"):
+        verify_signed_usage_evidence(altered, trusted_issuers=TrustedIdentitySet(identities=(signer.identity,)))

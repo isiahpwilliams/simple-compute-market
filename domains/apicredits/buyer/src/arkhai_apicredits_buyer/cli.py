@@ -12,6 +12,7 @@ from arkhai_api_buying.contributions import BuyingContributions, ListingRenderin
 from arkhai_api_buying.listing import shorten
 from arkhai_api_buying.settlement_composition import BuyerSettlementComposition
 from arkhai_api_buying_alkahest.stage import AlkahestBuyerStage
+from arkhai_api_buying_arkhai_payments import dispute
 from arkhai_api_buying_arkhai_payments.stage import PaymentBuyerStage
 from arkhai_apicredits.domain_runtime import market_domain
 from arkhai_apicredits.listings import coerce_resource_dict
@@ -26,6 +27,8 @@ from market_core import (
     MarketDomainContract,
     SettlementStageTable,
 )
+
+from arkhai_apicredits_buyer.disputes import open_mediation
 
 
 def _summary(resource: Mapping[str, Any]) -> str:
@@ -77,6 +80,7 @@ SETTLEMENT = BuyerSettlementComposition(
 )
 
 credits_app = command_group(SETTLEMENT)
+dispute.register(credits_app, settlement=SETTLEMENT, filers={MEDIATION_INTERFACE: open_mediation})
 
 
 def register(app: typer.Typer) -> None:

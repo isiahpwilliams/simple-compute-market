@@ -28,31 +28,30 @@ from market_identity import (
     Ed25519Signer,
     TrustedIdentitySet,
     principal_text,
-    sign_market_response,
-    stated_request_binding,
     verify_market_request,
 )
 from storefront_client import StorefrontClientError
 from typer.testing import CliRunner
 
-from arkhai_api_buying import keys
+from arkhai_api_buying import keys, usage_reports
 from arkhai_api_buying.commands import command_group
 from arkhai_api_buying.settlement_composition import BuyerSettlementComposition
 from tests.bundles import CONTRIBUTIONS
+from tests.storefronts import (
+    BUYER,
+    ROTATED,
+    SELLER_A,
+    SELLER_B,
+    STRANGER,
+    URL_A,
+    URL_B,
+    Storefront,
+    transport_to,
+    trusting,
+)
 
 _NOW = 2_000_000_000
-BUYER = Ed25519Signer(bytes.fromhex("21" * 32))
-SELLER_A = Ed25519Signer(bytes.fromhex("22" * 32))
-SELLER_B = Ed25519Signer(bytes.fromhex("23" * 32))
-ROTATED = Ed25519Signer(bytes.fromhex("24" * 32))
-STRANGER = Ed25519Signer(bytes.fromhex("25" * 32))
-URL_A = "http://storefront-a.test"
-URL_B = "http://storefront-b.test"
 SECRET = "sk_canary_never_shown"
-
-
-def _trust(*signers: Ed25519Signer) -> TrustedIdentitySet:
-    return TrustedIdentitySet(identities=tuple(signer.identity for signer in signers))
 
 
 def _owner_keys(key_id: str, balance: int, *, enabled: bool = True) -> dict[str, Any]:
@@ -78,43 +77,7 @@ def _source_at_now() -> Iterator[None]:
     injected_time.install(before)
 
 
-class Storefront:
-    """A storefront's buyer routes: signs ``answer`` as ``signer``, recording each verified request."""
-
-    def __init__(self, signer: Ed25519Signer, status: int = 200, body: Any = None) -> None:
-        self.signer = signer
-        self.status = status
-        self.body = body if body is not None else {"keys": []}
-        self.requests: list[Any] = []
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        path, mark, query = request.url.raw_path.decode().partition("?")
-        verified = verify_market_request(
-            method=request.method, headers=request.headers, body=request.content, query=mark + query
-        )
-        assert verified.request is not None, verified.code
-        self.requests.append((request.method, path, verified.request))
-        binding = stated_request_binding(method=request.method, headers=request.headers)
-        assert binding is not None
-        content = json.dumps(self.body).encode()
-        signature = sign_market_response(
-            signer=self.signer, status=self.status, body=content, request=binding, created=injected_time.now()
-        )
-        return httpx.Response(
-            self.status,
-            content=content,
-            headers={"Content-Type": "application/json", **signature.headers},
-            request=request,
-        )
-
-
-def _transport(storefronts: Mapping[str, Storefront]) -> httpx.MockTransport:
-    return httpx.MockTransport(
-        lambda request: storefronts[f"{request.url.scheme}://{request.url.host}"](request)
-    )
-
-
-# --- the typed call -------------------------------------------------------------------
+# --- the typed calls ------------------------------------------------------------------
 
 
 def test_the_call_signs_the_shared_operation_as_the_buyer_and_parses_the_answer():
@@ -122,7 +85,7 @@ def test_the_call_signs_the_shared_operation_as_the_buyer_and_parses_the_answer(
 
     answer = asyncio.run(
         keys.read_storefront_keys(
-            URL_A, signer=BUYER, publishers=_trust(SELLER_A), transport=_transport({URL_A: storefront})
+            URL_A, signer=BUYER, publishers=trusting(SELLER_A), transport=transport_to({URL_A: storefront})
         )
     )
 
@@ -139,7 +102,7 @@ def test_an_answer_another_principal_signed_is_not_accepted():
     with pytest.raises(StorefrontClientError) as refused:
         asyncio.run(
             keys.read_storefront_keys(
-                URL_A, signer=BUYER, publishers=_trust(SELLER_A), transport=_transport({URL_A: storefront})
+                URL_A, signer=BUYER, publishers=trusting(SELLER_A), transport=transport_to({URL_A: storefront})
             )
         )
 
@@ -151,9 +114,9 @@ def test_the_reports_call_signs_for_the_key_it_reads_and_escapes_it_in_the_path(
     storefront = Storefront(SELLER_A, body=page)
 
     answer = asyncio.run(
-        keys.read_key_usage_reports(
-            URL_A, "ak/1", signer=BUYER, publishers=_trust(SELLER_A), after=4, limit=3,
-            transport=_transport({URL_A: storefront}),
+        usage_reports.read_key_usage_reports(
+            URL_A, "ak/1", signer=BUYER, publishers=trusting(SELLER_A), after=4, limit=3,
+            transport=transport_to({URL_A: storefront}),
         )
     )
 
@@ -171,7 +134,7 @@ def _event(kind: str, ts: int = _NOW, **fields: Any) -> dict[str, Any]:
 
 
 def _principals(*signers: Ed25519Signer) -> dict[str, Any]:
-    return _trust(*signers).model_dump(mode="json")
+    return trusting(*signers).model_dump(mode="json")
 
 
 def _negotiate_run(
@@ -212,7 +175,7 @@ def test_a_buy_run_that_negotiated_with_two_storefronts_gives_only_the_one_it_ag
 
     (storefront,) = keys.recorded_storefronts([("run-1", events)], command_path="market example")
 
-    assert (storefront.seller_url, storefront.publishers) == (URL_B, _trust(SELLER_B))
+    assert (storefront.seller_url, storefront.publishers) == (URL_B, trusting(SELLER_B))
 
 
 def test_a_refreshed_trust_replaces_the_principals_the_run_agreed_with():
@@ -221,7 +184,7 @@ def test_a_refreshed_trust_replaces_the_principals_the_run_agreed_with():
         _event("publisher_trust_refreshed", publisher_principals=_principals(ROTATED)),
     ]
 
-    assert keys.run_storefront(events) == (URL_A, _trust(ROTATED))
+    assert keys.run_storefront(events) == (URL_A, trusting(ROTATED))
 
 
 def test_an_escrow_starts_terms_name_the_storefront_and_a_runs_end_its_principals():
@@ -231,7 +194,7 @@ def test_an_escrow_starts_terms_name_the_storefront_and_a_runs_end_its_principal
         _event("run_ended", status="ok", publisher_principals=_principals(SELLER_A)),
     ]
 
-    assert keys.run_storefront(events) == (URL_A, _trust(SELLER_A))
+    assert keys.run_storefront(events) == (URL_A, trusting(SELLER_A))
 
 
 def test_the_run_whose_delivery_was_recorded_last_gives_a_storefronts_principals():
@@ -242,7 +205,7 @@ def test_the_run_whose_delivery_was_recorded_last_gives_a_storefronts_principals
         [("later", later), ("earlier", earlier)], command_path="market example"
     )
 
-    assert (storefront.run_id, storefront.publishers) == ("later", _trust(ROTATED))
+    assert (storefront.run_id, storefront.publishers) == ("later", trusting(ROTATED))
     # Each key is its last delivery: a top-up's balance, from whichever run.
     assert {(k.key_id, k.balance, k.run_id) for k in storefront.keys} == {
         ("ak_1", 80, "earlier"),
@@ -327,7 +290,7 @@ def run_keys(monkeypatch, tmp_path):
         if runs is not None:
             monkeypatch.setattr(keys, "delivery_runs", lambda: runs)
         monkeypatch.setattr(keys, "run_signer", lambda run_id: (signers or {}).get(run_id, BUYER))
-        transport = storefronts if isinstance(storefronts, httpx.MockTransport) else _transport(storefronts)
+        transport = storefronts if isinstance(storefronts, httpx.MockTransport) else transport_to(storefronts)
         monkeypatch.setattr(keys, "storefront_transport", lambda: transport)
 
         def publisher_refresh(run_id, signer):
@@ -375,7 +338,9 @@ def test_every_recorded_storefront_is_listed_with_its_current_keys(run_keys):
 
 def test_a_metered_keys_ledger_is_shown_beside_its_balance_and_carried_in_json(run_keys):
     metered = _owner_keys("ak_a", 1_999_238)
-    metered["keys"][0]["ledger"] = {"purchased": 2_000_000, "charged": 762, "cancelled": 0, "remaining": 1_999_238}
+    metered["keys"][0]["ledger"] = {
+        "purchased": 4_000_000, "charged": 762, "cancelled": 2_000_000, "remaining": 1_999_238
+    }
     storefronts = {
         URL_A: Storefront(SELLER_A, body=metered),
         URL_B: Storefront(SELLER_B, body=_owner_keys("ak_b", 9)),
@@ -384,7 +349,7 @@ def test_a_metered_keys_ledger_is_shown_beside_its_balance_and_carried_in_json(r
     shown = run_keys(_two_storefronts(), storefronts)
     emitted = run_keys(_two_storefronts(), storefronts, "--json")
 
-    assert "1999238 remaining of 2000000 purchased, 762 charged" in shown.output
+    assert "1999238 remaining of 4000000 purchased, 762 charged, 2000000 cancelled" in shown.output
     # The key of a storefront that meters nothing shows no ledger.
     assert shown.output.count("Ledger") == 1
     answered, unmetered = json.loads(emitted.output)["storefronts"]
@@ -560,19 +525,19 @@ def test_a_rotated_principal_is_recovered_by_one_refresh_and_recorded(run_keys, 
     run_id = _agreed_run(SELLER_A)
     storefronts = {URL_A: Storefront(ROTATED, body=_owner_keys("ak_a", 31))}
 
-    shown = run_keys(None, storefronts, "--json", refreshed=_trust(ROTATED))
+    shown = run_keys(None, storefronts, "--json", refreshed=trusting(ROTATED))
 
     assert shown.exit_code == 0, shown.output
     assert json.loads(shown.output)["storefronts"][0]["keys"][0]["balance"] == 31
     assert run_keys.refreshes == [run_id]
     (recorded,) = [e for e in read_run(run_id) if e["event"] == "publisher_trust_refreshed"]
-    assert TrustedIdentitySet.model_validate(recorded["publisher_principals"]) == _trust(ROTATED)
+    assert TrustedIdentitySet.model_validate(recorded["publisher_principals"]) == trusting(ROTATED)
     assert [request.principal for _m, _p, request in storefronts[URL_A].requests] == [BUYER.identity] * 2
 
 
 @pytest.mark.parametrize(
     "refreshed",
-    [_trust(STRANGER), RuntimeError("publisher refresh listing no longer exists")],
+    [trusting(STRANGER), RuntimeError("publisher refresh listing no longer exists")],
     ids=["no-principal-set-verifies", "refresh-fails"],
 )
 def test_an_answer_that_never_authenticates_falls_back_to_the_buyers_record(
@@ -598,7 +563,7 @@ def test_a_refusal_after_a_refresh_still_says_the_refreshed_principals_were_reco
     refused = {"detail": {"error": "key_authority_refused", "authority_error": "http_403"}}
     storefronts = {URL_A: Storefront(ROTATED, status=502, body=refused)}
 
-    emitted = run_keys(None, storefronts, "--json", refreshed=_trust(ROTATED))
+    emitted = run_keys(None, storefronts, "--json", refreshed=trusting(ROTATED))
 
     assert emitted.exit_code == 1
     (answer,) = json.loads(emitted.output)["storefronts"]

@@ -310,7 +310,7 @@ project = "arkhai-api-buying-arkhai-payments"
 target = "arkhai-core-buyer"
 owner = "kit-owned-buyer-orchestration"
 since = 2026-10-25
-reason = "The buyer-side payments library imports the buyer role's buyer_config, orchestration, and orchestrator modules, which move to a buyer orchestration kit."
+reason = "The buyer-side payments library imports the buyer role's buyer_config, orchestration, orchestrator, and run_log modules, which move to a buyer orchestration kit."
 
 [[exceptions]]
 rule = "scope"

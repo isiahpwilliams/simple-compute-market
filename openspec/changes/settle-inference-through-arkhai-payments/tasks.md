@@ -678,7 +678,7 @@ also touches the inference and API-credits buyers' command registration
 (`domains/inference/buyer/src/arkhai_inference_buyer/cli.py`,
 `domains/apicredits/buyer/`).
 
-- [ ] 10.1 On each `keys` read of a metered key, sync its reports after the last
+- [x] 10.1 On each `keys` read of a metered key, sync its reports after the last
       position kept, verify them against the named principal, and keep them in the
       run store with refused and missing positions marked (D10). The command shows a
       ledger's `cancelled` amount beside its others: "A buyer lists a metered key", in
@@ -687,7 +687,22 @@ also touches the inference and API-credits buyers' command registration
       `domains/api/buying/tests/` (library integration against a scripted storefront): "The buyer keeps its reports
       before any dispute", including a storefront that later refuses to relay.
       Also cover a report whose signature fails verification.
-- [ ] 10.2 Add `dispute <negotiation>` (D10). It builds the `MediationClient` for the
+      Done in a new `usage_reports.py`, which also takes section 9's
+      `read_key_usage_reports` from `keys.py`. Each page is one `usage_reports_kept`
+      event in the storefront's latest delivery run, and a key's reports are read back
+      across every run. A domain contributes its verifier, `verify_usage_report`;
+      inference's checks the issuer and the signature alone, since the buyer holds no
+      grant to compare with. A report that does not verify is kept, marked, and named to
+      the buyer. A sync that fails is a note: the keys are shown and the exit status
+      stands. The next read starts after the last position kept, not at the position the
+      storefront names, and one sync reads at most 100 pages. A report left out between
+      two sent ones is not seen: positions count every key's reports, so a gap says
+      nothing. `test_report_sync.py` (library integration: real run logs, a scripted
+      storefront that signs its answers) covers the scenario, a later refusal to relay,
+      a relay unreachable, signed by another or malformed, two pages, the page bound, reports altered, signed by
+      another, or of another key, positions out of order, and a domain with no verifier. `test_keys.py` (unit) shows `cancelled`.
+      Inference's verifier is unit tested over real signed evidence.
+- [x] 10.2 Add `dispute <negotiation>` (D10). It builds the `MediationClient` for the
       Agreement's dispute authority from the `[disputes]` credential, resolved as
       `disputes.py` resolves it, and binds a `DisputeBinding` from the Agreement. It
       files `dispute` through `MediationAdapter` with the buyer's claim and
@@ -700,10 +715,47 @@ also touches the inference and API-credits buyers' command registration
       `MediationContractFake`). It covers "A buyer disputes a metered charge", "The
       filed delivery carries no secret", "A dispute is repeated" after a lost
       answer, and an API-credits purchase filed with no reports.
-- [ ] 10.3 Verification point: `make -C domains test-api-buying
+      Done, with one difference. `make check-architecture` refuses the mediation kit in
+      `buying-arkhai-payments`, whose scope is the family and its mechanism, so the
+      command takes a `CaseFiler` port by dispute interface and each buyer composes the
+      mediation adapter, in its `disputes.py`, as a compute buyer builds its client. The
+      receipt is read from the payments authority as the case is first filed, since no
+      run keeps one; the delivery item is the run log's own public record of the
+      delivery, from named fields that exclude the secret. A last item states every kept
+      position, so the refused and missing marks and any unverified report reach the
+      operator. The exact request is recorded before it is sent and sent again
+      unchanged. Only a filing last answered by a refusal is replaced, and the
+      authority's record is read before any new filing: a case it holds of the payer's
+      is adopted when every recorded filing made this claim, and otherwise named and
+      refused.
+      `test_dispute.py` (library integration: real run logs and credential store, the
+      real mediation adapter against `MediationContractFake`, `FakePaymentsClient` for
+      the payments service) covers the planned cases, a repeat after an accepted answer,
+      a refused filing replaced, a refusal whose answer was lost, a case whose answer was
+      lost and whose repeat was refused, and a case the run log does not hold. Its
+      reports are opaque text under a stand-in verifier; real signatures are
+      `test_report_sync.py`'s. The case with no reports runs in the library's neutral
+      domain, as API credits' own purchase differs from it only in its terms. Each
+      buyer's `test_disputes.py` opens its adapter against the contract peer, and its
+      export test shows the group listing the command; no test here files through either buyer's own
+      command, which for inference section 11's scenario does.
+- [x] 10.3 Verification point: `make -C domains test-api-buying
       test-api-buying-arkhai-payments test-inference-buyer test-apicredits` and
       `make check-packaging`. End-to-end: section 11's
       `e2e_inference_payment_deal`.
+      All pass: 117 and 28 tests, inference's buyer 41, and API credits' five suites
+      (27, 181, 324, 77, 13). So do the inference service and storefront (98, 170),
+      `make check-packaging`, and `make check-version-bumps` against
+      `feat/compose-inference-domain-stack`. At section 9's commit `test_keys.py` fails
+      as it is collected, for want of the new module, which shows less than a failing
+      assertion.
+
+Handoff: `dispute` needs `--claim` and `--outcome` on every run, and `--json` answers
+`status` (`accepted`, `rejected` or `unresolved`) with `case_ref`. A case holds one
+purchase: another claim about a filed one is refused, naming the case. The credential is
+the buyer's `[[DisputeCredential]]` for the Agreement's authority, and the receipt needs
+its payments section. `keys --json` says in `notes` how many reports it
+kept.
 
 ## 11. The inference lane pays by card
 
@@ -828,7 +880,8 @@ to implementation.
         - the table of distributions: the `contracts` row's storefront routes and
           models, which the usage-report read joins (D10);
         - "A buyer's key reads": the `cancelled` amount of the key read's `ledger`
-          (D6), and the owner's read of a key's usage reports (D10);
+          (D6), the owner's read of a key's usage reports, and the copy the buyer
+          keeps and verifies (D10);
         - "Current limits": a cancelled grant's quota stays committed (D4); "A buyer
           holds no signed usage report" removed (D10).
       - `openspec/specs/inference/architecture.md`:

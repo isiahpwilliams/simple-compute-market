@@ -10,6 +10,7 @@ import typer
 from arkhai_api_buying.commands import command_group
 from arkhai_api_buying.contributions import BuyingContributions, ListingRendering
 from arkhai_api_buying.settlement_composition import BuyerSettlementComposition
+from arkhai_api_buying_arkhai_payments import dispute
 from arkhai_inference.domain_runtime import market_domain
 from arkhai_inference.listings import coerce_resource_dict
 from arkhai_inference.negotiation import InferenceProvisionTerms, make_inference_provision_terms
@@ -24,6 +25,8 @@ from market_core import (
     SettlementStageTable,
 )
 
+from arkhai_inference_buyer.disputes import open_mediation
+from arkhai_inference_buyer.usage_reports import verify_usage_report
 from arkhai_inference_buyer.verification import VerifyingAlkahestStage, VerifyingPaymentsStage
 
 
@@ -76,6 +79,7 @@ CONTRIBUTIONS = BuyingContributions(
         ),
         details=_details,
     ),
+    verify_usage_report=verify_usage_report,
 )
 
 SETTLEMENT = BuyerSettlementComposition(
@@ -92,6 +96,7 @@ SETTLEMENT = BuyerSettlementComposition(
 )
 
 inference_app = command_group(SETTLEMENT)
+dispute.register(inference_app, settlement=SETTLEMENT, filers={MEDIATION_INTERFACE: open_mediation})
 
 
 def register(app: typer.Typer) -> None:

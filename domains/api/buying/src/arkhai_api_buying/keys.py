@@ -18,6 +18,10 @@ own delivery records instead, marked as not current. No delivered secret is
 ever shown: the delivery records hold none, and a legacy record's secret, read
 with its run log, is never taken from it.
 
+Reading a metered key also keeps its new usage reports in the buyer's run log
+(``usage_reports``), so the buyer holds its evidence before it has a dispute.
+A failure to keep them is noted, and the keys are shown all the same.
+
 This module is a command module: its factories are its seams.
 """
 
@@ -29,12 +33,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, NoReturn, Optional
-from urllib.parse import quote
 
 import httpx
 import typer
-from arkhai_api_contracts.models import KeyUsageReportsResponse, OwnerKey, OwnerKeysResponse
-from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST, BUYER_USAGE_REPORTS_LIST
+from arkhai_api_contracts.models import OwnerKey, OwnerKeysResponse
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
 from core_buyer.deal_helpers import load_deal_context
 from core_buyer.run_log import RunLogError, assert_migration_resolved, read_run, runs_dir
 from market_identity import Identity, Signer, TrustedIdentitySet, principal_text
@@ -45,15 +48,19 @@ from rich.panel import Panel
 from rich.table import Table
 from storefront_client import StorefrontClient, StorefrontClientError
 
-from arkhai_api_buying import common
+from arkhai_api_buying import common, usage_reports
+from arkhai_api_buying.contributions import VerifyUsageReport
 from arkhai_api_buying.settlement_composition import BuyerSettlementComposition
+
+Runs = Sequence[tuple[str, Sequence[Mapping[str, Any]]]]
+"""Run logs by id, each with its events."""
 
 #: The recent usage each key shows in text; ``--json`` carries all the
 #: authority answered.
 SHOWN_USAGE = 5
 
 
-# --- the typed calls -----------------------------------------------------------
+# --- the typed call ------------------------------------------------------------
 
 
 async def read_storefront_keys(
@@ -87,41 +94,6 @@ async def read_storefront_keys(
             operation=BUYER_KEYS_LIST.operation,
         )
     return OwnerKeysResponse.model_validate(answer)
-
-
-async def read_key_usage_reports(
-    seller_url: str,
-    key_id: str,
-    *,
-    signer: Signer,
-    publishers: TrustedIdentitySet,
-    after: int = 0,
-    limit: int = 100,
-    transport: httpx.AsyncBaseTransport | None = None,
-    timeout: float = 30.0,
-) -> KeyUsageReportsResponse:
-    """The usage reports ``seller_url`` holds of one of the signer's keys, after a position.
-
-    Signed, verified and refused as ``read_storefront_keys`` is. A storefront
-    whose domain meters nothing serves no such read and answers 404.
-    """
-    async with StorefrontClient(
-        seller_url,
-        signer,
-        caller_role=BUYER_USAGE_REPORTS_LIST.role,
-        expected_publishers=publishers,
-        timeout=timeout,
-        transport=transport,
-    ) as client:
-        answer = await client.authenticated_request(
-            BUYER_USAGE_REPORTS_LIST.method,
-            BUYER_USAGE_REPORTS_LIST.path.format(key_id=quote(key_id, safe="")),
-            role=BUYER_USAGE_REPORTS_LIST.role,
-            operation=BUYER_USAGE_REPORTS_LIST.operation,
-            resource=key_id,
-            params={"after": after, "limit": limit},
-        )
-    return KeyUsageReportsResponse.model_validate(answer)
 
 
 # --- what the buyer's runs record -----------------------------------------------
@@ -213,7 +185,7 @@ def _delivered(run_id: str, event: Mapping[str, Any]) -> RecordedKey | None:
 
 #: The events that record a key the storefront delivered: kept privately, or
 #: shown once when the private store refused it.
-_DELIVERIES = ("credentials_delivered", "credentials_unsaved")
+DELIVERY_EVENTS = ("credentials_delivered", "credentials_unsaved")
 
 
 @dataclass(frozen=True)
@@ -226,13 +198,21 @@ class _DeliveryRun:
     deliveries: tuple[Mapping[str, Any], ...]
 
 
-def _delivery_run(
-    run_id: str, events: Sequence[Mapping[str, Any]], command_path: str
-) -> _DeliveryRun | None:
+def started_by(events: Sequence[Mapping[str, Any]], command_path: str) -> Mapping[str, Any] | None:
+    """The run's start, when one of ``command_path``'s commands started it."""
     started = next((e for e in events if e.get("event") == "run_started"), None)
     if started is None or not str(started.get("command") or "").startswith(f"{command_path} "):
         return None
-    deliveries = tuple(e for e in events if e.get("event") in _DELIVERIES)
+    return started
+
+
+def _delivery_run(
+    run_id: str, events: Sequence[Mapping[str, Any]], command_path: str
+) -> _DeliveryRun | None:
+    started = started_by(events, command_path)
+    if started is None:
+        return None
+    deliveries = tuple(e for e in events if e.get("event") in DELIVERY_EVENTS)
     seller_url, publishers = run_storefront(events)
     if not deliveries or seller_url is None or publishers is None:
         return None
@@ -414,11 +394,43 @@ def _attempt(
         return StorefrontKeys(storefront, unreadable=f"the storefront could not be reached: {exc}")
 
 
-def read_storefront(storefront: RecordedStorefront) -> StorefrontKeys:
+def _keep_reports(
+    storefront: RecordedStorefront,
+    keys: OwnerKeysResponse,
+    signer: Signer,
+    publishers: TrustedIdentitySet,
+    runs: Runs,
+    verify: VerifyUsageReport | None,
+) -> tuple[str, ...]:
+    """Keep the new reports of every metered key read, answering what the buyer should know of it."""
+    if verify is None:
+        return ()
+    return tuple(
+        note
+        for key in keys.keys
+        if key.ledger is not None
+        for note in usage_reports.sync(
+            storefront.seller_url,
+            key.key_id,
+            run_id=storefront.run_id,
+            runs=runs,
+            verify=verify,
+            signer=signer,
+            publishers=publishers,
+            transport=storefront_transport(),
+        )
+    )
+
+
+def read_storefront(
+    storefront: RecordedStorefront, *, runs: Runs = (), verify_usage_report: VerifyUsageReport | None = None
+) -> StorefrontKeys:
     """Ask one storefront for the buyer's keys, refreshing its principals at most once.
 
     Only an answer with no verified body -- one that did not authenticate --
-    is read again, after the run's signed listing refresh.
+    is read again, after the run's signed listing refresh. A domain that meters
+    usage gives ``verify_usage_report``, and each metered key's reports past
+    those ``runs`` keep are then kept too.
     """
     try:
         signer = run_signer(storefront.run_id)
@@ -428,7 +440,11 @@ def read_storefront(storefront: RecordedStorefront) -> StorefrontKeys:
         )
     first = _attempt(storefront, signer, storefront.publishers)
     if isinstance(first, OwnerKeysResponse):
-        return StorefrontKeys(storefront, keys=first)
+        return StorefrontKeys(
+            storefront,
+            keys=first,
+            notes=_keep_reports(storefront, first, signer, storefront.publishers, runs, verify_usage_report),
+        )
     if isinstance(first, StorefrontKeys):
         return first
     try:
@@ -444,7 +460,8 @@ def read_storefront(storefront: RecordedStorefront) -> StorefrontKeys:
     )
     second = _attempt(storefront, signer, refreshed)
     if isinstance(second, OwnerKeysResponse):
-        return StorefrontKeys(storefront, keys=second, notes=notes)
+        kept = _keep_reports(storefront, second, signer, refreshed, runs, verify_usage_report)
+        return StorefrontKeys(storefront, keys=second, notes=(*notes, *kept))
     if isinstance(second, StorefrontKeys):
         return replace(second, notes=notes)
     return StorefrontKeys(storefront, unreadable="its answer did not authenticate after a refresh")
@@ -469,7 +486,11 @@ def _ledger(key: OwnerKey) -> tuple[tuple[str, str], ...]:
         return ()
     ledger = key.ledger
     return (
-        ("Ledger", f"{ledger.remaining} remaining of {ledger.purchased} purchased, {ledger.charged} charged"),
+        (
+            "Ledger",
+            f"{ledger.remaining} remaining of {ledger.purchased} purchased, "
+            f"{ledger.charged} charged, {ledger.cancelled} cancelled",
+        ),
     )
 
 
@@ -595,7 +616,9 @@ def register(group: typer.Typer, *, settlement: BuyerSettlementComposition) -> N
         """Show each key's current balance, ledger, scope, route and recent usage.
 
         A metered key shows the storefront's ledger beside the balance: what
-        was purchased, what reported usage was charged, and what remains.
+        was purchased, what reported usage was charged, what a reversed
+        payment cancelled, and what remains. Its new usage reports are kept in
+        the buyer's run log, where `dispute` finds them.
 
         Asks every storefront this domain's delivery runs record, once for
         each buyer principal they were recorded under. A storefront that
@@ -613,7 +636,10 @@ def register(group: typer.Typer, *, settlement: BuyerSettlementComposition) -> N
             storefronts = [s for s in storefronts if s.seller_url == wanted]
             if not storefronts:
                 _refuse(f"No {contributions.noun} delivery run records the storefront {seller_url!r}.")
-        answers = [read_storefront(storefront) for storefront in storefronts]
+        answers = [
+            read_storefront(storefront, runs=runs, verify_usage_report=contributions.verify_usage_report)
+            for storefront in storefronts
+        ]
         if as_json_output:
             typer.echo(json.dumps(as_json(answers), separators=(",", ":"), sort_keys=True))
         elif not answers:
@@ -630,9 +656,9 @@ __all__ = [
     "RecordedKey",
     "RecordedStorefront",
     "StorefrontKeys",
-    "read_key_usage_reports",
     "read_storefront_keys",
     "recorded_storefronts",
     "register",
     "run_storefront",
+    "started_by",
 ]

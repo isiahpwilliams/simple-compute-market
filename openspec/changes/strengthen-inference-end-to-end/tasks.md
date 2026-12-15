@@ -340,21 +340,56 @@ scenarios advance only by their own steps". Touches
 `e2e-tests/tests/unit/test_scenario_lane_holds.py` and
 `e2e-tests/tests/unit/test_scenario_cleanup_order.py`.
 
-- [ ] 5.1 Add the lane's `storefront_loops_held` and `registry_loops_held` module
+- [x] 5.1 Add the lane's `storefront_loops_held` and `registry_loops_held` module
       fixtures in the inference `conftest.py`, built on `compute_deal`'s shared helpers
       and `registry_admins_from` over the run's `lane_time` section, as the compute
       lanes' conftests build theirs; the scenario module takes both with `usefixtures`
       first, so they are released after its other cleanup. Verify with
       `e2e-tests/tests/unit/test_scenario_holds.py` (unit), unchanged: no pause call
       outside the hold fixtures.
-- [ ] 5.2 Add `E2E_INFERENCE_MODULE` with those two holds to
+- [x] 5.2 Add `E2E_INFERENCE_MODULE` with those two holds to
       `test_scenario_lane_holds.py`'s `LANES`, and the inference directory to
       `test_scenario_cleanup_order.py`'s lanes. Verify both checks pass with the
       module's fixtures and fail naming the module when a hold is removed (unit):
       "An inference module omits a hold".
-- [ ] 5.3 Verification point: `make test-e2e-unit`. End-to-end: `e2e_inference_deal`
+- [x] 5.3 Verification point: `make test-e2e-unit`. End-to-end: `e2e_inference_deal`
       under the holds, once section 6 steps what the deal needs: "An inference module
       runs", "An inference listing is derived by a step".
+
+**Notes (section 5).**
+
+- Evidence. Unit: `make -C e2e-tests test-unit` but for `test_vm_guest_isolation.py`,
+  which macOS cannot collect, 1726 passed and 1 skipped (a compute-deal stage called
+  without its earlier stage's state, outside this section). The section's checks among
+  them read source and the setup plan pytest resolves. The rest of `make test-e2e-unit`: `make -C e2e-tests
+  test-integration`, 8 passed (integration), and `make -C e2e-tests/model-stub test`, 78
+  passed.
+- The lane-hold cases, which section 2 records as failing on macOS, pass here with
+  `PYTEST_ADDOPTS="--ignore=<checkout>/e2e-tests/tests/unit/test_vm_guest_isolation.py"`
+  in the environment: the variable also reaches the pytest the check starts, which the
+  `--ignore` argument does not.
+- The two checks fail on different breaches, so 5.2 was shown in two parts. With either
+  hold taken out of the module's `usefixtures`, `test_scenario_lane_holds.py` fails
+  naming the module and that hold; a planted plan keeps both as cases.
+  `test_scenario_cleanup_order.py` does not look for a missing hold; with a cleanup
+  fixture listed before the holds it fails naming the module and the fixture. The edits
+  to the module were undone.
+- Outside the plan, which kept `test_scenario_holds.py` unchanged: its check that each
+  lane's hold fixtures are built on the hold helpers named the compute lanes alone, so a
+  fixture of the right name holding nothing would have passed every check. It names the
+  inference lane's two.
+- D11 calls the meter's route refresh the one timer left running. The inference service
+  also prunes its expired request-replay rows on a timer, as every authority does; no
+  lane holds that sweep and no stage reads what it removes.
+- For closeout: `docs/development/TESTING.md`, "The lanes' payments target", still lists
+  the stream pause section 4 removed among the inference profile's settings, which 8.9
+  does not name.
+- The module still steps what it did, `alkahest-chain-probe` and `listing-derivation`.
+  The lane was not run under the holds.
+- The pre-commit passed but for what section 2's notes record of the host: `make test`
+  stopped at `test-bare-metal-iac`, and the skills check.
+- End-to-end scenarios, as planned: `e2e_inference_deal`, "An inference module runs" and
+  "An inference listing is derived by a step".
 
 ## 6. The deal is proven by balances, literal charges and the stub's journal
 

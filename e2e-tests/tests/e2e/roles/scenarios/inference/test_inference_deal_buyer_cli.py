@@ -45,7 +45,10 @@ from tests.e2e.roles.scenarios.inference.conftest import lane_setting
 
 log = logging.getLogger(__name__)
 
-pytestmark = pytest.mark.e2e_inference_deal
+pytestmark = [
+    pytest.mark.usefixtures("storefront_loops_held", "registry_loops_held"),
+    pytest.mark.e2e_inference_deal,
+]
 
 #: The development chain's MockERC20, the token the lane's offers settle in
 #: (``storefront.inference.lane.toml``).

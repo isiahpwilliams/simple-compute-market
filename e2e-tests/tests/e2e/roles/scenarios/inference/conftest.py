@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import ExitStack
 from typing import Any
 
 import pytest
@@ -16,6 +17,8 @@ from tests.e2e.roles.buyer_cli import (
     _toml_quote,
     create_profiled_buyer_cli,
 )
+from tests.e2e.roles.helpers import compute_deal
+from tests.e2e.roles.helpers.lane_time import lane_time_settings, registry_admins_from
 
 log = logging.getLogger(__name__)
 
@@ -104,3 +107,33 @@ def inference_storefront_admin():
     )
     yield client
     client.close()
+
+
+# Module holds of the lane's shared services, each over one of
+# `helpers/compute_deal.py`'s hold helpers, which state the module-hold rule. A
+# module takes both with `pytest.mark.usefixtures`, listed first, so they are
+# released after its other cleanup.
+
+
+@pytest.fixture(scope="module")
+def storefront_loops_held(inference_storefront_admin):
+    """The inference storefront's lifecycle loops, held for the module.
+
+    The storefront probes its chains, derives its listings and reads the
+    authority's usage reports on timers. Held, each happens only when a stage
+    steps it.
+    """
+    with compute_deal.storefront_loops_held(inference_storefront_admin) as held:
+        yield held
+
+
+@pytest.fixture(scope="module")
+def registry_loops_held():
+    """The lifecycle loops of every registry the lane runs, held for the module:
+    each registry the run's ``lane_time`` section names, since lane time moves
+    every registry's clock. Released in the reverse order."""
+    with ExitStack() as stack:
+        yield [
+            stack.enter_context(compute_deal.registry_loops_held(registry))
+            for registry in registry_admins_from(lane_time_settings(settings))
+        ]

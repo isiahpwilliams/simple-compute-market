@@ -4,23 +4,30 @@
 
 An api-family storefront's payment stage MUST read every `arkhai.payments.v1`
 purchase with verified settlement evidence from the payment authority's signed
-record, until every part of the purchase has paid out with no open extension or
-its reversal is handled. It MUST read the open purchases least recently read
-first, under its reconciliation limit, so every open purchase is read within a
-bounded number of passes. Once the purchase's part is wholly reversed — its
-recorded `reversed` equal to its `gross`, by a ruling's reverse, the seller's own
-refund, or reverses that together reverse it all — the storefront MUST cancel the
-purchase's whole unused allowance at the authority, once. A partial reverse MUST
-leave the allowance intact, and the storefront MUST record no reversal for it. The storefront MUST NOT compute or apply a financial
-remedy. A whole reversal read before the purchase's issuance starts MUST be
-recorded through the same serialized write as refund intent, so exactly one of
-delivery start and the reversal wins; a reversal that wins MUST block issuance and
-cancels nothing. The storefront MUST record a reversal as observed before it sends
-the cancellation and record the authority's answer after, so a restart resends the
-same cancellation and never a second one. While the purchase's issuance is in
-flight, the authority's refusal of an unknown grant MUST leave the reversal
-observed, to be sent again; once issuance has failed, that refusal MUST resolve the
-reversal as nothing issued. The reversal pass MUST NOT re-deliver a secret.
+record, until every part of the purchase has paid out with no open extension or its
+reversal is handled. It MUST read the open purchases least recently read first,
+under its reconciliation limit, so every open purchase is read within a bounded
+number of passes. Once the purchase's part is wholly reversed — its recorded
+`reversed` equal to its `gross`, by a ruling's reverse, the seller's own refund, or
+reverses that together reverse it all — the storefront MUST cancel the purchase's
+whole unused allowance at the authority, once. A partial reverse MUST leave the
+allowance intact, and the storefront MUST record no reversal for it. The storefront
+MUST NOT compute or apply a financial remedy. A settle MUST read the purchase's
+record before it starts a delivery; a record it cannot read MUST NOT hold the
+delivery up, since the stored receipt proves the payment, and the pass that next
+reads the record acts on a reversal it finds. An Agreement deposit the option
+advertises still precedes the delivery. A whole reversal read before the purchase's
+issuance starts MUST be recorded through the same serialized write as refund intent,
+so exactly one of delivery start and the reversal wins; a reversal that wins MUST
+block issuance and cancels nothing. The storefront MUST record a reversal as
+observed before it sends the cancellation and record the authority's answer after,
+so a restart resends the same cancellation and never a second one. While the
+purchase's issuance is in flight, the authority's refusal of an unknown grant MUST
+leave the reversal observed, to be sent again; once issuance has failed, that
+refusal MUST resolve the reversal as nothing issued. As a reversal resolves, the
+storefront MUST write to its stage event log that it was cancelled, with the amount,
+or that nothing was issued, naming the negotiation. The reversal pass MUST NOT
+re-deliver a secret.
 
 #### Scenario: A ruling reverses a purchase wholly
 
@@ -50,8 +57,17 @@ reversal as nothing issued. The reversal pass MUST NOT re-deliver a secret.
 
 #### Scenario: A reverse precedes issuance
 
-- **WHEN** a purchase's payment is wholly reversed before its issuance starts
+- **WHEN** a purchase's payment is wholly reversed, and the storefront reads the
+  reversal before the purchase's issuance starts
 - **THEN** no key is issued or topped up for it, and no cancellation is sent
+
+#### Scenario: The payment's record cannot be read before issuance
+
+- **WHEN** a purchase's payment is wholly reversed, its option advertises no
+  Agreement deposit, and the payment authority's record cannot be read as the
+  purchase's issuance is about to start
+- **THEN** the purchase is issued on its stored signed receipt, and the pass that
+  next reads the reversal cancels its unused allowance
 
 #### Scenario: A reverse arrives while issuance is in flight
 
@@ -66,6 +82,12 @@ reversal as nothing issued. The reversal pass MUST NOT re-deliver a secret.
   authority refuses its cancellation as an unknown grant
 - **THEN** the storefront records it as nothing issued and sends no further
   cancellation
+
+#### Scenario: An operator asks what a reversal came to
+
+- **WHEN** a wholly reversed purchase's unused allowance was cancelled, and the
+  storefront's administrator reads the stage events of its negotiation
+- **THEN** they name the cancellation and the amount cancelled
 
 #### Scenario: More purchases are open than one pass reads
 

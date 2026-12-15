@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from arkhai_api_selling.issuance import (
@@ -70,15 +70,24 @@ class PaymentSettlementService:
 
     ``mechanism`` is the key the payment entry is registered under in the
     seller stage table; reconciliation selects accepted deals by it.
+    ``stage_event`` writes the storefront's stage event log, where its operator
+    reads what became of a reversal.
     """
 
     def __init__(
-        self, *, db: Any, composition: SellingSettlementComposition, stage: PaymentSellerStage, mechanism: str
+        self,
+        *,
+        db: Any,
+        composition: SellingSettlementComposition,
+        stage: PaymentSellerStage,
+        mechanism: str,
+        stage_event: Callable[..., Any],
     ) -> None:
         self.db = db
         self.composition = composition
         self.stage = stage
         self.mechanism = mechanism
+        self._stage_event = stage_event
 
     def _accepted(
         self, negotiation_id: str, thread: Mapping[str, Any] | None
@@ -174,7 +183,11 @@ class PaymentSettlementService:
         if reference is None:
             return
         reversal = await self.db.record_payment_reversal(negotiation_id=negotiation_id, reference=reference)
-        if reversal is None or reversal["state"] != "observed":
+        if reversal is None:
+            return
+        if reversal["state"] != "observed":
+            if recorded is None and reversal["state"] == "nothing_issued":
+                await self._report_reversal("reversal_nothing_issued", reversal)
             return
         # Read before the authority is asked: an issuance that had failed by then
         # sends no request that could still commit the grant it does not know.
@@ -186,6 +199,7 @@ class PaymentSettlementService:
         )
         if answered is None and issuance_failed:
             await self.db.record_payment_nothing_issued(negotiation_id=negotiation_id)
+            await self._report_reversal("reversal_nothing_issued", reversal)
             return
         if answered is None:
             # Issuance is still in flight, and its grant may yet commit: the
@@ -198,6 +212,22 @@ class PaymentSettlementService:
             cancelled=answered.cancellation.cancelled,
             answer_record=None if answer is None else answer.record.model_dump(mode="json"),
             answer_body=None if answer is None else answer.body,
+        )
+        await self._report_reversal(
+            "reversal_cancelled", reversal, cancelled=answered.cancellation.cancelled
+        )
+
+    async def _report_reversal(self, event: str, reversal: Mapping[str, Any], **fields: Any) -> None:
+        """Report what a recorded reversal came to, once that is recorded."""
+        negotiation_id = reversal["negotiation_id"]
+        evidence = await self.db.load_settlement_evidence(negotiation_id=negotiation_id)
+        self._stage_event(
+            "settlement",
+            event,
+            negotiation_id=negotiation_id,
+            settlement_ref=evidence.settlement_ref,
+            reference=reversal["reference"],
+            **fields,
         )
 
     async def _reversed_before_delivery(self, negotiation_id: str) -> bool:

@@ -130,7 +130,8 @@ class ArkhaiPaymentsSellerStage:
         if servicing is None:
             return None
         return PaymentSettlementService(
-            db=db, composition=composition, stage=servicing, mechanism=self.mechanism
+            db=db, composition=composition, stage=servicing, mechanism=self.mechanism,
+            stage_event=self._stage_event,
         )
 
     def contributed_loops(self) -> tuple[ContributedLoop, ...]:

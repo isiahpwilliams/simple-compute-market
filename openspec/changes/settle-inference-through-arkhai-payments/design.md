@@ -111,7 +111,9 @@ The pass runs after the loop settles its unsettled deals, so a settle also reads
 purchase's record just before a delivery that has not started, and a whole reversal
 read there blocks issuance as D2 says. A record that cannot be read then holds no
 delivery up: the stored receipt proves the payment, as it does for recovery while
-the payments service is unreachable, and the next pass cancels what was issued.
+the payments service is unreachable, and the next pass cancels what was issued. An
+option that advertises an Agreement deposit still waits for the payments service,
+since the deposit precedes any delivery.
 
 Rejected:
 
@@ -269,6 +271,13 @@ the serialized write against delivery start (D2) is `nothing_issued`. While issu
 unknown grant leaves the row `observed`, and the next pass sends the cancellation
 again; once issuance has failed, that refusal resolves the row `nothing_issued`,
 and once it has fulfilled, the cancellation is answered.
+
+As a reversal resolves, the stage reports it in the storefront's stage event log,
+`reversal_cancelled` with the amount or `reversal_nothing_issued`, naming the
+negotiation, so a seller asked why a key stopped working reads the answer at its
+administrator's event read, with no route of its own (09 F5). That log is best
+effort: a report can be lost at a stop, or repeated by a refund and a pass that
+overlap, and the reversal's row is the record.
 
 The migration records every purchase whose evidence is already `refunded` or
 `refunding` as handled — a `refunding` refund completes under the earlier rule —

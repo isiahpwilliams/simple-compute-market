@@ -350,6 +350,30 @@ outcome is unknown, where no grant ever commits, is asked about at each pass wit
 end; nothing is wrongly cancelled, and it is an unowned gap in the change index. Section
 7's inference storefront gets the pass and the read with the stage.
 
+Triage of review 09. F1: the delta states the settle's read before a delivery and that
+an unreadable record does not hold it up, with a scenario; no code changed. An option
+that advertises an Agreement deposit still waits for the payments service, as before,
+which the scenario excepts and no test of this section covers. F3: the pasted copy in
+the credits service's `test_migrations.py` is deleted, and it collects the same 34
+tests. F4: no change; a reversal that arrives during an issuance waits for the pass, as
+a ruling's does. F5: the stage passes its `stage_event` to `PaymentSettlementService`,
+which reports a resolved reversal as `reversal_cancelled` or `reversal_nothing_issued`
+under the `settlement` stage, best effort, since the reversal's row is the record;
+`test_reversal_pass.py` (library integration) holds each outcome where nothing overlaps,
+and `test_payment_settlement.py` (application integration) reads the log a refund's
+cancellation leaves from the store, not through the event read's route. F2: both
+storefronts' refund route descriptions say the unused allowance is cancelled; the
+inference one is outside the section's files. Evidence: `make -C domains
+test-api-selling-arkhai-payments test-apicredits test-inference` passes. Against
+`d205a74d6` the refund case fails for want of the event, and `test_reversal_pass.py` at
+the constructor's new argument. The hooks: `after-functional-change` passed;
+`pre-commit-functional` failed at the bare-metal IaC suite, which needs Linux's `/proc`
+(the waived local kind); `pre-commit` failed at the `skills` check alone, as in 1.3. The
+fresh-context check found the deposit exception, the events missing from the delta, and
+this note overstating them, all corrected; it also asked for the event log to be read
+through the typed client, declined, since the route has its own tests and this harness
+mounts the settle routes alone.
+
 ## 5. An api-family payment option is a once-only purchase
 
 Delivers the startup refusal of a periodic payment clause for both api-family
@@ -425,7 +449,8 @@ and the compatibility the change owes API credits (D2, D13, D14). Touches
       buyer's wire and the middleware are untouched, and the only additions are the
       two migrations and the route.
       It passes against a baseline that did change: the storefront's `schema.json`
-      holds what section 3's migration adds, and nothing else of its baseline differs.
+      holds what section 3's migration adds, and its `openapi.json` the refund route's
+      reworded description (09 F2); nothing else of its baseline differs.
       Section 2 re-recorded the credits service's `schema.json` and the family
       contracts' `openapi.json`, `routes.json` and `route_contracts.json` for its
       migration and route. The buyer, the buying library, the gate and the sample app
@@ -644,7 +669,10 @@ places a stack's configuration in `DEPLOYMENT_AND_CONFIG.md`, a lane in
       after "What each dispute outcome shows". It explains that the storefront
       cancels a wholly reversed purchase's unused allowance and records it, that a
       partial reverse changes no allowance, and that the cancelled grant's quota
-      stays committed until the seller increases the quota resource (D2, D4).
+      stays committed until the seller increases the quota resource (D2, D4). It
+      says where the seller reads what a reversal came to: the storefront's stage
+      event log, `GET /api/v1/system/events` filtered by `negotiation_id`, as
+      `reversal_cancelled` or `reversal_nothing_issued` (D5, 09 F5).
 - [ ] 12.4 Verification point: `make check-doc-citations
       CHANGE=settle-inference-through-arkhai-payments` and `change-workflow run
       pre-commit settle-inference-through-arkhai-payments`. End-to-end: none; the
@@ -697,9 +725,10 @@ to implementation.
         - "Conceptual model": first-in-first-out lots, the free allowance and a
           grant's cancellation (D3, D4);
         - "Mechanism stages": the reversal pass, its paging, the read before a
-          delivery starts and why a failed one holds nothing up, the whole-or-partial
-          rule, the reversal record, the refund's cancellation, the once-only
-          clause check and the `dispute` command (D1, D2, D5, D9, D10);
+          delivery starts and why a failed one does not hold it up, the
+          whole-or-partial rule, the reversal record and the stage events it reports,
+          the refund's cancellation, the once-only clause check and the `dispute`
+          command (D1, D2, D5, D9, D10);
         - "A buyer's key reads": the `cancelled` amount of the key read's `ledger` (D6);
         - "Current limits": a cancelled grant's quota stays committed (D4).
       - `openspec/specs/inference/architecture.md`:

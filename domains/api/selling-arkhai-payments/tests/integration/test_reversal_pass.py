@@ -147,6 +147,7 @@ class Storefront:
         self.credits = CreditsAuthority()
         self.delivered: list[str] = []
         self.purchases: dict[str, Any] = {}
+        self.events: list[tuple[str, str, dict[str, Any]]] = []
         self.stage = servicing_stage(
             ArkhaiPaymentsConfig(
                 enabled=True, service_url="http://127.0.0.1:9", service_identity=PAYMENTS.identity,
@@ -167,6 +168,7 @@ class Storefront:
             ),
             stage=self.stage,
             mechanism=ARKHAI_PAYMENTS_MECHANISM,
+            stage_event=lambda stage, event, **fields: self.events.append((stage, event, fields)),
         )
 
     async def fulfill(self, *, evidence: SettlementEvidence, **_: Any) -> Mapping[str, Any]:
@@ -292,6 +294,11 @@ async def test_a_ruling_that_reverses_a_purchase_wholly_cancels_its_unused_allow
         trusted=TrustedIdentitySet(identities=(CREDITS.identity,)),
         expected_operation="credits_grant_cancel", expected_resource=grant_of("neg-1"),
     ).verified
+    assert storefront.events == [
+        ("settlement", "reversal_cancelled", {
+            "negotiation_id": "neg-1", "settlement_ref": transaction, "reference": reference, "cancelled": 2,
+        })
+    ]
     # The storefront moves no money: the ruling's reverse is the only event.
     assert [call for call, _ in storefront.payments.transactions[transaction].calls] == ["get_transaction"]
 
@@ -303,7 +310,7 @@ async def test_a_ruling_that_reverses_part_of_a_purchase_leaves_its_allowance(st
     assert await storefront.reconcile() == (1, 0)
 
     assert await storefront.reversal() is None
-    assert storefront.credits.requests == []
+    assert (storefront.credits.requests, storefront.events) == ([], [])
     assert await storefront.open() == ["neg-1"]
 
 
@@ -340,8 +347,8 @@ async def test_a_paid_purchase_is_delivered(storefront):
 @pytest.mark.parametrize("first", ["reversal-pass", "settle"])
 async def test_a_reverse_that_precedes_issuance_blocks_it_and_cancels_nothing(storefront, first):
     """Whichever reads the reverse first, the pass or the settle about to issue."""
-    await storefront.purchase()
-    storefront.rule()
+    transaction = await storefront.purchase()
+    reference = storefront.rule()
 
     if first == "reversal-pass":
         assert await storefront.reconcile() == (1, 0)
@@ -351,6 +358,12 @@ async def test_a_reverse_that_precedes_issuance_blocks_it_and_cancels_nothing(st
 
     assert (await storefront.reversal())["state"] == "nothing_issued"
     assert (advanced.attempted, storefront.delivered, storefront.credits.requests) == (0, [], [])
+    # Reported as it is recorded, not again by each settle that finds it recorded.
+    assert storefront.events == [
+        ("settlement", "reversal_nothing_issued", {
+            "negotiation_id": "neg-1", "settlement_ref": transaction, "reference": reference,
+        })
+    ]
 
 
 async def test_a_delivery_is_not_held_up_by_a_payment_record_that_cannot_be_read(storefront):
@@ -374,6 +387,7 @@ async def test_a_reverse_that_arrives_while_issuance_is_in_flight_waits_for_the_
 
     assert await storefront.reconcile() == (1, 0)
     assert (await storefront.reversal())["state"] == "observed"
+    assert storefront.events == []
 
     await storefront.progress("neg-1", "ready")
     storefront.credits.unused[grant_of("neg-1")] = 3
@@ -400,6 +414,7 @@ async def test_a_reverse_of_a_purchase_whose_issuance_failed_is_nothing_issued(s
 
     assert (await storefront.reversal())["state"] == "nothing_issued"
     assert sent == len(storefront.credits.requests) == (1 if failed_first else 2)
+    assert [event for _, event, _ in storefront.events] == ["reversal_nothing_issued"]
 
 
 async def test_a_grant_standing_behind_a_failed_issuance_is_cancelled(storefront):

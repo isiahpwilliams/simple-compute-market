@@ -23,6 +23,7 @@ from arkhai_api.issuance import fulfillment_id
 from arkhai_api_client import AuthorityError, CancelledGrant
 from arkhai_api_contracts.models import GrantCancellation
 from arkhai_api_selling.quota_listing import record_accepted_listing
+from core_storefront.stage_log import set_stage_event_db_path
 from fastapi import FastAPI
 from market_arkhai_payments import (
     ARKHAI_PAYMENTS_MECHANISM,
@@ -196,6 +197,7 @@ async def harness(tmp_path):
             domain=SimpleNamespace(fulfillment=issuer), servicing={ARKHAI_PAYMENTS_MECHANISM: stage},
             contributions=_container.SELLING_CONTRIBUTIONS, stages=SELLER_STAGES, credits_client=issuer,
         )
+        set_stage_event_db_path(db.db_path)
         _container.resolved_sqlite_client = db
         _container.resolved_marketplace_signer = SELLER
         _container.resolved_settlement_composition = composition
@@ -232,6 +234,7 @@ async def harness(tmp_path):
     for built in made:
         await built.buyer.close()
         await built.seller.close()
+    set_stage_event_db_path(None)
     _container.resolved_sqlite_client = None
     _container.resolved_marketplace_signer = None
     _container.resolved_settlement_composition = None
@@ -383,6 +386,9 @@ async def test_a_seller_refunds_after_issuance_and_the_unused_credits_are_cancel
     assert h.issuer.cancellations == [(GRANT, "payment_reversed", reversal["reference"])]
     assert reversal["reference"].startswith(f"{h.data.transaction_id}:events:")
     assert done["reversals_attempted"] == 0
+    # The log the administrator's event read serves, which says what the refund cancelled.
+    logged = await h.db.list_stage_events(negotiation_id=NEGOTIATION, stage="settlement")
+    assert [(row["event"], row["data"]["cancelled"]) for row in logged] == [("reversal_cancelled", 2)]
 
 
 async def test_a_refund_stands_while_the_credits_authority_is_unreachable(harness):

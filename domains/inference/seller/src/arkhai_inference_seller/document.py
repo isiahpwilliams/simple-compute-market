@@ -87,7 +87,8 @@ def _stated(value: str) -> str:
     return value
 
 
-def _address(value: str) -> str:
+def http_address(value: str) -> str:
+    """``value`` where it is an address the authority's route contract admits."""
     try:
         return RouteEndpoint(base_url=value).base_url
     except ValidationError:
@@ -127,7 +128,7 @@ def _rpc_address(value: str) -> str:
 
 
 Stated = Annotated[str, AfterValidator(_stated)]
-Address = Annotated[str, AfterValidator(_address)]
+Address = Annotated[str, AfterValidator(http_address)]
 Listen = Annotated[str, AfterValidator(_listen)]
 Tokens = Annotated[str, _matching(DECIMAL_TEXT, 'must be plain decimal text in whole tokens, such as "0.10"')]
 Pin = Annotated[
@@ -254,6 +255,13 @@ class _Validated[T: BaseModel]:
 
     table: T | None
     sound: Mapping[str, Any]
+
+
+def registry_problems(registry: Mapping[str, Any]) -> tuple[Problem, ...]:
+    """Every problem a document stating ``registry`` as its ``[registry]`` section would have there."""
+    problems: list[Problem] = []
+    _section(RegistryTable, "registry", {"registry": registry}, problems)
+    return tuple(problems)
 
 
 def route_identity(served_model_name: str) -> str:

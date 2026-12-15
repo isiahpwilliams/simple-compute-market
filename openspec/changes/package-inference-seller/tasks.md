@@ -143,7 +143,7 @@ created", "The directory exists" and "The registry lists another schema".
 Touches `src/arkhai_inference_seller/` (the command module and the seller directory's
 layout) and `tests/unit/`.
 
-- [ ] 2.1 Write `init <directory> --registry <url>`, with `--allow-insecure-http` for a
+- [x] 2.1 Write `init <directory> --registry <url>`, with `--allow-insecure-http` for a
       registry read over plain HTTP, which permits that read and nothing in the document
       (D12). Read the descriptor through
       `SyncRegistryClient.bootstrap_registry_descriptor`, refuse a schema other than
@@ -152,7 +152,18 @@ layout) and `tests/unit/`.
       unverified descriptor and another schema each create nothing. The command module's
       factories are its one seam (`test-placement.md`, "Unit tests"). Verify: unit, with
       a descriptor the test signs, each refusal leaving no directory.
-- [ ] 2.2 Generate the three Ed25519 keys with the identity kit's secret-file generator
+      Done. `test_init.py` (unit) drives the command over the client's real bootstrap, its
+      transport answering with messages the identity kit's fixtures sign. An unreachable
+      registry, an unsigned, unreadable or wrongly signed description, one naming another
+      address, one of another schema and one whose authority name no document can state
+      each leave nothing; an existing directory, file or dangling link keeps its contents;
+      and a creation that fails part way removes what it wrote, since the directory is
+      built beside its place and renamed. The one factory is `registry_bootstrap`. The
+      registry's own text is printed on one line with no control character, its schema id
+      among it, since it could otherwise draw a second key under the first. Differs from the
+      plan: `httpx`, whose errors the command reports, is a runtime dependency from here, and
+      `arkhai-injected-time` a test one, for the clock the double signs by.
+- [x] 2.2 Generate the three Ed25519 keys with the identity kit's secret-file generator
       into `secrets/` at `0700`, then give each file the mode D7 states: the authority's
       and the meter's readable, the storefront's environment file, which states
       `ARKHAI_IDENTITY_CREDENTIAL`, `0600`. Set modes explicitly, so the seller's umask
@@ -160,15 +171,43 @@ layout) and `tests/unit/`.
       and a commented registry write token in the shape the storefront's `[registry]`
       section reads (D8). Verify: unit, each mode under umasks `022` and `077`, three
       distinct identities, and no key or secret in the command's output.
-- [ ] 2.3 Write the commented `seller.toml` (D2): the registry's section filled from the
+      Done. Unit: the directory is `0700`, the two key files and the overlay `0644`, and the
+      storefront's environment file `0600`, under umasks `022` and `077`; the three seeds
+      give three identities; none of them is in the output or the document; and the overlay
+      parses with a blank `private_key`, its commented token giving `[registry.auth]` once
+      uncommented.
+- [x] 2.3 Write the commented `seller.toml` (D2): the registry's section filled from the
       descriptor, `project` from the directory's name and a random suffix in a form
       Compose accepts (D4), and a comment saying what each other key is. Verify: unit,
       1.3's reader finds in it only the values the seller has still to fill; a directory
       name with capitals and spaces gives an accepted project; and two sellers of one
       directory name get two projects.
-- [ ] 2.4 Verify the section: the unit suite, then `change-workflow run pre-commit
+      Done. Unit: 1.3's reader finds exactly the blanks in the document, accepts it once
+      each is filled in place, and accepts the project derived from a name with capitals,
+      spaces or no Latin letter. Compose itself first reads one in 3.7. Two sellers of one directory name get two
+      projects. A registry read with `--allow-insecure-http` leaves a document whose
+      `[registry].url` is refused until it states `allow_insecure_http`, which the document
+      carries commented.
+- [x] 2.4 Verify the section: the unit suite, then `change-workflow run pre-commit
       package-inference-seller`.
       End-to-end: none. Section 5's target runs `init` against a real registry.
+      Done. Unit suite: 150 passed. `change-workflow run pre-commit` fails only as the
+      preamble says; its `make check-packaging` passes.
+      End-to-end confirmed: none, and nothing is owed by validation; `init` first runs
+      against a real registry in section 5's target.
+      Fresh-context check: fixed a schema id printed unescaped, a traceback on an address
+      naming no host, a partly created directory left to block the next attempt, a DEL in a
+      name written unescaped, wording that claimed one key where two are pinned, the missing
+      `allow_insecure_http` comment, the storefront's environment file written through a
+      credential provider's `store`, which is for account keys, and four assertions weaker
+      than these notes. Nothing was declined.
+      Outside the plan: the descriptor's name patterns are unanchored in `arkhai-core`, which
+      every package's lock names, so it is an unowned row of `openspec/changes/README.md`
+      rather than fixed here.
+      Handoff: `SellerDirectory` (`layout.py`) names every path, and `keys.py` holds the
+      modes; a file a container reads needs `MOUNTED_MODE` by `chmod`, since a umask narrows
+      what `open` and `mkdir` are given. Tests answer for a registry through
+      `registry_double.py`, which signs with the kit's fixtures.
 
 ## 3. Rendering the stack
 

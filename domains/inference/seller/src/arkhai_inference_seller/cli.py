@@ -1,13 +1,29 @@
-"""The ``arkhai-inference`` command."""
+"""The ``arkhai-inference`` command.
+
+Each command's collaborators outside this process come from the module-level
+factories below.
+"""
 
 from __future__ import annotations
 
+import os
+from collections.abc import Callable, Iterable
 from importlib.metadata import version
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, NoReturn
 
+import httpx
 import typer
+from market_identity import CredentialProviderError, Identity
+from registry_client import RegistryClientError, RegistryDescriptor, SyncRegistryClient
+
+from arkhai_inference_seller.creation import RegistryPin, create_seller
+from arkhai_inference_seller.document import http_address, registry_problems
+from arkhai_inference_seller.layout import SellerDirectory
 
 DISTRIBUTION = "arkhai-inference-seller"
+#: The schema of a registry that lists inference models.
+REGISTRY_SCHEMA = "inference"
 
 app = typer.Typer(
     name="arkhai-inference",
@@ -15,6 +31,11 @@ app = typer.Typer(
     no_args_is_help=True,
     pretty_exceptions_enable=False,
 )
+
+
+def registry_bootstrap() -> Callable[..., RegistryDescriptor]:
+    """How a registry no key is known for yet is read."""
+    return SyncRegistryClient.bootstrap_registry_descriptor
 
 
 def _print_version(requested: bool) -> None:
@@ -31,3 +52,94 @@ def main(
     ] = False,
 ) -> None:
     """Generate an inference seller's Compose stack from one document, and check that it is selling."""
+
+
+@app.command()
+def init(
+    directory: Annotated[Path, typer.Argument(help="The directory to create. It must not exist.")],
+    registry: Annotated[str, typer.Option("--registry", help="The address of the registry to list in.")],
+    allow_insecure_http: Annotated[
+        bool,
+        typer.Option(
+            "--allow-insecure-http",
+            help="Read the registry over plain HTTP. For a private test: anyone on the path could name another key.",
+        ),
+    ] = False,
+) -> None:
+    """Create a seller: its directory, its three signing keys, and a document to fill in.
+
+    The registry is read once, and the key it signs with is written into the
+    document, which is the only place it changes afterwards.
+    """
+    if os.path.lexists(directory):
+        _refuse([f"{directory} exists; name a directory to create"])
+    descriptor = _read_descriptor(registry, allow_insecure_http=allow_insecure_http)
+    if descriptor.schema_identity.id != REGISTRY_SCHEMA:
+        _refuse(
+            [
+                f"{registry} lists the {_printable(descriptor.schema_identity.id)} schema, "
+                f"and a seller of models needs {REGISTRY_SCHEMA}"
+            ]
+        )
+    pin = RegistryPin(
+        url=descriptor.base_url,
+        authority=descriptor.authority.name,
+        principals=tuple(
+            Identity(scheme=principal.scheme, identifier=principal.identifier)
+            for principal in descriptor.authority.principals
+        ),
+    )
+    unusable = registry_problems(pin.table())
+    if unusable:
+        _refuse(f"{registry} describes itself as no document can state: {problem}" for problem in unusable)
+    try:
+        create_seller(SellerDirectory(directory), pin)
+    except OSError as exc:
+        _refuse([f"{directory} could not be created: {exc.strerror}"])
+    except CredentialProviderError as exc:
+        _refuse([f"{directory} could not be created: {exc}"])
+    typer.echo(f"Registry   {_printable(descriptor.display_name)}, {pin.url}")
+    typer.echo(f"Operator   {_printable(descriptor.operator_identity)}")
+    for principal in pin.principals:
+        typer.echo(f"Key        {principal.scheme.value} {principal.identifier}")
+    if descriptor.write_admission.gated:
+        typer.echo("Writes     need a token, which its operator gives: state it in secrets/storefront.secrets.toml")
+    else:
+        typer.echo("Writes     need no token")
+    typer.echo(
+        f"\nCreated {directory}. It accepts an answer as the registry's under any key above: compare each with "
+        "those its operator publishes.\n"
+        f"Next, fill in {SellerDirectory(directory).document} and {SellerDirectory(directory).overlay}."
+    )
+
+
+def _read_descriptor(url: str, *, allow_insecure_http: bool) -> RegistryDescriptor:
+    try:
+        http_address(url)
+    except ValueError as exc:
+        _refuse([f"--registry {exc}"])
+    if not url.lower().startswith("https://") and not allow_insecure_http:
+        _refuse([f"{url} is not https; --allow-insecure-http reads it anyway, for a private test"])
+    try:
+        return registry_bootstrap()(url, allow_insecure_http=allow_insecure_http)
+    except RegistryClientError as exc:
+        _refuse([f"{url} gave no registry description that can be trusted: {_printable(exc.body)}"])
+    # The last two are an address that names no host a request can be sent to.
+    except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
+        _refuse([f"{url} could not be read: {_printable(str(exc))}"])
+
+
+def _printable(text: str, limit: int = 300) -> str:
+    """Another party's text on one line, with nothing a terminal would act on.
+
+    A description is shown for the seller to judge, so it must not be able to
+    draw a line of its own, such as another key.
+    """
+    shown = "".join(character if character.isprintable() else " " for character in text)
+    return shown if len(shown) <= limit else shown[:limit] + "…"
+
+
+def _refuse(problems: Iterable[str]) -> NoReturn:
+    for problem in problems:
+        typer.echo(problem, err=True)
+    raise typer.Exit(1)

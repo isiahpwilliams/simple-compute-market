@@ -358,6 +358,7 @@ dependencies = [
     { name = "arkhai-core-storefront-client" },
     { name = "arkhai-inference-domain" },
     { name = "arkhai-kit-identity" },
+    { name = "httpx" },
     { name = "pydantic" },
     { name = "typer" },
 ]
@@ -368,6 +369,7 @@ dev = [
     { name = "arkhai-inference-meter-service" },
     { name = "arkhai-inference-service" },
     { name = "arkhai-inference-storefront" },
+    { name = "arkhai-injected-time" },
     { name = "pytest" },
 ]
 
@@ -378,6 +380,7 @@ requires-dist = [
     { name = "arkhai-core-storefront-client", specifier = ">=0.31.2" },
     { name = "arkhai-inference-domain", specifier = ">=0.4.0" },
     { name = "arkhai-kit-identity", specifier = "==0.8.0" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "typer", specifier = ">=0.12.0" },
 ]
@@ -388,6 +391,7 @@ dev = [
     { name = "arkhai-inference-meter-service", specifier = ">=0.1.0" },
     { name = "arkhai-inference-service", specifier = ">=0.3.0" },
     { name = "arkhai-inference-storefront", specifier = ">=0.3.0" },
+    { name = "arkhai-injected-time", specifier = ">=0.1.0" },
     { name = "pytest", specifier = ">=8.3.4,<9.0.0" },
 ]
 

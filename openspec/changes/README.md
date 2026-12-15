@@ -686,6 +686,12 @@ No change owns this yet. It was found in `package-inference-seller`'s design.
 |---|---|
 | The public repository a release's images are published to, and the form of their tags there, are recorded nowhere: the release handbook names the host alone, and gives `<service>-<semver>` for a deployment's own registry. An inference seller therefore names the image repository with no default, and the tool assumes the same tag form. Recording both gives it a default | `package-inference-seller` design, D11 |
 
+No change owns this yet. It was found in `package-inference-seller`'s implementation.
+
+| Item | Origin |
+|---|---|
+| The registry descriptor's patterns for its authority name and its schema's id and version (`_AUTHORITY_NAME` and `_SCHEMA_TOKEN`, `core/src/market_core/registry_descriptor.py`) are matched anywhere in the value rather than against all of it, so a registry may state a name holding whitespace or a control character. A client that prints one must clean it, as the inference seller's `init` does. Anchoring both, in a new version of `arkhai-core`, closes it | `package-inference-seller` section 2 |
+
 No change owns these yet. They were found in `meter-inference-usage`'s implementation review 45.
 
 | Item | Origin |

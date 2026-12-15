@@ -439,6 +439,18 @@
     {
       "name": "apicredits-storefront",
       "local": "apicredits-storefront"
+    },
+    {
+      "name": "inference-service",
+      "local": "inference-service"
+    },
+    {
+      "name": "inference-storefront",
+      "local": "inference-storefront"
+    },
+    {
+      "name": "inference-meter",
+      "local": "inference-meter"
     }
   ],
   "chart": {

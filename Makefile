@@ -422,8 +422,8 @@ build-e2e-native-gate: ## Build the provisioning image the native Ansible gate r
 	$(MAKE) build-provisioning
 
 build-e2e-inference: build-e2e-base ## Build the inference end-to-end lane's images
-	$(MAKE) -j5 $(call e2e_release_builds,build-registry) build-inference-service build-inference-storefront \
-		build-inference-meter build-inference-model-stub build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
+	$(MAKE) -j5 $(call e2e_release_builds,build-registry build-inference-service build-inference-storefront build-inference-meter) \
+		build-inference-model-stub build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
 
 # Seller-only build: the runtime images a seller actually needs (the two
 # storefronts and `arkhai:compute-provisioning`) and the release's wheel set,
@@ -555,19 +555,30 @@ build-frp-grant-admission: ## Build the frps admission plugin's image
 		-t arkhai:frp-grant-admission$(IMAGE_SUFFIX) $(FRP_GRANT_ADMISSION_DIR)
 	$(if $(IMAGE_SUFFIX),,docker tag arkhai:frp-grant-admission arkhai:frp-grant-admission-$(GIT_SUFFIX))
 
-# Inference domain images, built from the repo root like the API-credits ones.
+# Inference domain images, built from the repo root. The service's, the
+# storefront's and the meter's are release images, built as the API-credits
+# domain's are: each records the wheelhouse's digest, which a missing declared
+# wheel refuses, and a build with no suffix writes the revision tag a push reads.
 build-inference-service:
-	docker build --ulimit nofile=65536:65536 -f domains/inference/service/Dockerfile -t arkhai:inference-service$(IMAGE_SUFFIX) .
+	digest=$$(python3 scripts/wheelhouse_digest.py) && \
+	docker build --ulimit nofile=65536:65536 -f domains/inference/service/Dockerfile \
+		--build-arg WHEELHOUSE_DIGEST=$$digest \
+		-t arkhai:inference-service$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:inference-service arkhai:inference-service-$(GIT_SUFFIX))
 
 build-inference-storefront:
-	docker build --ulimit nofile=65536 -f domains/inference/storefront/Dockerfile -t arkhai:inference-storefront$(IMAGE_SUFFIX) .
+	digest=$$(python3 scripts/wheelhouse_digest.py) && \
+	docker build --ulimit nofile=65536 -f domains/inference/storefront/Dockerfile \
+		--build-arg WHEELHOUSE_DIGEST=$$digest \
+		-t arkhai:inference-storefront$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:inference-storefront arkhai:inference-storefront-$(GIT_SUFFIX))
 
-# The image records the wheelhouse's digest, which a missing declared wheel refuses.
 build-inference-meter:
 	digest=$$(python3 scripts/wheelhouse_digest.py) && \
 	docker build -f domains/inference/meter-service/Dockerfile \
 		--build-arg WHEELHOUSE_DIGEST=$$digest \
 		-t arkhai:inference-meter$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:inference-meter arkhai:inference-meter-$(GIT_SUFFIX))
 
 # The inference lane's deterministic model server: test tooling, built into the
 # wheelhouse only for its image and never published.
@@ -773,6 +784,7 @@ build-candidate: ## Build the market binary, the chart's package, and the releas
 	$(MAKE) dist-helm
 	$(MAKE) -j4 build-registry build-storefront build-bare-metal-storefront build-provisioning build-frp-grant-admission
 	$(MAKE) -j4 build-apicredits-service build-apicredits-storefront
+	$(MAKE) -j4 build-inference-service build-inference-storefront build-inference-meter
 	$(MAKE) build-dev-env
 	$(MAKE) build-test-image
 

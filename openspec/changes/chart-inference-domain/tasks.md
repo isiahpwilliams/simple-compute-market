@@ -328,28 +328,76 @@ Touches `manifests/release-components.json`, the root `Makefile`
 `test_release_components.py`, `test_check_release_components.py` and
 `test_release_images.py` where they enumerate the images.
 
-- [ ] 4.1 Declare `inference-service`, `inference-storefront` and `inference-meter` in
+- [x] 4.1 Declare `inference-service`, `inference-storefront` and `inference-meter` in
       the `images` of `manifests/release-components.json`, ten in all, and build them
       in `build-candidate`. Each build target writes its revision tag
       `arkhai:<name>-<rev9>` unless `IMAGE_SUFFIX` is set, and passes
       `WHEELHOUSE_DIGEST`, as `build-apicredits-service` does.
-- [ ] 4.2 Give the service's and the storefront's Dockerfiles `ARG WHEELHOUSE_DIGEST`
+      Done. `domains/inference/compose.yml` changed too, which the section's Touches
+      list does not name: it ran the three images by their bare tags, which
+      `scripts/release_images.py check` refuses for a declared image in release-image
+      mode, so each is named `arkhai:<local>${IMAGE_SUFFIX:-}`, as the other lanes'
+      Compose files name theirs.
+- [x] 4.2 Give the service's and the storefront's Dockerfiles `ARG WHEELHOUSE_DIGEST`
       before `.dist/` is copied in the builder stage, and the
       `org.arkhai.wheelhouse-digest` label in the final stage before its cross-stage
       copies, as `images.md`, "Images", requires and the meter's Dockerfile has.
-- [ ] 4.3 In `build-e2e-inference`, put the three builds inside `e2e_release_builds`,
+      Done.
+- [x] 4.3 In `build-e2e-inference`, put the three builds inside `e2e_release_builds`,
       so that with `RELEASE_IMAGES=1` the inference lane builds only the model stub
       and the tools and runs the candidate's images, the model stub staying outside
       the declaration (D12).
-- [ ] 4.4 Extend the publication contract's test to ten wheelhouse images, and the
+      Done.
+- [x] 4.4 Extend the publication contract's test to ten wheelhouse images, and the
       build targets' to the three images' revision tags and to the lane's builds with
       and without `RELEASE_IMAGES=1`.
-- [ ] 4.5 Verify: `make check-release-components`, `make check-packaging`, and `make
+      Done. The ten are nine release images and the test image; the tenth release
+      image, `frp-grant-admission`, installs no repository wheel. The inference lane
+      joins `LANES` in `test_release_images.py`, which holds what a lane builds, checks
+      and records with `RELEASE_IMAGES=1` and the suffix on its Compose files' release
+      images; the build targets' file holds the lane's own build. The two files holding
+      the declaration's rules state declarations of their own and needed no edit. At
+      section 3's commit the contract's test of the ten fails, and four of the build
+      targets'. The lane's cases pass there, where the three are not declared, and fail
+      when broken here: one image named bare in the Compose file fails two, and the
+      meter built for a candidate fails one.
+- [x] 4.5 Verify: `make check-release-components`, `make check-packaging`, and `make
       test-release-tooling` over the suites this section names (unit); the three images
       built from one wheelhouse, each carrying its digest's label; then
       `change-workflow run pre-commit chart-inference-domain`.
       End-to-end: `e2e_inference_deal` in the pipeline's inference lane, which builds
       and runs the three images.
+      Done. `make check-release-components` and `make check-packaging` pass. The five
+      tooling files: 241 passed, what this section adds to them static configuration
+      tests (Makefile dry runs and Compose renders), which the task calls unit. The
+      three images were built for linux/amd64 from one `make dist`, each labelled with
+      the digest `scripts/wheelhouse_digest.py` gives that wheelhouse; they were built
+      and inspected, not run, and built under an `IMAGE_SUFFIX`, so only dry runs show
+      their revision tags. The End-to-end line holds as written: that lane builds with
+      no suffix, so it writes those tags; it builds its own images, so nothing here or
+      in the pipeline runs the lane with `RELEASE_IMAGES=1`, which a release
+      candidate's validation does.
+      `change-workflow run pre-commit` fails as 1.2 records and nowhere else. Its run of
+      the suites stops before the tooling's, which read the declaration throughout, so
+      `make test-release-tooling` was run whole: 1626 passed, 22 skipped.
+      Outside the plan: `test_validate_slice.py`'s
+      `test_a_credential_helper_that_does_not_answer_is_named` gave a helper that exits
+      0.2 seconds of wall time to start, and failed about every third run on this host;
+      only its case of a helper that never answers keeps that budget.
+
+      Handoff:
+      - A check in a fresh context found no breach of layering, comments, documentation
+        placement or packaging. Fixed from it: the inference lane, absent from `LANES`,
+        so nothing held its Compose suffixes, and 4.4's note, which said that file
+        needed no edit; the lane's build test, cut to what `LANES` does not cover; and
+        4.5's note, silent that only dry runs show the revision tags. Declined: removing
+        the label test in the meter's own `tests/unit/test_dockerfile.py`, which the
+        publication contract's test now overlaps; it runs with the meter's suite, where
+        an edit to that Dockerfile is tested.
+      - `docs/guidance/repository/published-packages.md` still says seven release images;
+        8.4 corrects it. The section's images were built under an `IMAGE_SUFFIX` of the
+        change's own and removed, since the Docker daemon is shared and the bare tags may
+        be another stack's.
 
 ## 5. The model stub's local-only chart
 

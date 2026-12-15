@@ -192,13 +192,14 @@ def test_an_image_built_from_the_wheelhouse_records_its_digest(image) -> None:
     assert label != -1 and (cross_stage is None or label < cross_stage.start())
 
 
-def test_the_declared_images_built_from_the_wheelhouse_are_the_seven_installing_its_wheels(
+def test_the_declared_images_built_from_the_wheelhouse_are_the_ten_installing_its_wheels(
 ) -> None:
     """The registry, the VM and bare-metal storefronts, provisioning, the API-credit
-    service and storefront, and the test image install the repository's wheels;
-    the frps plugin's image builds from its own directory and the dev chain's
-    installs none. A change to that set changes which images a load holds to the
-    wheelhouse it stores, so it is held here."""
+    service and storefront, the inference service, storefront and meter, and the
+    test image install the repository's wheels; the frps plugin's image builds from
+    its own directory and the dev chain's installs none. A change to that set
+    changes which images a load holds to the wheelhouse it stores, so it is held
+    here."""
     from_wheelhouse = {tag for tag, (dockerfile, _, _) in image_builds().items()
                        if _COPIES_WHEELHOUSE.search(dockerfile.read_text(encoding="utf-8"))}
     declared = {f"arkhai:{image.local}" for image in _every_image()}
@@ -207,7 +208,10 @@ def test_the_declared_images_built_from_the_wheelhouse_are_the_seven_installing_
                                           "arkhai:compute-provisioning",
                                           "arkhai:bare-metal-storefront",
                                           "arkhai:apicredits-service",
-                                          "arkhai:apicredits-storefront", "arkhai:e2e-tests"}
+                                          "arkhai:apicredits-storefront",
+                                          "arkhai:inference-service",
+                                          "arkhai:inference-storefront",
+                                          "arkhai:inference-meter", "arkhai:e2e-tests"}
 
 
 def _push_sources(target: str) -> set[str]:

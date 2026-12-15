@@ -23,6 +23,11 @@
 # overlay (compose.inference-local.yml for development), and nothing here gives
 # one a fallback, so without an overlay the registry, service, meter and
 # storefront refuse to start for want of them.
+#
+# Each release image is named `arkhai:<local>${IMAGE_SUFFIX:-}`: with the suffix
+# unset, the bare tag a build writes; in a lane run with RELEASE_IMAGES=1, a
+# release candidate's pulled image (scripts/release_images.py). The model stub's
+# image is not a release image, so its name carries no suffix.
 
 services:
   # The registry for the inference schema: the shared registry image, selecting
@@ -54,7 +59,7 @@ services:
   # The inference authority: keys, request-credit grants, consumption, and the
   # quota ledger. Every caller signs, so it holds no admin key.
   inference-service:
-    image: arkhai:inference-service
+    image: arkhai:inference-service${IMAGE_SUFFIX:-}
     # The image's command migrates the database, then serves on the image's
     # INFERENCE_PORT; the application refuses a database it has not migrated.
     ports:
@@ -122,7 +127,7 @@ services:
   # answer used. Its image's command serves on port 8090 and its image's health
   # check reports it.
   inference-meter:
-    image: arkhai:inference-meter
+    image: arkhai:inference-meter${IMAGE_SUFFIX:-}
     depends_on:
       inference-service:
         condition: service_healthy
@@ -140,7 +145,7 @@ services:
   # configuration offers, settled through Alkahest. It starts once the service
   # reports healthy, which the service does only after applying its routes.
   inference-storefront:
-    image: arkhai:inference-storefront
+    image: arkhai:inference-storefront${IMAGE_SUFFIX:-}
     platform: linux/amd64
     # The image's command migrates the database, then serves on the image's
     # PORT; the storefront refuses a database it has not migrated.

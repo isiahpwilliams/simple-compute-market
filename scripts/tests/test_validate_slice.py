@@ -1930,13 +1930,16 @@ def test_the_ci_targets_run_their_scripts(arguments: list[str], command: str) ->
 
 # --- the credential helper, the markers, and the targets ------------------------
 
-@pytest.mark.parametrize("body, expected", [
-    ("sleep 5", "did not answer within 0.2s"),
-    ("exit 3", "exited 3"),
-    (None, "could not run"),
+# Only the helper that never answers runs out its timeout. One that exits gets a
+# budget a slow start of its process cannot exhaust.
+@pytest.mark.parametrize("body, timeout, expected", [
+    ("sleep 5", 0.2, "did not answer within 0.2s"),
+    ("exit 3", 30, "exited 3"),
+    (None, 30, "could not run"),
 ])
 def test_a_credential_helper_that_does_not_answer_is_named(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str | None, expected: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str | None, timeout: float,
+    expected: str
 ) -> None:
     # A real helper executable on PATH: the probe is the subprocess boundary itself.
     bin_dir = tmp_path / "bin"
@@ -1951,7 +1954,7 @@ def test_a_credential_helper_that_does_not_answer_is_named(
     (config_dir / "config.json").write_text('{"credsStore": "test-store"}', "utf-8")
     monkeypatch.setenv("DOCKER_CONFIG", str(config_dir))
 
-    warning = validator._credential_helper_warning(timeout=0.2)
+    warning = validator._credential_helper_warning(timeout=timeout)
 
     assert warning and expected in warning and "docker-credential-test-store" in warning
 

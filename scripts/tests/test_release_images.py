@@ -313,7 +313,7 @@ def test_record_refuses_a_lane_running_no_release_image_of_the_candidate(
 # --- the lane targets ----------------------------------------------------------
 
 
-LANES = ("vm", "bare-metal", "apicredits")
+LANES = ("vm", "bare-metal", "apicredits", "inference")
 _ENTERS = re.compile(r"^cd (\S+) && make (\S+)((?: [A-Z_]+=\S*)*)\s*$")
 _BUILD_TAG = re.compile(r"\s-t (\S+)")
 _DIRECTORY = re.compile(r"^make(?:\[\d+\])?: (Entering|Leaving) directory '(.+)'$")

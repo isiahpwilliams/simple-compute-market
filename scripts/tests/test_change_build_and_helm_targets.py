@@ -104,6 +104,9 @@ def _commit() -> str:
     ("build-bare-metal-storefront", "arkhai:bare-metal-storefront"),
     ("build-apicredits-service", "arkhai:apicredits-service"),
     ("build-apicredits-storefront", "arkhai:apicredits-storefront"),
+    ("build-inference-service", "arkhai:inference-service"),
+    ("build-inference-storefront", "arkhai:inference-storefront"),
+    ("build-inference-meter", "arkhai:inference-meter"),
 ])
 def test_a_release_image_the_root_builds_is_tagged_with_its_commit_unless_suffixed(
         target: str, image: str) -> None:
@@ -120,6 +123,17 @@ def test_the_root_target_passes_the_suffix_to_its_subproject(project: str) -> No
     assert f"cd {project} && make build IMAGE_SUFFIX={SUFFIX}" in _make_n(
         root_target, f"IMAGE_SUFFIX={SUFFIX}")
     assert f"cd {project} && make build IMAGE_SUFFIX=" in _make_n(root_target)
+
+
+def test_the_inference_lanes_own_build_writes_every_image_of_the_domain() -> None:
+    """Building its own release images, the lane builds all three of the domain's,
+    each with its revision tag, and the model stub's, which has none. What it
+    builds for a release candidate is test_release_images.py's."""
+    release = ["arkhai:inference-service", "arkhai:inference-storefront", "arkhai:inference-meter"]
+    written = _tags(_make_n("build-e2e-inference"))
+
+    assert sorted(tag for tag in written if tag.startswith("arkhai:inference-")) == sorted(
+        [*release, *(f"{image}-{_commit()}" for image in release), "arkhai:inference-model-stub"])
 
 
 # The aggregate targets and the subprojects each delegates an image to.

@@ -77,6 +77,34 @@ are byte-identical to their form before the fields existed.
 - **THEN** the authority supplies the grant's full accepted terms, verified
   against their digest, without consulting the storefront
 
+### Requirement: A domain contributes through one typed bundle per side
+
+The selling library MUST define a frozen selling bundle and the buying library
+a frozen buying bundle, each typed against the packages its fields reference.
+A storefront composition root MUST hand the selling library one bundle naming
+the domain's issuance label, kind literals and schema identity, listing schema
+and publication mapping, issuance projection, optional publication guards,
+optional acceptance hook, optional delivery public-result extension, and
+optional usage verifier; a buyer plugin MUST hand the buying library a bundle
+naming its schema identity, filters, rendering, and commands. The kit MUST treat
+every optional field's absence as valid and MUST NOT discover or import a domain
+to obtain a contribution.
+
+#### Scenario: A domain omits every optional contribution
+
+- **WHEN** a storefront composes the selling library with no guard, no
+  acceptance hook, no public-result extension, and no usage verifier
+- **THEN** publication, acceptance, and delivery run with the kit's defaults,
+  the storefront keeps no ledger of reported usage, and no placeholder
+  implementation is supplied
+
+#### Scenario: A domain extends the public result
+
+- **WHEN** a storefront's bundle supplies a public-result extension and a
+  delivery completes
+- **THEN** the delivery's public result carries the extension beside the
+  connection payload and never the bearer secret
+
 ### Requirement: A key is scoped to its first grant
 
 The authority MUST bind a key to the service, resource, and accepted terms

@@ -36,7 +36,6 @@ from pydantic import BaseModel, ConfigDict
 from arkhai_api_selling.migrations import migrate_storefront_database, storefront_chain
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from arkhai_api_selling.contributions import (
-    ConsumptionRule,
     IssuanceSubject,
     SellingContributions,
 )
@@ -78,7 +77,6 @@ EXAMPLE = SellingContributions(
     table_prefix="example",
     listing_schema=ExampleListing,
     issuance_projection=_subject,
-    consumption_rule=ConsumptionRule.FIXED_PER_REQUEST,
 )
 
 

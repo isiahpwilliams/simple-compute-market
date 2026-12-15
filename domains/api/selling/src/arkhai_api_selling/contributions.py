@@ -5,7 +5,6 @@ The library discovers or imports no domain.
 
 from __future__ import annotations
 
-import enum
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -180,12 +179,6 @@ class UsageReporting:
     verify: UsageReportVerifier
 
 
-class ConsumptionRule(enum.Enum):
-    """How the domain's gate charges an admitted request."""
-
-    FIXED_PER_REQUEST = "fixed_per_request"
-
-
 @dataclass(frozen=True)
 class SellingContributions:
     """One domain's contributions to the selling library.
@@ -203,7 +196,6 @@ class SellingContributions:
     table_prefix: str
     listing_schema: type[BaseModel]
     issuance_projection: IssuanceProjection
-    consumption_rule: ConsumptionRule
     publication_guards: tuple[PublicationGuard, ...] = ()
     acceptance_hook: AcceptanceHook | None = None
     public_result_extension: PublicResultExtension | None = None

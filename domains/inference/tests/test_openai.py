@@ -165,6 +165,10 @@ def test_n_multiplies_a_chat_request_s_completion_bound():
         # UTF-16 JSON parses, in fewer bytes than its UTF-8 for many scripts.
         (CHAT, json.dumps({"model": "m", "messages": []}).encode("utf-16")),
         (CHAT, b"[]"),
+        # Nested past the depth a JSON parser reads.
+        pytest.param(
+            CHAT, b'{"model": "m", "messages": ' + b"[" * 200_000 + b"]" * 200_000 + b"}", id="nested too deeply",
+        ),
         (CHAT, json.dumps({"messages": []}).encode()),
         (CHAT, json.dumps({"model": "m"}).encode()),
         (CHAT, json.dumps({"model": "m", "messages": [], "stream": "yes"}).encode()),
@@ -180,6 +184,14 @@ def test_n_multiplies_a_chat_request_s_completion_bound():
 def test_a_body_no_bound_can_be_computed_for_is_refused(endpoint, body):
     with pytest.raises(InvalidRequest):
         parse_request(endpoint, body)
+
+
+def test_a_bound_beyond_the_integers_a_signed_request_carries_is_refused():
+    largest = (2**53 - 1) // CONTEXT
+
+    assert _bound(_chat(300, n=largest))["completion_tokens"] == largest * CONTEXT
+    with pytest.raises(InvalidRequest):
+        _bound(_chat(300, n=largest + 1))
 
 
 # -- the forwarded body --------------------------------------------------------
@@ -307,7 +319,7 @@ def test_a_stream_s_usage_only_chunk_is_read_and_not_relayed_unasked():
 
     assert relayed == b"".join(END_USAGE_STREAM[:4] + END_USAGE_STREAM[5:])
     assert stream.usage == {"prompt_tokens": 20, "completion_tokens": 3, "cached_prompt_tokens": 0, "image_units": 0}
-    assert (stream.content_deltas, stream.done) == (3, True)
+    assert stream.content_deltas == 3
 
 
 def test_a_client_asking_for_usage_receives_the_usage_only_chunk():
@@ -374,7 +386,7 @@ def test_a_continuous_stream_is_relayed_with_no_usage_the_client_did_not_ask_for
     assert relayed.endswith(b"data: [DONE]\n\n")
     assert relayed.count(b"data: ") == 4
     assert stream.usage == {"prompt_tokens": 20, "completion_tokens": 3, "cached_prompt_tokens": 0, "image_units": 0}
-    assert (stream.content_deltas, stream.done) == (3, True)
+    assert stream.content_deltas == 3
 
 
 def test_a_client_asking_for_usage_alone_receives_the_usage_only_chunk_and_no_per_chunk_usage():
@@ -409,7 +421,7 @@ def test_carriage_return_line_endings_delimit_events():
     assert stream.feed(usage_only) == b""
     assert stream.feed(rewritten) == b'id: 7\r\ndata: {"choices": [{"text": "a"}]}\r\n\r\n'
     assert stream.feed(b"data: [DONE]\r\r") == b"data: [DONE]\r\r"
-    assert (stream.content_deltas, stream.done) == (1, True)
+    assert stream.content_deltas == 1
 
 
 def test_content_bearing_deltas_are_counted_per_choice():
@@ -423,11 +435,14 @@ def test_content_bearing_deltas_are_counted_per_choice():
         {"index": 5, "finish_reason": "stop", "delta": {}},
         {"index": 6, "text": "c"},
         {"index": 7, "text": ""},
+        {"index": 8, "delta": {"reasoning": "d"}},
+        {"index": 9, "delta": {"reasoning": "e", "reasoning_content": "e"}},
+        {"index": 10, "delta": {"reasoning": ""}},
     ]}
 
     stream.feed(_event(chunk))
 
-    assert stream.content_deltas == 4
+    assert stream.content_deltas == 6
 
 
 def test_what_follows_the_last_whole_event_is_relayed_at_the_end():
@@ -435,4 +450,3 @@ def test_what_follows_the_last_whole_event_is_relayed_at_the_end():
 
     assert stream.feed(b": keep-alive\n\ndata: {\"cho") == b": keep-alive\n\n"
     assert stream.finish() == b'data: {"cho'
-    assert stream.done is False

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from arkhai_api.labels import IssuanceLabel
 from arkhai_api.purchase import credit_claim
-from arkhai_api_selling.contributions import ConsumptionRule, IssuanceSubject, SellingContributions
+from arkhai_api_selling.contributions import IssuanceSubject, SellingContributions
 from arkhai_api_selling.issuance import SettlementRefusal
 from market_arkhai_payments import ARKHAI_PAYMENTS_MECHANISM, ArkhaiPaymentsConfig
 from market_identity import Ed25519Signer
@@ -39,7 +39,6 @@ EXAMPLE = SellingContributions(
     table_prefix="example",
     listing_schema=_Listing,
     issuance_projection=lambda resource, _option=None, /: IssuanceSubject(service="", resource_id=None),
-    consumption_rule=ConsumptionRule.FIXED_PER_REQUEST,
     refusal_noun="Example",
 )
 

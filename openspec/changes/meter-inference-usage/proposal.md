@@ -59,7 +59,8 @@ keeps the commercial account, must price what the provider reports.
   requirements removed.
 - `api-family`: the authority's reserve, settle and signed usage reports; the
   gate's reserve and settle; the storefront's commercial ledger and the key
-  read's `ledger`; the gateway library removed.
+  read's `ledger`; the gateway library and the selling bundle's consumption
+  rule removed.
 - `market-composition`: a storefront may keep a commercial ledger of priced
   usage, fed by the provider's reports.
 - `test-compatibility`: the metered conformance trace; the inference lane's

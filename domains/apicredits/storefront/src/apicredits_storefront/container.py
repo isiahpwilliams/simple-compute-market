@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 from arkhai_api_selling.admission import StorefrontAdmission
 from arkhai_api_selling.capacity import QuotaCapacity
 from arkhai_api_selling.contributions import (
-    ConsumptionRule,
     IssuanceSubject,
     RoutePublication,
     RouteSource,
@@ -133,7 +132,6 @@ SELLING_CONTRIBUTIONS = SellingContributions(
     table_prefix=TABLE_PREFIX,
     listing_schema=ApiCreditsListing,
     issuance_projection=_issuance_subject,
-    consumption_rule=ConsumptionRule.FIXED_PER_REQUEST,
     publication_guards=(_states_no_address,),
     refusal_noun="API-credit",
     route_publication=RoutePublication(

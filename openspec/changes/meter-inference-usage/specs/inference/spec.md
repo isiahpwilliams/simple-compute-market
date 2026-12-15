@@ -396,7 +396,10 @@ greater of the request's `n` and `best_of` times the least of its
 where it gives both, since a model server honours one of them —, the route's
 `max_completion_tokens` where registered, and its `context_length`; no cached
 prompt tokens and no image units. The body MUST be read as UTF-8 and a body
-that is not refused, since its byte length bounds the prompt only in UTF-8. The authority
+that is not refused, since its byte length bounds the prompt only in UTF-8. A
+body the meter cannot read, or whose bound exceeds 2^53 - 1 completion tokens,
+more than a signed request carries, MUST be refused `400 invalid_request` before
+anything is reserved. The authority
 MUST price the bound's prompt tokens at the higher of the prompt and
 cached-prompt rates.
 
@@ -433,6 +436,12 @@ cached-prompt rates.
   context length 8,192 that registers no completion limit
 - **THEN** the bound is 1,840 prompt tokens and 8,192 completion tokens
 
+#### Scenario: A request asks for more choices than a bound can state
+
+- **WHEN** a request with `n` of 10^13 names a route of context length 8,192
+- **THEN** the meter answers `400 invalid_request`, and nothing is reserved or
+  forwarded
+
 ### Requirement: The meter measures what each response consumed
 
 The meter MUST set `stream_options.include_usage` on every streamed request it
@@ -454,7 +463,8 @@ period the reserve answered, less the worst case of its settle and its
 retries, closing the upstream and ending a streamed client's stream, and
 settle it: for a stream that has begun, `cancelled` from the usage reported,
 or, where none was, with as many completion tokens as the content-bearing
-deltas the meter read and no prompt tokens; and for a request that is not
+deltas the meter read, a reasoning model's reasoning among their content, and
+no prompt tokens; and for a request that is not
 streamed, or whose stream has not begun, `unmeasured`, answering the client
 `504`. A stream the model server breaks off MUST be settled as one the meter
 cuts off.

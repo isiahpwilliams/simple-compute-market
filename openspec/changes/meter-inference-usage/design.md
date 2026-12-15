@@ -58,6 +58,8 @@ each amendment naming its finding, `06 F<n>`. The triage of implementation
 review 18 amended D3, D6, D7, D9 and D15 on the same delegation, each amendment
 naming its finding, `18 F<n>`, that of implementation review 35 D2, D3 and
 D5, `35 F<n>`, and that of implementation review 45 D2, D8 and D9, `45 F<n>`.
+The triage of pre-closeout review 51 amended D4, D5 and D8 on the same
+delegation, `51 F<n>`.
 
 ### D1 — The meter is the upstream the deployment's own ingress forwards to
 
@@ -283,7 +285,10 @@ falls short, the overrun is the provider's loss (D17). Rejected: refusing
 non-text parts, prompt lists and `best_of`, which reverses D11's admission of
 images in chat for a bound a few lines compute. A buyer whose balance is
 below a large route's bound sets `max_tokens`, and the `402` states the
-balance and the amount required.
+balance and the amount required. A body the meter cannot read, one nested too
+deeply to parse among them, and one asking for so many choices that its bound
+passes the integers a signed request carries, are refused `400` before the key
+is verified (51 F4).
 
 Rejected: the model's tokenizer, or vLLM's `/tokenize` (a per-model dependency,
 not part of the OpenAI interface, against D19's thin meter); `context_length`
@@ -323,7 +328,10 @@ alone (refuses balances that would have covered the request).
     delta carries at least one whole token, since a detokenizer holding back an
     incomplete character sends no delta and adds the token to the next, so
     the count is a lower bound of what was produced: the buyer pays at least
-    for every token the meter read and never for one not produced.
+    for every token the meter read and never for one not produced. Reasoning is
+    content, in `reasoning` as vLLM streams it or in `reasoning_content`, its
+    earlier name (51 F1). Rejected: counting any text field a delta carries
+    (could charge for a field holding no token).
   - A request that is not streamed, or whose stream has not begun, has relayed
     nothing: the meter answers it `504` and settles it `unmeasured` (35 F3).
   - Where the reserve answers a `hold_seconds` no longer than the meter's
@@ -473,7 +481,11 @@ eventing system.
 
 The family's `selling` library gains the ledger, driven by an optional usage
 contribution in `SellingContributions`; API credits contributes none and runs
-no ledger. A storefront loop pulls the authority's reports from its last
+no ledger. The bundle names no consumption rule, which no code read: API
+credits' charge is the amount its gate is configured with, and a metered key's
+follows from its pinned price (D11) (51 F2). Rejected: a metered member of the
+rule, a statement beside this contribution that could contradict it. A
+storefront loop pulls the authority's reports from its last
 position, verifies each with the domain's verifier against the grant it issued
 and the price it recorded at acceptance, derives the charge itself from the
 report's usage and that price, and records each key and request once. It

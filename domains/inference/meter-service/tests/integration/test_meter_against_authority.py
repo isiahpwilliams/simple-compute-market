@@ -10,6 +10,7 @@ the typed clients the storefront and the operator use.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -250,15 +251,30 @@ async def test_a_completions_request_is_metered_as_a_chat_one_is(authority, serv
     assert await balance(authority, issued, **STUB) == 97
 
 
-async def test_an_unreadable_request_is_400_uncharged(authority, servers, tmp_path: Path):
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(b"{not json", id="not JSON"),
+        pytest.param(
+            json.dumps({"model": STUB_MODEL, "messages": [], "n": 10**13}).encode(), id="a bound no reserve can sign",
+        ),
+    ],
+)
+async def test_a_request_with_no_usable_bound_is_400_with_no_authority_call(
+    authority, servers, tmp_path: Path, body: bytes,
+):
     issued = await issue(authority, quantity=100, **STUB)
+    watched = WatchedAuthority(authority)
 
-    async with running(meter(tmp_path, WatchedAuthority(authority), servers[2])) as client:
+    async with running(meter(tmp_path, watched, servers[2])) as client:
+        calls = len(watched.paths)
         response = await client.post(
-            "/v1/chat/completions", content=b"{not json", headers={"authorization": f"Bearer {issued.secret}"},
+            "/v1/chat/completions", content=body, headers={"authorization": f"Bearer {issued.secret}"},
         )
+        asked_after = watched.paths[calls:]
 
     assert (response.status_code, response.json()["error"]) == (400, "invalid_request")
+    assert asked_after == []
     assert servers[0].received == []
     assert await balance(authority, issued, **STUB) == 100
 

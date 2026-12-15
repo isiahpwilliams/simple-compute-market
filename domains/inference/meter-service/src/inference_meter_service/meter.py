@@ -184,10 +184,16 @@ class Meter:
         try:
             parsed = parse_request(endpoint, body)
         except InvalidRequest as error:
-            return JSONResponse({"error": INVALID_REQUEST, "detail": str(error)}, status_code=400)
+            return _invalid(error)
         route = self._routes.get(parsed.model)
         if route is None:
             return JSONResponse({"error": MODEL_NOT_FOUND}, status_code=404)
+        try:
+            bound = preflight_bound(
+                parsed, context_length=route.context_length, max_completion_tokens=route.max_completion_tokens,
+            )
+        except InvalidRequest as error:
+            return _invalid(error)
         gate = self._gates[(route.route_id, route.served_model_name)]
         verified = await gate.verify(request.headers.get("authorization"))
         if isinstance(verified, GateDecision):
@@ -218,9 +224,6 @@ class Meter:
         # Taken before the reserve is sent, so the deadline falls no later
         # than the authority's.
         sent = loop.time()
-        bound = preflight_bound(
-            parsed, context_length=route.context_length, max_completion_tokens=route.max_completion_tokens,
-        )
         reservation = await gate.reserve(verified, request_id, bound)
         if isinstance(reservation, GateDecision):
             return _decision(reservation)
@@ -445,6 +448,10 @@ def _relayed_headers(headers: httpx.Headers) -> list[tuple[bytes, bytes]]:
     return [
         (name, value) for name, value in headers.raw if name.decode("latin-1").lower() not in _DROPPED_RESPONSE_HEADERS
     ]
+
+
+def _invalid(error: InvalidRequest) -> Response:
+    return JSONResponse({"error": INVALID_REQUEST, "detail": str(error)}, status_code=400)
 
 
 def _decision(decision: GateDecision) -> Response:

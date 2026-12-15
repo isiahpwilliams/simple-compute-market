@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from arkhai_api_selling.contributions import ConsumptionRule
 from arkhai_api_selling.lifecycle import USAGE_LEDGER, USAGE_LEDGER_ROUTE, loop_controller
 from arkhai_inference.routes import INFERENCE_ROUTE_KIND
 from arkhai_inference.schema import InferenceListing
@@ -24,7 +23,6 @@ def test_the_bundle_carries_inference_values() -> None:
     assert contributions.contribution_id == "inference"
     assert contributions.table_prefix == "inference"
     assert contributions.listing_schema is InferenceListing
-    assert contributions.consumption_rule is ConsumptionRule.FIXED_PER_REQUEST
     assert contributions.refusal_noun == "inference"
 
 

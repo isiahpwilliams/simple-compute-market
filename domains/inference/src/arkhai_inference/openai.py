@@ -24,6 +24,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from market_core.schemas import JSON_SAFE_INT_MAX
+
 #: The two generation endpoints a meter serves.
 Endpoint = Literal["chat", "completions"]
 CHAT: Endpoint = "chat"
@@ -32,14 +34,14 @@ COMPLETIONS: Endpoint = "completions"
 #: The terminator of a server-sent event, in any of the line endings the format admits.
 _EVENT_END = re.compile(rb"\r\n\r\n|\n\n|\r\r")
 _LINE_END = re.compile(rb"\r\n|\n|\r")
-_DONE = "[DONE]"
 
-#: A chat delta's fields that carry generated tokens.
-_CHAT_CONTENT_FIELDS = ("content", "reasoning_content", "refusal")
+#: A chat delta's fields that carry generated tokens. vLLM streams reasoning in
+#: ``reasoning``; other servers, and its older versions, in ``reasoning_content``.
+_CHAT_CONTENT_FIELDS = ("content", "reasoning", "reasoning_content", "refusal")
 
 
 class InvalidRequest(ValueError):
-    """A request body a bound cannot be computed for; the message names why."""
+    """A request body no bound can be computed or signed for; the message names why."""
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,8 @@ def parse_request(endpoint: Endpoint, body: bytes) -> OpenAIRequest:
         raise InvalidRequest("the body is not UTF-8") from None
     except ValueError:
         raise InvalidRequest("the body is not JSON") from None
+    except RecursionError:
+        raise InvalidRequest("the body is nested too deeply") from None
     if not isinstance(payload, dict):
         raise InvalidRequest("the body is not a JSON object")
     model = payload.get("model")
@@ -168,6 +172,9 @@ def preflight_bound(
     ``max_completion_tokens`` where registered, and its context. No prompt
     token is counted as cached and no image unit is counted: the authority
     prices the prompt bound at the higher of the two prompt rates.
+
+    Raises ``InvalidRequest`` where the request asks for so many choices that
+    the bound exceeds the integers a signed request carries.
     """
     contexts = request.prompts * context_length
     prompt_tokens = contexts if request.non_text else min(len(request.body), contexts)
@@ -176,9 +183,12 @@ def preflight_bound(
         limits.append(max_completion_tokens)
     if request.completion_limit is not None:
         limits.append(request.completion_limit)
+    completion_tokens = request.prompts * request.choices * min(limits)
+    if completion_tokens > JSON_SAFE_INT_MAX:
+        raise InvalidRequest("the request asks for too many choices")
     return {
         "prompt_tokens": prompt_tokens,
-        "completion_tokens": request.prompts * request.choices * min(limits),
+        "completion_tokens": completion_tokens,
         "cached_prompt_tokens": 0,
         "image_units": 0,
     }
@@ -248,8 +258,8 @@ class EventStream:
     last whole event.
 
     Read so far: ``usage``, what the usage reported says the whole response
-    consumed; ``content_deltas``, the choices relayed carrying generated
-    content; and ``done``, whether ``[DONE]`` was read.
+    consumed; and ``content_deltas``, the choices relayed carrying generated
+    content.
 
     The framing is read here rather than by an event-stream parser, which
     answers an event's fields and not its bytes: the relay passes on as sent
@@ -271,7 +281,6 @@ class EventStream:
         self._whole_usage: dict[str, int] | None = None
         self._choice_usage: dict[int, dict[str, int]] = {}
         self.content_deltas = 0
-        self.done = False
 
     @property
     def usage(self) -> dict[str, int] | None:
@@ -310,9 +319,6 @@ class EventStream:
         if not data:
             return event + terminator
         text = b"\n".join(data).decode("utf-8", errors="replace")
-        if text.strip() == _DONE:
-            self.done = True
-            return event + terminator
         try:
             chunk = json.loads(text)
         except ValueError:

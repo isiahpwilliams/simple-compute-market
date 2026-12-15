@@ -1077,15 +1077,16 @@ stream, and the count of content-bearing deltas (D4, D5, D14); implements infere
       not UTF-8, not a JSON object, no model, a non-boolean `stream`, a limit,
       `n` or `best_of` that is not a positive whole number, a completions
       `prompt` neither a string nor a non-empty list of token ids, or of
-      strings and token-id lists (whose inner lists are not read) — raises
-      `InvalidRequest`, which the meter answers `400` before anything is
-      charged (section 7). Unit: the five scenarios with bodies of exactly the
+      strings and token-id lists (whose inner lists are not read), or JSON
+      nested past the parser's depth — raises `InvalidRequest`, and so does
+      `preflight_bound` for a bound past 2^53 - 1 completion tokens; the meter
+      answers it `400` before anything is charged (section 7). Unit: the five scenarios with bodies of exactly the
       sizes they name (the token-id prompt is 1,000 single-digit ids padded to
       5,200 bytes), a string prompt, a prompt of three token-id lists, a chat
       message of text parts alone bounded by its bytes, the route's limit,
       both request limits on either endpoint, the context cap for one prompt
-      and for two, `n` on a chat request, and thirteen unreadable bodies, a
-      UTF-16 one among them.
+      and for two, `n` on a chat request, fourteen unreadable bodies, a
+      UTF-16 one among them, and the largest bound and the next.
       Outside the plan, in the delta: a request giving both
       `max_completion_tokens` and `max_tokens` is bounded by the greater, not
       the least, since a model server honours one of them — vLLM's chat
@@ -1112,10 +1113,10 @@ stream, and the count of content-bearing deltas (D4, D5, D14); implements infere
       in any of the format's line endings: `feed` answers the events to relay,
       the usage-only chunk dropped unless the client asked for usage and a
       chunk's own usage removed unless it asked for continuous usage, every
-      other event relayed byte for byte; it keeps the last usage reported, the
+      other event relayed byte for byte; it keeps the last usage reported, and the
       count of choices carrying generated content (chat `content`,
-      `reasoning_content`, `refusal` or `tool_calls`, completions `text`), and
-      whether `[DONE]` was read; `finish` answers the bytes after the last
+      `reasoning`, `reasoning_content`, `refusal` or `tool_calls`, completions
+      `text`); `finish` answers the bytes after the last
       whole event. An event ends at a blank line in one line-ending form, as
       the servers write it, and the framing is read here because an
       event-stream parser answers fields, not the bytes the relay passes on.
@@ -2140,6 +2141,52 @@ procedure in the handbook. Touches `docs/development/DEPLOYMENT_AND_CONFIG.md` a
       the identity is trusted; the clash's log and a route enabled again during
       a clash, both unasserted. Declined: the clash's log naming a holder that
       is itself no longer a valid route, which takes three entries of one name.
+      Pre-closeout review 51's triage, the fixes (D4, D5 and D8 amended, the
+      inference and api-family deltas with them):
+      - 51 F1 (section 6): a delta's `reasoning`, the field vLLM streams
+        reasoning in, counts as generated content beside `reasoning_content`,
+        its earlier name, so a reasoning stream cut off on a route without
+        `continuous_usage` is charged for what the meter read. Unit,
+        `test_openai.py`: a delta of each name, one carrying both counted once,
+        and an empty one.
+      - 51 F2 (section 10): `ConsumptionRule` and the selling bundle's
+        `consumption_rule` are removed, from API credits' bundle too: no code
+        read the field, and inference's still said a fixed charge per request.
+        The api-family delta's "A domain contributes through one typed bundle
+        per side" drops the rule and names the optional usage verifier.
+      - 51 F3: 13.9 names the three companion headings it had missed, and a
+        search of both companions before promotion is recorded complete.
+      - 51 F4 (sections 6 and 7): a body nested past the parser's depth, and a
+        bound past 2^53 - 1 completion tokens, which no signed reserve carries,
+        are answered `400 invalid_request`. The meter computes the bound before
+        it verifies the key, so neither reaches the authority. Unit,
+        `test_openai.py`: the nested body, and the largest bound and the next.
+        Application integration, `test_meter_against_authority.py`: `n` of
+        10^13 is refused with no call to the authority or the model server.
+      - 51 F5 (section 6): `EventStream.done`, which only its tests read, is
+        removed.
+      Evidence: `make -C domains test-api`: vocabulary 131, contracts 169,
+      client 68, authority 381, selling 428 (unit and library integration),
+      kits 50, 10, 102, 36 and 10, gate 232, and its ports' suites; `make -C
+      domains test-inference`: the domain package 288 (unit), service 97,
+      storefront 150, buyer 29, meter 100 (unit and application integration);
+      `make -C domains test-apicredits`: 27, 172, 313, 75 and 13; all passing.
+      `test-before` at `b0c1c6de2`, the meter's over wheels rebuilt from that
+      commit: the per-choice count, the nested body and the bound's limit fail
+      in `test_openai.py`, and the oversized `n` in the meter's suite.
+      `change-workflow run pre-commit`: the relock changes nothing, and `make
+      check-packaging`, the version bumps and strict validation pass; `make
+      test` stops at the Linux-only bare-metal infrastructure-as-code suite, so
+      the suites above ran directly; the skills check fails on the missing
+      Codex link, and the citation check on the two api-family companion
+      passages 13.9 rewrites, all as before this fix.
+      End-to-end: `e2e_inference_deal` runs the meter on the Compose stack, and
+      asserts none of these cases; the merged `HEAD`'s validation runs it.
+      Fresh-context check, once. Fixed: D8's reason for removing the rule,
+      which was false of both domains; the refusal's missing assertion that the
+      authority is not called; 6.1's list of refused bodies and 6.2's wording;
+      an integration case repeating the nested body's unit case, dropped.
+      Declined: none.
 ## 13. Closeout
 
 Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
@@ -2193,8 +2240,16 @@ edit returns the change to implementation.
         cut-off and `unmeasured`, the signed debit — D4, D5, D7, D11), "Verification
         seams" (the meter's hook — D1), and "Current limits" (the flat-charge and
         no-meter limits removed; image units not metered — D11).
+        Also "One listing, one served model" (the route's address is the meter's,
+        or the ingress's in front of it, not the gateway's — D1, D2) and "The price
+        at issuance" (the price and attestation pinned with no request charge —
+        D11) (51 F3).
       - `openspec/specs/api-family/architecture.md`: "Conceptual model" (the
-        distribution table without the gateway, the allowance — D6, D18), "The gate"
+        distribution table without the gateway, the allowance — D6, D18),
+        "Contribution bundles" (inference's projection pins no request charge, it
+        supplies no publication guard, and its buyer rendering shows no request
+        charge; the `consumption_rule` row removed and a row for the usage
+        contribution added — D8, D11, 51 F2, 51 F3), "The gate"
         (reserve and settle, holds, `metered_key`, the authority pricing — D3, D6),
         "The gateway" removed, "A buyer's key reads" (the `ledger` — D9), a new
         "Usage reports and the commercial ledger" after "The gate" (D7, D8, D17), and
@@ -2222,6 +2277,9 @@ edit returns the change to implementation.
       - `docs/development/TESTING.md`: the inference lane's paragraph, which
         describes a flat charge per request consumed to a `402`, and the
         lane-time passages naming the gateway.
+      Before recording promotion complete, search both companions for "gateway",
+      "request charge", "request-priced" and "per request", and account for every
+      match (51 F3).
       None of the touched capabilities has an `index.md`; `make check-spec-index
       CHANGE=meter-inference-usage`.
 - [ ] 13.10 **Guidance placement.** The plan adds one guidance edit,

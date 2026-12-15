@@ -22,7 +22,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import httpx
 from market_identity import IdentityScheme
 import pytest
 
@@ -32,14 +31,17 @@ from tests.e2e.roles.buyer_cli import (
     _toml_quote,
     create_profiled_buyer_cli,
 )
-from tests.e2e.roles.helpers.compute_deal import advance_storefront
 from tests.e2e.roles.helpers.domain_deal import (
     DealStage,
     DomainDealState,
     assert_market_run_succeeded,
     ordered_events,
 )
-from tests.e2e.roles.scenarios.apicredits.conftest import lane_setting
+from tests.e2e.roles.scenarios.apicredits.conftest import (
+    derive_lane_listing,
+    forecast,
+    lane_setting,
+)
 
 # The address the lane's route for the sample app registers
 # (domains/apicredits/routes.credits.yaml), which the credits service resolves
@@ -142,33 +144,13 @@ def credits_deal_state() -> DomainDealState:
     return DomainDealState(domain_identity="api_credits.v1")
 
 
-def _forecast(secret: str, base_url: str) -> httpx.Response:
-    with httpx.Client(timeout=15) as c:
-        return c.get(
-            f"{base_url.rstrip('/')}/api/forecast",
-            headers={"Authorization": f"Bearer {secret}"},
-        )
-
-
-def _listing_derived(credits_storefront_admin) -> None:
-    """Step the storefront's chain probe and then a derivation pass, so discovery
-    reads the listing derived from the lane's route instead of racing the
-    derivation's timer."""
-    advance_storefront(credits_storefront_admin, "alkahest-chain-probe")
-    advance_storefront(credits_storefront_admin, "listing-derivation")
-    listings = credits_storefront_admin.list_listings(status="open").listings
-    services = [listing.listing_resource.get("service_name") for listing in listings]
-    assert services == ["weather-api"], f"no listing was derived from the lane's route: {listings}"
-    assert listings[0].listing_resource.get("base_url") is None, listings[0].listing_resource
-
-
 def test_credits_full_deal(
     credits_buyer_cli: BuyerCli,
     credits_deal_state: DomainDealState,
     credits_storefront_admin,
     lane_time,
 ) -> None:
-    _listing_derived(credits_storefront_admin)
+    derive_lane_listing(credits_storefront_admin)
 
     # --- 1. Buy 3 credits into a fresh key --------------------------------
     buy = credits_buyer_cli.run([
@@ -225,11 +207,11 @@ def test_credits_full_deal(
 
     # --- 2. Consume the 3 credits, then hit 402 ---------------------------
     for i in range(3):
-        r = _forecast(secret, base_url)
+        r = forecast(secret, base_url)
         assert r.status_code == 200, f"consume #{i+1} got {r.status_code}: {r.text}"
         assert r.json()["forecast"] == "sunny"
 
-    drained = _forecast(secret, base_url)
+    drained = forecast(secret, base_url)
     assert drained.status_code == 402, (
         f"expected 402 after draining, got {drained.status_code}: {drained.text}"
     )
@@ -267,7 +249,7 @@ def test_credits_full_deal(
     # --- 4. Consume succeeds again ------------------------------------------
     # The lane runs the sample app with no verify cache, so the very next
     # request re-verifies the key and sees the top-up.
-    recovered = _forecast(secret, base_url)
+    recovered = forecast(secret, base_url)
     assert recovered.status_code == 200, (
         f"the first request after the top-up answered {recovered.status_code}: "
         f"{recovered.text}. The lane's sample app re-verifies every request "
@@ -285,9 +267,9 @@ def test_credits_full_deal(
         pytest.skip("blocked: an hour forward needs lane time, and the run has none")
     lane_time.reach(lane_time.now() + 3600, fixed_by_agreement=False)
     for i in range(2):
-        later = _forecast(secret, base_url)
+        later = forecast(secret, base_url)
         assert later.status_code == 200, f"consume #{i+1} after the advance got {later.status_code}: {later.text}"
         assert later.json()["forecast"] == "sunny"
-    exhausted_again = _forecast(secret, base_url)
+    exhausted_again = forecast(secret, base_url)
     assert exhausted_again.status_code == 402, exhausted_again.text
     assert exhausted_again.json()["error"] == "insufficient_credits"

@@ -400,20 +400,50 @@ and the compatibility the change owes API credits (D2, D13, D14). Touches
 `e2e-tests/tests/e2e/roles/scenarios/apicredits/test_credits_payment_deal.py` and
 `e2e-tests/pyproject.toml`.
 
-- [ ] 6.1 Extend `e2e_credits_payment_deal` so that the seller's refund after
+- [x] 6.1 Extend `e2e_credits_payment_deal` so that the seller's refund after
       issuance leaves the key's balance at what was spent before the refund, and
       the key is refused once its remaining credit is gone (D2, D14). Update the
       marker's description in `e2e-tests/pyproject.toml`. Verify by running the
       API-credit lane locally as `docs/development/VALIDATION_RUNBOOK.md` runs a
       lane, or record that validation's pipeline evidence stands for it.
-- [ ] 6.2 Confirm compatibility (D13).
+      The buyer's `market credits keys` reads 2 before the refund, with one of three
+      credits spent, and 0 after it, and the sample app then answers the key 402. The
+      module holds the storefront's loops, outside the plan, since the reconciliation's
+      timer also cancels: the zero is the refund request's own cancellation. The
+      scenario has one grant, so it says nothing of which grant a spend is drawn from;
+      the authority's tests hold that. Holding the loops makes the purchase step the
+      listing's derivation, which the two API-credit scenarios now share in their
+      `conftest.py` with the sample-app call. Run
+      locally against this section's code: both API-credit scenarios pass (5 passed),
+      under a Compose project and image tags of the change's own, removed since. The
+      dev chain's image was one already built, as its state cannot be baked without
+      `anvil` there; every other image was built from this worktree. Validation's
+      pipeline run remains the lane's evidence on its own runner.
+- [x] 6.2 Confirm compatibility (D13).
       `domains/apicredits/storefront/tests/integration/test_compat_baseline.py`
       (application integration) still passes with the baseline unchanged: the
       buyer's wire and the middleware are untouched, and the only additions are the
       two migrations and the route.
-- [ ] 6.3 Verification point: `make -C domains test-apicredits` and the API-credit
+      It passes against a baseline that did change: the storefront's `schema.json`
+      holds what section 3's migration adds, and nothing else of its baseline differs.
+      Section 2 re-recorded the credits service's `schema.json` and the family
+      contracts' `openapi.json`, `routes.json` and `route_contracts.json` for its
+      migration and route. The buyer, the buying library, the gate and the sample app
+      have no change on this branch since its dependencies merged. Two behaviours the
+      baseline does not show do reach API credits: a refund cancels unused credits
+      (section 4), and a configured periodic payment clause refuses startup (section 5);
+      `test_payment_settlement.py` and `test_store_open.py` hold them.
+- [x] 6.3 Verification point: `make -C domains test-apicredits` and the API-credit
       lane. End-to-end: `e2e_credits_payment_deal`, which now cancels on refund;
       `e2e_credits_deal`, unchanged.
+      Both pass, and end-to-end as planned. `make test-e2e-unit` stops on macOS, whose
+      `socket` has no `AF_PACKET`, as it collects `test_vm_guest_isolation.py`; without
+      that module 1718 pass, and the two lane-hold checks that collect it themselves
+      fail the same way. The harness's integration tests pass.
+
+Handoff: on an arm64 host the API-credit storefront's image must be built with
+`DOCKER_DEFAULT_PLATFORM=linux/amd64`, since its service declares that platform and
+Compose otherwise finds no such image and tries to pull it.
 
 ## 7. The inference storefront composes the payment stage
 

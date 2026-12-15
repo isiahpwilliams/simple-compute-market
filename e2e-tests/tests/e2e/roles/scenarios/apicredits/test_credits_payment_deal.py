@@ -2,6 +2,7 @@
 
     discover → negotiate (arkhai.payments.v1) → approve → receipt-gated issuance
              → consume → re-drive settlement from the run log → seller refund
+             → the credits left unspent are cancelled, and the key is refused
 
 The buyer is a wallet-free Ed25519 identity with only Arkhai payments enabled,
 so selection cannot fall back to Alkahest. The scenario needs a reachable
@@ -10,21 +11,26 @@ which the API-credit lane runs as its payments double, its derived listing
 offering a payment option. An absent external payments target reports blocked;
 an unready lane-owned one and invalid lane settings fail. The refund stage signs
 as the storefront's own principal through the seller's typed client and reads
-the transaction back from the payments service as the payer.
+the transaction back from the payments service as the payer. What the refund
+leaves of the key is read as its buyer reads it, through `market credits keys`,
+and as its user meets it, at the sample app. The storefront's loops are held for
+the module, so the cancellation is the refund request's own and never a
+reconciliation pass's.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
-import httpx
 import pytest
 from market_arkhai_payments import ArkhaiPaymentsConfig
 from market_identity import Identity, IdentityScheme, TrustedIdentitySet, create_signer
 from storefront_client import SyncStorefrontClient
 
 from tests.e2e.roles.buyer_cli import BuyerCli, _toml_quote, create_profiled_buyer_cli
+from tests.e2e.roles.helpers.compute_deal import assert_storefront_loops_held
 from tests.e2e.roles.helpers.domain_deal import (
     DealStage,
     DomainDealState,
@@ -39,7 +45,11 @@ from tests.e2e.roles.helpers.payments import (
     payment_config_toml,
     payment_setting,
 )
-from tests.e2e.roles.scenarios.apicredits.conftest import lane_setting
+from tests.e2e.roles.scenarios.apicredits.conftest import (
+    derive_lane_listing,
+    forecast,
+    lane_setting,
+)
 
 # The address the lane's route for the sample app registers
 # (domains/apicredits/routes.credits.yaml), which the credits service resolves
@@ -50,8 +60,8 @@ log = logging.getLogger(__name__)
 
 pytestmark = [
     # The payments target first, so a run without one is a blocked skip before
-    # the doubles' evidence is read.
-    pytest.mark.usefixtures("payments_config", "lane_doubles_evidence"),
+    # the storefront is held or the doubles' evidence is read.
+    pytest.mark.usefixtures("payments_config", "storefront_loops_held", "lane_doubles_evidence"),
     pytest.mark.e2e_credits_payment_deal,
 ]
 
@@ -121,11 +131,26 @@ def payment_run() -> dict:
     return {}
 
 
+def _balance(buyer: BuyerCli, key_id: str) -> int:
+    """The key's current balance, as its buyer reads it from the storefront."""
+    shown = buyer.run(["credits", "keys", "--json"], timeout=60.0)
+    assert shown.returncode == 0, shown.stderr()
+    (balance,) = [
+        key["balance"]
+        for storefront in json.loads(shown.stdout())["storefronts"]
+        for key in storefront["keys"]
+        if key["key_id"] == key_id
+    ]
+    return int(balance)
+
+
 def test_payment_deal_issues_credits_after_a_verified_receipt(
     payment_buyer_cli: BuyerCli,
     payment_deal_state: DomainDealState,
     payment_run: dict,
+    credits_storefront_admin,
 ) -> None:
+    derive_lane_listing(credits_storefront_admin)
     buy = payment_buyer_cli.run([
         "credits", "buy",
         "--quantity", "3",
@@ -159,11 +184,7 @@ def test_payment_deal_issues_credits_after_a_verified_receipt(
     buy.wait_for_event("credentials_delivered", timeout=10.0)
     credentials = payment_buyer_cli.credentials("credits", buy.run_id)
     assert credentials["base_url"].rstrip("/") == ROUTE_ADDRESS
-    with httpx.Client(timeout=15) as client:
-        consumed = client.get(
-            f"{credentials['base_url'].rstrip('/')}/api/forecast",
-            headers={"Authorization": f"Bearer {credentials['secret']}"},
-        )
+    consumed = forecast(credentials["secret"], credentials["base_url"])
     assert consumed.status_code == 200, consumed.text
     payment_deal_state.complete(
         DealStage.DELIVERY,
@@ -194,10 +215,15 @@ def test_settlement_re_driven_from_the_run_log_is_idempotent(
 
 
 def test_the_seller_refund_reverses_the_held_payment(
+    payment_buyer_cli: BuyerCli,
     payment_deal_state: DomainDealState,
     payments_config: ArkhaiPaymentsConfig,
+    credits_storefront_admin,
 ) -> None:
-    require_state(payment_deal_state, "negotiation_id", "settlement_id")
+    require_state(payment_deal_state, "negotiation_id", "settlement_id", "delivery")
+    assert_storefront_loops_held(credits_storefront_admin)
+    # One of the three credits bought is spent, so the refund leaves two unspent.
+    assert _balance(payment_buyer_cli, payment_deal_state.delivery["key_id"]) == 2
     # The seller is the storefront's own principal, so its key is in the scheme
     # the lane pins the storefront under, and the storefront signs as it.
     storefront_principal = Identity(
@@ -226,3 +252,23 @@ def test_the_seller_refund_reverses_the_held_payment(
         teardown={"kind": "payment_reversed", "transaction": payment_deal_state.settlement_id},
     )
     payment_deal_state.assert_complete()
+
+
+def test_the_refund_cancels_the_credits_left_unspent(
+    payment_buyer_cli: BuyerCli,
+    payment_deal_state: DomainDealState,
+    payment_run: dict,
+) -> None:
+    """The two credits left unspent are gone, and the key buys nothing more.
+
+    The refund attempts the cancellation before it answers, and the lane's sample
+    app verifies every request, so nothing here waits. A cancellation that failed
+    would be a held reconciliation pass's to finish, and fails this stage.
+    """
+    require_state(payment_deal_state, "delivery", "teardown")
+
+    assert _balance(payment_buyer_cli, payment_deal_state.delivery["key_id"]) == 0
+    credentials = payment_buyer_cli.credentials("credits", payment_run["run_id"])
+    refused = forecast(credentials["secret"], credentials["base_url"])
+    assert refused.status_code == 402, refused.text
+    assert refused.json()["error"] == "insufficient_credits"

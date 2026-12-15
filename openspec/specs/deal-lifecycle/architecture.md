@@ -921,9 +921,11 @@ ruling of a buyer's case is not run live
   ([External authorities](#external-authorities)); the premature-stop penalty taken at
   most once per Agreement, a revision after a `payee_signed` ruling, bare metal and the
   consolidated rate and ruling matrix are not qualified against a deployed authority.
-- API-credit options carry authorities/holds and validate authority identity, but
-  their roles compose no lifecycle evidence/watch/respondent or buyer filing path.
-  Reversal consequences for already-issued credits are unspecified.
+- API-credit and inference options carry authorities/holds and validate authority
+  identity, but their storefronts compose no lifecycle evidence, watch or respondent, so
+  no seller's answer reaches a case through them. Their buyers file cases, and their
+  storefronts cancel the unused credits of a purchase reversed whole
+  ([API family](../api-family/architecture.md#reversals-of-a-payment-purchase)).
 - An Alkahest deal whose obligation the settlement worker leaves `manual_required`
   ends nothing in either compute storefront; the bare-metal storefront's system status
   counts such obligations, and the VM storefront reports no count of them.

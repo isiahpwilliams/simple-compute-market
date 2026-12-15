@@ -42,7 +42,7 @@ Arkhai payments registration, typed configuration and owner-scoped client provis
 
 ### Requirement: Payment accounts come from domain input and the accepted option
 
-Buyer domain input MUST supply `payer_account` independently of marketplace identity and service policy: VM uses `[vms].payer_account` and API credits `[apicredits].payer_account`. Seller client ownership MUST come from the accepted option's `settlement.payee_account`, not service policy.
+Buyer domain input MUST supply `payer_account` independently of marketplace identity and service policy: VM uses `[vms].payer_account`, API credits `[apicredits].payer_account` and inference `[inference].payer_account`. Seller client ownership MUST come from the accepted option's `settlement.payee_account`, not service policy.
 
 #### Scenario: Buyer chooses a payer account
 

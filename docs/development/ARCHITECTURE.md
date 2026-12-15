@@ -461,7 +461,7 @@ exact Agreement bytes + opaque settlement_data
 The settlement stage the Agreement's selected option names consumes the exact Agreement and produces its own evidence, and delivery starts only on evidence that stage verified:
 
 - **Alkahest.** The acceptance carries a plan whose obligations the storefront's one settlement-runtime worker services through condition checks, collection, and expiry or reclaim.
-- **Arkhai payments**, which charges first. The seller derives a mandate at acceptance, the buyer approves it at the payments service, and the seller verifies the service's signed receipt against the mandate before any protected effect. The payments service owns the money; the dispute authority the Agreement names owns cases and rulings.
+- **Arkhai payments**, which charges first. The seller derives a mandate at acceptance, the buyer approves it at the payments service, and the seller verifies the service's signed receipt against the mandate before any protected effect. The payments service owns the money; the dispute authority the Agreement names owns cases and rulings. A purchase of the `api` family can be reversed after its credits are issued: a whole reversal, by a ruling or the seller's refund, has the storefront cancel the purchase's unused allowance at its authority, and a partial reverse leaves the allowance, the ruling having set the money ([API family](../../openspec/specs/api-family/architecture.md#reversals-of-a-payment-purchase)).
 - **Contact exchange.** Settlement and delivery are one stage: the introduction is revealed, and nothing is provisioned.
 
 While a deal runs, the storefront's end service records one attributed delivery end and orders delivery admission against it. Its journals are evidence, not financial authority. See [settlement servicing](../../openspec/specs/settlement-servicing/architecture.md), [deal lifecycle](../../openspec/specs/deal-lifecycle/architecture.md), and [contact-exchange settlement](../../openspec/specs/contact-exchange-settlement/spec.md).
@@ -472,7 +472,7 @@ Negotiation-time availability is advisory. Authoritative reservation occurs at a
 ([`adversarial-design.md`, "A copy of another party's rule only avoids a refusal"](../guidance/engineering/adversarial-design.md#a-copy-of-another-partys-rule-only-avoids-a-refusal)).
 
 1. The storefront reads snapshots for listing and policy decisions.
-2. Accepted terms place a TTL hold only where a storefront's operator configures one; none ships configured, and the bare-metal and inference storefronts place none.
+2. Accepted terms place a TTL hold only where a storefront's operator configures one; none ships configured. The bare-metal storefront places none, and the API-credit and inference storefronts place one only for an Arkhai payments deal.
 3. Settlement commits the deal's hold, or reserves and commits a settlement placement, for the Agreement's window before physical execution.
 4. Fulfillment runs against the committed reservation.
 5. Lease expiry or early termination invokes physical teardown before capacity release.

@@ -478,6 +478,63 @@ Two rounds, one session each, each reviewed before the next:
    the buyer's `dispute` command and the usage-report relay, the inference lane,
    and the permanent documents.
 
+## Implementation findings
+
+What implementation and its reviews settled beyond the decisions above, kept for its
+reasons.
+
+- **D4, the answer.** The typed client returns the cancellation beside the authority's
+  signed answer, its signed values and exact body, which the storefront keeps as the
+  evidence D5 names. A repeat answers the same `cancelled` beside the balance as it is
+  then, so only `cancelled` is the record's. Each service binds the family's declared
+  routes itself, so both authority services bind the cancel route.
+- **D5, when a reversal is handled.** The evidence gained `reversals_open` beside the
+  last-read time: a purchase that paid out needs a durable mark to stop being read, and
+  the migration uses the same mark for a purchase refunded earlier, so the reversal table
+  holds only reversals somebody observed. A reversal that blocked delivery also leaves
+  the unsettled deals, or each pass would settle the deal again for nothing.
+- **D5, a failed issuance.** The storefront first resolved a failed issuance's reversal
+  itself. A failure can leave a grant standing, so the authority is asked, and its refusal
+  of an unknown grant resolves the row. A purchase refunded while its issuance's outcome
+  is unknown stays `provisioning`, so its reversal stays `observed` and is asked about at
+  each pass; where no grant ever commits that has no end, an unowned row in the index.
+- **D1, the read before a delivery.** The pass runs after the unsettled deals are
+  settled, so alone it would see a reverse that precedes an issuance only after that
+  issuance. A reversal that arrives during an issuance waits for the next pass, as a
+  ruling's does (09 F4, declined). The call to the authority sits in `selling`, since of
+  the selling distributions only it may depend on the family's client.
+- **D6, no second copy.** The ledger reads a purchase's cancellation from the reversal
+  record, joined through the key's deliveries, as it reads the purchases, so it gained
+  no column and no migration.
+- **D9, where startup refuses.** The clause check ran only as a listing was derived, so
+  extending it alone would have stopped no startup. `refuse_periodic_terms` is called by
+  it and by the stage's `validate_configuration`, over every clause the configuration
+  states. Startup judges nothing else of a clause.
+- **D7, the asset and the example.** The payments service admits `USD/6` and refuses any
+  other asset, and the lane double mirrors it, so the lane, the example and D9's clause
+  are in `USD/6`; no reason was recorded for the `USD/2` first planned. The full local
+  stack runs no payments service, and a clause whose mechanism is disabled refuses its
+  whole offer, so that stack's example clause is a comment.
+- **D10, the filing's port.** `make check-architecture` refuses the mediation kit in
+  `buying-arkhai-payments`, whose scope is the family and its mechanism, so the command
+  takes a filer by dispute interface and each buyer passes one. The two buyers' adapters
+  were the same, and became `open_mediation` in `kit/arkhai-mediation` (21 F5).
+- **D10, what the case states.** No run keeps the receipt, so it is read from the payments
+  authority as the case is first filed. A last evidence item states every position kept,
+  so refused, missing and unverified reports reach the operator. A case the authority's
+  record holds is adopted only when every recorded filing made this claim, since any of
+  them may have opened it, and its count of reports is then not stated.
+- **D10, the relay's marks.** A refused report that names no readable key is relayed
+  without its bytes, since it may be another buyer's, and a key the signer does not own is
+  refused as one that does not exist. A report left out between two sent ones is not
+  seen: positions count every key's reports, so a gap says nothing. A sync goes on after
+  a missing run, since the storefront's ledger never reads an earlier position again
+  (21 F3).
+- **D14, the loops held.** Both payment scenarios hold their storefront's loops. The
+  reconciliation's timer also cancels, so the API-credits scenario could not otherwise
+  attribute the zero balance to the refund request, nor the inference one read the ruling
+  and the cancellation apart.
+
 ## Notes for planning
 
 - **Before implementation.** This branch starts from
@@ -509,4 +566,29 @@ prescribed tasks").
 
 ## Design promotion record
 
-Filled at closeout.
+| Accepted decision | Permanent location |
+|---|---|
+| D1, reading each purchase's reversals, and the read before a delivery starts | `openspec/specs/api-family/spec.md`, "A wholly reversed payment cancels its purchase's unused allowance"; `openspec/specs/api-family/architecture.md#reversals-of-a-payment-purchase`; `openspec/specs/deal-lifecycle/spec.md`, "Lifecycle servicing is composed by the compute domains" |
+| D2, a whole reversal cancels the unused allowance and a partial one leaves it | The same api-family requirement and section; `docs/development/ARCHITECTURE.md#settlement-servicing`; `docs/operator-handbook.md#a-reversed-api-family-purchase`; `openspec/specs/api-credits/architecture.md#payment-composition-and-recovery`; `openspec/specs/deal-lifecycle/architecture.md#current-limits` |
+| D3, first-in-first-out attribution | `openspec/specs/api-family/spec.md`, "The authority attributes spending first-in-first-out and cancels a grant's unused allowance once" and "A key's grant is a spending allowance enforced at admission"; `openspec/specs/api-family/architecture.md#conceptual-model` |
+| D4, the cancellation route, once per grant, its quota staying committed | The first of those requirements; `openspec/specs/api-family/architecture.md#conceptual-model` and `#current-limits`; `docs/operator-handbook.md#a-reversed-api-family-purchase` |
+| D5, the reversal record, its migration and its stage events | `openspec/specs/api-family/spec.md`, "A wholly reversed payment cancels its purchase's unused allowance"; `openspec/specs/api-family/architecture.md#reversals-of-a-payment-purchase`; `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Migrations at startup" |
+| D6, the ledger's `cancelled` | `openspec/specs/api-family/spec.md`, "The commercial ledger states what the authority cancelled", "A buyer reads its own keys through its storefront" and "The buying library reports a principal's keys"; `openspec/specs/api-family/architecture.md#a-buyers-key-reads` |
+| D7, the inference storefront's payment composition | `openspec/specs/inference/spec.md`, "Inference settles through Alkahest and Arkhai payments"; `openspec/specs/inference/architecture.md#role-composition-over-the-family-kit`; `openspec/specs/settlement-configuration/configuration.md#settlement-consumer-configuration-and-cutover` and `#dispute-authority-preferences`; `openspec/specs/storefront-publication/configuration.md#the-acceptance-hold` and `openspec/specs/storefront-publication/architecture.md#arkhai-payment-options`; `openspec/specs/market-composition/architecture.md#agreement-based-payment-composition`; `docs/development/ARCHITECTURE.md#capacity-reservation`; `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack composition" |
+| D8, the verifying payment stage and the payer setting | `openspec/specs/inference/spec.md`, "The inference buyer verifies a listing before paying by either mechanism"; `openspec/specs/inference/architecture.md#role-composition-over-the-family-kit`; `openspec/specs/settlement-configuration/spec.md`, "Payment accounts come from domain input and the accepted option", and its `architecture.md#registration-and-ownership` and `configuration.md` |
+| D9, a once-only purchase | `openspec/specs/api-family/spec.md`, "An api-family payment option is a once-only purchase"; `openspec/specs/api-family/architecture.md#a-payment-purchase-is-once-only` |
+| D10, the usage-report read, the buyer's copy and `dispute` | `openspec/specs/api-family/spec.md`, "A buyer files a case about a payment purchase with its usage reports"; `openspec/specs/api-family/architecture.md#a-buyers-key-reads`, `#the-buyers-case-about-a-payment-purchase` and `#current-limits`; `docs/buyer-quickstart.md#7-on-demand-and-spot` |
+| D11, what implementation waited for | None: sequencing, held by this change |
+| D12, the capabilities changed and where the rule is described | The destinations of D2; the decision itself is this change's |
+| D13, compatibility with the latest release | None: a reading of this change against that release; its migrations are D4's and D5's |
+| D14, lanes and test levels | `docs/development/TESTING.md`, "4. System Integration Tests (End-to-End)"; `openspec/specs/test-compatibility/spec.md`, "The in-lane payments double mirrors the service and proves its engine's surface"; `openspec/specs/test-compatibility/architecture.md#the-in-lane-payments-double` and `#current-limits` |
+| D15, the implementation cadence | None: sequencing, held by this change |
+| The roadmap's account (27 F1) | `docs/development/ROADMAP.md`: Goal 10's current state, its card-payment gap row removed; Goal 8's current state and its two dispute gap rows, narrowed to the seller's half and to the compute domains; Goals 5 and 6's current states, inference added |
+| The change index | `openspec/changes/README.md`: this change's row; the unowned row on a buyer's record of a usage report removed. The rows on a cancelled grant's quota (03 F8), an endless `observed` reversal, and a filing's size (21 F2, 27 F2) stay unowned |
+
+No guidance section states a decision of this change. Text no decision named, and the
+change made incomplete, is corrected with them, inference added where only API credits
+was named: the companions and the specifications of `openspec/specs/buyer-orchestration/`
+and `openspec/specs/settlement-servicing/`, and the specifications of
+`storefront-publication`, `settlement-configuration`, `test-compatibility` and
+`deployment-state` beside them (`tasks.md`, 13.12).

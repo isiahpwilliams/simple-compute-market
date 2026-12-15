@@ -339,7 +339,9 @@ within the dispute window can hold the money it protects at the payments service
 money already paid out is not recovered. `market end --end-now-regardless` files one
 case for you: the surrender it makes, at the instant the seller's signed receipt
 records, where the Agreement names a dispute authority. `market` files no other case
-on a running deal: file it through the dispute authority's own interface.
+on a running compute deal: file it through the dispute authority's own interface. A case
+about an API-credit or inference purchase paid by card is filed with `market credits
+dispute` or `market inference dispute`.
 
 
 ## 8. Request compute

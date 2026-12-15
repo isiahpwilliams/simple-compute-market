@@ -95,24 +95,23 @@ an hour, a development value.
 `[capacity].hold_ttl_seconds` is how long a storefront asks its site to hold the
 agreed capacity for a negotiation whose terms are accepted, until the deal settles.
 The VM, API-credit and inference storefronts carry the key, and each is packaged
-with 0, which places no hold; the inference storefront settles through Alkahest
-alone and composes no hold, so it holds nothing whatever the value, and the
-bare-metal storefront has no such key and places none. No chart
-value sets it, so a storefront deployed from its chart runs at 0. It is not among
-the typed durations: it is read when terms are accepted, and a value that is not
-positive places no hold. With no hold, capacity is reserved once a deal's settlement
-is verified
-([negotiation protocol, "Acceptance holds no capacity under shipped configuration"](../negotiation-protocol/spec.md#requirement-acceptance-holds-no-capacity-under-shipped-configuration)).
+with 0, which places no hold; the bare-metal storefront has no such key and places
+none. No chart value sets it, so a storefront deployed from its chart runs at 0. It
+is not among the typed durations: it is read when terms are accepted, and a value
+that is not positive places no hold. With no hold, capacity is reserved once a
+deal's settlement is verified ([negotiation protocol, "Acceptance holds no capacity
+under shipped
+configuration"](../negotiation-protocol/spec.md#requirement-acceptance-holds-no-capacity-under-shipped-configuration)).
 
 With a positive value a storefront asks for one hold for each accepted negotiation,
 on a capacity-backed listing only: the VM storefront for a deal on any settlement
-mechanism, the API-credit storefront for a deal on Arkhai payments alone, so its
-Alkahest deals hold nothing whatever the value. The VM storefront asks for no longer
-than the pool's `max_reservation_hold_seconds` policy tag, where the pool carries a
-valid one; the API-credit storefront asks for the configured value. The site decides
-the hold's expiry on its own clock. Settlement commits a live hold, and a hold it
-does not commit lapses at its expiry; nothing releases it earlier when its
-negotiation is abandoned.
+mechanism, the API-credit and inference storefronts for a deal on Arkhai payments
+alone, so their Alkahest deals hold nothing whatever the value. The VM storefront
+asks for no longer than the pool's `max_reservation_hold_seconds` policy tag, where
+the pool carries a valid one; the API-credit and inference storefronts ask for the
+configured value. The site decides the hold's expiry on its own clock. Settlement
+commits a live hold, and a hold it does not commit lapses at its expiry; nothing
+releases it earlier when its negotiation is abandoned.
 
 The hold is unpriced. It charges its holder nothing, no funds and no settlement gate
 its placement, and a storefront admits any buyer whose requests are signed. A

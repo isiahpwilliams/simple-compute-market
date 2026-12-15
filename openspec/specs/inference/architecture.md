@@ -368,8 +368,20 @@ the route's, which issuance returns and the delivery records. Its public-result
 extension places the contract's materialization in the delivery, built from the
 accepted listing and the selected option with the settlement reference the delivery
 context carries, so the public record cannot show a buyer a rate they did not accept.
-The storefront composes no dispute policy, because it settles through Alkahest alone
-and reads no dispute authority.
+
+The storefront settles through two mechanisms, `alkahest.v1` and `arkhai.payments.v1`,
+each the family's stage for it (`SELLER_STAGES` in `inference_storefront.container`). Its
+settlement composition passes the dispute policy its configuration and registries give,
+with the mediation interface, so a payment option names a dispute authority from the
+storefront's list; the storefront composes no watch or respondent, so it answers no case
+itself. A buyer who pays by card needs no wallet, and a payment option may be priced in
+an asset finer than the cent, such as `USD/6`. Once-only clauses, the reversal pass and
+the cancellation of what a reversed purchase left unspent are the family's ([API family,
+"Mechanism stages"](../api-family/architecture.md#mechanism-stages)).
+`inference-storefront check-payments` proves the storefront's access to its payments service
+([settlement configuration](../settlement-configuration/configuration.md#settlement-consumer-configuration-and-cutover)),
+and `payment_reconciliation_interval`, 30 seconds by default, paces the loop that advances
+card purchases and reads their reversals.
 
 The accepted terms then exist in three places, each with one role and all bound by one
 digest: the storefront's accepted-listing artifact, which is the issuance input and
@@ -436,8 +448,12 @@ meter"](../../../docs/operator-handbook.md#the-inference-meter).
 
 The buyer plugin fills the family's buying contributions and compiles its
 discovery filters from the specification the registry serves, so it encodes no
-rule pairing a rate bound with an asset. Its one settlement stage carries the
-purchase-time verification hook.
+rule pairing a rate bound with an asset. Its two settlement stages, Alkahest and
+Arkhai payments, carry one purchase-time verification hook, which each runs before it
+selects an option and before it proposes (`arkhai_inference_buyer.verification`), so
+paying by card skips no check paying by escrow makes. The payment stage reads the buyer's
+account from `[inference].payer_account`. The plugin mounts the family's `dispute`
+command beside its `keys`, and contributes the verifier of the reports both use.
 
 ## Verification seams
 
@@ -466,15 +482,17 @@ digest-pinned base, the input a measurement of it needs. No proof `kind` is defi
   proof for every model: usage beyond the hold and the key's free allowance is the
   provider's loss.
 - The meter limits no model server's concurrent requests; each server queues its own.
-- A buyer keeps no record of its metered requests: the signed reports reach the
-  storefront alone, and a buyer reads what it was charged from the storefront.
+- A buyer learns of its metered requests through its storefront. It keeps the signed
+  reports the storefront relays and verifies each, but one the storefront leaves out
+  shows no gap, since positions count every key's requests.
 - A republished price reaches new keys only. A key keeps the price its first
   grant accepted, and a top-up under other terms is refused, so one balance
   never mixes two prices.
-- Alkahest is the one settlement mechanism. The storefront's settlement
-  composition is the kit's obligation list unmodified, so a second claimant in
-  a deal, such as a model owner, is an addition to that list and not a new
-  mechanism.
+- One seller is the only claimant in a deal. The storefront's settlement
+  composition is the kit's obligation list unmodified, so a second claimant,
+  such as a model owner, is an addition to that list and not a new mechanism.
+- A card purchase is paid once, for credits. Billing by the period is refused at
+  startup.
 - After each reconcile the storefront closes, at each registry, the open
   inference listings under its identity that it does not hold open. Two
   inference storefronts sharing one identity and one registry would close each

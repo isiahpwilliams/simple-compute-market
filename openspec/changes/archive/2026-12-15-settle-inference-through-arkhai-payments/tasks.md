@@ -36,10 +36,8 @@ only `openspec/changes/settle-inference-through-arkhai-payments/specs/`.
       change's buyer key read, the pricing change's "Quantities and balances are
       exact beyond 2^53", and the meter's commercial-ledger requirement. If any is
       missing, stop: the section cannot start.
-      The three branches' heads are ancestors of `03b4b70d3`, and the specification
-      carries all three: "A buyer reads its own keys through its storefront",
-      "Quantities and balances are exact beyond 2^53" and "A storefront keeps a
-      commercial ledger of reported usage".
+      Holds: the branches are in this one, and the specification carries all three
+      requirements.
 - [x] 1.2 Rebase the deltas (D12). The `inference` delta's ADDED "Inference settles
       through Alkahest and Arkhai payments" and REMOVED "Alkahest is the only
       inference settlement mechanism" are checked against the inference
@@ -52,30 +50,18 @@ only `openspec/changes/settle-inference-through-arkhai-payments/specs/`.
       servicing is composed by the compute domains" is re-copied from the
       specification as it then stands. Verify with `change-workflow openspec
       validate settle-inference-through-arkhai-payments --strict`.
-      Three `api-family` requirements the dependencies left state what a cancellation
-      changes, and are copied as MODIFIED: "A buyer reads its own keys through its
-      storefront" (the `ledger`'s `cancelled`), "The buying library reports a
-      principal's keys" (the command shows it) and "A key's grant is a spending
-      allowance enforced at admission" (the allowance less what was cancelled). The
-      ledger requirement itself states nothing this change alters, so "The commercial
-      ledger states what the authority cancelled" stays ADDED, its `remaining` bounded
-      below by zero as the key read bounds it. The cancellation's amounts are stated in
-      the exact forms. "A ruling reverses part of a purchase" now says no reversal is
-      recorded, as D2 and task 4.1 have it; it said the reverse was recorded. The
-      `inference` and `deal-lifecycle` deltas already match the specifications. The
-      strict validation passes.
+      Done. Three `api-family` requirements state what a cancellation changes and are
+      MODIFIED: "A buyer reads its own keys through its storefront", "The buying
+      library reports a principal's keys" and "A key's grant is a spending allowance
+      enforced at admission". The `inference` and `deal-lifecycle` deltas already
+      matched.
 - [x] 1.3 Verification point: `change-workflow openspec validate
       settle-inference-through-arkhai-payments --strict` and `change-workflow run
       pre-commit settle-inference-through-arkhai-payments`. End-to-end: none; the
       section changes specifications only.
-      The strict validation passes, and the pre-commit but for the `skills` check,
-      which fails on this branch without the section: `.codex/skills` has no link to
+      Passes but for the `skills` check, which fails on this branch without the
+      change: `.codex/skills` has no link to
       `.agents/skills/engineering-guidance-intake`.
-
-Handoff: no task named the buyer's `keys` command showing the ledger's `cancelled`
-amount (MODIFIED "The buying library reports a principal's keys"), nor the `api-family`
-companion's account of the key read's `ledger` as purchased, charged and their
-difference; 10.1 and 13.9 now do.
 
 ## 2. The authority cancels a grant's unused allowance, first in, first out
 
@@ -95,12 +81,9 @@ allowance once". Touches `domains/api/contracts/src/arkhai_api_contracts/`
       pricing change's amount forms (its D9), and the refusal of an unknown grant
       (D4). Verify with `domains/api/authority/tests/unit/test_route_document.py`
       and `domains/api/authority/tests/unit/test_declarations.py` (unit).
-      `test_declarations.py` (unit) pins the role and the retry; the body and the answer
-      are the contracts' models, whose refusals and recorded schemas the contracts'
-      `test_models.py` (unit) holds against
-      `domains/api/contracts/tests/fixtures/baseline/`, the recorded surface, extended
-      by this one route. `test_route_document.py` is about a provider route's
-      document, which this route does not touch, and is unchanged.
+      Done. `test_declarations.py` (unit) pins the role and the retry; the contracts'
+      `test_models.py` (unit) holds the body and answer against the recorded surface,
+      extended by this route. `test_route_document.py` does not touch it.
 - [x] 2.2 Append `grant_cancellations` to the authority's chain: one row per grant,
       with its reason, its reference, the cancelled amount stored as the pricing
       change's D10 stores a balance, and the time (D4, D13). Verify with
@@ -109,12 +92,9 @@ allowance once". Touches `domains/api/contracts/src/arkhai_api_contracts/`
       integration, migration chain). The second runs from the service's
       `tests/fixtures/v0_3_0_floor`, through the chain as `marketplace-v0.4.0`
       released it, to the new head, with every released row unchanged.
-      `20261215_001_grant_cancellations`, additive and empty. Both suites pass. The
-      service's seeds a key, its grants and a consumption, compares every row of every
-      released table over its released columns before and after, an integer by its
-      value, since the dependencies' rebuild stores amounts as text, then cancels two
-      released grants by the rule. `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Migrations at startup", named
-      the chain's end; it names this migration now, outside the plan.
+      `20261215_001_grant_cancellations`, additive and empty. Both suites pass: every
+      released row keeps its value, and two released grants are cancelled by the rule.
+      Listed in `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Migrations at startup".
 - [x] 2.3 Derive and cancel in `keys_service.py`, under the key's existing lock and
       in one transaction (D3, D4):
       - the lots are the key's positive grants in grant order, less any cancelled
@@ -139,13 +119,10 @@ allowance once". Touches `domains/api/contracts/src/arkhai_api_contracts/`
       (concurrency) a cancellation racing a consume and a settle. Each order leaves
       the balance at or above the live holds, and leaves at most one cancellation
       row.
-      The purchases, the examples and the adjustments are in `test_keys_service.py`; the
-      cases with a live hold are in `test_metering.py`, beside the metering fixtures,
-      both library integration against the authority's SQLite database. The races are
-      in a new `test_cancellation_interleavings.py` (concurrency, over one
-      `KeysService`, whose lock serializes them), since `test_route_interleavings.py` is
-      about a route's registration. An expired hold lapses before the figure is
-      derived, as it does before a reserve.
+      Done. The purchases, examples and adjustments are in `test_keys_service.py`, the
+      cases with a live hold in `test_metering.py` (library integration), and the
+      races in a new `test_cancellation_interleavings.py` (concurrency). An expired
+      hold lapses before the figure is derived.
 - [x] 2.4 Serve the route at the authority (`routes.py`, `route_services.py`), and
       give the typed client `cancel_grant(fulfillment_id, reason=…, reference=…)`
       (D4). Verify with `domains/api/authority/tests/integration/test_routes.py`
@@ -154,35 +131,20 @@ allowance once". Touches `domains/api/contracts/src/arkhai_api_contracts/`
       refused; a buyer principal is refused. Also verify with
       `domains/api/client/tests/integration/test_scripted_authority.py` (library
       integration).
-      The authority's `test_routes.py` runs no application, so the application
-      integration is a new
+      Done. The application integration is a new
       `domains/apicredits/service/tests/integration/test_grant_cancellation.py`,
-      through the typed client against the API-credit service; it also refuses the
-      gated application and admits the operator. The retry after a later write is in
-      that service's `test_double_dispatch.py`. Each service binds the family's
-      declared routes itself, so both `keys_controller.py` bind this one, outside the
-      section's list of files; the inference service's binding is called in its
-      `test_metering_routes.py` (application integration), around a request in flight. `cancel_grant` answers the cancellation beside the
-      authority's signed answer (its signed values and exact body), which D5 has the
-      storefront keep; under the shared secret there is none.
+      through the typed client, since the authority's `test_routes.py` runs no
+      application; the retry after a later write is in that service's
+      `test_double_dispatch.py`. Both services' `keys_controller.py` bind the route,
+      and `test_metering_routes.py` (application integration) calls inference's around
+      a request in flight.
 - [x] 2.5 Verification point: `make -C domains test-api`, which runs the
       contracts', client's and authority's suites; `make -C domains
       test-apicredits`, for the service's migration chain; and `make
       check-packaging`. End-to-end: none in this
       section. `e2e_credits_payment_deal` exercises the route from section 6.
-      All three pass, as does `make -C domains test-inference`. The new route's tests
-      cannot pass without the change, and fail before it as they are collected or at
-      the missing method. The pre-commit's `make test` stops on macOS at the bare-metal
-      IaC suite, which reads Linux's `/proc`, so the suites after it were not run by it. End-to-end: as planned.
-
-Handoff: `cancel_grant` raises `AuthorityError` with reason `grant_not_found` for a
-grant the authority has not issued, which includes one whose issuance is in flight.
-`CancelledGrant.answer` verifies again through
-`market_identity.verify_response_evidence(record, body=…, trusted=…)`; it must be kept
-as the record beside the exact bytes. A cancellation sent again answers the same
-`cancelled` beside the balance as it then is, so only `cancelled` is the record's. The packages this section changes were each
-raised one step since the landing branch by the dependencies, and `make
-check-version-bumps` admits one, so none is raised again.
+      All three pass, as does `make -C domains test-inference`. Pre-commit's `make
+      test` stops on macOS at the bare-metal IaC suite, which reads Linux's `/proc`.
 
 ## 3. `selling` records reversals and serializes them against delivery start
 
@@ -207,17 +169,10 @@ each other (D1, D2, D5, D13). Touches
       (migration chain), which runs from `tests/fixtures/v0_3_0_floor` through the
       chain as `marketplace-v0.4.0` released it, seeded with a `refunded` and a
       `refunding` purchase: "A database refunded before the upgrade is migrated".
-      `20261215_001_payment_reversals`. Beside the last-read time, the evidence gains
-      `reversals_open`, outside the task's list: a purchase that paid out needs a
-      durable mark to stop being read, and the same mark records a `refunded` or
-      `refunding` purchase as handled, so the reversal table keeps the three states
-      D5 names and no row for a reversal nobody observed. Both suites pass. The second
-      seeds a `verified`, a `refunding` and a `refunded` purchase, each delivered, and
-      compares their evidence and progress before and after, and shows the last two
-      closed to the reversal record, from which a cancellation would follow; its marketplace 0.4.0
-      case now starts from the chain that release applied, rather than from every
-      migration but the admission core's. `docs/development/DEPLOYMENT_AND_CONFIG.md`,
-      "Migrations at startup", lists the migration, outside the plan.
+      `20261215_001_payment_reversals`, which also adds `reversals_open` to the
+      evidence (design, "Implementation findings"). Both suites pass; the second shows
+      a `refunded` and a `refunding` purchase closed to the reversal record. Listed in
+      `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Migrations at startup".
 - [x] 3.2 Add the store operations (D1, D2, D5):
       - list open payment purchases least recently read first, under a limit;
       - record a read;
@@ -231,29 +186,18 @@ each other (D1, D2, D5, D13). Touches
       integration): the paging order, and a purchase that is no longer open
       leaving the list. A concurrency case in that file runs the reversal's write
       against `claim_credit_delivery_start` in both orders; exactly one wins.
-      The operations are `SettlementRepository`'s, under `StorefrontSQLiteClient`'s
-      names; `evidence_store.py` is unchanged, since it holds issuance evidence. The
-      file covers both orders one after the other, a start arriving while the
-      reversal holds its transaction, and a reversal recorded just before the start's
-      write; the competitor runs at a fixed step of the other, through a store of its
-      own. A reversal that blocked delivery
-      also leaves `unsettled_negotiations`, or each pass would settle the deal again
-      for nothing. Every case is library integration against SQLite, on the
-      repository; of the client's methods over it, the migration-chain test calls the
-      listing and the reversal's record, and no test of this section the other four.
+      Done, on `SettlementRepository`, under `StorefrontSQLiteClient`'s names. The
+      file covers both orders, a start arriving while the reversal holds its
+      transaction, and a reversal recorded just before the start's write, each library
+      integration against SQLite.
 - [x] 3.3 Verification point: `make -C domains test-api-selling` and `make -C
       domains test-apicredits`. End-to-end: none in this section; section 6's
       `e2e_credits_payment_deal` runs it.
-      Both pass, as does `make -C domains test-inference`, whose storefront runs the
-      same chain. End-to-end: as planned.
+      Both pass, as does `make -C domains test-inference`. End-to-end: as planned.
 
-Handoff: `record_payment_reversal` is the one entry: it answers None for a closed
-purchase, `nothing_issued` where the reversal won, and `observed` otherwise. Corrected
-in section 4: it first resolved a failed issuance's reversal itself, but a failure can
-leave a grant standing (`grant_unknown`), so the authority is asked and its refusal
-resolves it, through `record_payment_nothing_issued`. A purchase refunded while its
-issuance's outcome is unknown stays `provisioning`, since the refund stops delivery from
-resuming, so its reversal stays `observed` until the authority knows the grant.
+Corrected in section 4: a failed issuance's reversal is resolved by the authority's
+refusal of the grant, not by the storefront, since a failure can leave a grant
+standing.
 
 ## 4. The payment stage reads reversals and cancels the unused allowance
 
@@ -294,25 +238,13 @@ Touches
       purchases are open than one pass reads", "The storefront restarts
       mid-cancellation", "A purchase pays out", and one failed read skipping no
       other purchase.
-      The pass is the service's `reconcile_reversals_once`, which the stage's step runs
-      after `reconcile_once` and reports beside it (`reversals_attempted`,
-      `reversals_failed`). `test_reversal_pass.py` covers the ten scenarios through the
-      family's typed client, whose requests the scripted authority verifies and whose
-      answers it signs, and checks that the kept answer verifies again. A part's gross
-      is its amount in the Agreement's mandate. A recorded reversal is sent again
-      without reading the payments service, so a restart finishes while it is
-      unreachable. A failed issuance's reversal is resolved by the authority's refusal of
-      the grant, as D5 says, and cancelled where a grant stands behind the failure;
-      D5's sentence that contradicted its next one, and the delta's scenario, now say
-      so. A purchase held by an open extension past its hold's end has a case too.
-      The pass runs after `reconcile_once`, so alone it would see a reverse that
-      precedes issuance only after that issuance: the settle therefore reads the
-      payment's record itself before a delivery that has not started, and a whole
-      reverse stops it. A record it cannot read holds no delivery up, as the stored
-      receipt holds for recovery, and the pass then cancels. The cancellation's call
-      is `arkhai_api_selling.issuance.cancel_unused_allowance`, since of the selling
-      distributions only `arkhai-api-selling` may depend on the family's client; its
-      cases are in `domains/api/selling/tests/unit/test_issuance.py` (unit).
+      Done. The pass is `reconcile_reversals_once`, reported beside the settled deals
+      as `reversals_attempted` and `reversals_failed`. `test_reversal_pass.py` covers
+      the ten scenarios through the family's typed client, and a purchase held by an
+      open extension past its hold's end. The settle also reads the payment's record
+      before a delivery that has not started, and a record it cannot read holds no
+      delivery up. `cancel_unused_allowance` is in `arkhai_api_selling.issuance`, with
+      its cases in `domains/api/selling/tests/unit/test_issuance.py` (unit).
 - [x] 4.2 Make the seller's refund after issuance cancel the purchase's unused
       allowance. It does so through the same record and `cancel_grant` once the
       refund's reverse is recorded (D2), replacing the rule that credits issued
@@ -325,60 +257,34 @@ Touches
       cancellation. Also verify with
       `domains/apicredits/storefront/tests/integration/test_payment_recovery.py`
       (application integration), unchanged.
-      The refund cancels as it returns, and stands where the credits authority does not
-      answer: the next pass finishes it, which a case of its own shows. The suite's
-      credits authority is a fake at the composition's `credits_client`, so these cases
-      exercise the storefront's route, service and record, not the authority's route.
-      Issuance that fails while a refund overtakes it is now recorded `failed`, where
-      it stayed `provisioning`, so the refund's reversal resolves, with a case of its
-      own. A whole reversal that blocked issuance answers the buyer's settle
-      `refunded`, with a case too. The passes are driven through the stage's
-      `reconciliation_step`, the loop's own handler, not the loop's route.
-      `test_payment_recovery.py` passes unchanged.
+      Done. The refund cancels as it returns, and the next pass finishes a
+      cancellation the credits authority did not answer. An issuance that fails while
+      a refund overtakes it is recorded `failed`, so the refund's reversal resolves,
+      and a whole reversal that blocked issuance answers the buyer's settle
+      `refunded`; each has a case. The credits authority is a fake here, so the
+      authority's route is section 2's to prove. `test_payment_recovery.py` passes
+      unchanged.
 - [x] 4.3 Verification point: `make -C domains test-api-selling-arkhai-payments`
       and `make -C domains test-apicredits`. End-to-end: section 6's
       `e2e_credits_payment_deal`.
-      Both pass. End-to-end: as planned. `arkhai-api-selling-arkhai-payments` goes to
-      0.2.0, the one package of the round no dependency had raised, and the API-credit
-      storefront requires it.
+      Both pass. End-to-end: as planned. `arkhai-api-selling-arkhai-payments` is
+      0.2.0.
 
-Handoff: a settle reads the payment's record once more just before delivery starts, and
-a failure there is only logged. A test whose dispute authority reverses a payment serves
-its receipt with the Agreement's mandate (`serve(receipt, mandate=…)`), since the fake
-otherwise gives the payee alone the reverse. A purchase refunded while its issuance's
-outcome is unknown, where no grant ever commits, is asked about at each pass without
-end; nothing is wrongly cancelled, and it is an unowned gap in the change index. Section
-7's inference storefront gets the pass and the read with the stage.
+Deferred: a purchase refunded while its issuance's outcome is unknown, where no grant
+ever commits, is asked about at each pass; an unowned row in
+`openspec/changes/README.md`.
 
-Triage of review 09. F1: the delta states the settle's read before a delivery and that
-an unreadable record does not hold it up, with a scenario; no code changed. An option
-that advertises an Agreement deposit still waits for the payments service, as before,
-which the scenario excepts and no test of this section covers. F3: the pasted copy in
-the credits service's `test_migrations.py` is deleted, and it collects the same 34
-tests. F4: no change; a reversal that arrives during an issuance waits for the pass, as
-a ruling's does. F5: the stage passes its `stage_event` to `PaymentSettlementService`,
-which reports a resolved reversal as `reversal_cancelled` or `reversal_nothing_issued`
-under the `settlement` stage, best effort, since the reversal's row is the record;
-`test_reversal_pass.py` (library integration) holds each outcome where nothing overlaps,
-and `test_payment_settlement.py` (application integration) reads the log a refund's
-cancellation leaves from the store, not through the event read's route. F2: both
-storefronts' refund route descriptions say the unused allowance is cancelled; the
-inference one is outside the section's files. Evidence: `make -C domains
-test-api-selling-arkhai-payments test-apicredits test-inference` passes. Against
-`d205a74d6` the refund case fails for want of the event, and `test_reversal_pass.py` at
-the constructor's new argument. The hooks: `after-functional-change` passed;
-`pre-commit-functional` failed at the bare-metal IaC suite, which needs Linux's `/proc`
-(the waived local kind); `pre-commit` failed at the `skills` check alone, as in 1.3. The
-fresh-context check found the deposit exception, the events missing from the delta, and
-this note overstating them, all corrected; it also asked for the event log to be read
-through the typed client, declined, since the route has its own tests and this harness
-mounts the settle routes alone.
+Review 09's fixes: the delta states the settle's read and its exception for an
+unreadable record (F1); both storefronts' refund route descriptions say the unused
+allowance is cancelled (F2); a duplicated copy of tests is deleted (F3); a resolved
+reversal is reported as `reversal_cancelled` or `reversal_nothing_issued` (F5), held
+by `test_reversal_pass.py` (library integration) and `test_payment_settlement.py`
+(application integration). F4 is declined, with its reason in the design. `make -C
+domains test-api-selling-arkhai-payments test-apicredits test-inference` passes.
 
-Triage of review 21, F4: `test_reversal_pass.py` (library integration) holds the deposit
-exception: while the deposit cannot be made the settle is refused 503 and delivers
-nothing, and a later settle deposits and delivers. The behaviour predates this change, so
-the case passes against the commit before; it fails with the deposit call removed.
-`make -C domains test-api-selling-arkhai-payments`: 35 passed.
+Review 21's F4: `test_reversal_pass.py` holds the deposit exception: while the deposit
+cannot be made the settle is refused 503 and delivers nothing, and a later one
+deposits and delivers.
 
 ## 5. An api-family payment option is a once-only purchase
 
@@ -393,35 +299,24 @@ purchase". Touches
       Verify with a new `test_validators.py` in
       `domains/api/selling-arkhai-payments/tests/unit/` (unit),
       one case per term, and a `once` clause admitted.
-      The check named here ran only as a listing was derived, so it alone would have
-      stopped no startup. `refuse_periodic_terms` holds the refusal: the check calls it,
-      and so does the payment stage's `validate_configuration`, which startup already
-      runs, over every clause the configuration states, a refused offer's included (the
-      stage's required `offered_clauses`). Outside the plan's files for that:
-      `stage.py`; `arkhai_api_selling.offers.stated_clauses`, with a unit case in
-      `domains/api/selling/tests/unit/test_offers.py`; and the API-credit storefront's
-      `container.py` and `utils/config.py`. A term compiled to none is not stated.
+      Done, as `refuse_periodic_terms`, which that check calls and the payment stage's
+      `validate_configuration` calls at startup over every clause the configuration
+      states. Also touches `stage.py`, `arkhai_api_selling.offers.stated_clauses`
+      (unit case in `domains/api/selling/tests/unit/test_offers.py`), and the
+      API-credit storefront's `container.py` and `utils/config.py`.
 - [x] 5.2 Verify that the refusal stops an API-credits storefront at startup.
       Verify with a case in
       `domains/apicredits/storefront/tests/integration/test_store_open.py`
       (application integration): "A clause states a recurring preset" and "A clause
       states a period", each refused naming the term before any request is served.
       Inference's case is section 7's.
-      Each is refused before the database is opened, whether an offer states the
-      clause or `pricing.settlements` states it for the offers that state none; the same
-      clause without the term starts. Startup judges nothing else of a clause: any other
-      fault is refused where it was, as the clause is compiled for a listing.
+      Done. Each is refused before the database is opened, whether an offer or
+      `pricing.settlements` states the clause, and the same clause without the term
+      starts.
 - [x] 5.3 Verification point: `make -C domains test-api-selling-arkhai-payments`
       and `make -C domains test-apicredits`. End-to-end: none; a refused
       configuration publishes nothing a scenario could buy.
       Both pass, as does `make -C domains test-api-selling`. End-to-end: as planned.
-
-Handoff: section 7's inference storefront passes its payment stage `offered_clauses`,
-which has no default, from its own offers and `pricing.settlements`, as the API-credit
-storefront's `container.py` does; its `validate_mechanism_configuration` then refuses at
-startup. The compatibility baseline's configuration scan sees only a literal
-`settings.get("…")`, so it lists neither storefront's long-standing
-`pricing.settlements`, which both read through a `source` argument.
 
 ## 6. API credits is proven against the reversal rule
 
@@ -436,45 +331,26 @@ and the compatibility the change owes API credits (D2, D13, D14). Touches
       marker's description in `e2e-tests/pyproject.toml`. Verify by running the
       API-credit lane locally as `docs/development/VALIDATION_RUNBOOK.md` runs a
       lane, or record that validation's pipeline evidence stands for it.
-      The buyer's `market credits keys` reads 2 before the refund, with one of three
-      credits spent, and 0 after it, and the sample app then answers the key 402. The
-      module holds the storefront's loops, outside the plan, since the reconciliation's
-      timer also cancels: the zero is the refund request's own cancellation. The
-      scenario has one grant, so it says nothing of which grant a spend is drawn from;
-      the authority's tests hold that. Holding the loops makes the purchase step the
-      listing's derivation, which the two API-credit scenarios now share in their
-      `conftest.py` with the sample-app call. Run
-      locally against this section's code: both API-credit scenarios pass (5 passed),
-      under a Compose project and image tags of the change's own, removed since. The
-      dev chain's image was one already built, as its state cannot be baked without
-      `anvil` there; every other image was built from this worktree. Validation's
-      pipeline run remains the lane's evidence on its own runner.
+      Done. `market credits keys` reads 2 before the refund, with one of three credits
+      spent, and 0 after it, and the sample app answers the key 402. The module holds
+      the storefront's loops, so the zero is the refund request's own. Run locally:
+      both API-credit scenarios pass (5 passed).
 - [x] 6.2 Confirm compatibility (D13).
       `domains/apicredits/storefront/tests/integration/test_compat_baseline.py`
       (application integration) still passes with the baseline unchanged: the
       buyer's wire and the middleware are untouched, and the only additions are the
       two migrations and the route.
-      It passes against a baseline that did change: the storefront's `schema.json`
-      holds what section 3's migration adds, and its `openapi.json` the refund route's
-      reworded description (09 F2); nothing else of its baseline differs.
-      Section 2 re-recorded the credits service's `schema.json` and the family
-      contracts' `openapi.json`, `routes.json` and `route_contracts.json` for its
-      migration and route. The buyer, the buying library, the gate and the sample app
-      have no change on this branch since its dependencies merged. Two behaviours the
-      baseline does not show do reach API credits: a refund cancels unused credits
-      (section 4), and a configured periodic payment clause refuses startup (section 5);
-      `test_payment_settlement.py` and `test_store_open.py` hold them.
+      Passes. The storefront's recorded `schema.json` and `openapi.json` gain section
+      3's migration and the refund route's description, and section 2 re-recorded the
+      credits service's and the contracts'; nothing else differs. Two behaviours reach
+      API credits that the baseline does not show: a refund cancels unused credits,
+      and a periodic payment clause refuses startup.
 - [x] 6.3 Verification point: `make -C domains test-apicredits` and the API-credit
       lane. End-to-end: `e2e_credits_payment_deal`, which now cancels on refund;
       `e2e_credits_deal`, unchanged.
-      Both pass, and end-to-end as planned. `make test-e2e-unit` stops on macOS, whose
-      `socket` has no `AF_PACKET`, as it collects `test_vm_guest_isolation.py`; without
-      that module 1718 pass, and the two lane-hold checks that collect it themselves
-      fail the same way. The harness's integration tests pass.
-
-Handoff: on an arm64 host the API-credit storefront's image must be built with
-`DOCKER_DEFAULT_PLATFORM=linux/amd64`, since its service declares that platform and
-Compose otherwise finds no such image and tries to pull it.
+      Both pass, and end-to-end as planned. `make test-e2e-unit` needs Linux's
+      `AF_PACKET` for `test_vm_guest_isolation.py` and two lane-hold checks; without
+      them 1718 pass on macOS.
 
 ## 7. The inference storefront composes the payment stage
 
@@ -501,16 +377,10 @@ a once-only purchase" for inference. Touches
       `domains/inference/storefront/tests/unit/test_import_boundaries.py` and
       `domains/inference/storefront/tests/unit/test_settlement_composition.py`.
       Verify with those (unit, application integration).
-      Done as planned. `test_startup_refusal.py` (application integration) refuses
-      `contact` by name and starts with both mechanisms; `test_import_boundaries.py`
-      (unit) forbids API credits alone; `test_settlement_composition.py` (unit)
-      holds the stage table to both stages and the wheel to their two distributions.
-      The dispute policy and the mediation interface are proven by a new
-      `test_registry_dispute_authorities.py` (application integration): startup reads
-      the registry's recommended authority, and the payment option names it. The
-      storefront imports `arkhai-kit-arkhai-payments` and
-      `arkhai-kit-arkhai-mediation` directly, so `published-packages.md`'s row gains
-      all three.
+      Done as planned. A new `test_registry_dispute_authorities.py` (application
+      integration) proves the dispute policy: startup reads the registry's recommended
+      authority, and the payment option names it. `published-packages.md`'s row gains
+      the storefront's three dependencies.
 - [x] 7.2 Add `check-payments` to the storefront's CLI, as
       `domains/apicredits/storefront/src/apicredits_storefront/cli.py` has it (D7).
       Verify with a new `test_cli_check_payments.py` in
@@ -528,54 +398,25 @@ a once-only purchase" for inference. Touches
       - "A buyer pays by card": the key is issued only after the signed receipt is
         verified;
       - a ruling's whole reverse of the purchase cancels its unused allowance.
-      `test_payment_settlement.py` holds the three cases (application integration):
-      the listing's `USD/2` option with its usage rates and its dispute authority; no
-      issuance before payment nor on a receipt another key signed, then the key, base
-      URL and served model name; and the ruling's whole reverse, driven through the
-      `payment-reconciliation` cycle, cancelling the purchase's grant once.
-      `test_startup_refusal.py` refuses `recurring` and `period`, each stated by an
-      offer and by the defaults.
-      Two differences from the plan. **The lane's clause is in `USD/6`, not `USD/2`**,
-      with D9's rates scaled: the payments lane double answers `unsupported_asset` to
-      anything else, as the service it mirrors does, so it was not widened. **The
-      example's clause is a comment**: the full local stack runs no payments service,
-      so its payments section is disabled, and a clause whose mechanism is disabled
-      refuses its whole offer.
+      Done. `test_payment_settlement.py` holds the three cases (application
+      integration), and `test_startup_refusal.py` refuses `recurring` and `period`,
+      each stated by an offer and by the defaults. Two differences: the clauses are in
+      `USD/6`, the one asset the payments service admits, and the full stack's example
+      clause is a comment, since that stack runs no payments service (design,
+      "Implementation findings").
 - [x] 7.4 Verification point: `make -C domains test-inference-storefront` and `make
       check-packaging`. End-to-end: section 11's `e2e_inference_payment_deal`;
       `e2e_inference_deal`, unchanged.
-      Both pass: the storefront's suite is 165 tests, unit and application
-      integration. `make check-architecture` and `make check-version-bumps` against
-      `feat/compose-inference-domain-stack` pass, as do the scripts' tests of the
-      committed stack values, the lanes' Compose files and the publish matrix. Of the
-      end-to-end harness's unit tests only the two lane-hold checks fail, on macOS's
-      missing `AF_PACKET`, as in section 6. No stack was run.
+      Both pass, the storefront's suite at 170 tests with the fix below.
 
-Pulled forward from 11.1, so the lane starts at this commit: the lane storefront's
-payments configuration, its wait for the payments double and its lane CA mount
-(`compose.inference-lane.yml`), with the inference stack's entries in
-`test_committed_stack_values.py`, `test_lane_time_profiles.py` and
-`dev-env/identities/README.md`. The comments that said inference settles through
-Alkahest alone are reworded with it: `compose.payments-double.yml`, the lane's in
-`e2e-tests/Makefile`, `config-inference-lane.yml`, and `.github/workflows/e2e.yml`,
-which the plan does not name.
+Done here rather than in 11.1, so the lane starts at this commit: the lane
+storefront's payments configuration, its wait for the double and its lane CA, with
+their static configuration tests.
 
-Outside the plan: `deterministic-tests.md`'s row of storefront loops, which said the
-inference storefront runs no `payment-reconciliation`.
-
-Fix of the owner's record 22 (O1): the example's clause, D9's and D14's, the delta's scenario
-"A storefront publishes a payment option" and the storefront's card tests are in
-`USD/6`, the asset the payments service admits, at the same dollar rates. The design
-recorded no reason for `USD/2`. Outside the plan: `docs/seller-quickstart.md`'s VM
-payments clause named `USD/2` too, and now states `rate = "2"` in `USD/6`, $2 an hour as
-its Alkahest clause does: an hourly rate is in major units, so its `"200"` was $200.
-`make -C domains test-inference-storefront`: 170 passed (unit and application
-integration).
-
-Handoff: a payment option in the lane is `USD/6`, so section 11's scenario buys in
-`USD/6`. `deal_parties.running` takes a `FakePaymentsClient`, and `ScriptedAuthority`
-cancels a grant at the amount the scenario puts in `unused`. A card delivery's bearer
-secret is `tenant_credentials["secret"]`.
+Outside the plan: `deterministic-tests.md`'s row of storefront loops, which left out
+the inference storefront's `payment-reconciliation`; and, with record 22's fix (O1),
+which moved every example to `USD/6`, `docs/seller-quickstart.md`'s VM payments
+clause, whose hourly rate is in major units.
 
 ## 8. The inference buyer pays by card
 
@@ -596,25 +437,13 @@ either mechanism". Touches
       `domains/inference/buyer/tests/test_verification_hook.py` (unit): the
       scenario "Verification refuses a payment purchase", with no proposal and no
       mandate approved.
-      Done as planned, with the hook written once: both verifying stages and both buy
-      sessions take it from one mixin each. All unit. `test_verification_hook.py` runs
-      every hook case over both mechanisms, the library's methods recorded, and makes
-      two proposals through the library's own payment stage, in a payments-only
-      composition of the plugin's contributions: admitted, the proposal is paid from
-      `[inference].payer_account`; refused, there is none. That no mandate is approved follows from that: the
-      library opens a negotiation only for a proposal, and a mandate exists only in an
-      accepted one, so no test drives a buy past the refusal.
-      `inference-buyer.config.toml` also trusts its registry's dispute authorities, as
-      the API-credit buyer's does; with no `[Settlement.arkhai_payments]` there,
-      neither setting has an effect until payments is enabled.
-      `test_committed_stack_values.py` holds its payer account to the double's.
+      Done as planned, with the hook written once for both stages. All unit:
+      `test_verification_hook.py` runs every hook case over both mechanisms. Admitted,
+      the proposal is paid from `[inference].payer_account`; refused, there is none,
+      and the library negotiates, and so approves a mandate, only for a proposal.
 - [x] 8.2 Verification point: `make -C domains test-inference-buyer` and `make
       check-packaging`. End-to-end: section 11's `e2e_inference_payment_deal`.
-      Both pass; the buyer's suite is 37 tests. The market binary's and the end-to-end
-      harness's locks move with the plugin's two dependencies.
-
-Handoff: `settlement-configuration`'s companion and `configuration.md` name the
-domains' payer settings without inference's, which the plan missed; 13.9 names them.
+      Both pass.
 
 ## 9. The ledger states the cancellation, and the storefront relays usage reports
 
@@ -634,16 +463,11 @@ payment purchase with its usage reports". Touches
       to `selling`'s chain. Verify with the meter's `test_usage_ledger.py` (library
       integration): "A metered key's purchase is reversed". Also verify with
       `domains/api/selling/tests/integration/test_migrations.py`.
-      No column and no migration: the ledger reads a purchase's cancellation from the
-      reversal record, joined through the key's deliveries, as it already reads the
-      purchases themselves, so there is no second copy to keep in step and
-      `service.py` is unchanged. `test_usage_ledger.py` (library integration) holds the
-      scenario at its amounts, several purchases on one key, an amount past 64 bits, and
-      a reversal observed but not yet answered, which cancels nothing;
-      `test_migrations.py` passes unchanged. Inference's `test_payment_settlement.py`
-      (application integration) meters a card purchase at the running inference service,
-      reverses it, and reads the amount the service cancelled, both parties then
-      holding nothing.
+      Done with no column and no migration: the ledger reads the cancellation from the
+      reversal record. `test_usage_ledger.py` (library integration) holds the scenario
+      at its amounts, several purchases on one key, an amount past 64 bits, and a
+      reversal not yet answered; inference's `test_payment_settlement.py` (application
+      integration) reads the amount the running inference service cancelled.
 - [x] 9.2 Serve `GET /api/v1/keys/{key_id}/usage-reports?after=&limit=` to the key's
       owner, authenticated and refused as the key read is (D10). It returns, by
       position, the exact report bytes the ledger keeps, the refused reports and
@@ -654,31 +478,16 @@ payment purchase with its usage reports". Touches
       `domains/inference/storefront/tests/integration/` (application integration through the typed client): the owner reads the
       reports byte for byte, and in "Another principal reads a key's reports" a
       non-owner is refused.
-      Done as planned, with the route declared in `storefront_routes.py`, beside the key
-      read, rather than in the authority's `routes.py` and `operations.py`.
-      `test_route_services.py` (unit) covers each marking and the refusals of an
-      unowned key, an unreachable authority and an authority that refuses; its others
-      are the key read's, whose helper the two share.
-      `test_usage_ledger.py` (library integration) covers the paging. `test_usage_reports_read.py`
-      (application integration) compares the bytes with the running inference service's
-      own answer, through `read_key_usage_reports`, the buying library's typed call,
-      added here for it. A key the signer does not own is answered 404
-      `key_not_found`, as one that does not exist. A refused position whose report names
-      no readable key is marked with no evidence, since the report may be another
-      buyer's. D10 states neither, so the delta now states both. API credits mounts no such route; its recorded `openapi.json`, and the
-      family contracts', gain the key read's `cancelled`, required within a `ledger` no
-      API-credits key carries.
+      Done, with the route declared in `storefront_routes.py`, beside the key read.
+      Each marking and refusal is in `test_route_services.py` (unit), the paging in
+      `test_usage_ledger.py` (library integration), and the bytes against the running
+      service's own answer in `test_usage_reports_read.py` (application integration).
+      The delta gained the refusal of an unowned key and the mark of a report naming
+      no readable key.
 - [x] 9.3 Verification point: `make -C domains test-api-selling` and `make -C
       domains test-inference-storefront`. End-to-end: section 11's
       `e2e_inference_payment_deal`.
-      Both pass: 450 and 170 tests. So do the family contracts', the buying library's,
-      the inference service's and the API-credits suites, `make check-packaging`, `make
-      check-architecture` and `make check-version-bumps` against
-      `feat/compose-inference-domain-stack`.
-
-Handoff: `read_key_usage_reports` answers a page and the position to read after next; a
-page that holds nothing more answers the ledger's own position, so a reader stops when
-`next` does not move. A storefront with no ledger mounts no such route. `RunningAuthority.composed` runs the inference service for a test.
+      Both pass: 450 and 170 tests.
 
 ## 10. The buyer keeps its usage reports and files a case
 
@@ -702,21 +511,11 @@ also touches the inference and API-credits buyers' command registration
       `domains/api/buying/tests/` (library integration against a scripted storefront): "The buyer keeps its reports
       before any dispute", including a storefront that later refuses to relay.
       Also cover a report whose signature fails verification.
-      Done in a new `usage_reports.py`, which also takes section 9's
-      `read_key_usage_reports` from `keys.py`. Each page is one `usage_reports_kept`
-      event in the storefront's latest delivery run, and a key's reports are read back
-      across every run. A domain contributes its verifier, `verify_usage_report`;
-      inference's checks the issuer and the signature alone, since the buyer holds no
-      grant to compare with. A report that does not verify is kept, marked, and named to
-      the buyer. A sync that fails is a note: the keys are shown and the exit status
-      stands. The next read starts after the last position kept, not at the position the
-      storefront names, and one sync reads at most 100 pages. A report left out between
-      two sent ones is not seen: positions count every key's reports, so a gap says
-      nothing. `test_report_sync.py` (library integration: real run logs, a scripted
-      storefront that signs its answers) covers the scenario, a later refusal to relay,
-      a relay unreachable, signed by another or malformed, two pages, the page bound, reports altered, signed by
-      another, or of another key, positions out of order, and a domain with no verifier. `test_keys.py` (unit) shows `cancelled`.
-      Inference's verifier is unit tested over real signed evidence.
+      Done, in a new `usage_reports.py`; a domain contributes its verifier,
+      `verify_usage_report`. `test_report_sync.py` (library integration) covers the
+      scenario, a later refusal to relay, a relay unreachable, signed by another or
+      malformed, the page bound, reports altered or of another key, positions out of
+      order, and a domain with no verifier. `test_keys.py` (unit) shows `cancelled`.
 - [x] 10.2 Add `dispute <negotiation>` (D10). It builds the `MediationClient` for the
       Agreement's dispute authority from the `[disputes]` credential, resolved as
       `disputes.py` resolves it, and binds a `DisputeBinding` from the Agreement. It
@@ -730,55 +529,27 @@ also touches the inference and API-credits buyers' command registration
       `MediationContractFake`). It covers "A buyer disputes a metered charge", "The
       filed delivery carries no secret", "A dispute is repeated" after a lost
       answer, and an API-credits purchase filed with no reports.
-      Done, with one difference. `make check-architecture` refuses the mediation kit in
-      `buying-arkhai-payments`, whose scope is the family and its mechanism, so the
-      command takes a `CaseFiler` port by dispute interface and each buyer composes the
-      mediation adapter, in its `disputes.py`, as a compute buyer builds its client. The
-      receipt is read from the payments authority as the case is first filed, since no
-      run keeps one; the delivery item is the run log's own public record of the
-      delivery, from named fields that exclude the secret. A last item states every kept
-      position, so the refused and missing marks and any unverified report reach the
-      operator. The exact request is recorded before it is sent and sent again
-      unchanged. Only a filing last answered by a refusal is replaced, and the
-      authority's record is read before any new filing: a case it holds of the payer's
-      is adopted when every recorded filing made this claim, and otherwise named and
-      refused.
-      `test_dispute.py` (library integration: real run logs and credential store, the
-      real mediation adapter against `MediationContractFake`, `FakePaymentsClient` for
-      the payments service) covers the planned cases, a repeat after an accepted answer,
-      a refused filing replaced, a refusal whose answer was lost, a case whose answer was
-      lost and whose repeat was refused, and a case the run log does not hold. Its
-      reports are opaque text under a stand-in verifier; real signatures are
-      `test_report_sync.py`'s. The case with no reports runs in the library's neutral
-      domain, as API credits' own purchase differs from it only in its terms. Each
-      buyer's `test_disputes.py` opens its adapter against the contract peer, and its
-      export test shows the group listing the command; no test here files through either buyer's own
-      command, which for inference section 11's scenario does.
+      Done, with one difference: the command takes a filer by dispute interface, since
+      the mediation kit may not enter `buying-arkhai-payments` (design,
+      "Implementation findings"). `test_dispute.py` (library integration, the real
+      mediation adapter against `MediationContractFake`) covers the planned cases, a
+      repeat after an accepted answer, a refused filing replaced, a lost refusal, and
+      a case the run log does not hold. No test here files through a buyer's own
+      command; section 11's scenario does.
 - [x] 10.3 Verification point: `make -C domains test-api-buying
       test-api-buying-arkhai-payments test-inference-buyer test-apicredits` and
       `make check-packaging`. End-to-end: section 11's
       `e2e_inference_payment_deal`.
-      All pass: 117 and 28 tests, inference's buyer 41, and API credits' five suites
-      (27, 181, 324, 77, 13). So do the inference service and storefront (98, 170),
-      `make check-packaging`, and `make check-version-bumps` against
-      `feat/compose-inference-domain-stack`. At section 9's commit `test_keys.py` fails
-      as it is collected, for want of the new module, which shows less than a failing
-      assertion.
+      All pass, as do the inference service's and storefront's suites.
 
 Fixes of implementation review 21:
 
-- **F1.** Before a new filing, `dispute` reads the key at its storefront as `keys`
-  does, the trust refresh included, and syncs that key alone. Whatever the storefront
-  answers, the case is filed, with a note, an answer without the key's ledger and one
-  with nothing newer included. A sync keeps no page holding a value canonical JSON
-  cannot carry: a case states every position kept, so one such entry would stop every
-  case about the key. The key read and one sync each wait at most
-  60 seconds in all, since the client's timeout bounds only each step of an answer. The
-  command states how many signed reports the filing carries, in `--json` as `reports`
-  beside `notes`, but not for a case adopted from the authority's record, which any
-  earlier filing may have opened. A repeat sends the recorded bytes and asks the
-  storefront nothing. `test_dispute.py` covers each, and nine ways a storefront gives no
-  reports.
+- **F1.** A new filing first reads the key at its storefront and syncs that key alone,
+  each at most 60 seconds in all; whatever the storefront answers, the case is filed,
+  with a note (the design's D10). A sync keeps no page holding a value canonical JSON
+  cannot carry. The command states how many signed reports the filing carries. A repeat
+  sends the recorded bytes and asks the storefront nothing. `test_dispute.py` (library
+  integration) covers each, and nine ways a storefront gives no reports.
 - **F2.** No change: the limit is an unowned row in `openspec/changes/README.md`.
 - **F3.** A sync names the positions refused and missing, and no longer counts a
   missing run as a report kept. It still goes on after a missing run: the storefront's
@@ -787,37 +558,10 @@ Fixes of implementation review 21:
   each buyer passes the kit's. The buyers' copies, their tests and the dependencies
   those brought are gone, and the 20 locks naming the kit are relocked.
 
-Evidence: library integration and unit, `test-api-buying` 122 passed,
-`test-api-buying-arkhai-payments` 42; `test-inference-buyer` 39 (unit); the mediation
-kit 143; `test-apicredits` 27, 181, 324, 75 and 13. The end-to-end unit suites of the
-lane's stack, time profiles and holds pass, 239. Against
-`c4ad36ee9`, 14 cases of `test_dispute.py` and 7 of `test_report_sync.py` fail.
-`make check-packaging`, `check-architecture`, `check-locks` and `check-version-bumps`
-pass, as do the chart render tests and the three scripts' test files reading the edited
-configuration (77). The lane's scenario
-now holds the case to the number of requests charged; no stack was run, so validation's
-pipeline run is its evidence.
-
-The fresh-context check of these fixes found six defects, all fixed: a storefront's
-answer that canonical JSON cannot carry was kept and stopped every later filing; an
-answer without the key's ledger was filed on with no note; the quickstart's hourly rate
-was in minor units; a repeat of an adopted case counted the wrong filing's reports; an
-unresolved or refused filing did not show its count; and a failed sync's note said the
-case carries the kept reports, which an adopted case may not. The check was not repeated on those corrections; removing the canonical-form
-check fails the four cases that cover it.
-
-Hooks, at `c4ad36ee9` with the fixes staged: `after-functional-change` passed;
-`pre-commit-functional` failed, exit 2, `check-packaging` passing and `make test`
-stopping at `test-bare-metal-iac` (2 failed, 82 errors), which needs Linux's `/proc`, so
-the suites after it did not run there; `pre-commit` failed, exit 1, on the `skills` check
-alone, the missing `.codex/skills` link of 1.3's note.
-
-Handoff: `dispute` needs `--claim` and `--outcome` on every run, and `--json` answers
-`status` (`accepted`, `rejected` or `unresolved`) with `case_ref`. A case holds one
-purchase: another claim about a filed one is refused, naming the case. The credential is
-the buyer's `[[DisputeCredential]]` for the Agreement's authority, and the receipt needs
-its payments section. `keys --json` says in `notes` how many reports it
-kept.
+Evidence: `test-api-buying` 122 passed, `test-api-buying-arkhai-payments` 42,
+`test-inference-buyer` 39, the mediation kit 143, and `test-apicredits` 27, 181, 324,
+75 and 13; `make check-packaging`, `check-architecture`, `check-locks` and
+`check-version-bumps` pass.
 
 ## 11. The inference lane pays by card
 
@@ -837,17 +581,10 @@ scenario module, `test_inference_payment_deal.py`, in
       (D14). Verify with `scripts/tests/test_lane_compose.py` and
       `e2e-tests/tests/unit/test_domain_stack_configuration.py` (unit), where they
       cover the lane.
-      Done, over the storefront half section 7 pulled forward. The runner's profile
-      gains the seller's key alone, which the payments helper requires of every lane;
-      the rest is the shared payments profile's, and the buyer's configuration is the
-      scenario's own. Both suites hold the lane's storefront, profile and card clause
-      to the double's fixtures. The end-to-end one holds `inference-registry`'s profile
-      alone, since the lane's other two registries take their descriptors from the
-      overlay; `test_lane_compose.py` holds all three. `test_scenario_holds.py` holds
-      the lane's new hold fixture, and
-      `test_lane_compose.py` now holds every lane's target to checking its storefront's
-      payments access after the stack is up and before its scenarios. These are static
-      configuration tests, and `test_lane_env.py` holds the seller's key to its file.
+      Done, over the storefront half section 7 did. `test_lane_compose.py` also holds
+      every lane's target to checking its storefront's payments access before its
+      scenarios, and `test_lane_env.py` holds the seller's key to its file (static
+      configuration tests).
 - [x] 11.2 Add `e2e_inference_payment_deal`, registered in
       `e2e-tests/pyproject.toml` (D14). The scenario:
       1. buys a key in `USD/2` through `market inference buy`;
@@ -863,35 +600,17 @@ scenario module, `test_inference_payment_deal.py`, in
       Verify by running the inference lane locally as
       `docs/development/VALIDATION_RUNBOOK.md` runs a lane, or record that
       validation's pipeline evidence stands for it.
-      Done, in `USD/6` rather than `USD/2`, the one asset the payments double admits
-      (7.3). Six stages, with the storefront's loops held. Every request before
-      the ruling is charged to the first purchase, so after its reversal the balance is
-      exactly what the second bought, and the key still answers, charged to the second.
-      The ruling and the cancellation are read apart: the balance is unchanged until
-      the reconciliation cycle is stepped. Without the lane's own doubles the module is
-      blocked before it buys.
-      Run locally against this section's code (system): the two inference scenarios
-      together, 7 passed, and the payment scenario alone on a fresh stack, 6 passed,
-      each after `check-payments`. The stack ran under a Compose project and image tags
-      of the change's own, removed since, and through the lane's Compose files and
-      runner target rather than `test-e2e-inference` itself; the dev chain's image was
-      one already built, as in section 6. Validation's pipeline run remains the lane's
-      evidence on its own runner.
+      Done, in `USD/6`, in six stages with the storefront's loops held. The balance is
+      unchanged by the ruling until the reconciliation cycle is stepped, and is then
+      exactly what the second purchase bought, which still answers a request. Run
+      locally (system): both inference scenarios, 7 passed.
 - [x] 11.3 Verification point: the unit suites of 11.1 and the inference lane.
       End-to-end: `e2e_inference_payment_deal`, added here; `e2e_inference_deal`,
       unchanged. Helm: the inference chart is `chart-inference-domain`'s, and no
       `HELM_SCENARIOS` entry serves either scenario.
-      The unit suites pass but for two lane-hold checks, which fail on macOS's missing
-      `AF_PACKET`, as in section 6. `e2e_inference_deal` keeps its stages and assertions; what it shares
-      with the new scenario moved to the lane's `conftest.py`. End-to-end as planned.
-      Pre-commit's `make test` stops, as before, at the bare-metal IaC suite, which
-      reads Linux's `/proc`, so the suites after it were not run by it. Beside the
-      files listed, the lane's documents name the scenario and the seller's key:
-      `dev-env/identities/README.md`, the two end-to-end READMEs, and the workflow
-      step's name.
-
-Handoff: `TESTING.md`'s account of the lane profiles still says the inference lane has
-no payment scenario; 12.2 rewrites it with the lane's entry.
+      The unit suites pass but for the two lane-hold checks that need Linux's
+      `AF_PACKET`. `e2e_inference_deal` keeps its stages; what it shares moved to the
+      lane's `conftest.py`. End-to-end as planned.
 
 ## 12. Configuration and operation
 
@@ -907,17 +626,13 @@ places a stack's configuration in `DEPLOYMENT_AND_CONFIG.md`, a lane in
       composition": the inference storefront's `[Settlement.arkhai_payments]`, its
       payments key in the secrets overlay, and `payment_reconciliation_interval`
       (D7).
-      Done. It states what the stack and the lane bind and links the settings
-      themselves, which `settlement-configuration`'s `configuration.md` holds. The
-      lane overlay's row gains the storefront configuration and CA it binds.
+      Done. The settings themselves are in `settlement-configuration`'s
+      `configuration.md`.
 - [x] 12.2 In `docs/development/TESTING.md`, "4. System Integration Tests
       (End-to-End)": the inference lane's entry gains `check-payments` and
       `e2e_inference_payment_deal`, and the API-credit lane's entry gains the
       refund's cancellation (D14).
-      Done. The same document's other statements of the lanes follow: the storefronts
-      that settle against the payments double, the lanes `test-e2e` runs, which it
-      counted as three, and the inference lane's profile, which it said serves no
-      payment scenario.
+      Done, with that document's other statements of the lanes.
 - [x] 12.3 In `docs/operator-handbook.md`, a new "A reversed API-family purchase",
       after "What each dispute outcome shows". It explains that the storefront
       cancels a wholly reversed purchase's unused allowance and records it, that a
@@ -926,23 +641,13 @@ places a stack's configuration in `DEPLOYMENT_AND_CONFIG.md`, a lane in
       says where the seller reads what a reversal came to: the storefront's stage
       event log, `GET /api/v1/system/events` filtered by `negotiation_id`, as
       `reversal_cancelled` or `reversal_nothing_issued` (D5, 09 F5).
-      Done. A route's quota resource is refused at the capacity route, so the increase
-      is written as the route's `capacity.units`. The section also says that a
-      refund cancels within its own request, what a reversal during issuance and a
-      refund from before the reversal record show, how to step the pass and read its
-      counts, that the event log is best effort, and that only an
-      inference key's ledger shows its buyer the figure, since API credits keeps none.
+      Done. The increase is written as the route's `capacity.units`, since a route's
+      quota resource is refused at the capacity route.
 - [x] 12.4 Verification point: `make check-doc-citations
       CHANGE=settle-inference-through-arkhai-payments` and `change-workflow run
       pre-commit settle-inference-through-arkhai-payments`. End-to-end: none; the
       section is documentation only.
-      The citation check passes, and pre-commit fails only at the skills check, as in
-      the sections before. Its inert paths run no suite. End-to-end as planned: none.
-
-Handoff: three permanent capability documents still describe the inference storefront
-as settling through Alkahest alone, or omit it: `test-compatibility`'s companion and
-the `configuration.md` of `settlement-configuration` and of `storefront-publication`.
-13.9 names each.
+      Passes but for the `skills` check of 1.3. End-to-end as planned: none.
 
 ## 13. Closeout
 
@@ -952,18 +657,29 @@ guidance's order, with this repository's parts in
 Closeout changes documentation only; a part needing a code edit returns the change
 to implementation.
 
-- [ ] 13.1 **Comment hygiene.** Run `change-workflow check change-names
+- [x] 13.1 **Comment hygiene.** Run `change-workflow check change-names
       settle-inference-through-arkhai-payments`, `change-workflow check
       task-references settle-inference-through-arkhai-payments` and `make
       check-comment-hygiene`.
-- [ ] 13.2 **Import placement.** Every import that sections 1–12 and their review
+      Done: the three checks pass. Every comment the change added was read: none tells
+      history or names a change, a review or a migration that introduced it.
+- [x] 13.2 **Import placement.** Every import that sections 1–12 and their review
       rounds added is at module level, or its note records why not.
-- [ ] 13.3 **Documentation compliance.** Re-check D1–D15 against the placement
+      Done. One import the change added to production code is local, in
+      `domains/inference/storefront/src/inference_storefront/cli.py`, and a comment
+      beside it says why: settings resolve on first import, after `--config` is read.
+- [x] 13.3 **Documentation compliance.** Re-check D1–D15 against the placement
       rules and the destinations 13.9 names. The deltas and the documents of
       section 12 state current behaviour and record no decision history.
-- [ ] 13.4 **Narrative compression.** Shorten the notes of sections 1–12 and their
+      Done. Each decision has the destination the design's promotion record names, and
+      the sweep for text the change made incomplete found three documents 13.9 does
+      not list: `openspec/specs/buyer-orchestration/architecture.md`,
+      `openspec/specs/settlement-servicing/architecture.md` and
+      `docs/buyer-quickstart.md`. They are corrected.
+- [x] 13.4 **Narrative compression.** Shorten the notes of sections 1–12 and their
       review rounds to what a later reader needs.
-- [ ] 13.5 **Roadmap currency.** In `docs/development/ROADMAP.md`'s "Goal 10 — Sell
+      Done. The reasons worth keeping are in the design's "Implementation findings".
+- [x] 13.5 **Roadmap currency.** In `docs/development/ROADMAP.md`'s "Goal 10 — Sell
       metered inference as its own market domain", remove the gap row "Inference
       settles only through Alkahest, so a buyer cannot pay by card". Absorb its
       result into the goal's current state: a card purchase that is once only and
@@ -987,22 +703,37 @@ to implementation.
         `alkahest.v1` and `arkhai.payments.v1`.
 
       Name the updates in the design-promotion record.
-- [ ] 13.6 **Campaign index currency.** In `openspec/changes/README.md`, set this
+
+      Done, as listed. Goal 10's current state carries the result; Goals 5, 6 and 8
+      and Goal 8's two gap rows are corrected.
+- [x] 13.6 **Campaign index currency.** In `openspec/changes/README.md`, set this
       change's row to status `in closeout` and rewrite its notes. Remove
       `meter-inference-usage`'s unowned row on the buyer's record of a usage report,
       which D10 closes. Keep the unowned row on a cancelled grant's committed quota
       (03 F8) and the one on what a filing carries (21 F2, 27 F2). Leave the goal's graph lines unchanged, since dependents are released
       at archive cleanup. Run `make check-change-index`, and name the update in the
       design-promotion record.
-- [ ] 13.7 **Packaging.** Run `make check-packaging`, then `make
+      Done. `make check-change-index` and `change-workflow check index` pass. The
+      unowned row on an endless `observed` reversal stays too.
+- [x] 13.7 **Packaging.** Run `make check-packaging`, then `make
       check-architecture-change CHANGE=settle-inference-through-arkhai-payments`;
       the change owns no architecture row. Run `make check-agent-skills` only if
       the change touched `.agents/`, `.claude/` or `.codex/`.
-- [ ] 13.8 **End-to-end pipeline.** Record the latest passing validation's pipeline
+      Done, at `fb2294d11`, through `change-workflow run pre-archive`: both pass, and
+      the change owns no architecture row. `make check-agent-skills` is not needed:
+      the change touched none of those directories.
+- [x] 13.8 **End-to-end pipeline.** Record the latest passing validation's pipeline
       run. The scenarios that exercise the change are `e2e_inference_payment_deal`
       and `e2e_credits_payment_deal`; `e2e_inference_deal` and `e2e_credits_deal`
       are the unchanged ones.
-- [ ] 13.9 **Promotion.** Write each destination below, and complete the
+      Done. `reviews/26-validation.md`, at `ee93b79a6`, the commit the pre-closeout
+      review read; later commits touch inert paths alone. Pipeline run 49565247869
+      succeeded: `test-e2e-inference` 7 passed (`e2e_inference_deal`,
+      `e2e_inference_payment_deal`), `test-e2e-apicredits` 5 passed
+      (`e2e_credits_deal`, `e2e_credits_payment_deal`). Helm passed, and runs neither
+      payment scenario. The local run is the owner's waiver, on macOS. No section owed
+      an observation to validation.
+- [x] 13.9 **Promotion.** Write each destination below, and complete the
       design-promotion record in `design.md` for each of D1–D15:
       - `openspec/specs/api-family/architecture.md`:
         - "Conceptual model": first-in-first-out lots, the free allowance and a
@@ -1075,16 +806,31 @@ to implementation.
       None of the touched capabilities has an `index.md`, and the change adds no
       capability, so `openspec/specs/README.md` is unchanged. Run `make
       check-spec-index CHANGE=settle-inference-through-arkhai-payments`.
-- [ ] 13.10 **Guidance placement.** The plan adds no guidance edit. Confirm the
+
+      Done. Every destination is written but the specifications the archive merges,
+      and the promotion record names each decision's. `make check-spec-index` passes.
+      `settlement-configuration/spec.md` does need an edit: it lists the payer
+      settings, so 13.12 adds inference's.
+- [x] 13.10 **Guidance placement.** The plan adds no guidance edit. Confirm the
       change made none, or read each edit against the layer test and adjacency and
       record the reading. Then run `make check-guidance` and `change-workflow check
       guidance settle-inference-through-arkhai-payments`.
-- [ ] 13.11 **Documentation citations.** Run `make check-doc-citations
+      Done. The change edited two guidance files, both in this repository's layer:
+      `deterministic-tests.md`'s row of storefront loops (section 7) and
+      `published-packages.md`'s dependency rows for the two buyers' and the
+      storefront's packages. Each is a fact about this repository in the table that
+      already holds its kind, so neither moves. Both checks pass.
+- [x] 13.11 **Documentation citations.** Run `make check-doc-citations
       CHANGE=settle-inference-through-arkhai-payments` and `make check-citations
       CHANGE=settle-inference-through-arkhai-payments`, with every citation
       resolved. Then run `change-workflow openspec validate
       settle-inference-through-arkhai-payments --strict`.
-- [ ] 13.12 **Archival.** Run `change-workflow openspec archive
+      Done; all pass. The two citation checks read the change's documents, so each was
+      also run over the whole repository. That found the `api-family` companion naming
+      the change index, from before this change, which is corrected, and five
+      unresolved paths in `kit/policy/src/market_policy/policy-making.md`, which this
+      change does not touch.
+- [x] 13.12 **Archival.** Run `change-workflow openspec archive
       settle-inference-through-arkhai-payments -y`, which merges the deltas. Then
       read each permanent `spec.md` it touched against the shipped code, and fix
       there any text that falls short of the code. Four requirements no delta
@@ -1101,3 +847,17 @@ to implementation.
         once-only payment scenario runs" included.
 
       Then run `change-workflow openspec validate --specs --strict`.
+
+      Done. The archive merged five added and three modified `api-family`
+      requirements, two added and one removed `inference` requirement, and one
+      modified `deal-lifecycle` requirement, each as its delta states it. Inference is
+      added to the four requirements above, its payment scenario having one of its own
+      in `test-compatibility`, and to four more that left it out:
+      `storefront-publication`'s "Domain payment publication respects domain
+      capacity", `buyer-orchestration`'s "An approved payment deal is handed off by
+      its domain's route", `settlement-configuration`'s "Payment accounts come from
+      domain input and the accepted option", and `deployment-state`'s "A storefront's
+      secrets reach it through its secret overlay". The hand-off requirement also
+      named the typed client's `settle_agreement` where the api family's buyers send
+      the settle request themselves, and says what they send. Strict validation of
+      every specification passes.

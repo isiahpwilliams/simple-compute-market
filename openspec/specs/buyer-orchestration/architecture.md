@@ -107,7 +107,7 @@ exact Agreement bytes and domain settlement data; the buyer keeps no
 SettlementEvidence. Seller delivery is authorized only by the storefront's
 verified evidence.
 
-The buyer preserves exact Agreement bytes and opaque settlement data in accepted run state. Its `payer_account` travels in selection params, independently of the profile signer. It validates the seller-derived mandate against that Agreement and local policy, approves and polls the same transaction ID, then calls compute seller `commit` (API credits uses settle) with only the negotiation ID. Resume does not reconstruct the Agreement or use current priority to fail over.
+The buyer preserves exact Agreement bytes and opaque settlement data in accepted run state. Its `payer_account` travels in selection params, independently of the profile signer. It validates the seller-derived mandate against that Agreement and local policy, approves and polls the same transaction ID, then calls compute seller `commit` (API credits and inference use settle) with only the negotiation ID. Resume does not reconstruct the Agreement or use current priority to fail over.
 
 VM `market negotiate` and API-credit `market credits negotiate` use their
 respective buyer tables for selection enrichment, accepted artifacts,

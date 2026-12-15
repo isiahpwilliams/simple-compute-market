@@ -397,7 +397,7 @@ Compatibility is bounded by retention and the owning reader's explicit support f
 
 ## Arkhai payment options
 
-VM, bare-metal and API-credit publication composes ready `arkhai.payments.v1`
+VM, bare-metal, API-credit and inference publication composes ready `arkhai.payments.v1`
 clauses beside supported Alkahest choices. Each option has commercial `price`,
 schema-tagged `settlement` and codec-owned `lifecycle`; the canonical option ID
 covers all present groups. Public data includes payee account, asset/rates,
@@ -414,7 +414,7 @@ are the ordered intersection of those registries' independently resolved lists,
 not their union; a listing with no destination uses local-only preferences.
 Local full-identity vetoes win over recommendations. Publication failure affects
 new options only; accepted deals keep their original authority and terms.
-API-credit options carry adjudication/holds, but its roles compose no watch or
-buyer case filing. See [lifecycle terms](../deal-lifecycle/architecture.md#parts-and-terms).
+API-credit and inference options carry adjudication/holds, but their storefronts
+compose no watch. See [lifecycle terms](../deal-lifecycle/architecture.md#parts-and-terms).
 
-Bare-metal readiness intersects fresh selected-site availability and SSH capability with payment consumer policy. API-credit readiness starts from sellable named-service quota. One mechanism's blocker suppresses only its new options, not a ready peer or an accepted Agreement. Acceptance records the seller-derived mandate in shared opaque `settlement_data`; provisioning and issuance use the signed receipt gate, not a publication readiness hint.
+Bare-metal readiness intersects fresh selected-site availability and SSH capability with payment consumer policy. API-credit and inference readiness starts from the route's sellable quota. One mechanism's blocker suppresses only its new options, not a ready peer or an accepted Agreement. Acceptance records the seller-derived mandate in shared opaque `settlement_data`; provisioning and issuance use the signed receipt gate, not a publication readiness hint.

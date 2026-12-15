@@ -276,7 +276,7 @@ Generated buyer configuration MUST reference the XDG profile store and credentia
 
 ### Requirement: Payment buyers preserve accepted state
 
-VM, bare-metal, and API-credit buyers selecting `arkhai.payments.v1` MUST retain exact Agreement bytes, the advertised option, opaque settlement selection parameters, and seller-derived `settlement_data`. Resume MUST reuse that accepted state and transaction identity, not current priority or an incomplete reconstructed listing.
+VM, bare-metal, API-credit, and inference buyers selecting `arkhai.payments.v1` MUST retain exact Agreement bytes, the advertised option, opaque settlement selection parameters, and seller-derived `settlement_data`. Resume MUST reuse that accepted state and transaction identity, not current priority or an incomplete reconstructed listing.
 
 #### Scenario: Payment buyer resumes after approval
 
@@ -295,7 +295,7 @@ VM, bare-metal, and API-credit buyers selecting `arkhai.payments.v1` MUST retain
 
 ### Requirement: An approved payment deal is handed off by its domain's route
 
-After approval, a buyer MUST send `commit` through the buyer half with the negotiation ID and transaction ID on a VM or bare-metal deal, and MUST settle with `settle_agreement` on an API-credit deal. Marketplace requests MUST use the recorded profile signer and storefront trust, independently of payment credentials.
+After approval, a buyer MUST send `commit` through the buyer half with the negotiation ID and transaction ID on a VM or bare-metal deal, and MUST send the settle request, carrying the negotiation ID and the buyer's principal alone, on an API-credit or inference deal. Marketplace requests MUST use the recorded profile signer and storefront trust, independently of payment credentials.
 
 #### Scenario: A bare-metal buyer hands off an approved deal
 

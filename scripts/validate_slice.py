@@ -122,6 +122,8 @@ STOREFRONT_PROJECT = "domains/vms/storefront"
 BARE_METAL_STOREFRONT_PROJECT = "domains/bare_metal/storefront"
 APICREDITS_SERVICE_PROJECT = "domains/apicredits/service"
 APICREDITS_STOREFRONT_PROJECT = "domains/apicredits/storefront"
+INFERENCE_SERVICE_PROJECT = "domains/inference/service"
+INFERENCE_STOREFRONT_PROJECT = "domains/inference/storefront"
 INFERENCE_METER_PROJECT = "domains/inference/meter-service"
 # The environments the chart-to-loader checks load each chart's rendered
 # configuration with, by the step that reinstalls each and the `make` target that
@@ -134,6 +136,10 @@ LOADER_ENVIRONMENTS = (
      "init-apicredits-service"),
     ("API-credit storefront environment", APICREDITS_STOREFRONT_PROJECT,
      "init-apicredits-storefront"),
+    ("inference service environment", INFERENCE_SERVICE_PROJECT,
+     "init-inference-service"),
+    ("inference storefront environment", INFERENCE_STOREFRONT_PROJECT,
+     "init-inference-storefront"),
     ("inference meter environment", INFERENCE_METER_PROJECT, "init-inference-meter"),
 )
 # The end-to-end pipeline's scenario selections, one per lane; the Helm run reads

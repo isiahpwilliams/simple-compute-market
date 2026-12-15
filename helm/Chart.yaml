@@ -18,16 +18,31 @@ dependencies:
     version: "0.4.0"
     repository: "file://charts/registry"
     condition: api-credits-registry.enabled
+  - name: registry
+    alias: inference-registry
+    version: "0.4.0"
+    repository: "file://charts/registry"
+    condition: inference-registry.enabled
   - name: api-family-authority
     alias: api-credits-authority
     version: "0.1.0"
     repository: "file://charts/api-family-authority"
     condition: api-credits-authority.enabled
+  - name: api-family-authority
+    alias: inference-authority
+    version: "0.1.0"
+    repository: "file://charts/api-family-authority"
+    condition: inference-authority.enabled
   - name: api-family-storefront
     alias: api-credits-storefront
     version: "0.1.0"
     repository: "file://charts/api-family-storefront"
     condition: api-credits-storefront.enabled
+  - name: api-family-storefront
+    alias: inference-storefront
+    version: "0.1.0"
+    repository: "file://charts/api-family-storefront"
+    condition: inference-storefront.enabled
   - name: api-credits-sample-app
     version: "0.1.0"
     repository: "file://charts/api-credits-sample-app"

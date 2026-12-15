@@ -49,6 +49,9 @@
     "api-credits-registry": {
       "$ref": "#/definitions/registryInstance"
     },
+    "inference-registry": {
+      "$ref": "#/definitions/registryInstance"
+    },
     "storefront": {
       "type": "object",
       "properties": {

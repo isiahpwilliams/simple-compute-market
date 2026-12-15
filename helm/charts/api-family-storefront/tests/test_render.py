@@ -11,7 +11,9 @@ Standard library only: values are written as JSON, which is YAML, and the
 rendered ``storefront.json`` is read back with ``json``. Set
 ``APICREDITS_STOREFRONT_PYTHON`` to the API-credit storefront environment's
 interpreter to also load a rendered document, and the local release's, with
-that storefront's own loader and startup refusal.
+that storefront's own loader and startup refusal, and
+``INFERENCE_STOREFRONT_PYTHON`` to the inference storefront environment's to
+load one rendered for it with its own.
 """
 
 from __future__ import annotations
@@ -610,6 +612,100 @@ def test_a_storefront_offering_only_payments_renders_its_payments_access_and_not
     assert read is None or read["payments"] == CA_FILE
 
 
+# --- the inference storefront's own loader -------------------------------------------
+
+#: The committed development identity of the inference stack's storefront, Anvil
+#: account 0, whose credential its startup refusal resolves its signer from.
+INFERENCE_IDENTITY = UMBRELLA.parent / "dev-env/identities/inference.identity.env"
+_INFERENCE_AUTHORITY = {
+    "url": "http://rt-inference-authority:8086",
+    "expected_authorities": {"identities": [
+        {"scheme": "ed25519", "identifier": "nS5GC-Q7uZtXKg2sep2iHsmiDYQEx6KdmME6c4-ah6A"},
+    ]},
+}
+
+#: The inference storefront as the umbrella's alias states it, over ``VALUES``.
+INFERENCE = {
+    "image": {"tag": "inference-storefront"},
+    "commands": {
+        "migrate": ["inference-storefront-migrate"],
+        "serve": ["inference-storefront", "serve", "--host", "0.0.0.0"],
+        "checkPayments": None,
+    },
+    "config": {
+        "agent_id": "inferenceseller",
+        "identity": {"scheme": "eip191", "identifier": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"},
+        "credits": {"service_url": _INFERENCE_AUTHORITY["url"],
+                    "expected_authorities": _INFERENCE_AUTHORITY["expected_authorities"]},
+        "capacity": {"sites": {"default": _INFERENCE_AUTHORITY}},
+        "offers": [{"served_model_name": "stub-instruct", "settlement_clauses": []}],
+    },
+}
+
+_INFERENCE_PROBE = """
+import json
+from inference_storefront.settlement_composition import validate_mechanism_configuration
+from inference_storefront.startup_refusal import require_startable_storefront
+from inference_storefront.utils import config
+
+require_startable_storefront()
+validate_mechanism_configuration()
+print(json.dumps({
+    "port": config.settings.get("port"),
+    "base_url": config.settings.get("base_url"),
+    "db_path": config.settings.get("db_path"),
+    "credits": config.credits_service_url(),
+    "authority": [identity.identifier for identity in config.credits_expected_authorities().identities],
+    "sites": sorted(config.configured_site_ids()),
+    "mechanisms": config.settlement_config_mapping()["priority"],
+}))
+"""
+
+
+def _inference_storefront(rendered: dict) -> subprocess.CompletedProcess[str] | None:
+    """``_INFERENCE_PROBE`` over ``rendered``, written where the pod reads it, in
+    the pod's environment; None, saying so, without the storefront's interpreter."""
+    python = os.environ.get("INFERENCE_STOREFRONT_PYTHON")
+    if not python:
+        print("skip: INFERENCE_STOREFRONT_PYTHON unset; the inference storefront loader check did not run")
+        return None
+    (credential,) = re.findall(r"^ARKHAI_IDENTITY_CREDENTIAL=(\S+)$", INFERENCE_IDENTITY.read_text("utf-8"),
+                               re.MULTILINE)
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("INFERENCE_STOREFRONT_")}
+    with tempfile.TemporaryDirectory() as home:
+        Path(home, "arkhai").mkdir()
+        Path(home, "arkhai", "storefront.json").write_text(json.dumps(rendered), "utf-8")
+        return subprocess.run(
+            [python, "-c", _INFERENCE_PROBE], cwd=home,
+            env={**environment, "XDG_CONFIG_HOME": home, "ARKHAI_IDENTITY_CREDENTIAL": credential},
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+
+
+def test_the_inference_storefront_loads_the_document_rendered_for_it() -> None:
+    """deployment-state "A storefront's rendered configuration is loaded", for
+    the inference storefront: its startup refusal, which resolves its signer too,
+    and its mechanism validation accept the render, and refuse one without the
+    capacity sites."""
+    accepted = _inference_storefront(_config(_ok(_render(INFERENCE))))
+    refused = _inference_storefront(_config(_ok(_render(INFERENCE, {"config": {"capacity": None}}))))
+    if accepted is None or refused is None:
+        return
+
+    assert accepted.returncode == 0, accepted.stderr
+    assert json.loads(accepted.stdout.strip().splitlines()[-1]) == {
+        "port": 8000,
+        "base_url": f"http://{FULLNAME}:8000",
+        "db_path": "/app/data/storefront.db",
+        "credits": "http://rt-inference-authority:8086",
+        "authority": ["nS5GC-Q7uZtXKg2sep2iHsmiDYQEx6KdmME6c4-ah6A"],
+        "sites": ["default"],
+        "mechanisms": ["alkahest.v1"],
+    }
+    assert refused.returncode != 0
+    assert "the storefront cannot read its capacity configuration" in refused.stderr, refused.stderr
+
+
 if __name__ == "__main__":
     test_the_migration_runs_first_from_the_application_image_over_its_database()
     test_the_pod_environment_holds_only_the_two_variables()
@@ -633,4 +729,5 @@ if __name__ == "__main__":
     test_the_rendered_document_loads_with_the_storefront_loader()
     test_the_local_releases_document_loads_with_the_storefront_loader()
     test_a_storefront_offering_only_payments_renders_its_payments_access_and_nothing_removed()
+    test_the_inference_storefront_loads_the_document_rendered_for_it()
     print("api-family storefront chart render checks passed")

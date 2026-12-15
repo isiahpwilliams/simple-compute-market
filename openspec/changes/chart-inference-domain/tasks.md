@@ -236,7 +236,7 @@ Touches `helm/Chart.yaml`, `helm/values.yaml`, a new
 `scripts/tests/test_validate_slice.py`. No template of a family chart or of the
 registry chart changes.
 
-- [ ] 3.1 Add to `helm/Chart.yaml`, each with an `enabled` condition and its subchart's
+- [x] 3.1 Add to `helm/Chart.yaml`, each with an `enabled` condition and its subchart's
       own version, and to `helm/values.yaml`, each off (D2, D3): `inference-authority`,
       the authority chart with `arkhai:inference-service`, `inference-service-migrate`,
       `uvicorn inference_service.main:app --host 0.0.0.0` and port 8086;
@@ -248,7 +248,14 @@ registry chart changes.
       with `config.filterSpecPath: /app/filter-spec-inference.yaml` and
       `config.rfqsEnabled: false`, its identity, descriptor, Service and persistence
       its own, as `api-credits-registry` states them.
-- [ ] 3.2 Write `helm/tests/test_inference_aliases.py`, beside
+      Done. The registry's default identity is the inference stack's committed
+      development one, authority `inference-registry`. Each role names its own
+      credential Secret: `arkhai-inference-registry-identity`,
+      `arkhai-inference-service-identity` and, the storefront's,
+      `arkhai-inference-identity`. Outside the section's list, `helm/values.schema.json`
+      gains the registry alias: the registry chart has no schema of its own, so the
+      umbrella's types each instance.
+- [x] 3.2 Write `helm/tests/test_inference_aliases.py`, beside
       `test_api_credit_aliases.py` and called from `test-render.sh`: the defaults
       render nothing of the three aliases or the meter; each enabled alone renders its
       own role and no other; the authority's and the storefront's one init container
@@ -256,7 +263,15 @@ registry chart changes.
       pod; the registry renders its own workload, Service, PVC and signer Secret
       reference, the inference filter specification, and RFQs off; and all four
       enabled render ClusterIP Services and no Ingress (D2, D3, D8, D11).
-- [ ] 3.3 Load the aliases' rendered configuration with the inference services' own
+      Done: 8 tests (static configuration tests), and `test-render.sh` holds that each
+      alias's volume is kept on uninstall by default. A payments-check pod renders only where
+      a release names an account and a payments section, so its absence from a plain
+      render shows nothing; the test names both and holds that the chart refuses the
+      release for want of `commands.checkPayments`. Broken four ways, each failing a
+      test: RFQs on, a payments check stated, the authority on by default, and another
+      storefront's migrate command. `test_default_images.py` and `test_subchart_pins.py`
+      read every values file and dependency, so neither needed an edit.
+- [x] 3.3 Load the aliases' rendered configuration with the inference services' own
       loaders (D11), in the two family charts' `tests/test_render.py` beside their
       API-credit loader checks: the authority's profile and route document, a route
       stated with `served_model_name` among them, through the interpreter
@@ -267,13 +282,38 @@ registry chart changes.
       `domains/inference/storefront/.venv`; the root `Makefile` gains
       `init-inference-service` and `init-inference-storefront`, which `init` runs; and
       `LOADER_ENVIRONMENTS` gains both, its tests covering them.
-- [ ] 3.4 Verify: `make init-inference-service init-inference-storefront`, then `make -C
+      Done. The document's routes are read by the family's parser and each route's
+      resource by the inference domain's own model, and the profile's `metering` section
+      by the service's. The storefront's startup refusal resolves its signer, as the
+      API-credit storefront's does not, so the check gives it the committed development
+      credential `dev-env/identities/inference.identity.env`.
+- [x] 3.4 Verify: `make init-inference-service init-inference-storefront`, then `make -C
       helm test-render` with no inference check skipped, and the API-credits aliases'
       tests passing unchanged (static configuration tests); `make test-release-tooling
       TESTS="scripts/tests/test_init_targets.py scripts/tests/test_validate_slice.py"`
       (unit); then `change-workflow run pre-commit chart-inference-domain`.
       End-to-end: none in the pipeline, which deploys no chart. The helm kind's
       `e2e_inference_deal` (section 7) exercises the aliases deployed.
+      Done. Static configuration: `make -C helm test-render` passes with no check
+      skipped, the API-credits aliases' tests unchanged among them. Unit: the two tooling
+      files, 163 passed. The End-to-end lines above hold as written.
+      `change-workflow run pre-commit` fails as 2.8 records and nowhere else. No package
+      changed, so the suites its run stops before were not run again.
+
+      Handoff:
+      - A check in a fresh context found no breach of layering, test level, placement or
+        packaging. Fixed from it: the umbrella's schema, which typed every registry
+        instance but the new one; the retention check, which named none of the three
+        volumes; two test comments that claimed more than the tests do; the registry's
+        default identity, now said to be a development one; and a comment's wrapping.
+        Nothing was declined.
+      - The family charts' loader checks state the aliases' commands and ports again, as
+        their API-credits checks do, and nothing holds the two equal; 6.4's loading of
+        release 1's rendered configuration reads the aliases themselves.
+      - Section 6 moves the three volumes in `helm/scripts/test-render.sh` from
+        `check_retained` to `check_pvcs`, and drops the comment above it, once
+        `helm/local-values.yaml` enables the aliases with their volumes not kept; its
+        Touches list does not name that script.
 
 ## 4. The inference images are release images
 

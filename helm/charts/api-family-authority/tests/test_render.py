@@ -10,8 +10,9 @@ container, and the application states its own command.
 
 Standard library only: values are written as JSON, which is YAML, and Helm
 merges an overlay into them key by key. Set ``APICREDITS_SERVICE_PYTHON`` to the
-API-credit service environment's interpreter to also load a rendered profile and
-route document with that service's own loaders.
+API-credit service environment's interpreter, and ``INFERENCE_SERVICE_PYTHON`` to
+the inference service's, to also load a profile and route document rendered for
+that service with its own loaders.
 """
 
 from __future__ import annotations
@@ -486,6 +487,93 @@ def test_the_service_loads_the_rendered_profile_and_route_document() -> None:
     assert loaded.returncode == 0, loaded.stderr
 
 
+#: The inference service as the umbrella's alias states it, over ``VALUES``, with
+#: the storefront and the meter its trusted principals; development values.
+INFERENCE = {
+    "image": {"tag": "inference-service"},
+    "commands": {
+        "migrate": ["inference-service-migrate"],
+        "serve": ["uvicorn", "inference_service.main:app", "--host", "0.0.0.0"],
+    },
+    "port": 8086,
+    "config": {
+        "trusted_principals": {
+            "seller": [{"scheme": "eip191", "identifier": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"}],
+            "service": [{"scheme": "ed25519", "identifier": "GcnG2XF1S1o-Pg8sUvaKY6tliGFrTjRMCQj1-Ew8-U8"}],
+        },
+        "metering": {"hold_seconds": 900},
+    },
+    "routes": {"stub-instruct-quota": _route(
+        LARGE_UNITS,
+        endpoint={"base_url": "https://inference.example/v1"},
+        resource={
+            "kind": "inference.route.v1", "model_id": "arkhai/stub-instruct",
+            "served_model_name": "stub-instruct", "artifact_ref": "dev://arkhai/stub-instruct",
+            "api_style": "openai.v1", "context_length": 8192, "quantization": "none",
+            "architecture": {"modality": "text->text", "instruct_type": "chat"},
+            "supported_parameters": ["max_tokens", "stream"], "provenance": "self-hosted",
+        },
+    )},
+}
+
+_LOAD_INFERENCE = """
+import json, os, sys, tempfile
+from pathlib import Path
+
+profile, document = json.loads(sys.stdin.read())
+for name in [name for name in os.environ if name.startswith("INFERENCE_")]:
+    del os.environ[name]
+with tempfile.TemporaryDirectory() as directory:
+    Path(directory, "config-production.yml").write_text(profile)
+    os.environ["CONFIG_DIRECTORY"] = directory
+    os.environ["ACTIVE_PROFILES"] = "production"
+    os.chdir(directory)
+    from arkhai_api_authority.routes import parse_route_definitions
+    from inference_service.config import CAPACITY_PROFILE, settings
+    from market_site.identity import resolve_trusted_principals
+
+    routes, problems = parse_route_definitions(document)
+    print(json.dumps({
+        "credential": settings.site_signing_key_file,
+        "routes_file": settings.route_definitions_path,
+        "hold_seconds": settings.metering.hold_seconds,
+        "principals": {role: [identity.identifier for identity in trusted.identities]
+                       for role, trusted in resolve_trusted_principals(settings.trusted_principals).items()},
+        "problems": [str(problem) for problem in problems],
+        "routes": [[route.route_id, str(route.capacity.units),
+                    CAPACITY_PROFILE.route_resource.model_validate(route.resource).served_model_name]
+                   for route in routes],
+    }))
+"""
+
+
+def test_the_inference_service_loads_the_profile_and_route_document_rendered_for_it() -> None:
+    """The inference service's configuration module reads the profile, its typed
+    metering section included; the family's route parser, and the inference
+    domain's own model of a route's resource, read the document. The credential
+    the profile names is not read: no Secret is mounted here."""
+    manifest = _ok(_render(INFERENCE))
+    python = os.environ.get("INFERENCE_SERVICE_PYTHON")
+    if not python:
+        print("skip: INFERENCE_SERVICE_PYTHON unset; the inference service's loaders did not run")
+        return
+    loaded = subprocess.run(
+        [python, "-I", "-c", _LOAD_INFERENCE],
+        input=json.dumps([_data(manifest, "config-production.yml"), _data(manifest, "route-definitions.yaml")]),
+        capture_output=True, text=True, timeout=60, check=False,
+    )
+    assert loaded.returncode == 0, loaded.stderr
+    trusted = INFERENCE["config"]["trusted_principals"]
+    assert json.loads(loaded.stdout.splitlines()[-1]) == {
+        "credential": CREDENTIAL_FILE,
+        "routes_file": ROUTES_FILE,
+        "hold_seconds": 900,
+        "principals": {role: [identity["identifier"] for identity in trusted[role]] for role in trusted},
+        "problems": [],
+        "routes": [["stub-instruct-quota", LARGE_UNITS, "stub-instruct"]],
+    }
+
+
 if __name__ == "__main__":
     test_the_migration_runs_first_from_the_application_image_over_its_database()
     test_the_pod_environment_holds_only_the_resolver_variables()
@@ -508,4 +596,5 @@ if __name__ == "__main__":
     test_the_data_volume_honours_persistence()
     test_the_health_test_pod_carries_no_workload_selector_label()
     test_the_service_loads_the_rendered_profile_and_route_document()
+    test_the_inference_service_loads_the_profile_and_route_document_rendered_for_it()
     print("api-family authority chart render checks passed")

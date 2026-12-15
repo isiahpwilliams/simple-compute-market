@@ -189,6 +189,61 @@ api-credits-registry:
     existingClaim: ""
 
 # ---------------------------------------------------------------------------
+# Optional inference registry: another instance of the registry chart, over the
+# inference schema, with its own identity, state and public descriptor. Off by
+# default, and left off by a seller publishing to another party's registry.
+# ---------------------------------------------------------------------------
+inference-registry:
+  enabled: false
+
+  image:
+    repository: ""
+    name: arkhai
+    tag: registry
+    pullPolicy: IfNotPresent
+    digest: ""
+  identity:
+    authority: inference-registry
+    # The public half of a deterministic development identity, never for a public
+    # network; a deployment states its own.
+    principal:
+      scheme: ed25519
+      identifier: "QpkX0mKYYK2PMdhAweeYEpDGzdX_htGTGmZq-L0e9r8"
+    credentialSecret:
+      name: arkhai-inference-registry-identity
+      key: credential
+
+  descriptor:
+    baseUrl: "http://localhost:8083"
+    displayName: "Local Inference Registry"
+    operatorIdentity: "Arkhai local development"
+    accessAcquisitionPointer: ""
+
+  service:
+    type: ClusterIP
+    port: 8080
+
+  config:
+    # The inference schema the registry image carries.
+    filterSpecPath: "/app/filter-spec-inference.yaml"
+    host: "0.0.0.0"
+    rootPath: ""
+    logLevel: "info"
+    requireReadApiKey: false
+    requireWriteApiKey: false
+    # The registry refuses to start with RFQs on over a schema that derives none,
+    # as the inference schema does not.
+    rfqsEnabled: false
+
+  persistence:
+    enabled: true
+    storageClass: ""
+    size: 2Gi
+    accessMode: ReadWriteOnce
+    mountPath: /var/lib/arkhai-registry
+    existingClaim: ""
+
+# ---------------------------------------------------------------------------
 # API-credits authority: the API-credit service, the domain's authority, as the
 # api-family authority chart under the domain's alias
 # (helm/charts/api-family-authority). Off by default. A release enabling it
@@ -274,6 +329,77 @@ api-credits-sample-app:
     tag: apicredits-sample-app
     digest: ""
     pullPolicy: IfNotPresent
+
+# ---------------------------------------------------------------------------
+# Inference authority: the inference service, the domain's authority and route
+# inventory, as the api-family authority chart under the domain's alias
+# (helm/charts/api-family-authority). Off by default. A release enabling it
+# states the service's `config` (its trusted_principals among them: the
+# storefront as `seller`, the meter as `service`) and `routes`, each route's
+# `endpoint` the address its buyers call the meter at; the chart derives the
+# credential's and the route document's paths.
+# ---------------------------------------------------------------------------
+inference-authority:
+  enabled: false
+
+  # The inference service image; a deployment names its release's tag or digest
+  # in its own values.
+  image:
+    repository: ""
+    name: arkhai
+    tag: inference-service
+    digest: ""
+    pullPolicy: IfNotPresent
+  commands:
+    # The service's migration, the pod's one init container.
+    migrate: ["inference-service-migrate"]
+    # The service itself; the chart appends `--port <port>`.
+    serve: ["uvicorn", "inference_service.main:app", "--host", "0.0.0.0"]
+  # The port the service's image listens on.
+  port: 8086
+  identity:
+    # An existing Secret holding the service's signing credential, mounted for
+    # the service to sign its responses with.
+    credentialSecret:
+      name: arkhai-inference-service-identity
+      key: credential
+
+# ---------------------------------------------------------------------------
+# Inference storefront: the inference seller's storefront, as the api-family
+# storefront chart under the domain's alias
+# (helm/charts/api-family-storefront). Off by default. A release enabling it
+# states the storefront's `config`: its authority (`credits`), capacity site and
+# registry by the release's Service names, which the chart does not derive, and
+# the offers it sells each route's model under.
+# ---------------------------------------------------------------------------
+inference-storefront:
+  enabled: false
+
+  # The inference storefront image; a deployment names its release's tag or
+  # digest in its own values.
+  image:
+    repository: ""
+    name: arkhai
+    tag: inference-storefront
+    digest: ""
+    pullPolicy: IfNotPresent
+  commands:
+    # The storefront's migration, the pod's one init container.
+    migrate: ["inference-storefront-migrate"]
+    # The storefront itself; the chart appends `--port <port>`.
+    serve: ["inference-storefront", "serve", "--host", "0.0.0.0"]
+    # checkPayments stays unset: the storefront settles through Alkahest alone
+    # and composes no payments client, so its image has no payments check.
+  # The port the storefront's image listens on.
+  port: 8000
+  # The storefront's SQLite database, under the chart's persistence mount.
+  databaseFile: storefront.db
+  identity:
+    # An existing Secret holding the storefront's signing credential, injected
+    # as ARKHAI_IDENTITY_CREDENTIAL.
+    credentialSecret:
+      name: arkhai-inference-identity
+      key: credential
 
 # ---------------------------------------------------------------------------
 # inference-meter subchart

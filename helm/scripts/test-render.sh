@@ -69,7 +69,10 @@ render "$RETAINED_RENDERED" "$RELEASE-retained" "$CHART_DIR" \
     --values "$CHART_DIR/values.yaml" \
     --set 'api-credits-registry.enabled=true' \
     --set 'api-credits-authority.enabled=true' \
-    --set 'api-credits-storefront.enabled=true'
+    --set 'api-credits-storefront.enabled=true' \
+    --set 'inference-registry.enabled=true' \
+    --set 'inference-authority.enabled=true' \
+    --set 'inference-storefront.enabled=true'
 render "$LOCAL_RENDERED" "$RELEASE-local" "$CHART_DIR" \
     --values "$CHART_DIR/values.yaml" \
     --values "$CHART_DIR/local-values.yaml"
@@ -192,13 +195,20 @@ pvc_retention() {
         END { if (pvc) print name "=" keep }
     ' "$1"
 }
-check_pvcs() {
-    local retained="$1" local_render="$2"
-    shift 2
+check_retained() {
+    local retained="$1"
+    shift
     for suffix in "$@"; do
         grep -qx "$RELEASE-retained-$suffix=keep" <(pvc_retention "$retained") \
             && pass "$suffix is retained on uninstall by default" \
             || fail "$suffix is retained on uninstall by default"
+    done
+}
+check_pvcs() {
+    local retained="$1" local_render="$2"
+    shift 2
+    check_retained "$retained" "$@"
+    for suffix in "$@"; do
         grep -qx "$RELEASE-local-$suffix=absent" <(pvc_retention "$local_render") \
             && pass "$suffix is deleted on uninstall under the local overlay" \
             || fail "$suffix is deleted on uninstall under the local overlay"
@@ -207,6 +217,9 @@ check_pvcs() {
 check_pvcs "$RETAINED_RENDERED" "$LOCAL_RENDERED" \
     api-credits-authority-data api-credits-registry-data api-credits-storefront-data \
     provisioning-data registry-data storefront-bob-data
+# The local release enables none of these, so it has no volume of theirs to delete.
+check_retained "$RETAINED_RENDERED" \
+    inference-authority-data inference-registry-data inference-storefront-data
 check_pvcs "$RETAINED_BARE_METAL_RENDERED" "$LOCAL_BARE_METAL_RENDERED" \
     bare-metal-storefront-data provisioning-data
 expect_present "$DEFAULT_REGISTRY" "^ +REGISTRY_DESCRIPTOR_BASE_URL='http://localhost:8080'$" "registry renders its public descriptor URL"
@@ -380,6 +393,18 @@ fi
 APICREDITS_STOREFRONT_ENV_PYTHON="$CHART_DIR/../domains/apicredits/storefront/.venv/bin/python"
 if [[ -z "${APICREDITS_STOREFRONT_PYTHON:-}" && -x "$APICREDITS_STOREFRONT_ENV_PYTHON" ]]; then
     export APICREDITS_STOREFRONT_PYTHON="$APICREDITS_STOREFRONT_ENV_PYTHON"
+fi
+# The api-family authority and storefront charts' inference renders are read with
+# the inference service's and storefront's own loaders when their environments
+# exist (make init-inference-service; make init-inference-storefront); without
+# them each check says so and skips.
+INFERENCE_SERVICE_ENV_PYTHON="$CHART_DIR/../domains/inference/service/.venv/bin/python"
+if [[ -z "${INFERENCE_SERVICE_PYTHON:-}" && -x "$INFERENCE_SERVICE_ENV_PYTHON" ]]; then
+    export INFERENCE_SERVICE_PYTHON="$INFERENCE_SERVICE_ENV_PYTHON"
+fi
+INFERENCE_STOREFRONT_ENV_PYTHON="$CHART_DIR/../domains/inference/storefront/.venv/bin/python"
+if [[ -z "${INFERENCE_STOREFRONT_PYTHON:-}" && -x "$INFERENCE_STOREFRONT_ENV_PYTHON" ]]; then
+    export INFERENCE_STOREFRONT_PYTHON="$INFERENCE_STOREFRONT_ENV_PYTHON"
 fi
 # The inference meter chart's rendered profile is read with the meter's own loader
 # when its environment exists (make init-inference-meter); without it the check

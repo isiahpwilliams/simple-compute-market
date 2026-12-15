@@ -19,8 +19,8 @@ cancels nothing. The storefront MUST record a reversal as observed before it sen
 the cancellation and record the authority's answer after, so a restart resends the
 same cancellation and never a second one. While the purchase's issuance is in
 flight, the authority's refusal of an unknown grant MUST leave the reversal
-observed, to be sent again; once issuance has failed, the reversal MUST be
-recorded as nothing issued. The reversal pass MUST NOT re-deliver a secret.
+observed, to be sent again; once issuance has failed, that refusal MUST resolve the
+reversal as nothing issued. The reversal pass MUST NOT re-deliver a secret.
 
 #### Scenario: A ruling reverses a purchase wholly
 
@@ -62,7 +62,8 @@ recorded as nothing issued. The reversal pass MUST NOT re-deliver a secret.
 
 #### Scenario: A reverse arrives after issuance failed
 
-- **WHEN** a whole reversal is read for a purchase whose issuance failed
+- **WHEN** a whole reversal is read for a purchase whose issuance failed and the
+  authority refuses its cancellation as an unknown grant
 - **THEN** the storefront records it as nothing issued and sends no further
   cancellation
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -13,12 +14,14 @@ from arkhai_api.issuance import (
     fulfillment_id,
     issuance_result_model,
 )
-from arkhai_api_client import AuthorityError
+from arkhai_api_client import AuthorityError, CancelledGrant
+from arkhai_api_contracts.refusals import GRANT_NOT_FOUND
 from market_core import SettlementEvidence
 
 from arkhai_api_selling.issuance import (
     MissingQuotaResource,
     accepted_agreement as read_accepted_agreement,
+    cancel_unused_allowance,
     connection_payload,
     delivery,
     evidence_terms,
@@ -675,3 +678,35 @@ async def test_a_result_answering_no_address_delivers_nothing_and_leaves_the_gra
 
     assert (result["status"], result["grant_unknown"]) == ("error", True)
     assert "no address" in result["message"] and policy_calls == []
+
+
+async def test_cancelling_a_purchase_names_its_grant_and_the_reversal():
+    answered = CancelledGrant(cancellation=object(), answer=None)
+    authority = AsyncMock()
+    authority.cancel_grant.return_value = answered
+
+    assert await cancel_unused_allowance(
+        EXAMPLE, authority, negotiation_id="neg-1", reference="txn-1:events:2"
+    ) is answered
+
+    authority.cancel_grant.assert_awaited_once_with(
+        fulfillment_id(EXAMPLE.label, "neg-1"), reason="payment_reversed", reference="txn-1:events:2"
+    )
+
+
+async def test_a_purchase_whose_grant_is_not_issued_has_nothing_to_cancel_yet():
+    authority = AsyncMock()
+    authority.cancel_grant.side_effect = AuthorityError(GRANT_NOT_FOUND, "no such grant", status_code=404)
+
+    assert await cancel_unused_allowance(
+        EXAMPLE, authority, negotiation_id="neg-1", reference="txn-1:events:2"
+    ) is None
+
+
+async def test_any_other_refusal_of_a_cancellation_is_raised():
+    """Only the unknown grant means there is nothing to cancel; the caller retries the rest."""
+    authority = AsyncMock()
+    authority.cancel_grant.side_effect = AuthorityError("bad_response", "unsigned", status_code=200)
+
+    with pytest.raises(AuthorityError, match="bad_response"):
+        await cancel_unused_allowance(EXAMPLE, authority, negotiation_id="neg-1", reference="txn-1:events:2")

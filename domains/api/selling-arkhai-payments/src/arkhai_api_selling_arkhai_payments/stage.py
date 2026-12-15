@@ -2,7 +2,8 @@
 
 Receipt checks and reversal are the payments kit's; settlement, status, refund,
 and reconciliation run through ``PaymentSettlementService``, which records state
-in the family's evidence and issuance-progress tables rather than in escrow rows.
+in the family's evidence, issuance-progress and payment-reversal tables rather
+than in escrow rows.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from market_arkhai_payments import (
     ARKHAI_PAYMENTS_MECHANISM,
     ClientForOwner,
     PaymentSellerStage,
+    ReconciliationPass,
     create_arkhai_payments_registration,
     servicing_stage,
 )
@@ -40,6 +42,17 @@ logger = logging.getLogger(__name__)
 StageEventFn = Callable[..., Any]
 
 PAYMENT_RECONCILIATION = "payment_reconciliation"
+
+
+def _reconciled(settled: ReconciliationPass, reversals: ReconciliationPass) -> dict[str, Any]:
+    """What one pass did: the deals it advanced, then the purchases whose reversals it read."""
+    return {
+        "loop": PAYMENT_RECONCILIATION,
+        "attempted": settled.attempted,
+        "failed": settled.failed,
+        "reversals_attempted": reversals.attempted,
+        "reversals_failed": reversals.failed,
+    }
 
 
 class ArkhaiPaymentsSellerStage:
@@ -139,9 +152,9 @@ class ArkhaiPaymentsSellerStage:
     async def reconciliation_step(self) -> Mapping[str, Any]:
         service = self._reconciling_service()
         if service is None:
-            return {"loop": PAYMENT_RECONCILIATION, "attempted": 0, "failed": 0}
-        done = await service.reconcile_once()
-        return {"loop": PAYMENT_RECONCILIATION, "attempted": done.attempted, "failed": done.failed}
+            return _reconciled(ReconciliationPass(0, 0), ReconciliationPass(0, 0))
+        settled = await service.reconcile_once()
+        return _reconciled(settled, await service.reconcile_reversals_once())
 
     # The stage table's entry.
 

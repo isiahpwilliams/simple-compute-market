@@ -142,6 +142,9 @@ class StorefrontSQLiteClient(CoreSQLiteClient):
     async def record_payment_reversal(self, *, negotiation_id: str, reference: str) -> dict[str, Any] | None:
         return await asyncio.to_thread(self._settlement().record_reversal, negotiation_id, reference=reference)
 
+    async def record_payment_nothing_issued(self, *, negotiation_id: str) -> None:
+        await asyncio.to_thread(self._settlement().record_nothing_issued, negotiation_id)
+
     async def record_payment_cancellation(
         self, *, negotiation_id: str, cancelled: int,
         answer_record: Mapping[str, Any] | None, answer_body: bytes | None,

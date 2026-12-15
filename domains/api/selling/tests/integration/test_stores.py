@@ -281,16 +281,21 @@ def test_a_reversal_is_observed_then_cancelled_with_the_authoritys_answer(reposi
     assert recorded["observed_at"] == observed["observed_at"] < recorded["resolved_at"]
 
 
-def test_a_reversal_found_after_issuance_failed_is_nothing_issued(repository):
-    for name in ("neg-before", "neg-after"):
+def test_only_a_failed_issuances_reversal_resolves_with_nothing_issued(repository):
+    """One read after the failure is observed as one read before it: the authority, not the failure, says no grant stands."""
+    for name in ("neg-before", "neg-after", "neg-in-flight", "neg-issued"):
         _delivering(repository, name)
-    assert repository.record_reversal("neg-before", reference="tx:events:3")["state"] == "observed"
-    for name in ("neg-before", "neg-after"):
-        repository.checkpoint(name, public_ref=name, status="failed")
+    repository.checkpoint("neg-after", public_ref="neg-after", status="failed")
+    for name in ("neg-before", "neg-after", "neg-in-flight", "neg-issued"):
+        assert repository.record_reversal(name, reference="tx:events:3")["state"] == "observed"
+    repository.checkpoint("neg-before", public_ref="neg-before", status="failed")
+    repository.checkpoint("neg-issued", public_ref="neg-issued", status="ready")
 
-    for name in ("neg-before", "neg-after"):
-        assert repository.record_reversal(name, reference="tx:events:3")["state"] == "nothing_issued"
-    assert _open(repository) == []
+    for name in ("neg-before", "neg-after", "neg-in-flight", "neg-issued"):
+        repository.record_nothing_issued(name)
+
+    assert [repository.reversal(name)["state"] for name in ("neg-before", "neg-after")] == ["nothing_issued"] * 2
+    assert sorted(_open(repository)) == ["neg-in-flight", "neg-issued"]
 
 
 def test_a_closed_purchase_records_no_reversal_and_an_unverified_one_is_refused(repository):

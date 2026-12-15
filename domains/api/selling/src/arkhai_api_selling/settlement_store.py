@@ -8,7 +8,7 @@ precedes a refund or a reversal.
 A payment purchase's reversals are read while it is open: until its parts pay
 out, or its whole reversal is resolved. A reversal is ``observed`` until what
 the purchase left unspent is cancelled, or ``nothing_issued`` where it blocked
-issuance or issuance failed.
+issuance, or where issuance failed and the authority knows no grant of it.
 """
 
 from __future__ import annotations
@@ -280,11 +280,10 @@ class SettlementRepository:
         """Record that the purchase's payment is wholly reversed, ``reference`` the record that completed it.
 
         Returns the recorded reversal, or None for a purchase whose reversals
-        are closed. One recorded before delivery started, or found after
-        issuance failed, is ``nothing_issued``, which refuses a later delivery
-        start; any other is ``observed``. Repeated, it keeps the first
-        reference, and settles an ``observed`` one whose issuance has since
-        failed.
+        are closed. One recorded before delivery started is ``nothing_issued``,
+        which refuses a later delivery start; any other is ``observed``, a
+        failed issuance's included, since a grant may stand behind the failure.
+        Repeated, it answers the first one recorded.
         """
         with sqlite3.connect(self.db_path, timeout=30) as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -301,22 +300,32 @@ class SettlementRepository:
             _, still_open, started_at, progress, recorded = row
             if not still_open:
                 return None
-            started = started_at is not None or progress == "ready"
-            state = "observed" if started and progress != "failed" else "nothing_issued"
-            now = injected_time.now_datetime().isoformat()
-            resolved_at = None if state == "observed" else now
             if recorded is None:
+                started = started_at is not None or progress in ("ready", "failed")
+                now = injected_time.now_datetime().isoformat()
                 conn.execute(
                     f"INSERT INTO {self._reversals}(negotiation_id, reference, observed_at, state, resolved_at) "
                     "VALUES (?, ?, ?, ?, ?)",
-                    (negotiation_id, reference, now, state, resolved_at),
-                )
-            elif recorded == "observed" and state != recorded:
-                conn.execute(
-                    f"UPDATE {self._reversals} SET state = ?, resolved_at = ? WHERE negotiation_id = ?",
-                    (state, resolved_at, negotiation_id),
+                    (
+                        negotiation_id, reference, now,
+                        *(("observed", None) if started else ("nothing_issued", now)),
+                    ),
                 )
         return self.reversal(negotiation_id)
+
+    def record_nothing_issued(self, negotiation_id: str) -> None:
+        """Resolve an ``observed`` reversal whose grant the authority does not know, its issuance having failed.
+
+        Any other is left as it is: an issuance still in flight may yet commit
+        its grant.
+        """
+        with sqlite3.connect(self.db_path, timeout=30) as conn:
+            conn.execute(
+                f"UPDATE {self._reversals} SET state = 'nothing_issued', resolved_at = ? "
+                "WHERE negotiation_id = ? AND state = 'observed' AND EXISTS ("
+                f"SELECT 1 FROM {self._progress} p WHERE p.negotiation_id = ? AND p.status = 'failed')",
+                (injected_time.now_datetime().isoformat(), negotiation_id, negotiation_id),
+            )
 
     def record_cancellation(
         self, negotiation_id: str, *, cancelled: int,

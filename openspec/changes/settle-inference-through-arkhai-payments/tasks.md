@@ -248,11 +248,12 @@ each other (D1, D2, D5, D13). Touches
       same chain. End-to-end: as planned.
 
 Handoff: `record_payment_reversal` is the one entry: it answers None for a closed
-purchase, `nothing_issued` where the reversal won or issuance failed, and `observed`
-otherwise, and calling it again settles an `observed` reversal whose issuance has
-since failed. A purchase refunded while its issuance's outcome is unknown stays
-`provisioning`, since the refund stops delivery from resuming, so its reversal stays
-`observed` until the authority knows the grant.
+purchase, `nothing_issued` where the reversal won, and `observed` otherwise. Corrected
+in section 4: it first resolved a failed issuance's reversal itself, but a failure can
+leave a grant standing (`grant_unknown`), so the authority is asked and its refusal
+resolves it, through `record_payment_nothing_issued`. A purchase refunded while its
+issuance's outcome is unknown stays `provisioning`, since the refund stops delivery from
+resuming, so its reversal stays `observed` until the authority knows the grant.
 
 ## 4. The payment stage reads reversals and cancels the unused allowance
 
@@ -265,7 +266,7 @@ Touches
 (`service.py`, `stage.py`; package `arkhai-api-selling-arkhai-payments`) and
 `domains/apicredits/storefront/tests/integration/`.
 
-- [ ] 4.1 In `payment_reconciliation`, after the unsettled deals, read each open
+- [x] 4.1 In `payment_reconciliation`, after the unsettled deals, read each open
       payment purchase through `PaymentAdapter.read()`, least recently read first,
       under the existing limit (D1):
       - each read runs in its own error handler and records its read time;
@@ -293,7 +294,26 @@ Touches
       purchases are open than one pass reads", "The storefront restarts
       mid-cancellation", "A purchase pays out", and one failed read skipping no
       other purchase.
-- [ ] 4.2 Make the seller's refund after issuance cancel the purchase's unused
+      The pass is the service's `reconcile_reversals_once`, which the stage's step runs
+      after `reconcile_once` and reports beside it (`reversals_attempted`,
+      `reversals_failed`). `test_reversal_pass.py` covers the ten scenarios through the
+      family's typed client, whose requests the scripted authority verifies and whose
+      answers it signs, and checks that the kept answer verifies again. A part's gross
+      is its amount in the Agreement's mandate. A recorded reversal is sent again
+      without reading the payments service, so a restart finishes while it is
+      unreachable. A failed issuance's reversal is resolved by the authority's refusal of
+      the grant, as D5 says, and cancelled where a grant stands behind the failure;
+      D5's sentence that contradicted its next one, and the delta's scenario, now say
+      so. A purchase held by an open extension past its hold's end has a case too.
+      The pass runs after `reconcile_once`, so alone it would see a reverse that
+      precedes issuance only after that issuance: the settle therefore reads the
+      payment's record itself before a delivery that has not started, and a whole
+      reverse stops it. A record it cannot read holds no delivery up, as the stored
+      receipt holds for recovery, and the pass then cancels. The cancellation's call
+      is `arkhai_api_selling.issuance.cancel_unused_allowance`, since of the selling
+      distributions only `arkhai-api-selling` may depend on the family's client; its
+      cases are in `domains/api/selling/tests/unit/test_issuance.py` (unit).
+- [x] 4.2 Make the seller's refund after issuance cancel the purchase's unused
       allowance. It does so through the same record and `cancel_grant` once the
       refund's reverse is recorded (D2), replacing the rule that credits issued
       before a refund are recorded beside it. Verify with
@@ -305,9 +325,30 @@ Touches
       cancellation. Also verify with
       `domains/apicredits/storefront/tests/integration/test_payment_recovery.py`
       (application integration), unchanged.
-- [ ] 4.3 Verification point: `make -C domains test-api-selling-arkhai-payments`
+      The refund cancels as it returns, and stands where the credits authority does not
+      answer: the next pass finishes it, which a case of its own shows. The suite's
+      credits authority is a fake at the composition's `credits_client`, so these cases
+      exercise the storefront's route, service and record, not the authority's route.
+      Issuance that fails while a refund overtakes it is now recorded `failed`, where
+      it stayed `provisioning`, so the refund's reversal resolves, with a case of its
+      own. A whole reversal that blocked issuance answers the buyer's settle
+      `refunded`, with a case too. The passes are driven through the stage's
+      `reconciliation_step`, the loop's own handler, not the loop's route.
+      `test_payment_recovery.py` passes unchanged.
+- [x] 4.3 Verification point: `make -C domains test-api-selling-arkhai-payments`
       and `make -C domains test-apicredits`. End-to-end: section 6's
       `e2e_credits_payment_deal`.
+      Both pass. End-to-end: as planned. `arkhai-api-selling-arkhai-payments` goes to
+      0.2.0, the one package of the round no dependency had raised, and the API-credit
+      storefront requires it.
+
+Handoff: a settle reads the payment's record once more just before delivery starts, and
+a failure there is only logged. A test whose dispute authority reverses a payment serves
+its receipt with the Agreement's mandate (`serve(receipt, mandate=…)`), since the fake
+otherwise gives the payee alone the reverse. A purchase refunded while its issuance's
+outcome is unknown, where no grant ever commits, is asked about at each pass without
+end; nothing is wrongly cancelled, and it is an unowned gap in the change index. Section
+7's inference storefront gets the pass and the read with the stage.
 
 ## 5. An api-family payment option is a once-only purchase
 
@@ -605,7 +646,8 @@ to implementation.
       - `openspec/specs/api-family/architecture.md`:
         - "Conceptual model": first-in-first-out lots, the free allowance and a
           grant's cancellation (D3, D4);
-        - "Mechanism stages": the reversal pass, its paging, the whole-or-partial
+        - "Mechanism stages": the reversal pass, its paging, the read before a
+          delivery starts and why a failed one holds nothing up, the whole-or-partial
           rule, the reversal record, the refund's cancellation, the once-only
           clause check and the `dispute` command (D1, D2, D5, D9, D10);
         - "A buyer's key reads": the `cancelled` amount of the key read's `ledger` (D6);

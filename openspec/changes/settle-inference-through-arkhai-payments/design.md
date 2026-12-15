@@ -107,6 +107,12 @@ purchase is read within ⌈open ÷ limit⌉ passes (03 F7). Each purchase is rea
 its own error handler, so one failed read skips no other purchase. It re-delivers
 no secret (`deliver-api-family-keys-without-storing`, D2).
 
+The pass runs after the loop settles its unsettled deals, so a settle also reads the
+purchase's record just before a delivery that has not started, and a whole reversal
+read there blocks issuance as D2 says. A record that cannot be read then holds no
+delivery up: the stored receipt proves the payment, as it does for recovery while
+the payments service is unreachable, and the next pass cancels what was issued.
+
 Rejected:
 
 - **Composing `kit/deal-servicing`'s watch.** It brings the durable per-record
@@ -259,8 +265,7 @@ cancellation is sent and completed after its answer, so a restart resends the
 same idempotent cancellation (D4) and never a second one.
 
 The outcome follows the purchase's issuance progress (03 F6). A reversal that won
-the serialized write against delivery start (D2), or whose issuance failed, is
-`nothing_issued`. While issuance is `provisioning`, the authority's refusal of an
+the serialized write against delivery start (D2) is `nothing_issued`. While issuance is `provisioning`, the authority's refusal of an
 unknown grant leaves the row `observed`, and the next pass sends the cancellation
 again; once issuance has failed, that refusal resolves the row `nothing_issued`,
 and once it has fulfilled, the cancellation is answered.

@@ -657,6 +657,12 @@ No change owns this yet. It was found in `settle-inference-through-arkhai-paymen
 |---|---|
 | A cancelled grant's capacity stays committed: cancelling a reversed purchase's unused allowance at the api-family authority lowers the key's balance but releases none of the quota its issuance committed, so capacity no buyer can spend stays unsellable until the seller increases the quota resource. A release would need a partial release of a committed reservation in the site ledger. Its trigger is a seller whose sellable capacity a reversal leaves short | `settle-inference-through-arkhai-payments` design review 03, F8 |
 
+No change owns this yet. It was found in `settle-inference-through-arkhai-payments`' section 4.
+
+| Item | Origin |
+|---|---|
+| A purchase refunded while its issuance's outcome is unknown, and whose grant the api-family authority never commits, has its reversal asked about at every payment-reconciliation pass without end: the authority answers an unknown grant, which a grant still committing would also be answered, so the storefront cannot tell that none will come. Nothing is wrongly cancelled, and each such purchase takes one place in the pass. Ending it would need the authority to refuse that grant's later issuance. Its trigger is enough such purchases to crowd a pass's limit | `settle-inference-through-arkhai-payments` section 4's handoff |
+
 No change owns these yet. They were found in `meter-inference-usage`'s design.
 
 | Item | Origin |

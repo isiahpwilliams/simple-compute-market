@@ -118,6 +118,7 @@ async def test_reconciliation_before_persistence_refuses_and_without_payments_at
         _stage(composition=lambda: composition).contributed_loops()
     assert await _stage().reconciliation_step() == {
         "loop": PAYMENT_RECONCILIATION, "attempted": 0, "failed": 0,
+        "reversals_attempted": 0, "reversals_failed": 0,
     }
 
 

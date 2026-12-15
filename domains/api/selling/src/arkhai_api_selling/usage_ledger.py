@@ -103,8 +103,12 @@ class UsageLedgerRepository:
             conn.close()
 
     def _position(self, conn: sqlite3.Connection) -> int:
-        (position,) = conn.execute(f"SELECT COALESCE(MAX(last_position), 0) FROM {self._table}").fetchone()
-        return int(position)
+        # Entries never overlap, so the highest position's entry ends last, and
+        # the primary key finds it without reading the rest of the ledger.
+        last = conn.execute(
+            f"SELECT last_position FROM {self._table} ORDER BY position DESC LIMIT 1"
+        ).fetchone()
+        return 0 if last is None else int(last[0])
 
     def issued_grant(self, request: ReportedRequest) -> IssuedGrant | None:
         """The grant ``request`` names, where this storefront issued it on the key it names."""
@@ -249,7 +253,6 @@ class UsageLedger:
         database_path: Callable[[], str | None],
         authority: Callable[[], AuthorityClient | None],
         trusted_issuers: Callable[[], TrustedIdentitySet | None],
-        clock: Callable[[], int] = injected_time.now,
         reports_per_read: int = REPORTS_PER_READ,
     ) -> None:
         if contributions.usage_reporting is None:
@@ -259,7 +262,6 @@ class UsageLedger:
         self._database_path = database_path
         self._authority = authority
         self._trusted_issuers = trusted_issuers
-        self._clock = clock
         self._reports_per_read = reports_per_read
 
     def repository(self) -> UsageLedgerRepository:
@@ -347,9 +349,7 @@ class UsageLedger:
                 raise UsageReportRefused(
                     f"this storefront issued no grant {request.grant_id} on key {request.key_id}"
                 )
-            verified = self._reporting.verify(
-                report.evidence, grant, trusted_issuers=trusted, now_unix=self._clock()
-            )
+            verified = self._reporting.verify(report.evidence, grant, trusted_issuers=trusted)
             if verified.debited > verified.derived_charge:
                 raise UsageReportRefused(
                     f"the authority debited {verified.debited}, more than the {verified.derived_charge} derived"

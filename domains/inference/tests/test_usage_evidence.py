@@ -79,7 +79,6 @@ def _expected(body, **overrides):
 def _verify(evidence, signer, body, **kwargs):
     kwargs.setdefault("trusted_issuers", TrustedIdentitySet(identities=(signer.identity,)))
     kwargs.setdefault("expected", _expected(body))
-    kwargs.setdefault("now_unix", _NOW)
     return verify_inference_usage_evidence(evidence, **kwargs)
 
 
@@ -181,21 +180,6 @@ def test_forged_signature_is_rejected():
     forged = evidence.model_copy(update={"body": body.model_copy(update={"recorded_at_unix": _NOW - 1})})
     with pytest.raises(UsageEvidenceError, match="signature is invalid"):
         _verify(forged, signer, body)
-
-
-def test_future_dated_evidence_is_rejected():
-    signer, body = _fixture()
-    evidence = sign_inference_usage_evidence(body, signer)
-    with pytest.raises(UsageEvidenceError, match="future"):
-        _verify(evidence, signer, body, now_unix=_NOW - 3600)
-
-
-def test_evidence_older_than_the_retention_bound_is_stale():
-    signer, body = _fixture()
-    evidence = sign_inference_usage_evidence(body, signer)
-    assert _verify(evidence, signer, body, now_unix=_NOW + 3600, max_age_seconds=3600) == body
-    with pytest.raises(UsageEvidenceError, match="stale"):
-        _verify(evidence, signer, body, now_unix=_NOW + 3601, max_age_seconds=3600)
 
 
 @pytest.mark.parametrize(

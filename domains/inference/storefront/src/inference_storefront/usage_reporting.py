@@ -47,7 +47,7 @@ def read_usage_report(evidence: str) -> ReportedRequest:
 
 
 def verify_usage_report(
-    evidence: str, grant: IssuedGrant, /, *, trusted_issuers: TrustedIdentitySet, now_unix: int
+    evidence: str, grant: IssuedGrant, /, *, trusted_issuers: TrustedIdentitySet
 ) -> VerifiedUsage:
     """Hold the report to ``grant`` and the price its accepted terms pin, and derive its charge from that price.
 
@@ -72,7 +72,6 @@ def verify_usage_report(
                 price=price,
                 issuer=signed.body.issuer,
             ),
-            now_unix=now_unix,
         )
     except ValueError as error:
         raise UsageReportRefused(str(error)) from error

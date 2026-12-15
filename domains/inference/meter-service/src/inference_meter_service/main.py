@@ -39,7 +39,7 @@ from inference_meter_service.config import (
     read_secret_file,
 )
 from inference_meter_service.meter import Expire, Meter
-from inference_meter_service.routes import RoutesRefused, route_table
+from inference_meter_service.routes import RoutesRefused, ServedRoute, route_table
 from inference_meter_service.time_control import CONTROL_PATHS, control_app
 from inference_meter_service.verification import VerificationHook, admit_all
 
@@ -58,8 +58,8 @@ class MeterService:
     ``retry_seconds``. A configuration the routes refuse ends the loading: it
     is not one waiting can cure, so the meter never becomes ready. Once
     loaded, the routes are read again every ``refresh_seconds``, each read
-    through ``refresh_routes``; a read that fails then, refused or
-    unanswered, keeps the routes last read. ``pause`` waits out each period.
+    through ``refresh_routes``; a read that fails then keeps the routes last
+    read. ``pause`` waits out each period.
 
     ``control`` answers ``control_paths`` whatever the loading's state, so a
     meter on injected time can be set before its routes are read.
@@ -268,9 +268,13 @@ def create_app(
         expire=expire,
     )
 
-    async def read_routes() -> dict[str, Any]:
+    serving: dict[str, ServedRoute] | None = None
+
+    async def read_routes() -> dict[str, ServedRoute]:
+        nonlocal serving
         registered: list[Route] = await routes_client.list_routes(timeout=configured.request_timeout_seconds)
-        return route_table(registered, settings.routes, credentials)
+        serving = route_table(registered, settings.routes, credentials, serving=serving)
+        return serving
 
     async def close() -> None:
         try:

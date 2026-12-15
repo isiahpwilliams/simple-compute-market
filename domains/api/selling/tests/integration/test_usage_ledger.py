@@ -39,7 +39,6 @@ from tests.bundles import BUYER, ISSUER, STRANGER, create_tables, with_terms
 KEY = "ek_1"
 PURCHASED = 2_000_000
 PRICE = 2
-NOW = 1_790_000_000
 TRUSTED = TrustedIdentitySet(identities=(ISSUER.identity,))
 
 
@@ -52,11 +51,10 @@ def _read(evidence: str) -> ReportedRequest:
 
 
 def _verify(
-    evidence: str, grant: IssuedGrant, /, *, trusted_issuers: TrustedIdentitySet, now_unix: int
+    evidence: str, grant: IssuedGrant, /, *, trusted_issuers: TrustedIdentitySet
 ) -> VerifiedUsage:
     """Charge each unit at the price the grant's accepted terms carry."""
     stated = json.loads(evidence)
-    assert now_unix == NOW
     if stated["issuer"] not in [identity.identifier for identity in trusted_issuers.identities]:
         raise UsageReportRefused("the report's issuer is not trusted")
     price = grant.subject.accepted_terms["price"]
@@ -138,7 +136,7 @@ def _deliver(
 def _ledger(db_path: str, reports: StubbedReports, **options: Any) -> UsageLedger:
     return UsageLedger(
         METERED, database_path=lambda: db_path, authority=lambda: reports,
-        trusted_issuers=lambda: TRUSTED, clock=lambda: NOW, **options,
+        trusted_issuers=lambda: TRUSTED, **options,
     )
 
 

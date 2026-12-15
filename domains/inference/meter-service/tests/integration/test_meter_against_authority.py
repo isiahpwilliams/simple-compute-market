@@ -43,10 +43,12 @@ from tests.integration.meter import (
 from tests.market import (
     OTHER_MODEL,
     OTHER_ROUTE,
+    OTHER_UPSTREAM,
     REGISTRY_URL,
     STOREFRONT_URL,
     STUB_MODEL,
     STUB_ROUTE,
+    STUB_UPSTREAM,
     TERMS,
     route_document,
 )
@@ -117,6 +119,38 @@ async def test_a_configured_route_withdrawn_at_the_authority_stops_being_served(
     assert len(stub.received) == 1
     assert await balance(authority, issued, **STUB) == 97
     assert [model["id"] for model in listed.json()["data"]] == [OTHER_MODEL]
+
+
+async def test_a_route_is_withdrawn_from_a_running_meter_while_two_others_share_a_model(
+    authority, servers, tmp_path: Path
+):
+    """The read that shows a second route under the stub's model also shows the other model's route withdrawn."""
+    stub, other, by_host = servers
+    stub_key = await issue(authority, quantity=100, **STUB)
+    other_key = await issue(authority, quantity=100, negotiation_id="neg-2", **OTHER)
+    twin = "twin-instruct-quota"
+    routes = [
+        {"route_id": STUB_ROUTE, "upstream_base_url": STUB_UPSTREAM},
+        {"route_id": OTHER_ROUTE, "upstream_base_url": OTHER_UPSTREAM},
+        {"route_id": twin, "upstream_base_url": OTHER_UPSTREAM},
+    ]
+    service = meter(tmp_path, WatchedAuthority(authority), by_host, routes=routes)
+
+    async with running(service) as client:
+        # One pool holds one enabled route of a model; one not enabled clashes as well.
+        await register_route(authority, twin, route_document(STUB_MODEL, enabled=False))
+        await register_route(authority, OTHER_ROUTE, route_document(OTHER_MODEL, enabled=False))
+        await service.refresh_routes()
+        kept = await client.post("/v1/chat/completions", **asked(stub_key.secret, STUB_MODEL))
+        withdrawn = await client.post("/v1/chat/completions", **asked(other_key.secret, OTHER_MODEL))
+        await register_route(authority, STUB_ROUTE, route_document(STUB_MODEL, enabled=False))
+        await service.refresh_routes()
+        stopped = await client.post("/v1/chat/completions", **asked(stub_key.secret, STUB_MODEL))
+
+    assert (kept.status_code, withdrawn.status_code, stopped.status_code) == (200, 404, 404)
+    assert (len(stub.received), other.received) == (1, [])
+    assert await balance(authority, stub_key, **STUB) == 97
+    assert await balance(authority, other_key, **OTHER) == 100
 
 
 async def test_a_route_the_meter_is_not_configured_for_is_not_served(authority, servers, tmp_path: Path):

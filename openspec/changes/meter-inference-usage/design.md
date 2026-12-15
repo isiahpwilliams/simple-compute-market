@@ -56,8 +56,8 @@ on the same delegation; each amendment names its finding, `03 F<n>`. The
 triage of design review 06 amended D4, D5 and D7–D9 on the same delegation,
 each amendment naming its finding, `06 F<n>`. The triage of implementation
 review 18 amended D3, D6, D7, D9 and D15 on the same delegation, each amendment
-naming its finding, `18 F<n>`, and that of implementation review 35 D2, D3 and
-D5, `35 F<n>`.
+naming its finding, `18 F<n>`, that of implementation review 35 D2, D3 and
+D5, `35 F<n>`, and that of implementation review 45 D2, D8 and D9, `45 F<n>`.
 
 ### D1 — The meter is the upstream the deployment's own ingress forwards to
 
@@ -108,9 +108,19 @@ sends that service and route as the key scope on every authority call, and
 answers a model with no such route — unknown, unconfigured or withdrawn —
 `404 model_not_found` before anything is charged. A configuration naming one
 `route_id` twice is refused at startup. Two configured routes with one served
-name are known only once the authority's routes are read, so they leave the
-meter unready, its health naming both (35 F3). The route's registered
+name are known only once the authority's routes are read, so they leave a
+starting meter unready, its health naming both (35 F3). The route's registered
 address is the address the deployment's ingress exposes for the meter.
+
+A running meter can read the same clash, the second route registered since it
+started. The name then stays with the route serving it while that route is
+enabled, and is otherwise not served; the meter applies the rest of the read and
+logs the clash at each one (45 F2). So every withdrawal takes effect, and a
+provider's mistake in one registration does not stop the keys sold on a working
+route. Rejected: keeping every route as last read (a withdrawn route stays
+served, and its buyers charged, until a restart); serving the clashing name by
+neither route (stops a working model's keys).
+
 `GET /v1/models` lists the served model names of the enabled routes it is
 configured for, and nothing else (03 F11).
 
@@ -474,11 +484,24 @@ to no one. A report whose `charge` differs from the storefront's own
 derivation, like one that does not verify, is recorded as refused, with its
 reason, and charges nothing; a report for a grant the storefront did not
 issue is refused so, since in version 1 the storefront issued every grant its
-authority holds (D7, 06 F4), and such a report shows a defect, not another
-storefront's sale. So the ledger's charges are the authority's
+authority holds (D7, 06 F4), and such a report shows a defect or a storefront
+restored from before the sale, not another storefront's sale. So the ledger's charges are the authority's
 debits by construction, and its own derivation is the check on them (03 F1).
 A report missing from a dense run of positions is recorded as a gap, naming
-the positions (D7). The ledger keeps every entry, refused ones included,
+the positions (D7).
+
+The instant a report says it was recorded decides nothing in the ledger (45 F1).
+It is the authority's claim, read from the authority's clock, and nothing the
+ledger records depends on it: the signature shows whose report it is, the
+position orders it and shows none is missing, and the grant gives its price. A
+refusal is final, so judging that instant against the storefront's clock would
+lose, for good, the charge of every report read while the two clocks differed.
+Rejected: stopping at a report dated ahead and reading it again later (one wrong
+date holds up every later charge); a tolerance equal to the signed answer's skew
+(two constants that must agree, for a check that protects nothing). Trigger: a
+use of the instant itself, such as billing by period.
+
+The ledger keeps every entry, refused ones included,
 without limit: it is the storefront's commercial record (03 F12). The ledger's
 tables sit in `selling`'s migration chain under the domain's table prefix;
 that chain has never been released.
@@ -501,7 +524,7 @@ that meters usage:
 
 ```json
 {"key_id": "inf_7Qx2mL", "status": "active", "balance": 1999238,
- "ledger": {"purchased": "2000000", "charged": "762", "remaining": "1999238"},
+ "ledger": {"purchased": 2000000, "charged": 762, "remaining": 1999238},
  "scope": {"service": "llama-3.1-8b-instruct", "resource_id": "route-llama-8b"},
  "route": {"base_url": "https://llm.provider.example/v1", "enabled": true},
  "recent_usage": []}
@@ -517,12 +540,16 @@ and `balance` agree once the storefront has read every report, whatever holds
 were live and whenever a top-up was issued (03 F1), unless a report was
 refused or its position recorded as a gap: the authority debited it and the
 ledger charged nothing, so `remaining` stays above `balance` by that debit for
-good (06 F2). Neither happens in a correct deployment — a refusal shows a
-defect in the authority or a price mismatch, and a gap a report pruned before
-the storefront read it, which the retention never does (D7, 18 F2), so a gap
-shows a storefront that lost its position (restored from an older backup, say)
-and read after it again — and the operator finds both among the ledger's
-entries. A buyer's key read shows the two figures and not the cause in version
+good (06 F2). Neither happens in a correct deployment. A refusal shows a defect
+in the authority, a price mismatch, a storefront restored from before it made
+the sale, or an authority identity the storefront stopped trusting before it had
+read the last report signed under it (45 F1). A
+gap shows a report pruned before the storefront read it, which the retention
+never does (D7, 18 F2), so it shows a storefront that lost its position
+(restored from an older backup, say) and read after it again. The operator
+learns of each from the warning the storefront logs as it records it, and the
+operator handbook says what each reason means; no route lists the entries, a gap
+unowned in `openspec/changes/README.md` (45 F4). A buyer's key read shows the two figures and not the cause in version
 1: passing the reports, refused ones included, to the buyer is the unowned
 buyer's-record row's (D7). An API-credits key carries no `ledger`.
 

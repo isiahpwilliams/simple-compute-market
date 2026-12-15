@@ -10,8 +10,10 @@ are scripted, as ``deal_parties`` composes them.
 
 from __future__ import annotations
 
+import injected_time
 import pytest
 from arkhai_api_contracts.models import KeyLedger
+from injected_time import InjectedTime
 
 from inference_storefront import container
 from tests.integration.deal_parties import (
@@ -81,3 +83,24 @@ async def test_a_running_services_reports_are_read_into_the_ledger(
     )
     assert key.ledger == KeyLedger(purchased=QUANTITY, charged=14, remaining=QUANTITY - 14)
     assert (key.key_id, key.balance) == (key_id, key.ledger.remaining)
+
+
+async def test_a_report_recorded_ahead_of_the_storefronts_clock_is_charged(
+    storefront, registries, authority, monkeypatch
+):
+    """The service settles with its clock two minutes ahead, within the skew a signed answer is allowed."""
+    source = injected_time.installed()
+    await authority.register_route("svc-quota")
+    async with running(monkeypatch, ScriptedChain(), authority) as parties:
+        key_id = await _bought_key(parties)
+        injected_time.install(InjectedTime(source.now() + 120))
+        try:
+            await authority.meter(key_id, "req-1", USAGE, scope=SCOPE)
+        finally:
+            injected_time.install(source)
+
+        read = await parties.admin.admin_run_lifecycle_cycle("usage-ledger")
+        (key,) = (await read_keys(parties)).keys
+
+    assert (read["charged"], read["refused"]) == (1, 0)
+    assert key.balance == key.ledger.remaining == QUANTITY - 7

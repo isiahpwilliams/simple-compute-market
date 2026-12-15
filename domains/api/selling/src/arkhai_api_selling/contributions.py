@@ -164,7 +164,6 @@ class UsageReportVerifier(Protocol):
         /,
         *,
         trusted_issuers: TrustedIdentitySet,
-        now_unix: int,
     ) -> VerifiedUsage: ...
 
 

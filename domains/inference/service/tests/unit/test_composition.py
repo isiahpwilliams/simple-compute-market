@@ -84,6 +84,5 @@ def test_metering_prices_by_the_domain_and_signs_reports_the_signers_principal_v
                 "issuer": SIGNER.identity.model_dump(mode="json"),
             }
         ),
-        now_unix=1_794_822_300,
     )
     assert (verified.issuer, verified.charge, verified.debited) == (SIGNER.identity, 3, 2)

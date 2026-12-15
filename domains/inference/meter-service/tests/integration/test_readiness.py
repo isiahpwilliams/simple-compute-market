@@ -112,9 +112,8 @@ async def test_an_authority_not_yet_answering_is_asked_again_each_retry_period_u
     assert periods.waited[:2] == [RETRY_SECONDS, RETRY_SECONDS]
 
 
-@pytest.mark.parametrize("failure", [REFUSED, httpx.ConnectError("refused")], ids=["refused", "unanswered"])
-async def test_a_refresh_that_fails_keeps_the_routes_last_read(failure: Exception):
-    reads, periods = Reads([{STUB_MODEL: ROUTE}, failure, {}]), Periods()
+async def test_a_refresh_that_fails_keeps_the_routes_last_read():
+    reads, periods = Reads([{STUB_MODEL: ROUTE}, httpx.ConnectError("refused"), {}]), Periods()
     service = _service(reads, periods)
 
     async with _started(service) as client:

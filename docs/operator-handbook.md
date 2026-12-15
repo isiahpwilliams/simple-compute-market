@@ -779,10 +779,13 @@ routes:
   `served_model_name`, enabled or not, leave a starting meter unready:
   `GET /health` answers `503` with a `reason` naming both, and the meter does not
   try again. A running meter that meets them, the second route having been
-  registered since it started, stays healthy on the routes it last read, logs the
-  refusal at every read, and takes no change of any route, a withdrawal included.
-  Either way, remove one of the two entries and restart the meter: a route's
-  served name never changes, and withdrawing the route does not clear the clash.
+  registered since it started, stays healthy: the route already serving the model
+  keeps it while that route is enabled, the second is not served, every other
+  change is applied, and each read logs an error naming both. Either way, remove
+  one of the two entries and restart the meter: a route's served name never
+  changes, and withdrawing a route does not clear the clash. Until you do, the
+  running meter does not serve the model again once its route has been withdrawn,
+  even if you enable that route again, and a restart leaves the meter unready.
 - **Set `continuous_usage` only for a server that counts each choice by itself.**
   With it, the meter asks the model server for usage on every streamed chunk
   (`stream_options.continuous_usage_stats`), as vLLM reports it: cumulative for
@@ -821,6 +824,37 @@ Two settings of metered usage are the inference service's, not the meter's:
   pruned since as a gap it cannot charge: set the retention longer than the age
   of any backup you would restore, plus how far behind the storefront's reading
   may have been when it was taken.
+
+The storefront reads those reports every few seconds into its ledger, the record
+of what each key was charged that a buyer's `keys` command shows beside the
+balance. A report it cannot accept charges nothing and is never read again, so
+the key's ledger stays above its balance by what the inference service debited.
+The storefront serves no list of them: it logs a warning as it records each, and
+`POST /api/v1/admin/lifecycle/usage-ledger/run-cycle` answers how many that cycle
+charged and refused, and how many gaps it found.
+
+```text
+[USAGE_LEDGER] refused at positions 42 to 42 charges nothing: usage evidence issuer is not trusted
+```
+
+| The reason | What it means |
+|---|---|
+| `usage evidence issuer is not trusted` | The report is signed by an identity the storefront's `[credits.expected_authorities]` does not name |
+| `this storefront issued no grant …` | The storefront's database holds no sale of that key under that grant: it was restored from before the sale, or another storefront sells from the same inference service, which is not supported |
+| `usage evidence price does not match the grant`, or another field in place of `price` | The inference service charged on other terms than the storefront sold |
+| `the request is already charged at position …` | The inference service reported one request twice |
+| `the authority holds no report at these positions`, logged as a `gap` | The reports were pruned before the storefront read them, as after restoring an older backup |
+| Any other | The report is malformed, altered, or states a charge its usage does not give |
+
+**Keep the inference service's old identity trusted until the ledger has read its
+last report.** Before you rotate that identity, add the new one beside it in the
+storefront's `[credits.expected_authorities]` and restart the storefront. Once the
+inference service signs with the new one, run the `usage-ledger` cycle above: a
+cycle that succeeds has read every earlier report, and the old identity can then
+be removed there. Reports still unread when it is removed are refused for good.
+The same identity is named in the storefront's
+`[capacity.sites.<site_id>.expected_authorities]` and in the meter's
+`authority.principals`, each of which takes both during a rotation too.
 
 ## Ansible configuration
 

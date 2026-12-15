@@ -29,7 +29,7 @@ log_level = "info"
 #                             False unless set.
 # Each configuration layer's routes are added to the earlier layers', so a
 # profile can add a route; one route_id named twice is refused at startup,
-# and two routes serving one model name when the routes are read.
+# and two routes registered under one model name leave a starting meter unready.
 routes = []
 
 [authority]

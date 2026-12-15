@@ -137,7 +137,6 @@ async def test_a_request_is_held_settled_and_reported_under_the_service_s_signat
             grant_id=issued.fulfillment_id, fulfillment_id=issued.fulfillment_id, request_id="req-1",
             key_id=issued.key_id, model_id=SERVED_MODEL, price=PRICE, issuer=AUTHORITY.identity,
         ),
-        now_unix=START,
     )
     assert (body.charge, body.debited, body.record.outcome) == (2, 2, "completed")
 

@@ -36,7 +36,7 @@ def _report(*, signer: Ed25519Signer = AUTHORITY, debited: int = 7, model_id: st
 
 def _verify(report: str, grant: IssuedGrant | None = None, *signers: Ed25519Signer) -> VerifiedUsage:
     trusted = TrustedIdentitySet(identities=tuple(s.identity for s in signers or (AUTHORITY,)))
-    return verify_usage_report(report, grant or _grant(), trusted_issuers=trusted, now_unix=NOW)
+    return verify_usage_report(report, grant or _grant(), trusted_issuers=trusted)
 
 
 def test_a_report_names_its_request_and_grant():

@@ -216,3 +216,37 @@ def test_two_configured_routes_serving_one_model_are_refused(tmp_path: Path, ena
 
     with pytest.raises(RoutesRefused, match=f"{STUB_ROUTE} and {OTHER_ROUTE} both serve {STUB_MODEL}"):
         route_table(registered, settings.routes, {})
+
+
+@pytest.mark.parametrize("twin_enabled", [True, False])
+def test_a_clash_on_a_running_meter_leaves_the_name_with_its_route_and_applies_every_other_change(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, twin_enabled: bool
+):
+    """The twin is registered, and another route withdrawn, since the table the meter serves was read."""
+    routes = [
+        {"route_id": route_id, "upstream_base_url": STUB_UPSTREAM}
+        for route_id in ("twin-instruct-quota", STUB_ROUTE, OTHER_ROUTE)
+    ]
+    settings = meter_settings(tmp_path, routes=routes)
+    stub, twin = _registered(STUB_ROUTE, STUB_MODEL), _registered("twin-instruct-quota", STUB_MODEL, enabled=twin_enabled)
+    serving = route_table([stub, _registered(OTHER_ROUTE, OTHER_MODEL)], settings.routes, {})
+
+    table = route_table(
+        [stub, twin, _registered(OTHER_ROUTE, OTHER_MODEL, enabled=False)], settings.routes, {}, serving=serving
+    )
+    withdrawn = route_table(
+        [_registered(STUB_ROUTE, STUB_MODEL, enabled=False), twin], settings.routes, {}, serving=table
+    )
+    enabled_again = route_table([stub, twin], settings.routes, {}, serving=withdrawn)
+
+    assert {name: route.route_id for name, route in table.items()} == {STUB_MODEL: STUB_ROUTE}
+    assert (withdrawn, enabled_again) == ({}, {})
+    assert [record.levelname for record in caplog.records] == ["ERROR"] * 3
+    assert f"twin-instruct-quota and {STUB_ROUTE} both serve {STUB_MODEL}" in caplog.text
+
+
+def test_a_name_no_route_serves_is_not_served_while_two_routes_claim_it(tmp_path: Path):
+    settings = meter_settings(tmp_path)
+    registered = [_registered(STUB_ROUTE, STUB_MODEL), _registered(OTHER_ROUTE, STUB_MODEL)]
+
+    assert route_table(registered, settings.routes, {}, serving={}) == {}

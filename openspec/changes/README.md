@@ -664,6 +664,13 @@ No change owns these yet. They were found in `meter-inference-usage`'s section 9
 | The metering service rereads its authority's routes on an interval (`authority.routes_refresh_seconds`) with no control that steps the read or holds it, so a lane scenario that changes a route cannot advance the meter deterministically, as `deterministic-tests.md` asks of a service's loops. No scenario changes a route while the lane runs | `meter-inference-usage` sections 7 and 9 |
 | The inference service and storefront images, and the API-credits service's, storefront's and sample app's, record no wheelhouse digest: their build targets pass no `WHEELHOUSE_DIGEST` and their final stages carry no `org.arkhai.wheelhouse-digest` label, which `images.md` asks of an image built from the wheelhouse | `meter-inference-usage` sections 7 and 9 |
 
+No change owns these yet. They were found in `meter-inference-usage`'s implementation review 45.
+
+| Item | Origin |
+|---|---|
+| A buyer's key read sums every charge the storefront's usage ledger holds for each of the buyer's keys, in Python since the amounts pass 64 bits (`UsageLedgerRepository.figures`, `domains/api/selling/src/arkhai_api_selling/usage_ledger.py`), and the ledger keeps every entry, so the read's cost grows with a key's requests: the review measured 58 ms for 50,000 charges. A running total for each key, written with its entries, would bound it | `meter-inference-usage` implementation review 45, F3 |
+| No route reads the usage ledger's refused reports and gaps. Each is usage a buyer was debited for and the ledger never charged, and an operator learns of it only from the warning logged as it is recorded and the counts a manual cycle answers. An administrator's read of those entries, with a typed client method, would show them | `meter-inference-usage` implementation review 45, F4 |
+
 No change owns these yet. They were found in `price-api-family-options-in-shared-envelope`'s implementation.
 
 | Item | Origin |
@@ -870,6 +877,7 @@ No change owns these yet.
 |---|---|
 | The compute provisioning service runs `uvicorn.run` with its default five-second keep-alive (`provisioning/compute/service/src/compute_provisioning_service/main.py`), and the bare-metal lane's provisioning test client reuses a pooled connection about five seconds after its last request, so the server can close the connection as the request is sent: `TestStage09c_LeaseRecorded::test_09c_provisioning_lease_recorded` failed once with httpx's `RemoteProtocolError` ("Server disconnected without sending a response") on `GET /contract/leases`, the service logging no request. A client keep-alive expiry below the server's, a retry of an idempotent read on a dropped reused connection, or a longer server keep-alive would close it. The landing branch has the same code | `move-api-family-kit-into-domains`, its validation 09, pipeline run 47435492566 |
 | `scripts/fetch-e2e-logs.py` keeps a pipeline run's job logs as `actions.log` from `gh run view <run> --log`, which, in both attempts of one validation, cut the bare-metal lane's scenario step off after about 5,860 lines, before its failure lines; the job's full log came only from the jobs API (`gh api repos/<owner>/<repo>/actions/jobs/<job>/logs`). The pipeline evidence then lacks the failure it is kept to diagnose | `move-api-family-kit-into-domains`, its validation 09, pipeline runs 47435492566 and 47439524730 |
+| `make fetch-e2e-logs` ends on one transient GitHub API error: `gh run watch` met an HTTP 502 while the run was still in progress, and the evidence attempt was recorded as failed with no logs although the run went on to pass. Retrying the watch within the collect would avoid a second attempt | `meter-inference-usage` validation 44, pipeline run 49466929581 |
 
 ## Lesser goal — Agent-driven issue-discovery harness
 

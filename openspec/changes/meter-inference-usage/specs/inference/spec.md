@@ -329,9 +329,11 @@ resource as the key scope on every authority call. Its `/v1/models` MUST list
 the served model names of the enabled routes it is configured for, and no
 other. A configuration naming one route twice MUST be refused at startup, and
 one whose routes the authority registers under one served model name MUST
-leave the meter unready, its health naming the two routes, its routes not read
-again. A route withdrawn at the authority MUST stop being served
-once the meter has read its routes again. The meter MUST NOT hold a reserved
+leave a starting meter unready, its health naming the two routes, its routes
+not read again. A running meter that reads two such routes MUST serve that name
+only by the route already serving it, and only while that route is enabled, and
+MUST apply the rest of what it read. A route withdrawn at the authority MUST
+stop being served once the meter has read its routes again. The meter MUST NOT hold a reserved
 request back for the number of requests it is already forwarding.
 
 #### Scenario: One meter serves two models
@@ -358,6 +360,13 @@ request back for the number of requests it is already forwarding.
 - **WHEN** the operator registers a route the meter serves as not enabled and
   the meter reads its routes
 - **THEN** a request naming that route's model is answered `404` uncharged
+
+#### Scenario: A route is withdrawn while two others share a model name
+
+- **WHEN** one read of a running meter shows a second configured route registered
+  under a model name the meter serves, and another model's route withdrawn
+- **THEN** the shared name is still served by the route that served it, and a
+  request naming the withdrawn route's model is answered `404` uncharged
 
 ### Requirement: The inference authority refuses an unscoped call
 

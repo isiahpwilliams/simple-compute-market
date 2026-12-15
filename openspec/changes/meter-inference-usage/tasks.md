@@ -1204,8 +1204,8 @@ its time through its own control" (the meter's part). Touches
       refused at startup, and two configured routes serving one model name
       when the routes are read (`routes.py`, `RoutesRefused`, which the
       service reports and never retries). The authority itself refuses a
-      second route serving a name in one pool (`route_service_taken`), so
-      that refusal is reachable only across pools; it is proven by the route
+      second enabled route serving a name in one pool (`route_service_taken`),
+      so two enabled routes clash only across pools; the refusal is proven by the route
       table's unit tests and the readiness suite below, over a scripted read.
       The meter then starts but never becomes ready, its health naming the
       two routes, as a refused listing left the gateway; outside the plan,
@@ -1236,8 +1236,8 @@ its time through its own control" (the meter's part). Touches
       bought for another model is presented".
       `main.py`: `MeterService` answers `503` until the routes are first
       read, reads them again every `routes_refresh_seconds` through
-      `refresh_routes` (a failed read, refused or unanswered, keeps the
-      routes last read), each period waited out through its `pause` seam,
+      `refresh_routes` (a failed read keeps the routes last read; a clash
+      met then is 45 F2's, under 12.3), each period waited out through its `pause` seam,
       and serves the control paths whatever its state; `create_app` reads every
       credential a setting names, so a missing one stops the start.
       `meter.py`'s `Meter` builds one gate per configured route, scoped to
@@ -1264,7 +1264,7 @@ its time through its own control" (the meter's part). Touches
       through its lifespan over a scripted route read, each period ended by
       the test through `pause`): a refused route table leaving the meter
       unready and never read again; an authority not yet answering asked
-      again each retry period until it does; a refresh refused or unanswered
+      again each retry period until it does; a refresh unanswered
       keeping the routes last read, and the next read replacing them.
       Outside the plan, the service's bindings: `POST
       /api/v1/keys/{key_id}/reserve` and `/settle` and `GET
@@ -1978,8 +1978,7 @@ command in `domains/api/buying/` (packages `arkhai-api-contracts`,
       `OwnerKey.ledger` is a `KeyLedger` of three exact amounts, omitted from
       the answer where unset, so an API-credits key's answer is as it was.
       Each figure is a JSON integer within 2^53 and decimal text past it, as
-      the requirement says a balance is carried, where D9's example writes
-      text throughout. `KeyRoutes` takes the storefront's `UsageLedger`, or
+      the requirement says a balance is carried. `KeyRoutes` takes the storefront's `UsageLedger`, or
       none, and adds each key's figures after the authority's read, so a read
       the authority refuses carries no ledger either. `remaining` is never
       below zero: a key an operator raised the balance of can be charged past
@@ -2031,8 +2030,7 @@ command in `domains/api/buying/` (packages `arkhai-api-contracts`,
       since 11.1.
       Handoff: each key read sums every charge the ledger holds for each of the
       buyer's keys, in Python since the amounts pass 64 bits, so its cost
-      grows with a key's requests; a running total would bound it. D9's
-      example still writes the figures as text, which the delta overrides.
+      grows with a key's requests; a running total would bound it (45 F3).
 
 ## 12. Configuration and operation
 
@@ -2066,8 +2064,8 @@ procedure in the handbook. Touches `docs/development/DEPLOYMENT_AND_CONFIG.md` a
       since the meter stops that much before the hold lapses; the retention
       should outlast any storefront backup restored, since reports read before
       the restore may be pruned and are then gaps; two routes of one served
-      name leave a starting meter unready, but a running one healthy on the
-      routes it last read, taking no later change, and only removing an entry
+      name leave a starting meter unready, but a running one healthy (its
+      behaviour as 45 F2 settles it, below), and only removing an entry
       and restarting clears either; and a withdrawn route's sold keys stop
       being served. "Route definitions" links the section. Outside the plan:
       "Injected time" names the inference service's and the meter's status and
@@ -2085,15 +2083,63 @@ procedure in the handbook. Touches `docs/development/DEPLOYMENT_AND_CONFIG.md` a
       meanings are in the two services' `settings.toml`, and 13.9 gives the
       companion the meter's settings, so closeout decides whether they merit a
       file of their own.
-      For the round's triage: a running meter that reads two of its routes
-      under one served name keeps every route as last read, so one withdrawn
-      meanwhile is still served, with its log the only sign. The code and
-      `test_a_refresh_that_fails_keeps_the_routes_last_read` hold that, and
-      the handbook describes it; D2 and the delta "One meter serves the routes
-      its configuration names" state only a starting meter's clash, and
-      that a withdrawn route stops being served once the routes are read
-      again. Which of the two changes is a design question, not settled here.
-
+      Implementation review 45's triage, the fixes (D2, D8 and D9 amended, the
+      inference and api-family deltas with them):
+      - 45 F1 (section 10): the ledger judges no report by the instant it
+        states. The evidence verifier's time and age checks are gone, with the
+        clock the library passed it: the ledger was its one production caller,
+        and no record depends on the instant. Application integration,
+        `domains/inference/storefront/tests/integration/test_usage_ledger.py`: a
+        request settled with the service's clock two minutes ahead is charged.
+        The two domain cases of a future-dated and a stale report went with
+        the checks.
+      - 45 F2, which this section's notes had left open (section 7): a running
+        meter that reads two routes under one name leaves it with the route
+        serving it while that is enabled, and applies the rest of the read
+        (`route_table`'s `serving`). A starting one is still refused. A route
+        withdrawn during a clash is not served again when enabled, until the
+        meter is restarted without the clash. Unit, `test_config.py`: the name
+        kept and the clash logged, another route's withdrawal and the holder's own
+        applied, the holder enabled again and still not served, the twin enabled
+        or not, and a name neither route serves. Application
+        integration, `test_meter_against_authority.py`: the clash and another
+        route's withdrawal in one read, the twin registered as not enabled,
+        since the authority's one pool admits no second enabled route of a
+        model.
+      - 45 F3 (section 10): the ledger's position is read from its highest entry
+        by the primary key, where the highest `last_position` read every row.
+        The existing cases cover the figure; no test measures the read. The key
+        read's growing cost is an unowned row in `openspec/changes/README.md`.
+      - 45 F4: the handbook gives the ledger's warning, its reasons, and how long
+        the authority's old identity stays trusted (45 F1); D9 says where the
+        operator learns of a refusal, and its example writes the figures as
+        integers. An administrator's read of the entries is an unowned row.
+      Evidence: `make -C domains test-api`: vocabulary 131, contracts 169,
+      client 68, authority 381, selling 428 (unit and library integration),
+      kits 50, 10, 102, 36 and 10, gate 232, and its ports' suites; `make -C
+      domains test-inference`: the domain package 286 (unit), service 97,
+      storefront 150, buyer 29, meter 99 (unit and application integration);
+      `make -C domains test-apicredits`: 27, 172, 313, 75 and 13; all passing.
+      `make check-version-bumps` passes with no bump. `test-before` at
+      `109119b98`, the storefront's over wheels rebuilt from that commit: the
+      clock case finds the report refused; the meter's clash cases fail, the
+      unit ones for want of `serving`, the integration one as the read is
+      refused whole.
+      `change-workflow run pre-commit`: the relock, `make check-packaging` and
+      strict validation pass; `make test` stops at the Linux-only bare-metal
+      infrastructure-as-code suite, so the suites above ran directly; the
+      skills check fails on the missing Codex link, and the citation check on
+      the two api-family companion passages 13.9 rewrites, all as before this
+      fix. End-to-end: `e2e_inference_deal` starts the meter and the ledger's
+      loop on the Compose stack, and asserts neither a clash nor the ledger;
+      validation's pipeline runs it.
+      Fresh-context check, once. Fixed: two of section 7's notes the fix made
+      stale; D8 and D9 omitting a storefront restored from before a sale; the
+      decisions' preamble; the handbook's account of who lists the reports, and
+      its rotation, which named neither the restart nor the other two places
+      the identity is trusted; the clash's log and a route enabled again during
+      a clash, both unasserted. Declined: the clash's log naming a holder that
+      is itself no longer a valid route, which takes three entries of one name.
 ## 13. Closeout
 
 Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in

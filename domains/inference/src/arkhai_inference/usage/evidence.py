@@ -28,7 +28,7 @@ _MAX_EVIDENCE_BYTES = 32_768
 
 
 class UsageEvidenceError(ValueError):
-    """Signed evidence is malformed, untrusted, stale, or mis-charged."""
+    """Signed evidence is malformed, untrusted, or mis-charged."""
 
 
 class _EvidenceContract(BaseModel):
@@ -174,11 +174,13 @@ def verify_inference_usage_evidence(
     *,
     trusted_issuers: TrustedIdentitySet,
     expected: ExpectedInferenceUsageEvidenceV1,
-    now_unix: int,
-    max_future_skew_seconds: int = 30,
-    max_age_seconds: int | None = None,
 ) -> InferenceUsageEvidenceBodyV1:
-    """Age is bounded only when ``max_age_seconds`` is given; attestation is ignored."""
+    """The body, once its issuer is trusted, its signature holds and it states ``expected``'s facts.
+
+    The instant it was recorded is its issuer's claim and decides nothing here:
+    a consumer whose clock differs would refuse a sound report. The attestation
+    is ignored.
+    """
 
     body = evidence.body
     if body.issuer not in trusted_issuers or body.issuer != expected.issuer:
@@ -190,10 +192,6 @@ def verify_inference_usage_evidence(
         evidence.proof.to_bytes(),
     ):
         raise UsageEvidenceError("usage evidence signature is invalid")
-    if body.recorded_at_unix > now_unix + max_future_skew_seconds:
-        raise UsageEvidenceError("usage evidence is recorded in the future")
-    if max_age_seconds is not None and body.recorded_at_unix < now_unix - max_age_seconds:
-        raise UsageEvidenceError("usage evidence is stale")
 
     facts = (
         ("grant_id", body.grant_id, expected.grant_id),

@@ -525,7 +525,8 @@ exceeds the debit, the entry MUST record the difference as the provider's
 loss, charged to no one. A report that does not verify, names a grant the
 storefront did not issue, or states a charge that differs from the
 storefront's derivation, MUST be recorded as refused, with its reason, and
-charge nothing. A position missing from the run the storefront
+charge nothing. The instant a report states it was recorded MUST NOT decide
+whether it is accepted. A position missing from the run the storefront
 reads MUST be recorded as a gap, naming it. An authority that cannot be read
 MUST leave the ledger and its position as they were. The ledger MUST keep
 every entry. An operator's adjustment of a key's balance is no purchase, and the
@@ -560,6 +561,12 @@ remaining.
 - **THEN** the ledger charges nothing for it, and once every report is read its
   remaining exceeds the authority's balance by 4, the refused entry naming the
   report's position and reason
+
+#### Scenario: The authority's clock is ahead of the storefront's
+
+- **WHEN** the storefront reads a verified report recorded two minutes ahead of
+  its own clock
+- **THEN** its ledger charges what the report says was debited
 
 #### Scenario: A report is read twice
 

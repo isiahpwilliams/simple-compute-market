@@ -189,7 +189,7 @@ async def test_an_existing_quota_resource_is_adopted_as_a_route_with_its_grants_
     assert [route.route_id for route in await admin.list_routes()] == ["svc-quota"]
     assert (await seller.get_key(issued.key_id))["balance"] == 5
     (declared,) = await capacity_client(service.app).list_resources()
-    assert declared["available_units"] == 995
+    assert declared["available"]["units"] == 995
 
 
 async def test_a_validating_import_changes_nothing_and_an_applying_one_answers_what_it_did(
@@ -368,7 +368,7 @@ async def test_a_seller_declares_no_capacity(service: Service) -> None:
     )
 
     with pytest.raises(SiteCapacityAdminClientError) as refused:
-        await seller.register_resource("svc-quota", total_units=10, resource_type="api.credits", pool_id="default")
+        await seller.register_resource("svc-quota", capacity={"units": 10}, resource_type="api.credits", pool_id="default")
 
     assert getattr(refused.value, "status_code", None) == 403
     assert await capacity_client(service.app).list_resources() == []

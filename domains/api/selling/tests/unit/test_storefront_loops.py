@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from market_storefront_kit import LifecycleRouteError, NegotiationWatchdogPolicy, StorefrontLoopController
@@ -15,13 +15,17 @@ from arkhai_api_selling.lifecycle import (
     LISTING_DERIVATION_ROUTE,
     NEGOTIATION_WATCHDOG,
     SETTLEMENT_SERVICING,
+    USAGE_LEDGER,
+    USAGE_LEDGER_ROUTE,
     ContributedLoop,
     LoopSettings,
     StorefrontLoops,
     loop_controller,
     start_background_tasks,
     stop_background_tasks,
+    usage_ledger_loop,
 )
+from arkhai_api_selling.usage_ledger import UsageLedger
 
 SETTINGS = LoopSettings(
     watchdog=lambda: NegotiationWatchdogPolicy(timeout_seconds=60, interval_seconds=3600),
@@ -118,6 +122,17 @@ def test_a_contributed_loop_is_registered_and_timed_like_the_storefronts_own():
 
     assert set(steps.step_routes().values()) == {*BASE_LOOPS, "example_reconciliation"}
     assert intervals["example_reconciliation"] == 60
+
+
+async def test_the_usage_ledgers_loop_reads_as_it_starts_and_reports_its_step():
+    ledger = MagicMock(spec=UsageLedger)
+    ledger.step = AsyncMock(return_value={"charged": 1, "position": 1})
+
+    loop = usage_ledger_loop(ledger, interval_seconds=5)
+
+    assert (loop.name, loop.route) == (USAGE_LEDGER, USAGE_LEDGER_ROUTE)
+    assert (loop.interval_seconds, loop.initial_delay_seconds) == (5, 0.0)
+    assert await loop.step() == {"loop": USAGE_LEDGER, "charged": 1, "position": 1}
 
 
 async def test_stopping_waits_for_a_loop_unwinding_across_an_await():

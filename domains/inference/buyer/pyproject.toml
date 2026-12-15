@@ -1,16 +1,17 @@
 [project]
 name = "arkhai-inference-buyer"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 description = "Inference buyer schema plugin for the core `market` CLI: discover model-card listings, buy request credits, top up keys."
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "typer>=0.12.0",
-  "arkhai-api-buying>=0.4.0",
-  "arkhai-api-buying-alkahest>=0.2.0",
-  "arkhai-inference-domain>=0.2.0",
+  # The command group with `keys`, the current balance of each key.
+  "arkhai-api-buying>=0.5.0",
+  "arkhai-api-buying-alkahest>=0.3.0",
+  "arkhai-inference-domain>=0.4.0",
   "arkhai-core-buyer>=0.5.0",
-  "arkhai-core>=0.8.0",
+  "arkhai-core>=0.9.0",
   "pydantic>=2",
 ]
 

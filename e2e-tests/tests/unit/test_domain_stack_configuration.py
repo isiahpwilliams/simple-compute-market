@@ -95,7 +95,7 @@ def test_inference_stack_has_no_admin_credential_and_leaves_every_signer_to_its_
     assert ".ed25519" not in compose
     for service, credential in (
         ("inference-service", "inference-service.ed25519"),
-        ("inference-gateway", "inference-gateway.ed25519"),
+        ("inference-meter", "inference-meter.ed25519"),
         ("inference-registry", "inference-registry.ed25519"),
     ):
         assert any(
@@ -111,10 +111,10 @@ def test_inference_state_uses_independent_named_volumes():
     assert "inference-storefront-data:/app/data" in compose
 
 
-def test_inference_storefront_and_gateway_runtimes_use_their_staged_wheels_only():
+def test_inference_storefront_and_meter_runtimes_use_their_staged_wheels_only():
     for project, distribution in (
         ("domains/inference/storefront", "arkhai-inference-storefront"),
-        ("domains/inference/gateway-service", "arkhai-inference-gateway-service"),
+        ("domains/inference/meter-service", "arkhai-inference-meter-service"),
     ):
         dockerfile = (_REPO_ROOT / project / "Dockerfile").read_text(encoding="utf-8")
         assert f"uv_project.py install-wheel --project /repo/{project}" in dockerfile
@@ -400,7 +400,7 @@ def test_the_inference_lane_profile_adds_only_inference_settings():
     }).settings["INFERENCE"]
     resolved = {str(key).lower(): value for key, value in loaded.items()}
     assert profile["inference"].items() <= resolved.items()
-    assert resolved["registry_url"] and resolved["gateway_url"]
+    assert resolved["registry_url"] and resolved["meter_url"]
     overlay = (_REPO_ROOT / "compose.inference-lane.yml").read_text(encoding="utf-8")
     delay = profile["inference"]["stub_chunk_delay_seconds"]
     assert f"MODEL_STUB_CHUNK_DELAY_SECONDS={delay}\n" in overlay
@@ -520,12 +520,27 @@ def test_no_api_family_storefront_configuration_states_a_seed(stack):
         assert "seed" not in settings and "seed_site" not in settings.get("capacity", {}), config
 
 
-def test_the_inference_lane_registers_a_second_model_at_the_gateway():
+def test_the_inference_meter_serves_the_stack_s_one_route():
+    """Either model server's profile names the stack's one route, so the meter
+    serves the model the route registers whichever the run selects."""
+    [route] = yaml.safe_load((_REPO_ROOT / "domains/inference/routes.inference.yaml").read_text())["routes"]
+    for profile in ("model-stub", "model-server"):
+        metered = _compose(f"dev-env/inference-meter/config-{profile}.yml")["routes"]
+        assert [entry["route_id"] for entry in metered] == [route["route_id"]], profile
+
+
+def test_the_inference_lane_registers_a_second_model_the_meter_does_not_serve():
     stack = yaml.safe_load((_REPO_ROOT / "domains/inference/routes.inference.yaml").read_text())["routes"]
     lane = yaml.safe_load((_REPO_ROOT / "domains/inference/routes.inference.lane.yaml").read_text())["routes"]
 
+    # The lane's quota is its own, large enough to sell beyond 2^53 credits.
+    lane_capacity = lane[0].pop("capacity")
+    assert lane_capacity["units"] > 2**53
+    stack[0].pop("capacity")
     assert lane[: len(stack)] == stack
     served = {route["resource"]["served_model_name"]: route for route in lane}
     assert set(served) == {"stub-instruct", "other-instruct"}
-    # One address: the gateway, which admits only the model it fronts.
-    assert {route["endpoint"]["base_url"] for route in lane} == {"http://inference-gateway:8090/v1"}
+    # One address: the meter's, whose profile names the stack's route alone.
+    assert {route["endpoint"]["base_url"] for route in lane} == {"http://inference-meter:8090/v1"}
+    metered = {entry["route_id"] for entry in _compose("dev-env/inference-meter/config-model-stub.yml")["routes"]}
+    assert metered == {served["stub-instruct"]["route_id"]}

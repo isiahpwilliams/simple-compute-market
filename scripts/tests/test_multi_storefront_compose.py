@@ -73,11 +73,13 @@ def test_the_inference_storefront_pins_only_the_inference_authority():
     credits = tomllib.loads(
         (REPO_ROOT / "domains/apicredits/storefront/storefront.credits.toml").read_text()
     )
-    compose = (REPO_ROOT / "domains/inference/compose.yml").read_text()
+    meter = yaml.safe_load(
+        (REPO_ROOT / "dev-env/inference-meter/config-inference-stack.yml").read_text()
+    )
     pinned = inference["credits"]["expected_authorities"]["identities"]
     assert pinned == inference["capacity"]["sites"]["default"]["expected_authorities"]["identities"]
     assert len(pinned) == 1
-    # The gateway trusts the same authority identity the storefront pins.
-    assert pinned[0]["identifier"] in compose
+    # The meter trusts the same authority identity the storefront pins.
+    assert meter["authority"]["principals"] == pinned
     assert pinned != credits["credits"]["expected_authorities"]["identities"]
     assert inference["identity"]["identifier"] != credits["identity"]["identifier"]

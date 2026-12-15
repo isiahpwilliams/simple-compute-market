@@ -54,9 +54,23 @@ route_definitions_path = ""
 #   INFERENCE_AUTHENTICATED_REQUESTS__RECORDED_OUTCOME_RETENTION_SECONDS
 #   INFERENCE_AUTHENTICATED_REQUESTS__REPLAY_PRUNE_INTERVAL_SECONDS
 
+# Metering: the usage holds and signed usage reports of reserve and settle,
+# by which every inference key is admitted and debited.
+[metering]
+# Seconds a request's usage hold stands on this service's clock, answered to
+# the meter as a duration; set above each route's longest generation.
+hold_seconds = 600
+# Days after it is recorded a signed usage report is kept, a positive whole
+# number; unset keeps every report. A report the storefront has not read is
+# kept whatever its age. Documented here for discoverability only:
+#   metering.report_retention_days
+# As environment variables:
+#   INFERENCE_METERING__HOLD_SECONDS
+#   INFERENCE_METERING__REPORT_RETENTION_DAYS
+
 # Who may call, by role, as scheme/identifier pairs. A role with no entries
 # refuses its requests. `seller` is the storefront (eip191), `service` the
-# gateway spending request credits (ed25519), `admin` an operator. At most two
+# meter reserving and settling usage (ed25519), `admin` an operator. At most two
 # per role (`TrustedIdentitySet`), enough for a rotation.
 [trusted_principals]
 # Empty on purpose: dynaconf merges, so a principal listed here could not be

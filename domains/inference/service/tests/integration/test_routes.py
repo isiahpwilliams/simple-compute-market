@@ -1,5 +1,5 @@
 """The provider's routes at the inference service: an operator registers what a
-model server serves, and the storefront and the gateway read it.
+model server serves, and the storefront and the meter read it.
 
 Application integration: the service composed with signed authentication and
 driven through the family's typed client in each role; a mounted document
@@ -26,7 +26,7 @@ from market_site_client.fixtures.resource_pools import validate_resource_pool_pr
 
 from tests.integration.signed_service import (
     AUTHORITIES,
-    GATEWAY_SIGNER,
+    METER_SIGNER,
     OPERATOR_SIGNER,
     STOREFRONT_SIGNER,
     load_signed_app,
@@ -98,13 +98,13 @@ def app(tmp_path: Path, monkeypatch):
         unload_service_modules()
 
 
-async def test_the_operator_registers_a_route_and_the_storefront_and_the_gateway_read_it(app) -> None:
+async def test_the_operator_registers_a_route_and_the_storefront_and_the_meter_read_it(app) -> None:
     registered = await client(app, OPERATOR_SIGNER, "admin").register_route("llama", document())
 
     expected = Route(route_id="llama", **document().model_dump())
     assert registered == expected
     assert await client(app, STOREFRONT_SIGNER, "seller").list_routes() == [expected]
-    assert await client(app, GATEWAY_SIGNER, "service").list_routes() == [expected]
+    assert await client(app, METER_SIGNER, "service").list_routes() == [expected]
     (declared,) = await SiteCapacityAdminClient(
         BASE_URL, signer=STOREFRONT_SIGNER, expected_authorities=AUTHORITIES, transport=httpx.ASGITransport(app=app)
     ).list_resources()
@@ -162,7 +162,7 @@ async def test_a_mounted_document_registers_its_routes_when_the_service_is_compo
     try:
         app = load_signed_app(tmp_path, monkeypatch)
 
-        assert [route.route_id for route in await client(app, GATEWAY_SIGNER, "service").list_routes()] == [
+        assert [route.route_id for route in await client(app, METER_SIGNER, "service").list_routes()] == [
             "llama-a", "llama-b",
         ]
     finally:
@@ -247,12 +247,12 @@ def capacity_admin(app, signer=OPERATOR_SIGNER, role: str = "admin") -> SiteCapa
 async def test_a_seller_declares_no_capacity(app) -> None:
     with pytest.raises(SiteCapacityAdminClientError) as refused:
         await capacity_admin(app, STOREFRONT_SIGNER, "seller").register_resource(
-            "llama", total_units=1, resource_type="inference", pool_id="default"
+            "llama", capacity={"units": 1}, resource_type="inference", pool_id="default"
         )
 
     assert getattr(refused.value, "status_code", None) == 403
     assert await capacity_admin(app).list_resources() == []
-    await capacity_admin(app).register_resource("llama", total_units=1, resource_type="inference", pool_id="default")
+    await capacity_admin(app).register_resource("llama", capacity={"units": 1}, resource_type="inference", pool_id="default")
 
 
 async def test_the_sites_capacity_declaration_is_refused_for_a_route(app) -> None:
@@ -260,7 +260,7 @@ async def test_the_sites_capacity_declaration_is_refused_for_a_route(app) -> Non
     capacity = capacity_admin(app)
 
     with pytest.raises(SiteCapacityAdminClientError) as refused:
-        await capacity.register_resource("llama", total_units=1, resource_type="inference", pool_id="default")
+        await capacity.register_resource("llama", capacity={"units": 1}, resource_type="inference", pool_id="default")
 
     assert getattr(refused.value, "status_code", None) == 409
     assert await client(app, STOREFRONT_SIGNER, "seller").list_routes() == [
@@ -284,8 +284,8 @@ async def test_an_export_applied_by_the_operator_leaves_every_route_unchanged(ap
     assert await admin.list_routes() == registered
 
 
-async def test_a_seller_and_the_gateway_export_no_routes(app) -> None:
-    for signer, role in ((STOREFRONT_SIGNER, "seller"), (GATEWAY_SIGNER, "service")):
+async def test_a_seller_and_the_meter_export_no_routes(app) -> None:
+    for signer, role in ((STOREFRONT_SIGNER, "seller"), (METER_SIGNER, "service")):
         with pytest.raises(AuthorityError) as refused:
             await client(app, signer, role).export_route_definitions()
         assert refused.value.status_code == 403

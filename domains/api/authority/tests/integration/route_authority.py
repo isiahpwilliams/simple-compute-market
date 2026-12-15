@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +29,27 @@ from tests.integration.profiles import CHAIN, CONFIG, LABEL, PROFILE
 
 OWNER = Identity(scheme="eip191", identifier="0xabcd000000000000000000000000000000000001")
 OTHER_POOL = "second"
+
+
+class ReportingLock:
+    """A lock reporting through ``reached`` when the thread named ``reporter`` asks for it."""
+
+    def __init__(self, lock, reached: threading.Event, reporter: str) -> None:
+        self._inner, self._reached, self._reporter = lock, reached, reporter
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if threading.current_thread().name == self._reporter:
+            self._reached.set()
+        return self._inner.acquire(blocking, timeout)
+
+    def release(self) -> None:
+        self._inner.release()
+
+    def __enter__(self) -> bool:
+        return self.acquire()
+
+    def __exit__(self, *_exc) -> None:
+        self.release()
 
 
 @dataclass
@@ -58,15 +80,16 @@ class Authority:
         key_id: str | None = None,
         result_versions: list[int] | None = None,
         capacity_reservation_id: str | None = None,
+        owner: Identity = OWNER,
     ) -> dict:
         key_mode = "new" if key_id is None else "existing"
         request = issuance_request(
-            LABEL, negotiation_id=negotiation_id, owner=OWNER, service=service,
+            LABEL, negotiation_id=negotiation_id, owner=owner, service=service,
             resource_id=resource_id, quantity=quantity, key=KeyDisposition(mode=key_mode, key_id=key_id),
         )
         return self.keys.issue(
             fulfillment_id=request.fulfillment_id, negotiation_id=negotiation_id,
-            owner_scheme=OWNER.scheme.value, owner_id=OWNER.identifier, service=service,
+            owner_scheme=owner.scheme.value, owner_id=owner.identifier, service=service,
             resource_id=resource_id, quantity=quantity, key_mode=key_mode, key_id=key_id,
             request_digest=request.request_digest, result_versions=result_versions,
             capacity_reservation_id=capacity_reservation_id,
@@ -77,7 +100,7 @@ class Authority:
         fulfillment = fulfillment_id(LABEL, negotiation_id)
         held = self.ledger.reserve(
             placement_key=f"{fulfillment}:acceptance",
-            claim={"offering_mode": PROFILE.offering_mode, "resource_id": resource_id, "units": units},
+            claim={"offering_mode": PROFILE.offering_mode, "resource_id": resource_id, "dimensions": {"units": units}},
             deal_ref={"escrow_uid": fulfillment, "negotiation_id": negotiation_id},
         )
         assert held is not None

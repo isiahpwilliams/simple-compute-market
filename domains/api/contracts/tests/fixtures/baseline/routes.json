@@ -136,6 +136,11 @@
   },
   {
     "method": "GET",
+    "name": "list_owner_keys",
+    "path": "/api/v1/owners/{owner}/keys"
+  },
+  {
+    "method": "GET",
     "name": "list_routes",
     "path": "/api/v1/routes"
   },

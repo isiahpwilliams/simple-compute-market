@@ -14,7 +14,7 @@ from arkhai_inference_buyer.cli import CONTRIBUTIONS
 
 
 def test_a_completed_purchase_shows_the_key_the_base_url_and_the_model_name():
-    credentials = {"key_id": "ik_existing", "base_url": "http://inference-gateway:8105/v1", "balance": 400}
+    credentials = {"key_id": "ik_existing", "base_url": "http://inference-meter:8105/v1", "balance": 400}
     connection = json.dumps({
         "kind": "inference.v1", "service_name": "llama-3.1-8b", "base_url": credentials["base_url"],
         "key_id": "ik_existing", "quantity": 100,
@@ -45,6 +45,6 @@ def test_a_completed_purchase_shows_the_key_the_base_url_and_the_model_name():
 
     rows = [line.strip("│ ").split() for line in output.getvalue().splitlines()]
     assert ["Key", "ID", "ik_existing"] in rows
-    assert ["Base", "URL", "http://inference-gateway:8105/v1"] in rows
+    assert ["Base", "URL", "http://inference-meter:8105/v1"] in rows
     assert ["Model", "llama-3.1-8b"] in rows
     log.end.assert_called_once_with("ready", fulfillment_uid="f-1")

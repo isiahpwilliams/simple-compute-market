@@ -212,6 +212,20 @@ def test_payment_only_cli_is_wallet_free_and_preserves_accepted_state(surface, m
     assert accepted["settlement_data"] == {"mandate": {"controlled": True}}
 
 
+def test_a_quantity_beyond_2_53_opens_at_its_exact_amount(surface, monkeypatch):
+    """10^20 + 1 credits at one base unit each; through a float the count reads 10^20."""
+    state = surface.configure("arkhai.payments.v1")
+    _transport(monkeypatch, state, ["accept"])
+
+    result = CliRunner().invoke(app, [
+        "credits", "negotiate", "--listing-id", "credits-1", "--quantity", str(10**20 + 1),
+        "--yes", "--initial-price", "1", "--max-price", "1",
+    ])
+
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert state.opening["proposal"]["fields"]["amount"] == str(10**20 + 1)
+
+
 def test_payment_cli_resume_uses_recorded_selection_without_fresh_admission(surface, monkeypatch):
     state = surface.configure("arkhai.payments.v1")
     _transport(monkeypatch, state, ["counter", "crash"])

@@ -2,12 +2,13 @@
 
 Fans in across the configured registries that declare the domain's schema,
 maps the typed resource query to the registry filter-spec, and renders each
-listing's resource through the domain's rendering, its unit price, and the
-settlement terms each stage describes.
+listing's resource through the domain's rendering, its unit price, each
+option's usage rates, and the settlement terms each stage describes.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import typer
@@ -37,6 +38,25 @@ def format_unit_price(listing: dict[str, Any]) -> str:
     if rate is None:
         return "-"
     return f"{int(rate)} / token"
+
+
+def usage_rows(listing: dict[str, Any]) -> list[tuple[str, str]]:
+    """One row per settlement option stating usage rates: its ID, and each rate
+    in base units of its asset, exactly as the option states it."""
+    options = listing.get("settlement_options") or []
+    if isinstance(options, str):
+        options = json.loads(options)
+    rows = []
+    for option in options:
+        price = option.get("price") or {}
+        usage = price.get("usage") or []
+        if not usage:
+            continue
+        rates = ", ".join(f"{entry.get('value')} per {entry.get('per')}" for entry in usage)
+        rows.append(
+            (f"Usage rates ({shorten(str(option.get('option_id', '-')), 12)})", f"{rates}, in {price.get('asset', '-')}")
+        )
+    return rows
 
 
 def _schema_registries(schema_id: str, registry_urls: str | None, timeout: float | None):
@@ -201,6 +221,8 @@ def listing_app(settlement: BuyerSettlementComposition) -> typer.Typer:
         for label, value in rendering.details(resource):
             table.add_row(label, value)
         table.add_row("Unit price", format_unit_price(found))
+        for label, value in usage_rows(found):
+            table.add_row(label, value)
         table.add_row("Created", short_ts(found.get("created_at")))
         table.add_row("Updated", short_ts(found.get("updated_at")))
         for stage in settlement.stages.values():

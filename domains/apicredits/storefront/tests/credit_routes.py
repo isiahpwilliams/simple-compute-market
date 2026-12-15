@@ -17,6 +17,7 @@ from typing import Any
 
 from arkhai_apicredits.routes import API_CREDITS_ROUTE_KIND
 from core_storefront.aggregation import AggregateCapacityClient
+from market_capacity_publication import CapacityProjection
 from market_site_client.fixtures.resource_pools import (
     build_projected_resource,
     build_resource_pool_projection,
@@ -127,11 +128,8 @@ class CreditsAuthority:
             raise KeyError(site_id)
         return self
 
-    async def availability(self) -> dict[tuple[str, str], int]:
-        return {
-            (self.site_id, row["resource_id"]): row["available_units"]
-            for row in await self.snapshot()
-        }
+    async def projections(self) -> tuple[CapacityProjection, ...]:
+        return (CapacityProjection(self.site_id, tuple(await self.snapshot())),)
 
     # -- the site's answers ---------------------------------------------------
 
@@ -172,8 +170,8 @@ class CreditsAuthority:
             {
                 "resource_id": resource_id,
                 "resource_type": API_CREDITS,
-                "available_units": units,
-                "total_units": 1000,
+                "capacity": {"units": 1000},
+                "available": {"units": units},
                 "state": "available",
             }
             for resource_id, units in self.units.items()

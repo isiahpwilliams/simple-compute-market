@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from fractions import Fraction
 
 import pytest
 from market_core.schemas import RateValue, derive_settlement_option_id
@@ -13,34 +14,45 @@ from arkhai_inference.listings.models import (
     INFERENCE_KIND,
     INFERENCE_OFFERING_MODE,
     InferenceModelCard,
-    InferenceRateCard,
-    MAX_BASE_UNIT_AMOUNT,
     coerce_resource_dict,
 )
+from arkhai_inference.listings.pricing import usage_rates
 from arkhai_inference.schema import InferenceListing
 
 _OWNER = Ed25519Signer(bytes(range(32))).identity
 _ASSET = "0x" + "01" * 20
-_OTHER_ASSET = "0x" + "02" * 20
+_USD = "USD/2"
+_USAGE = [
+    {"per": "million_prompt_tokens", "value": "500"},
+    {"per": "million_completion_tokens", "value": "1500"},
+]
 
 
-def _option(value=1, per="credit", asset=_ASSET):
-    rates = [RateValue(field="amount", per=per, value=value)]
+def _priced(rates, *, asset=_ASSET, usage=_USAGE, settlement=None):
+    settlement = settlement or {"schema": "alkahest.v1"}
+    price = {"asset": asset, "rates": [rate.model_dump(mode="json") for rate in rates]}
+    if usage is not None:
+        price["usage"] = usage
     return {
-        "option_id": derive_settlement_option_id(
-            price={"asset": asset, "rates": rates}, settlement={"schema": "alkahest.v1"}
-        ),
-        "price": {"asset": asset, "rates": [rate.model_dump(mode="json") for rate in rates]},
-        "settlement": {"schema": "alkahest.v1"},
+        "option_id": derive_settlement_option_id(price=price, settlement=settlement),
+        "price": price,
+        "settlement": settlement,
     }
 
 
-def _escrow(value="1", token=_ASSET):
-    escrow = {"chain_name": "anvil", "escrow_address": "0x" + "11" * 20}
-    if token is not None:
-        escrow["literal_fields"] = {"token": token}
-    escrow["rates"] = [{"field": "amount", "per": "credit", "value": value}]
-    return escrow
+def _option(value=1, per="credit", asset=_ASSET, usage=_USAGE, settlement=None):
+    return _priced(
+        [RateValue(field="amount", per=per, value=value)], asset=asset, usage=usage, settlement=settlement
+    )
+
+
+def _escrow():
+    return {
+        "chain_name": "anvil",
+        "escrow_address": "0x" + "11" * 20,
+        "literal_fields": {"token": _ASSET},
+        "rates": [{"field": "amount", "per": "credit", "value": "1"}],
+    }
 
 
 _OPTION = _option()
@@ -54,7 +66,6 @@ _REQUIRED = [
     "architecture",
     "supported_parameters",
     "api_style",
-    "rate_card",
     "capacity_site_id",
 ]
 
@@ -70,11 +81,6 @@ def _card(**overrides):
         "architecture": {"modality": "text->text"},
         "supported_parameters": ["tools", "response_format"],
         "api_style": "openai.v1",
-        "rate_card": {
-            "asset": _ASSET,
-            "prompt_credits_per_million": 500,
-            "completion_credits_per_million": 1500,
-        },
         "capacity_site_id": "site-a",
     }
     card.update(overrides)
@@ -86,7 +92,6 @@ def test_complete_card_validates_with_defaults():
     assert card.kind == INFERENCE_KIND
     assert card.offering_mode == INFERENCE_OFFERING_MODE
     assert card.api_style == "openai.v1"
-    assert card.rate_card.request_credits == 0
     assert card.attestation is None
     assert card.model_owner is None
 
@@ -158,16 +163,10 @@ def test_two_sellers_may_share_a_model_id():
         _card(
             artifact_ref="hf://meta-llama/Llama-3.1-8B-Instruct@1c2d3e4",
             quantization="bf16",
-            rate_card={
-                "asset": _ASSET,
-                "prompt_credits_per_million": 900,
-                "completion_credits_per_million": 2700,
-            },
         )
     )
     assert first.model_id == second.model_id
     assert first.quantization != second.quantization
-    assert first.rate_card != second.rate_card
 
 
 def test_attestation_envelope_does_not_change_the_card():
@@ -213,57 +212,45 @@ def test_artifact_digest_must_be_sha256():
         InferenceModelCard.model_validate(_card(artifact_digest="md5:abc"))
 
 
-@pytest.mark.parametrize("value", [1.5, -1, True, "5.5", "", "abc", None, 2**256])
-def test_rate_card_rejects_values_outside_the_uint256_domain(value):
-    with pytest.raises(ValidationError):
-        InferenceRateCard.model_validate(
-            {"asset": _ASSET, "prompt_credits_per_million": value, "completion_credits_per_million": 0}
+def test_a_card_carrying_a_rate_card_is_refused():
+    # Prices are the settlement options'; the card states none of its own.
+    rate_card = {"asset": _ASSET, "prompt_credits_per_million": 500, "completion_credits_per_million": 1500}
+    with pytest.raises(ValidationError, match="rate_card"):
+        InferenceListing.model_validate(
+            {"listing_resource": _card(rate_card=rate_card), "settlement_options": [_OPTION]}
         )
 
 
-def test_rate_card_admits_the_largest_uint256_amount():
-    card = InferenceRateCard.model_validate(
-        {"asset": _ASSET, "prompt_credits_per_million": str(MAX_BASE_UNIT_AMOUNT), "completion_credits_per_million": 0}
-    )
-    assert card.prompt_credits_per_million == MAX_BASE_UNIT_AMOUNT
-
-
-def test_rate_card_amounts_are_integers_in_memory_and_decimal_text_on_the_wire():
-    card = InferenceRateCard.model_validate(
-        {"asset": _ASSET, "prompt_credits_per_million": "500", "completion_credits_per_million": 1500}
-    )
-    assert card.prompt_credits_per_million == 500
-    assert card.completion_credits_per_million == 1500
-    assert card.model_dump(mode="json") == {
-        "asset": _ASSET,
-        "prompt_credits_per_million": "500",
-        "completion_credits_per_million": "1500",
-        "request_credits": "0",
-        "cached_prompt_credits_per_million": None,
-        "image_credits_per_unit": None,
-    }
-
-
-@pytest.mark.parametrize("asset", [None, "", "  "])
-def test_rate_card_must_name_its_asset(asset):
-    rate_card = {"prompt_credits_per_million": 1, "completion_credits_per_million": 1}
-    if asset is not None:
-        rate_card["asset"] = asset
-    with pytest.raises(ValidationError, match="asset"):
-        InferenceModelCard.model_validate(_card(rate_card=rate_card))
-
-
-def test_an_eighteen_decimal_rate_card_publishes_as_canonical_json():
-    # 7000 whole units of an 18-decimal asset per million tokens: past 2**53-1,
-    # so the amount has no JSON number form and must travel as decimal text.
-    rate_card = {"asset": _ASSET, "prompt_credits_per_million": 7 * 10**21, "completion_credits_per_million": 0}
+def test_an_eighteen_decimal_usage_rate_publishes_as_canonical_json():
+    # 0.15 tokens per million on an 18-decimal asset: past 2**53-1, so the rate
+    # has no JSON number form and travels as the decimal text it was stated in.
+    rate = str(15 * 10**16)
+    usage = [{"per": "million_prompt_tokens", "value": rate}, {"per": "million_completion_tokens", "value": "0"}]
     listing = InferenceListing.model_validate(
-        {"listing_resource": _card(rate_card=rate_card), "settlement_options": [_OPTION]}
+        {"listing_resource": _card(), "settlement_options": [_option(usage=usage)]}
     )
     wire = listing.model_dump(mode="json")
-    assert wire["listing_resource"]["rate_card"]["prompt_credits_per_million"] == str(7 * 10**21)
-    assert b'"7000000000000000000000"' in canonical_json(wire)
+    assert wire["settlement_options"][0]["price"]["usage"][0] == {"per": "million_prompt_tokens", "value": rate}
+    assert f'"{rate}"'.encode() in canonical_json(wire)
     assert InferenceListing.model_validate(json.loads(json.dumps(wire))) == listing
+
+
+def test_a_usd_rate_below_a_cent_per_million_is_exact():
+    usage = [*_USAGE, {"per": "million_cached_prompt_tokens", "value": "7.5"}]
+    listing = InferenceListing.model_validate(
+        {"listing_resource": _card(), "settlement_options": [_option(asset=_USD, usage=usage)]}
+    )
+    price = listing.settlement_options[0].price
+    assert usage_rates(price)["million_cached_prompt_tokens"] == Fraction(15, 2)
+
+
+@pytest.mark.parametrize("value", ["-1", "1e3", 7.5, 7, "0x10", " 7"])
+def test_a_malformed_usage_rate_is_refused(value):
+    usage = [{"per": "million_prompt_tokens", "value": value}, _USAGE[1]]
+    price = {"asset": _ASSET, "rates": [{"field": "amount", "per": "credit", "value": "1"}], "usage": usage}
+    option = {"option_id": "0" * 64, "price": price, "settlement": {"schema": "alkahest.v1"}}
+    with pytest.raises(ValidationError, match="usage value"):
+        InferenceListing.model_validate({"listing_resource": _card(), "settlement_options": [option]})
 
 
 def test_blank_strings_are_rejected():
@@ -286,30 +273,21 @@ def test_duplicate_settlement_option_ids_are_rejected():
         )
 
 
-def _option_with_rates(rates):
-    return {
-        "option_id": derive_settlement_option_id(
-            price={"asset": _ASSET, "rates": rates}, settlement={"schema": "alkahest.v1"}
-        ),
-        "price": {"asset": _ASSET, "rates": [rate.model_dump(mode="json") for rate in rates]},
-        "settlement": {"schema": "alkahest.v1"},
-    }
-
-
 def test_each_option_advertises_exactly_one_amount_rate():
     unit = RateValue(field="amount", per="credit", value=1)
-    for option in (_option_with_rates([]), _option_with_rates([unit, unit])):
+    settlement = {"schema": "alkahest.v1"}
+    rateless = {"option_id": derive_settlement_option_id(settlement=settlement), "settlement": settlement}
+    for option in (_priced([]), _priced([unit, unit]), rateless):
         with pytest.raises(ValidationError, match="exactly one amount rate"):
             InferenceListing.model_validate({"listing_resource": _card(), "settlement_options": [option]})
 
 
-def test_an_escrow_advertises_exactly_one_amount_rate():
-    doubled = _escrow()
-    doubled["rates"] = doubled["rates"] * 2
-    unrated = {k: v for k, v in _escrow().items() if k != "rates"}
-    for escrow in (doubled, unrated, {**unrated, "rates": []}):
-        with pytest.raises(ValidationError, match="exactly one amount rate"):
-            InferenceListing.model_validate({"listing_resource": _card(), "accepted_escrows": [escrow]})
+def test_a_listing_offering_an_accepted_escrow_is_refused():
+    # An escrow has no price envelope to state usage rates in.
+    with pytest.raises(ValidationError, match="not an accepted escrow"):
+        InferenceListing.model_validate(
+            {"listing_resource": _card(), "settlement_options": [_OPTION], "accepted_escrows": [_escrow()]}
+        )
 
 
 def test_retired_offer_resource_key_is_rejected():
@@ -330,42 +308,49 @@ def test_resource_coercion_reads_only_a_json_object():
         (_option(value=2), "exactly one"),
         (_option(value=0), "exactly one"),
         (_option(per="hour"), "per credit"),
-        (_option(asset=_OTHER_ASSET), "asset"),
+        (_option(usage=[_USAGE[1]]), "million_prompt_tokens"),
+        (_option(usage=[_USAGE[0]]), "million_completion_tokens"),
+        (_option(usage=None), "million_prompt_tokens"),
+        (_option(usage=[*_USAGE, {"per": "million_tokens", "value": "1"}]), "million_tokens"),
     ],
-    ids=["two-per-credit", "zero-per-credit", "per-hour", "other-asset"],
+    ids=["two-per-credit", "zero-per-credit", "per-hour", "no-prompt-rate", "no-completion-rate", "no-usage", "unknown-unit"],
 )
 def test_listing_refuses_a_settlement_option_the_domain_prohibits(option, reason):
     with pytest.raises(ValidationError, match=reason):
         InferenceListing.model_validate({"listing_resource": _card(), "settlement_options": [option]})
 
 
-def test_listing_refuses_a_second_settlement_asset_beside_a_valid_option():
-    with pytest.raises(ValidationError, match="asset"):
-        InferenceListing.model_validate(
-            {"listing_resource": _card(), "settlement_options": [_OPTION, _option(asset=_OTHER_ASSET)]}
-        )
-
-
-@pytest.mark.parametrize(
-    "escrow,reason",
-    [
-        (_escrow(value="2"), "exactly one"),
-        (_escrow(token=_OTHER_ASSET), "asset"),
-    ],
-    ids=["two-per-credit", "other-token"],
-)
-def test_listing_refuses_a_legacy_escrow_the_domain_prohibits(escrow, reason):
-    with pytest.raises(ValidationError, match=reason):
-        InferenceListing.model_validate({"listing_resource": _card(), "accepted_escrows": [escrow]})
-
-
-def test_listing_admits_unit_rate_options_and_escrows_in_the_card_asset():
+def test_a_listing_may_take_payment_in_a_second_asset():
+    token_usage = [
+        {"per": "million_prompt_tokens", "value": str(15 * 10**16)},
+        {"per": "million_completion_tokens", "value": str(60 * 10**16)},
+    ]
+    usd_usage = [
+        {"per": "million_prompt_tokens", "value": "15"},
+        {"per": "million_completion_tokens", "value": "60"},
+    ]
     listing = InferenceListing.model_validate(
         {
             "listing_resource": _card(),
-            "settlement_options": [_OPTION],
-            "accepted_escrows": [_escrow(), _escrow(token=None)],
+            "settlement_options": [_option(usage=token_usage), _option(asset=_USD, usage=usd_usage)],
         }
     )
-    assert len(listing.settlement_options) == 1
-    assert len(listing.accepted_escrows) == 2
+    token, usd = listing.settlement_options
+    # Each option's rates are read in its own asset, never the other's.
+    assert (token.price_asset, usage_rates(token.price)["million_prompt_tokens"]) == (_ASSET, 15 * 10**16)
+    assert (usd.price_asset, usage_rates(usd.price)["million_prompt_tokens"]) == (_USD, 15)
+
+
+def test_two_options_in_one_asset_carry_their_own_usage_rates():
+    cheap = [{"per": "million_prompt_tokens", "value": "1"}, {"per": "million_completion_tokens", "value": "2"}]
+    dear = [{"per": "million_prompt_tokens", "value": "3"}, {"per": "million_completion_tokens", "value": "4"}]
+    first = _option(usage=cheap, settlement={"schema": "alkahest.v1", "chain": "anvil"})
+    second = _option(usage=dear, settlement={"schema": "alkahest.v1", "chain": "base"})
+    listing = InferenceListing.model_validate(
+        {"listing_resource": _card(), "settlement_options": [first, second]}
+    )
+    assert [option.price.model_dump(mode="json")["usage"] for option in listing.settlement_options] == [cheap, dear]
+    bare = {_option(usage=None, settlement=option["settlement"])["option_id"] for option in (first, second)}
+    ids = {option.option_id for option in listing.settlement_options}
+    assert len(ids) == 2
+    assert not ids & bare

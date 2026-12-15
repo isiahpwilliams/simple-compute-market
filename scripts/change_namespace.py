@@ -46,7 +46,7 @@ BUILT_HERE = "arkhai"
 # storefront, not `foo`'s. A test holds the list to what the build writes.
 BUILT_IMAGES = ("account-lane-double", "apicredits-sample-app", "apicredits-service",
                 "apicredits-storefront", "bare-metal-storefront", "compute-provisioning",
-                "dev-env", "e2e-tests", "frp-grant-admission", "inference-gateway",
+                "dev-env", "e2e-tests", "frp-grant-admission", "inference-meter",
                 "inference-model-stub", "inference-service", "inference-storefront",
                 "mediation-lane-double",
                 "payments-lane-double", "registry", "storefront")

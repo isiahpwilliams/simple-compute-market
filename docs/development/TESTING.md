@@ -511,23 +511,34 @@ project of its own:
   from it and assert the delivered base URL is the route's address;
   `e2e_credits_deal` also steps the storefront's derivation and reads that the
   listing states no address.
-- **Inference lane** (`make -C e2e-tests test-e2e-inference`): the inference
-  registry, service, gateway, model stub, and storefront, compute-schema and
-  API-credit-schema registries of the lane's own that discovery is routed away
-  from, and the dev chain. Its `e2e_inference_deal` scenario buys credits
-  through the buyer CLI and calls the model through the gateway with the
-  delivered key: an unlisted model is refused uncharged, the key is consumed to
-  a 402, a second purchase tops it up, a completion is streamed, a key bought
-  under another listing is refused at this gateway, and after an hour of lane
-  time the last credit is charged once. The stub answers with a digest of the
-  prompt, so the scenario asserts exact responses. The inference service applies
-  the lane's route-definitions document, `domains/inference/routes.inference.lane.yaml`,
-  mounted by `compose.inference-lane.yml` over the development stack's: two
-  routes with their own served names, both at the gateway's address. The
-  storefront's lane configuration states a configured offer for each, so both listings are derived from
-  one derivation pass the scenario steps before discovery; it asserts the
-  delivered base URL is the gateway's, and the key bought under the other route
-  is the one refused there.
+- **Inference lane** (`make -C e2e-tests test-e2e-inference`): the inference registry,
+  service, metering service, model stub, and storefront, compute-schema and
+  API-credit-schema registries of the lane's own that discovery is routed away from,
+  and the dev chain. Its `e2e_inference_deal` scenario buys credits through the buyer
+  CLI and calls the model through the meter with the delivered key. The stub reports
+  12 prompt and 5 completion tokens on every answer, and the lane's offer is priced by
+  the token with no request rate, at 10^20 base units a million prompt tokens and
+  2·10^21 a million completion tokens, so one request's charge and the key's balances
+  lie beyond 2^53, and the scenario asserts each such balance to the unit. Four
+  answered requests are charged that usage; an unlisted model is refused `404`
+  uncharged; a request whose bound exceeds the free allowance is refused `402`,
+  stating the balance, what is available and what is required; the next request after
+  a top-up is admitted; a completion is streamed, without the usage the meter asked
+  for and the client did not; a key bought under another listing is refused `403`; and
+  a request answered after an hour of lane time is charged once. The stub answers with
+  a digest of the prompt, so the scenario asserts exact responses. No step reads a
+  usage report or the storefront's ledger. The gate operations the meter admits and
+  settles through are pinned apart from the lane, by the metered conformance trace the
+  Python gate's own suite replays
+  ([`contract-conformance.md`](../guidance/repository/contract-conformance.md#cross-language-contract-conformance)).
+  The inference service applies the lane's
+  route-definitions document, `domains/inference/routes.inference.lane.yaml`, mounted
+  by `compose.inference-lane.yml` over the development stack's: two routes with their
+  own served names, both at the meter's address, the second of them absent from the
+  meter's own configuration. The storefront's lane configuration states a configured
+  offer for each, so both listings are derived from one derivation pass the scenario
+  steps before discovery; it asserts the delivered base URL is the meter's, and the
+  key bought under the other route is the one refused there.
 
 Each lane also runs the payments double and the mediation double
 (`compose.payments-double.yml`): its payment storefront — Bob, the bare-metal
@@ -647,57 +658,54 @@ time it started, with no ZIP; it then fails unless the run concluded `success`.
 
 #### Lane time
 
-Every party of a lane perceives one time, which the scenario sets: the
-storefronts, the provisioning services and the sites they host, the registries,
-the API-credits service and the inference service and the site ledger each
-hosts, the sample app and the inference gateway and the metering gate each
-hosts, the lane doubles, the chain, the buyer and the harness's own signing
-clients. The inference lane's model stub is not among them: it signs nothing and
-reads no time a party checks. Each service's time source is configuration
-(`[Time] source`, `time.source` or `TIME_SOURCE`, `"wall"` by default), and every
-Compose lane states `"injected"` for each of its parties in configuration only the
-lanes load: the registries' lane profile (`dev-env/registry/config-payments-lane.env`),
-the provisioning services' (`dev-env/provisioning/config-lane-time.yml`, layered
-through `ACTIVE_PROFILES`), each storefront's lane configuration
-(`storefront.*.lane.toml`, and the bare-metal lane's `storefront.dev.toml`), and
-the environment of the services configured by it — the credits service, the
-inference service, the sample app, the inference gateway and the doubles — in
-the lanes' own overlays. The full local stack
-stays on wall time, as does the local Helm release.
+Every party of a lane perceives one time, which the scenario sets: the storefronts,
+the provisioning services and the sites they host, the registries, the API-credits
+service and the inference service and the site ledger each hosts, the sample app and
+the inference metering service and the gates each hosts, the lane doubles, the chain,
+the buyer and the harness's own signing clients. The inference lane's model stub is
+not among them: it signs nothing and reads no time a party checks. Each service's time
+source is configuration (`[Time] source`, `time.source` or `TIME_SOURCE`, `"wall"` by
+default), and every Compose lane states `"injected"` for each of its parties in
+configuration only the lanes load: the registries' lane profile
+(`dev-env/registry/config-payments-lane.env`), the provisioning services'
+(`dev-env/provisioning/config-lane-time.yml`, layered through `ACTIVE_PROFILES`), the
+inference metering service's (`dev-env/inference-meter/config-lane-time.yml`, its
+control token in `config-lane-control.yml` beside it), each storefront's lane
+configuration (`storefront.*.lane.toml`, and the bare-metal lane's
+`storefront.dev.toml`), and the environment of the services configured by it — the
+credits service, the inference service, the sample app and the doubles — in the lanes'
+own overlays. The full local stack stays on wall time, as does the local Helm release.
 
-The lane's runner profile (`e2e-tests/config/config-<lane>-lane.yml`, its
-`lane_time` section) names the run's mode and every party, each with what reaches
-it: its typed client and administrator credential, a double's, the sample app's
-or the inference gateway's control token, the chain's RPC endpoint, and the
-buyer's lane-time file. The
-session fixture `lane_time` (`e2e-tests/tests/e2e/roles/helpers/lane_time.py`)
-fails the setup naming a party it cannot reach. In an injected run it installs an
-injected source in the harness's own process, so every client the harness builds
-signs at lane time, and sets every party to the wall instant of the session's
-start, or to the latest instant a party already holds when a run before it on
-the same stack left lane time ahead. It reads first the parties it reaches with
-no signed timestamp — the registries' administrator route, the controls, the
-chain and the buyer's file, which every set moves too — and moves its own source
-to the latest instant they hold before any signed status read, so a stack left
-ahead past the signing skew neither refuses its requests nor has its answers
-refused. A signed service still more than the skew from that instant holds no
-instant the start can read: the start's set moves one restarted behind the rest
-forward, and one a run stopped partway through a set left ahead refuses it, and
-the start fails naming it. `LaneTime.set(T)` moves, in order, the
-harness's source, each service through its typed client's `set_time`, the
-doubles, the sample app and the inference gateway through
-`lane-double-controls`' client, the chain
-(its block time frozen with `anvil_setBlockTimestampInterval(0)`, then
-`evm_setNextBlockTimestamp` and a mined block, so every block until the next set
-carries T), and the buyer's file through the time component's writer, then
-reads every party's status and fails naming any not at T, a status with no time
-section among them. Lane time only moves forward and is never reset: a module
-continues from the instant the one before left, and a set earlier than the
-harness's instant fails naming both instants. The buyer, started afresh for each
-stage, reads its time from that file on every read, as the `[time]` table of the
-configuration the harness generates for it names; a buyer run in the harness's
-process — the watchdog cases', and each lane's rate-dispute row's whose buyer
-watches its deal — has no `[time]` table and reads the harness's own source.
+The lane's runner profile (`e2e-tests/config/config-<lane>-lane.yml`, its `lane_time`
+section) names the run's mode and every party, each with what reaches it: its typed
+client and administrator credential, a double's, the sample app's or the inference
+metering service's control token, the chain's RPC endpoint, and the buyer's lane-time
+file. The session fixture `lane_time`
+(`e2e-tests/tests/e2e/roles/helpers/lane_time.py`) fails the setup naming a party it
+cannot reach. In an injected run it installs an injected source in the harness's own
+process, so every client the harness builds signs at lane time, and sets every party
+to the wall instant of the session's start, or to the latest instant a party already
+holds when a run before it on the same stack left lane time ahead. It reads first the
+parties it reaches with no signed timestamp — the registries' administrator route, the
+controls, the chain and the buyer's file, which every set moves too — and moves its
+own source to the latest instant they hold before any signed status read, so a stack
+left ahead past the signing skew neither refuses its requests nor has its answers
+refused. A signed service still more than the skew from that instant holds no instant
+the start can read: the start's set moves one restarted behind the rest forward, and
+one a run stopped partway through a set left ahead refuses it, and the start fails
+naming it. `LaneTime.set(T)` moves, in order, the harness's source, each service
+through its typed client's `set_time`, the doubles, the sample app and the inference
+metering service through `lane-double-controls`' client, the chain (its block time
+frozen with `anvil_setBlockTimestampInterval(0)`, then `evm_setNextBlockTimestamp` and
+a mined block, so every block until the next set carries T), and the buyer's file
+through the time component's writer, then reads every party's status and fails naming
+any not at T, a status with no time section among them. Lane time only moves forward
+and is never reset: a module continues from the instant the one before left, and a set
+earlier than the harness's instant fails naming both instants. The buyer, started
+afresh for each stage, reads its time from that file on every read, as the `[time]`
+table of the configuration the harness generates for it names; a buyer run in the
+harness's process — the watchdog cases', and each lane's rate-dispute row's whose
+buyer watches its deal — has no `[time]` table and reads the harness's own source.
 
 A run is on injected or wall time throughout, and the session reads the status of
 every party its profile names and fails naming one on the other. The local Helm

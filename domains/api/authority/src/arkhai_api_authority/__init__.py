@@ -17,9 +17,9 @@ from arkhai_api_authority.database import (
 )
 from arkhai_api_authority.declarations import site_route_contracts
 from arkhai_api_authority.initialization import initialize, load_pool_directory
-from arkhai_api_authority.keys_service import IssuanceError, KeysService, derive_key_id
+from arkhai_api_authority.keys_service import IssuanceError, KeysService, MeteringNotServed, derive_key_id
 from arkhai_api_authority.migrations import authority_chain
-from arkhai_api_authority.profile import AuthorityConfig, CapacityProfile
+from arkhai_api_authority.profile import AuthorityConfig, CapacityProfile, Metering, UsageContribution
 from arkhai_api_authority.resource_inventory import route_resource_inventory
 from arkhai_api_authority.route_ledger import RouteLedger
 from arkhai_api_authority.route_services import (
@@ -41,6 +41,8 @@ __all__ = [
     "IncompatibleDatabase",
     "IssuanceError",
     "KeysService",
+    "Metering",
+    "MeteringNotServed",
     "ProviderRouteService",
     "ResolvedReplayStore",
     "RouteDefinitionsRejected",
@@ -49,6 +51,7 @@ __all__ = [
     "RouteRegistrationError",
     "RouteRegistry",
     "SystemRouteService",
+    "UsageContribution",
     "admission_core",
     "capacity_route_contracts",
     "authority_chain",

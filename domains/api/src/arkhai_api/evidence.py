@@ -24,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 
+from arkhai_api.amounts import PositiveAmount
 from arkhai_api.issuance import RequestCharge, omit_unset
 from arkhai_api.labels import IssuanceLabel
 
@@ -55,7 +56,7 @@ class IssuanceEvidenceBodyV1(_EvidenceContract):
     grant_id: str = Field(min_length=1, max_length=320)
     service: str = Field(min_length=1, max_length=255)
     resource_id: str = Field(min_length=1, max_length=255)
-    quantity: int = Field(ge=1)
+    quantity: PositiveAmount
     key_mode: Literal["new", "existing"]
     key_id: str = Field(min_length=1, max_length=255)
     owner: Identity
@@ -96,8 +97,10 @@ class IssuanceEvidenceBodyV1(_EvidenceContract):
             raise ValueError("grant_id must equal fulfillment_id")
         if self.owner != self.buyer:
             raise ValueError("key owner must equal the accepted canonical buyer")
-        if (self.terms_digest is None) != (self.request_charge is None):
-            raise ValueError("terms_digest and request_charge are set together")
+        # As the issuance request pins them: terms with or without a charge,
+        # never a charge without terms.
+        if self.request_charge is not None and self.terms_digest is None:
+            raise ValueError("request_charge is signed only beside terms_digest")
         return self
 
 
@@ -123,7 +126,7 @@ class ExpectedIssuanceEvidenceV1(_EvidenceContract):
     grant_id: str
     service: str
     resource_id: str
-    quantity: int = Field(ge=1)
+    quantity: PositiveAmount
     key_mode: Literal["new", "existing"]
     key_id: str
     owner: Identity

@@ -9,13 +9,34 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StrictInt,
     create_model,
     field_validator,
     model_validator,
 )
 
+from arkhai_api.amounts import PositiveAmount, read_amount
+
 PROVISION_TERMS_VERSION = 1
+
+#: The quota dimension credits are counted in: a route declares its capacity,
+#: a reservation holds a purchase's quantity, and a snapshot reports what is
+#: left, each under this name in the site ledger's exact dimension maps.
+CREDIT_DIMENSION = "units"
+
+
+def credit_claim(*, offering_mode: str, resource_id: str, quantity: int) -> dict[str, Any]:
+    """The quota claim for a purchase of ``quantity`` credits on ``resource_id``.
+
+    The one shape a purchase's credits are claimed in, by the authority's
+    issuance and by a storefront's purchase-time hold that the issuance commits:
+    the credits under ``CREDIT_DIMENSION`` in the claim's ``dimensions``, which
+    the site ledger holds exactly, and no scalar ``units`` for it to mirror.
+    """
+    return {
+        "offering_mode": offering_mode,
+        "resource_id": resource_id,
+        "dimensions": {CREDIT_DIMENSION: int(quantity)},
+    }
 
 
 class KeyIntent(BaseModel):
@@ -40,7 +61,7 @@ class KeyIntent(BaseModel):
 class PurchasePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    quantity: StrictInt = Field(ge=1)
+    quantity: PositiveAmount
     key: KeyIntent = Field(default_factory=KeyIntent)
 
 
@@ -56,7 +77,9 @@ class ProvisionTerms(BaseModel):
     @field_validator("payload")
     @classmethod
     def _validate_payload(cls, value: dict[str, Any]) -> dict[str, Any]:
-        return PurchasePayload.model_validate(value).model_dump(exclude_none=True)
+        # Held in its canonical form, so the terms serialise, sign and digest
+        # one way whichever form of the quantity they were given.
+        return PurchasePayload.model_validate(value).model_dump(mode="json", exclude_none=True)
 
     @classmethod
     def purchase(cls, *, quantity: int, key_mode: str = "new", key_id: str | None = None) -> Self:
@@ -68,7 +91,7 @@ class ProvisionTerms(BaseModel):
     @property
     def quantity(self) -> int | None:
         raw = self.payload.get("quantity")
-        return int(raw) if raw is not None else None
+        return read_amount(raw) if raw is not None else None
 
     @property
     def key_mode(self) -> str:
@@ -108,8 +131,8 @@ def provision_payload(terms: Any) -> dict[str, Any]:
 def provision_quantity(terms: Any) -> int | None:
     raw = provision_payload(terms).get("quantity")
     try:
-        return int(raw) if raw is not None else None
-    except (TypeError, ValueError):
+        return read_amount(raw) if raw is not None else None
+    except ValueError:
         return None
 
 

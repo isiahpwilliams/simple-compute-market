@@ -34,6 +34,23 @@ def test_a_dimension_must_be_a_finite_non_negative_number(amount):
         _declaration(capacity={"gpu_count": amount})
 
 
+@pytest.mark.parametrize(
+    "amount", [2**300, Decimal("1E+79"), 1e-90, Decimal("1E-19")],
+    ids=["integer-past-78-digits", "exponent-past-78-integer-digits",
+         "float-past-18-fractional-digits", "exponent-past-18-fractional-digits"],
+)
+def test_a_dimension_beyond_the_bound_is_refused(amount):
+    with pytest.raises(ValidationError, match="78 integer digits and 18 fractional digits"):
+        _declaration(capacity={"tokens": amount})
+
+
+@pytest.mark.parametrize(
+    "amount", [2**256 - 1, Decimal("1E-18"), Decimal("1.000000000000000000000000")],
+)
+def test_a_dimension_within_the_bound_is_declared(amount):
+    assert _declaration(capacity={"tokens": amount}).capacity == {"tokens": Decimal(amount)}
+
+
 def test_a_declaration_names_at_least_one_dimension():
     with pytest.raises(ValidationError):
         _declaration(capacity={})

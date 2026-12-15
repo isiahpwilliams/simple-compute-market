@@ -1,4 +1,4 @@
-"""The stub: its model list, exact replies, streaming order, and refusal of other models."""
+"""The stub: its model list, exact replies, fixed usage, streaming order, and refusal of other models."""
 
 from __future__ import annotations
 
@@ -81,6 +81,37 @@ async def test_a_streamed_reply_arrives_in_order_before_it_finishes():
     assert events[-1] == "[DONE]"
     pieces = [json.loads(data)["choices"][0]["delta"]["content"] for data in events[:-1]]
     assert "".join(pieces) == reply_to("hello")
+
+
+@pytest.mark.parametrize("prompt", ["hello", "a longer prompt of several words"])
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/completions"])
+async def test_every_answer_reports_the_same_usage(client, path, prompt):
+    body = {"model": MODEL, "prompt": prompt, "messages": [{"role": "user", "content": prompt}]}
+
+    response = await client.post(path, json=body)
+
+    assert response.json()["usage"] == {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}
+
+
+def _events(text: str) -> list[str]:
+    return [line.removeprefix("data: ") for line in text.splitlines() if line]
+
+
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/completions"])
+async def test_a_stream_asked_for_usage_ends_with_a_chunk_of_usage_alone(client, path):
+    body = {"model": MODEL, "prompt": "hello", "messages": [{"role": "user", "content": "hello"}], "stream": True}
+
+    asked = _events((await client.post(path, json={**body, "stream_options": {"include_usage": True}})).text)
+    plain = _events((await client.post(path, json=body)).text)
+
+    *content, usage = [json.loads(data) for data in asked[:-1]]
+    assert (usage["choices"], usage["usage"]) == (
+        [], {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17})
+    # As many content chunks as the completion tokens it reports, none stating usage.
+    assert [chunk["usage"] for chunk in content] == [None] * 5
+    assert asked[-1] == plain[-1] == "[DONE]"
+    # A stream not asked reports none and has no such chunk.
+    assert ["usage" in json.loads(data) for data in plain[:-1]] == [False] * 5
 
 
 @pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/completions"])

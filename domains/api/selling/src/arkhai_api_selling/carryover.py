@@ -128,7 +128,7 @@ def recorded_service_name(
     if not isinstance(resource, Mapping):
         return None
     try:
-        return contributions.issuance_projection(resource).service or None
+        return contributions.issuance_projection(resource, None).service or None
     except Exception:  # noqa: BLE001 - a resource its domain cannot project names no service
         return None
 

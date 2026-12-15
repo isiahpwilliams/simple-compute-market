@@ -15,10 +15,26 @@ from dynaconf import Dynaconf
 from market_authenticated_requests import AuthenticatedRequestsSettings
 from market_resource_pools import DEFAULT_POOL_ID
 from market_resource_pools_contracts import BACKED
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from inference_service.settings_source import load_settings_source
 
 _dynaconf = load_settings_source()
+
+
+class MeteringSettings(BaseModel):
+    """How long a usage hold stands, and how long after it is recorded a usage report is kept.
+
+    ``hold_seconds`` is 600 unless stated; ``report_retention_days`` keeps
+    every report when unset, and never prunes one the storefront has not
+    read. Each is a whole number of at least one; a key
+    the section does not name is refused.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    hold_seconds: StrictInt = Field(default=600, ge=1)
+    report_retention_days: StrictInt | None = Field(default=None, ge=1)
 
 
 class Settings:
@@ -45,6 +61,17 @@ class Settings:
         section = self._source.get("authenticated_requests")
         stated = {str(key).lower(): value for key, value in section.items()} if hasattr(section, "items") else {}
         return AuthenticatedRequestsSettings.model_validate(stated)
+
+    @property
+    def metering(self) -> MeteringSettings:
+        """The authority's metering settings, as ``metering`` states them.
+
+        A value that is not a positive whole number, or a key the section does
+        not name, is refused, naming the key.
+        """
+        section = self._source.get("metering")
+        stated = {str(key).lower(): value for key, value in section.items()} if hasattr(section, "items") else {}
+        return MeteringSettings.model_validate(stated)
 
     @property
     def configured_time_source(self) -> object | None:

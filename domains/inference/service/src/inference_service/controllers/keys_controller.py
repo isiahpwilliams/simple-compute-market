@@ -1,4 +1,4 @@
-"""Keys API bindings: issuance, consume/verify, and the admin/guard surface.
+"""Keys API bindings: issuance, consume/verify, reserve/settle, the usage reports, and the admin/guard surface.
 
 Each binding maps its route to the authority's route service and a refusal to
 its response; the only decision of its own is refusing key access that names
@@ -17,13 +17,19 @@ from arkhai_api_contracts.models import (
     ConsumeRequest,
     GrantListResponse,
     KeyListResponse,
+    OwnerKeysResponse,
+    ReserveRequest,
+    SettleRequest,
     UsageListResponse,
+    UsageReportsResponse,
     VerifyRequest,
     issuance_request_model,
     issuance_response_model,
 )
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
+from market_authenticated_requests import Admitted
+from market_authenticated_requests.application import ADMITTED_KEY
 
 from inference_service.config import authority_config
 
@@ -85,7 +91,7 @@ def make_keys_router(get_service: Callable[[], AuthorityRouteService]) -> APIRou
 
     @router.post(
         "/keys/{key_id}/consume",
-        summary="Decrement credits (402 when exhausted)",
+        summary="Decrement credits; refused on a metered key, which settle alone debits",
     )
     def consume(
         key_id: str,
@@ -106,9 +112,72 @@ def make_keys_router(get_service: Callable[[], AuthorityRouteService]) -> APIRou
             return _refused(refusal)
 
     @router.post(
+        "/keys/{key_id}/reserve",
+        summary="Hold a request's bound against the key's free allowance (402 when it does not fit)",
+    )
+    def reserve(
+        key_id: str,
+        body: ReserveRequest,
+        service: AuthorityRouteService = Depends(get_service),
+    ):
+        if (refused := _unscoped(body)) is not None:
+            return refused
+        try:
+            return service.reserve(
+                key_id,
+                request_id=body.request_id,
+                bound=body.bound,
+                service=body.service,
+                resource_id=body.resource_id,
+            )
+        except RouteRefusal as refusal:
+            return _refused(refusal)
+
+    @router.post(
+        "/keys/{key_id}/settle",
+        summary="Debit a held request's measured usage and sign its report",
+    )
+    def settle(
+        key_id: str,
+        body: SettleRequest,
+        service: AuthorityRouteService = Depends(get_service),
+    ):
+        if (refused := _unscoped(body)) is not None:
+            return refused
+        try:
+            return service.settle(
+                key_id,
+                request_id=body.request_id,
+                usage=body.usage,
+                service=body.service,
+                resource_id=body.resource_id,
+            )
+        except RouteRefusal as refusal:
+            return _refused(refusal)
+
+    @router.get(
+        "/usage-reports",
+        response_model=UsageReportsResponse,
+        summary="The signed usage reports after a position, a page at a time",
+    )
+    def list_usage_reports(
+        request: Request,
+        after: int = Query(default=0, ge=0),
+        limit: int = Query(default=100, ge=1, le=1000),
+        service: AuthorityRouteService = Depends(get_service),
+    ) -> UsageReportsResponse:
+        """The storefront's read acknowledges the reports up to ``after``; an
+        operator, whom authentication admits on every route, reads them
+        acknowledging none, so the caller's admitted role is passed on."""
+        admitted: Admitted = getattr(request.state, ADMITTED_KEY)
+        return UsageReportsResponse(
+            **service.list_usage_reports(reader=admitted.request.role, after=after, limit=limit)
+        )
+
+    @router.post(
         "/keys/consume-batch",
         response_model=ConsumeBatchResponse,
-        summary="Apply a gateway flush of consume items",
+        summary="Apply a flush of consume items, each refused on a metered key",
     )
     def consume_batch(
         body: ConsumeBatchRequest,
@@ -152,6 +221,22 @@ def make_keys_router(get_service: Callable[[], AuthorityRouteService]) -> APIRou
         service: AuthorityRouteService = Depends(get_service),
     ) -> KeyListResponse:
         return KeyListResponse(**service.list_keys(status=status, owner_id=owner_id))
+
+    @router.get(
+        "/owners/{owner}/keys",
+        response_model=OwnerKeysResponse,
+        summary="Every key an owner holds, with its balance, scope, route and recent usage",
+    )
+    def list_owner_keys(
+        owner: str,
+        service: AuthorityRouteService = Depends(get_service),
+    ) -> OwnerKeysResponse:
+        """``owner`` is the principal as the identity profile writes it,
+        ``<scheme>:<identifier>``; any other is refused 400."""
+        try:
+            return OwnerKeysResponse(**service.list_owner_keys(owner))
+        except RouteRefusal as refusal:
+            return _refused(refusal)
 
     @router.get(
         "/keys/{key_id}",

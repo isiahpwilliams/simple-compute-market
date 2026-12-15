@@ -1,4 +1,4 @@
-"""A registration against a second registration, an issuance, and the site's capacity declaration.
+"""A registration against a second registration, an issuance, an owner's read, and the site's capacity declaration.
 
 Library integration over a file-backed database, each actor in its own thread
 and session. A registration is paused after its declaration is written and
@@ -12,7 +12,9 @@ serialization, through its commit. A second registration and the site's
 capacity declaration take both in that order, and the ledger's serialization
 alone would order them against a registration. A repeated issuance reads the
 route's endpoint record under the key service's lock and performs no ledger
-operation before it, so the key service's lock alone orders that read.
+operation before it, so the key service's lock alone orders that read. An
+owner's read takes both, in a registration's order, so it sees a route's
+declaration and endpoint record from one side of the registration.
 """
 
 from __future__ import annotations
@@ -22,13 +24,14 @@ from pathlib import Path
 
 import pytest
 from arkhai_api_contracts import refusals
+from market_identity import principal_text
 from market_site.ledger import CapacityConflictError
 
 from arkhai_api_authority import RouteLedger, RouteRegistrationError
 from arkhai_api_authority.keys_service import MUTATION_LOCK
 
 from tests.integration.profiles import LABEL
-from tests.integration.route_authority import Authority, compose, route
+from tests.integration.route_authority import OWNER, Authority, ReportingLock, compose, route
 
 WAIT = 10
 ADDRESS = "https://api.provider.example"
@@ -48,27 +51,6 @@ class PausingLedger(RouteLedger):
         return payload
 
 
-class ReportingLock:
-    """A lock reporting through ``reached`` when the thread named ``second`` asks for it."""
-
-    def __init__(self, lock, reached: threading.Event) -> None:
-        self._inner, self._reached = lock, reached
-
-    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
-        if threading.current_thread().name == "second":
-            self._reached.set()
-        return self._inner.acquire(blocking, timeout)
-
-    def release(self) -> None:
-        self._inner.release()
-
-    def __enter__(self) -> bool:
-        return self.acquire()
-
-    def __exit__(self, *_exc) -> None:
-        self.release()
-
-
 @pytest.fixture
 def authority(tmp_path: Path) -> Authority:
     PausingLedger.written, PausingLedger.resume = threading.Event(), threading.Event()
@@ -80,7 +62,7 @@ def interleave(authority: Authority, second, holder: object, monkeypatch) -> dic
     reached = threading.Event()
     asked = getattr(holder, holder_lock(holder))
     assert asked is MUTATION_LOCK, "the second actor does not ask for the lock a registration holds"
-    monkeypatch.setattr(holder, holder_lock(holder), ReportingLock(asked, reached))
+    monkeypatch.setattr(holder, holder_lock(holder), ReportingLock(asked, reached, "second"))
     outcomes: dict[str, object] = {}
 
     def run(name, call):
@@ -136,7 +118,7 @@ def test_a_repeated_issuance_waits_for_the_registration_and_returns_the_routes_a
     authority: Authority, monkeypatch
 ):
     authority.ledger.register_resource(
-        resource_id="weather", pool_id="default", total_units=100, resource_type="example.units"
+        resource_id="weather", pool_id="default", capacity={"units": 100}, resource_type="example.units"
     )
 
     def purchase() -> dict:
@@ -159,7 +141,7 @@ def test_the_sites_declaration_waits_for_the_registration_and_is_refused(authori
     outcomes = interleave(
         authority,
         lambda: authority.ledger.register_resource(
-            resource_id="weather", pool_id="default", total_units=1, resource_type="example.units"
+            resource_id="weather", pool_id="default", capacity={"units": 1}, resource_type="example.units"
         ),
         authority.ledger,
         monkeypatch,
@@ -168,3 +150,21 @@ def test_the_sites_declaration_waits_for_the_registration_and_is_refused(authori
     assert outcomes["registrar"][0] == "created"
     assert isinstance(outcomes["second"], CapacityConflictError)
     assert authority.routes.list_routes() == [route(base_url=ADDRESS)]
+
+
+def test_an_owners_read_waits_for_the_registration_and_sees_the_route_whole(authority: Authority, monkeypatch):
+    authority.ledger.register_resource(
+        resource_id="weather", pool_id="default", total_units=100, resource_type="example.units"
+    )
+    authority.issue("neg-1", service="weather", resource_id="weather")
+    (before,) = authority.keys.list_owner_keys(principal_text(OWNER))
+    assert before["route"] is None
+
+    outcomes = interleave(
+        authority, lambda: authority.keys.list_owner_keys(principal_text(OWNER)), authority.keys, monkeypatch
+    )
+
+    assert outcomes["registrar"][0] == "created"
+    (after,) = outcomes["second"]
+    assert after["route"] == {"base_url": ADDRESS, "enabled": True}
+    assert after["scope"] == {"service": "weather", "resource_id": "weather"}

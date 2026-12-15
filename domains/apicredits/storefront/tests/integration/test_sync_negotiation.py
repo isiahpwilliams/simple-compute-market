@@ -375,7 +375,7 @@ async def test_payment_selection_places_quota_hold(db, monkeypatch):
             return {
                 "capacity_reservation_id": "alloc-payment",
                 "resource_id": "svc-quota",
-                "allocated_units": claim["units"],
+                "dimensions": claim["dimensions"],
                 "hold_expires_at": "2099-01-01 00:00",
             }
 
@@ -405,7 +405,7 @@ async def test_payment_selection_places_quota_hold(db, monkeypatch):
 
     hold = await db.load_capacity_hold(negotiation_id="neg-payment")
     assert hold["capacity_reservation_id"] == "alloc-payment"
-    assert hold["payload"]["allocated_units"] == 3
+    assert hold["payload"]["dimensions"] == {"units": 3}
     assert placement_keys == ["neg-payment:hold"]
 
 

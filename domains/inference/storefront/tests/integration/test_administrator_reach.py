@@ -18,6 +18,7 @@ from typing import Any
 
 import httpx
 import pytest
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
 from market_identity import EMPTY_BODY, TrustedIdentitySet
 from storefront_client.auth import build_authenticated_request, verify_authenticated_response
 from storefront_client.client import StorefrontClientError
@@ -246,6 +247,11 @@ PARTY_ROUTES = (
     ),
     PartyRoute(
         "GET", "/api/v1/settle/{escrow_uid}/status", "buyer", "settle_status", _THREAD,
+    ),
+    # The signer is the owner whose keys are read, so the request binds no resource.
+    PartyRoute(
+        BUYER_KEYS_LIST.method, BUYER_KEYS_LIST.path, BUYER_KEYS_LIST.role,
+        BUYER_KEYS_LIST.operation, None,
     ),
     PartyRoute(
         "POST", "/api/v1/settlements/{negotiation_id}/refund", "seller",

@@ -61,9 +61,9 @@ impl PurchasePointer {
 pub struct GateConfig {
     pub service_url: String,
     pub admin_key: String,
-    pub amount_per_request: i64,
+    pub amount_per_request: u128,
     pub verify_ttl_seconds: f64,
-    pub low_balance_threshold: i64,
+    pub low_balance_threshold: u128,
     pub flush_interval_seconds: f64,
     pub flush_max_batch: usize,
     pub request_timeout_seconds: f64,
@@ -91,7 +91,13 @@ impl GateConfig {
     /// same names as the Python `GateConfig.from_env` (default prefix
     /// `APICREDITS_MIDDLEWARE_`).
     pub fn from_env(prefix: &str) -> Self {
-        let get = |name: &str| env::var(format!("{prefix}{name}")).unwrap_or_default();
+        Self::from_lookup(prefix, |name| env::var(name).ok())
+    }
+
+    /// Build from `<prefix>*` variables as `lookup` answers them, as
+    /// [`GateConfig::from_env`] does from the process environment.
+    pub fn from_lookup(prefix: &str, lookup: impl Fn(&str) -> Option<String>) -> Self {
+        let get = |name: &str| lookup(&format!("{prefix}{name}")).unwrap_or_default();
         let some = |s: String| if s.is_empty() { None } else { Some(s) };
         let int = |name: &str, default: i64| {
             let raw = get(name);
@@ -99,6 +105,16 @@ impl GateConfig {
                 default
             } else {
                 raw.parse().unwrap_or(default)
+            }
+        };
+        // An amount is read exactly, never through a float.
+        let amount = |name: &str, default: u128| {
+            let raw = get(name);
+            let raw = raw.trim();
+            if !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()) {
+                raw.parse().unwrap_or(default)
+            } else {
+                default
             }
         };
         let float = |name: &str, default: f64| {
@@ -123,9 +139,9 @@ impl GateConfig {
         GateConfig {
             service_url,
             admin_key: get("ADMIN_KEY"),
-            amount_per_request: int("AMOUNT_PER_REQUEST", 1),
+            amount_per_request: amount("AMOUNT_PER_REQUEST", 1),
             verify_ttl_seconds: float("VERIFY_TTL_SECONDS", 30.0),
-            low_balance_threshold: int("LOW_BALANCE_THRESHOLD", 0),
+            low_balance_threshold: amount("LOW_BALANCE_THRESHOLD", 0),
             flush_interval_seconds: float("FLUSH_INTERVAL_SECONDS", 0.0),
             flush_max_batch: int("FLUSH_MAX_BATCH", 256) as usize,
             request_timeout_seconds: float("REQUEST_TIMEOUT_SECONDS", 10.0),
@@ -136,5 +152,24 @@ impl GateConfig {
                 registry_url: some(get("PURCHASE_REGISTRY_URL")),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_environments_amounts_are_read_exactly() {
+        let cfg = GateConfig::from_lookup("APICREDITS_MIDDLEWARE_", |name| match name {
+            "APICREDITS_MIDDLEWARE_AMOUNT_PER_REQUEST" => Some("10000000000000000".to_string()),
+            "APICREDITS_MIDDLEWARE_LOW_BALANCE_THRESHOLD" => {
+                Some("340282366920938463463374607431768211455".to_string())
+            }
+            _ => None,
+        });
+
+        assert_eq!(cfg.amount_per_request, 10_000_000_000_000_000);
+        assert_eq!(cfg.low_balance_threshold, u128::MAX);
     }
 }

@@ -684,6 +684,131 @@
         "title": "IdentityScheme",
         "type": "string"
       },
+      "KeyLedger": {
+        "additionalProperties": false,
+        "description": "What a metered key's purchases and reported usage come to in its storefront's commercial ledger.\n\n``charged`` sums what the authority reported it debited, and ``remaining``\nis what the purchases leave after it, or zero where more was charged than\npurchased.",
+        "properties": {
+          "charged": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Charged"
+          },
+          "purchased": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Purchased"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Remaining"
+          }
+        },
+        "required": [
+          "purchased",
+          "charged",
+          "remaining"
+        ],
+        "title": "KeyLedger",
+        "type": "object"
+      },
+      "KeyRoute": {
+        "additionalProperties": false,
+        "description": "The route serving a key's resource now: its address, and whether its declaration is enabled.\n\nA withdrawn route keeps its address with ``enabled`` false, so a key whose\nroute was withdrawn has nowhere to be served.",
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "base_url",
+          "enabled"
+        ],
+        "title": "KeyRoute",
+        "type": "object"
+      },
+      "KeyScope": {
+        "additionalProperties": false,
+        "description": "The service and resource of the grant that created a key, which every top-up must match.",
+        "properties": {
+          "resource_id": {
+            "title": "Resource Id",
+            "type": "string"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "resource_id"
+        ],
+        "title": "KeyScope",
+        "type": "object"
+      },
+      "KeyUsage": {
+        "additionalProperties": false,
+        "description": "One consumption of a key: its amount and when it was recorded, in ISO 8601.\n\nA consumption's idempotency key is the gated application's, and is never answered.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "occurred_at"
+        ],
+        "title": "KeyUsage",
+        "type": "object"
+      },
       "ListingListResponse": {
         "description": "Response for GET /api/v1/listings.",
         "properties": {
@@ -1450,6 +1575,99 @@
           "offset"
         ],
         "title": "NegotiationListResponse",
+        "type": "object"
+      },
+      "OwnerKey": {
+        "additionalProperties": false,
+        "description": "One key an owner holds: its balance, its scope, its route, and its recent consumptions.\n\n``scope`` is null where the grant that created the key records no service\nor no resource; ``route`` is null where the scope is, or its resource has\nno endpoint record or no declaration. ``recent_usage`` holds the key's\nnewest consumptions, newest first. ``balance`` is the authority's figure;\n``ledger`` is the storefront's own beside it, stated only for a key of a\ndomain that meters usage, and no authority states one.",
+        "properties": {
+          "balance": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Balance"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": "string"
+          },
+          "ledger": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeyLedger"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recent_usage": {
+            "items": {
+              "$ref": "#/components/schemas/KeyUsage"
+            },
+            "title": "Recent Usage",
+            "type": "array"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeyRoute"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeyScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "status",
+          "balance",
+          "scope",
+          "route",
+          "recent_usage"
+        ],
+        "title": "OwnerKey",
+        "type": "object"
+      },
+      "OwnerKeysResponse": {
+        "additionalProperties": false,
+        "description": "Every key a principal owns, ordered by creation, then key id, read as one snapshot.",
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerKey"
+            },
+            "title": "Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "title": "OwnerKeysResponse",
         "type": "object"
       },
       "PauseListingResponse": {
@@ -2452,6 +2670,29 @@
           "admin-settle"
         ],
         "x-market-role": "admin"
+      }
+    },
+    "/api/v1/keys": {
+      "get": {
+        "description": "Buyer-facing. Requires the buyer's marketplace request signature, version 3. Answers every key the key authority holds for the signer, each with the authority's balance at this read, its scope, its route and its recent usage; 503 key_authority_unavailable when the authority gives no readable answer, 502 key_authority_refused when it refuses the storefront's read.",
+        "operationId": "KeysController_list_keys_api_v1_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerKeysResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read the signer's keys",
+        "tags": [
+          "keys",
+          "keys"
+        ]
       }
     },
     "/api/v1/listings": {

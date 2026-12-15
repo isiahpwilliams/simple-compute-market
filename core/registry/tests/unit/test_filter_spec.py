@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
-from jsonpath_ng import parse as parse_path
+from jsonpath_ng.ext import parse as parse_path
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
@@ -316,18 +316,20 @@ def test_repo_inference_spec_loads() -> None:
 
     assert spec.schema_identity is not None
     assert spec.schema_identity.id == "inference"
-    assert (spec.version, spec.schema_identity.version) == (2, 1)
-    assert {declaration.name for declaration in spec.filters} >= {
+    assert (spec.version, spec.schema_identity.version) == (3, 1)
+    names = {declaration.name for declaration in spec.filters}
+    assert names >= {
         "model_id",
         "quantization",
         "provenance",
         "context_length_min",
-        "prompt_credits_max",
-        "completion_credits_max",
-        "rate_card_asset",
-        "settlement_asset",
+        "prompt_rate_max",
+        "completion_rate_max",
+        "option_asset",
     }
+    assert not names & {"prompt_credits_max", "completion_credits_max", "rate_card_asset", "settlement_asset", "token"}
     assert not any("attestation" in declaration.path for declaration in spec.filters)
+    assert not any("rate_card" in declaration.path for declaration in spec.filters)
 
     listing = {
         "listing_id": "inference-1",
@@ -344,16 +346,23 @@ def test_repo_inference_spec_loads() -> None:
             "architecture": {"modality": "text->text"},
             "supported_parameters": ["tools"],
             "api_style": "openai.v1",
-            "rate_card": {"asset": "0x" + "22" * 20, "prompt_credits_per_million": "500", "completion_credits_per_million": "1500"},
             "attestation": {"kind": "tee.example", "schema_version": 1, "payload": {}},
             "capacity_site_id": "site-a",
             "offering_mode": "inference",
         },
-        "accepted_escrows": [
-            {"chain_name": "anvil", "escrow_address": "0x" + "11" * 20, "literal_fields": {"token": "0x" + "22" * 20}}
-        ],
         "settlement_options": [
-            {"option_id": "a" * 64, "price": {"asset": "0x" + "22" * 20, "rates": []}, "settlement": {"schema": "alkahest.v1"}}
+            {
+                "option_id": "a" * 64,
+                "price": {
+                    "asset": "0x" + "22" * 20,
+                    "rates": [],
+                    "usage": [
+                        {"per": "million_prompt_tokens", "value": "7.5"},
+                        {"per": "million_completion_tokens", "value": "1500"},
+                    ],
+                },
+                "settlement": {"schema": "alkahest.v1"},
+            }
         ],
     }
     validator = Draft202012Validator(spec.listing_shape)
@@ -364,6 +373,13 @@ def test_repo_inference_spec_loads() -> None:
 
     without_provenance = {**listing, "listing_resource": {k: v for k, v in listing["listing_resource"].items() if k != "provenance"}}
     assert list(validator.iter_errors(without_provenance))
+    with_rate_card = {**listing, "listing_resource": {**listing["listing_resource"], "rate_card": {}}}
+    assert list(validator.iter_errors(with_rate_card))
+    option = listing["settlement_options"][0]
+    for value in ("-1", "1e3", 7.5):
+        usage = [{"per": "million_prompt_tokens", "value": value}]
+        malformed = {**listing, "settlement_options": [{**option, "price": {**option["price"], "usage": usage}}]}
+        assert list(validator.iter_errors(malformed)), value
 
 
 def test_schema_identity_parses_and_defaults_version(tmp_path: Path) -> None:

@@ -6,13 +6,14 @@ access composes them, and why the family is cut where it is.
 
 ## Conceptual model
 
-A domain of the api family sells access to a named service: a route the
-provider registers at the domain's authority, a listing derived from it, a
-negotiated quantity, a settled Agreement, and an issued or topped-up bearer key
-that a gate admits requests against. Everything in that flow that does not
-depend on what the service is lives once, in the family; a domain contributes
-its listing schema, its route's resource block, its label, and a handful of
-values.
+A domain of the api family sells access to a named service: a route the provider
+registers at the domain's authority, a listing derived from it, a negotiated quantity,
+a settled Agreement, and an issued or topped-up bearer key that a gate admits requests
+against. What a grant gives the key is a spending allowance and not a period: it
+bounds what the key may spend, equals the quantity bought, and never expires, and a
+top-up's grant raises it. Everything in that flow that does not depend on what the
+service is lives once, in the family; a domain contributes its listing schema, its
+route's resource block, its label, and a handful of values.
 
 The domain's authority holds the provider's routes. It is already the
 provider's site: it serializes admission for the quota a route caps, and
@@ -55,7 +56,7 @@ fulfillment reference, and the issuance label those are spelled under. It
 depends on pydantic and the identity kit alone, so it names no sibling's label;
 each domain passes its own.
 
-The family's kit is eleven distributions beneath it, each installed only by the
+The family's kit is ten distributions beneath it, each installed only by the
 side that needs it and each split off for a rule of
 [`family-kits.md`](../../../docs/guidance/repository/family-kits.md) rather than
 for tidiness. The family is named among the repository's family kits in
@@ -63,21 +64,20 @@ for tidiness. The family is named among the repository's family kits in
 
 | Distribution | Holds | Installed by | Exists because |
 |---|---|---|---|
-| `domains/api/contracts` | the authority's wire models, its route declarations as plain data, and the negotiation and delivery carriers each domain binds | every side: the authority, the storefront, and the buyer through its domain's codecs | the route-contract pattern, and the carriers below |
+| `domains/api/contracts` | the authority's wire models, its route declarations as plain data, the negotiation and delivery carriers each domain binds, and the storefront routes both sides share with the buyer's key-listing model, `OwnerKeysResponse` | every side: the authority, the storefront, and the buyer through its domain's codecs and its `keys` command | the route-contract pattern, the carriers below, and the buyer key route's one declaration |
 | `domains/api/client` | the typed authority client, signing from the declarations | the storefront, to call the authority | a thin client, so the server never depends on its own client |
-| `domains/api/authority` | the key service, the prepaid ledger, quota as capacity over the site and pool kits, the provider's routes and their publication views, migrations, route services, the admission core a service root installs, and the adapter from the declarations to the site kit's contracts | a domain's service root | dependency weight: SQLAlchemy and the site kits |
-| `domains/api/selling` | issuance and settlement composition, negotiation, listing derivation from routes and configured offers, lifecycle, route services, the storefront's route admission and persistence, and `SellingContributions` | a domain's storefront | dependency weight: the storefront runtimes |
+| `domains/api/authority` | the key service, the prepaid ledger, usage holds and signed usage reports for a domain that meters, quota as capacity over the site and pool kits, the provider's routes and their publication views, migrations, route services, the admission core a service root installs, and the adapter from the declarations to the site kit's contracts | a domain's service root | dependency weight: SQLAlchemy and the site kits |
+| `domains/api/selling` | issuance and settlement composition, negotiation, listing derivation from routes and configured offers, lifecycle, route services, the commercial ledger of reported usage, the storefront's route admission and persistence, and `SellingContributions` | a domain's storefront | dependency weight: the storefront runtimes |
 | `domains/api/selling-alkahest`, `selling-arkhai-payments` | each mechanism's seller stage | a storefront whose seller table composes that mechanism | a specialization that knows a mechanism carries it in its name, split by side so a buyer installs no selling code |
 | `domains/api/buying` | the buy, negotiate, settle, and listing flows and `BuyingContributions` | a domain's buyer plugin | dependency weight: the buyer's orchestration |
 | `domains/api/buying-alkahest`, `buying-arkhai-payments` | each mechanism's buyer stage | a buyer plugin whose stage table composes that mechanism | the same, for the buyer side |
 | `domains/api/gate` | the bearer gate third-party applications embed | an application that admits requests with a bearer key | its contract is httpx alone, so it depends on no family package |
-| `domains/api/gateway` | the reverse proxy in front of an OpenAI-style service: the model check, the verification hook, the charge through the gate, and the forward | a domain's gateway executable, in front of a service the seller does not modify | a domain's gateway executable composes it, and a second domain's would copy it otherwise |
 
-Dependencies among them point one way: `contracts` on the vocabulary, `client`
-on `contracts`, `authority` on the vocabulary and `contracts` but never
-`client`, `selling` on the vocabulary and `client`, `buying` on the vocabulary
-alone among the family's packages, each mechanism distribution on its side's
-library and its mechanism kit, and `gateway` on `gate`.
+Dependencies among them point one way: `contracts` on the vocabulary, `client` on
+`contracts`, `authority` on the vocabulary and `contracts` but never `client`,
+`selling` on the vocabulary, `contracts` and `client`, `buying` on the vocabulary and
+`contracts` but never `client`, and each mechanism distribution on its side's library
+and its mechanism kit. `gate` depends on none of them.
 
 The negotiation and delivery carriers — message, terms, materialization,
 receipt, and result — extend core schemas, so they cannot be vocabulary, and a
@@ -101,13 +101,13 @@ valid, so a domain supplies no placeholder.
 | `label` | `api-credits`, with the grant prefix `api-credit-fulfillment.v1` | `inference`, with the grant prefix `inference-fulfillment.v1` |
 | `kind` | `api_credits.v1` | `inference.v1` |
 | `offering_mode`, `contribution_id`, `table_prefix` | `api_credits`, `apicredits`, `api_credit` | `inference`, `inference`, `inference` |
-| `listing_schema`, `route_publication` | the named-service listing; its route's view is `api_credits.route.v1`, keyed by `service`, whose served fact `openapi_url` it carries beside the configured offer's description | the model-card listing; its route's view is `inference.route.v1`, keyed by `served_model_name`, whose served facts fill the card beside the configured offer's display name and rate card |
-| `issuance_projection` | service from `service_name`, resource from `resource_id` | service from the card's `served_model_name`, resource from `resource_id`, with the accepted terms, their digest, and the request charge |
-| `publication_guards`, `acceptance_hook`, `public_result_extension` | one guard refusing a listing that states `base_url`; no acceptance hook; no extension | one guard refusing a card that is not request-priced; no acceptance hook; an extension placing the contract's materialization in the public result |
-| `consumption_rule` | a fixed amount per request, configured at the gate | the accepted card's `request_credits` per request, charged by the gateway |
+| `listing_schema`, `route_publication` | the named-service listing; its route's view is `api_credits.route.v1`, keyed by `service`, whose served fact `openapi_url` it carries beside the configured offer's description | the model-card listing; its route's view is `inference.route.v1`, keyed by `served_model_name`, whose served facts fill the card beside the configured offer's display name, its prices being the options its settlement clauses compile |
+| `issuance_projection` | service from `service_name`, resource from `resource_id` | service from the card's `served_model_name`, resource from `resource_id`, with the accepted terms and their digest, and no request charge |
+| `publication_guards`, `acceptance_hook`, `public_result_extension` | one guard refusing a listing that states `base_url`; no acceptance hook; no extension | no guard, its refusals of an option being made as its options are compiled; no acceptance hook; an extension placing the contract's materialization in the public result |
+| `usage_reporting` | none, and so no ledger and no loop | the reading and the verifying of inference's signed usage evidence |
 | `refusal_noun` | `API-credit` | `inference` |
 | buying `schema_id`, `command`, `noun` | `api_credits`, `credits`, `API-credit` | `inference`, `inference`, `inference` |
-| buying `rendering` | the service name, description, and OpenAPI URL | the model identity, with quantization, context length, provenance, and the request charge |
+| buying `rendering` | the service name, description, and OpenAPI URL | the model identity, with quantization, context length, and provenance |
 
 The envelope kinds, the opening guard's name, and the private-credentials
 reference are spelled from the kind's stem and the table prefix, which
@@ -128,6 +128,13 @@ Another domain supplies the same fields: its label and kind, a listing schema,
 its route publication, a projection naming the service and resource it issues,
 and any publication guard, acceptance hook, or public extension its product
 needs. Its values are its own design's.
+
+`usage_reporting` (`UsageReporting`) is two functions: one names the key, request and
+grant a report states, unverified, so the library can find the grant, and one holds the
+report to that grant. Its absence is what makes a storefront keep no ledger
+([below](#usage-reports-and-the-commercial-ledger)). The bundle states no rule for what
+a request costs: a fixed charge is configured at the gate, and a metered one follows
+from the price a key's grant pins.
 
 The public-result extension takes a third argument, a frozen delivery context
 naming the agreed settlement mechanism and the stage's settlement reference,
@@ -158,6 +165,24 @@ change the schema baseline, and the Agreement's listing hash cannot stand in
 for it: it covers the stored row's status and timestamps, which change after
 acceptance.
 
+The projection also receives the settlement option the accepted Agreement
+selected. The settlement stage reads it from the Agreement its evidence names
+and carries it in the `Delivery` (`arkhai_api_selling.contributions`), and the
+settlement evidence every family purchase stores records it as the delivery's
+`settlement_option`, under the same schema version. A domain that prices
+consumption by the option reads its price there: inference pins the option's
+price as the grant's accepted terms. Reading the Agreement by digest from the
+projection would give a pure function I/O, and handing it every option's terms
+would leave it to guess which the buyer chose. The field is optional in the
+`Delivery`, permanently: settlement evidence is read for its purchase's life,
+by the status projection and a re-driven delivery, and `marketplace-v0.4.0`'s
+API-credits storefront stored its evidence under the same kind and version with
+no option, so no release can be named after which none is read. Such evidence
+still issues, API credits' projection pinning nothing. A domain whose
+projection pins the option sets its bundle's `pins_selected_option`, and its
+delivery then refuses evidence naming no option before anything is issued;
+inference sets it, its evidence never having been released without one.
+
 The address a buyer calls is resolved at issuance. A key is scoped by its first
 grant, which names a service and a resource; with the route id as the resource
 and the route's service identity as the service, that grant binds the key to
@@ -186,6 +211,134 @@ issued: a key outliving an address change holds the old address and still
 admits. Its own signed issuance evidence does not state the address, which is
 the authority's fact.
 
+## A buyer's key reads
+
+A key's balance, owner, scope and consumption are the authority's records, and
+every authority route that reads a key admits the seller and the operator,
+never a buyer. A buyer knows only the storefront it bought from and the
+principals its run log trusts for it, so it reads its keys there: the
+storefront signs a read to its authority with its own `seller` client and
+answers what the authority says, signed by itself. Nothing is added to a
+listing or a delivery, the read is written once in `selling` for both domains,
+and the authority stays off the buyer-facing surface. The buyer therefore
+reads the storefront's account of the authority's record, a limit stated
+below.
+
+**The owner read.** The authority serves `GET /api/v1/owners/{owner}/keys`
+(`owner_keys_list` in `AUTHORITY_ROUTES`), admitting the `seller` role and the
+operator. `owner` is the principal as the identity profile writes it,
+`<scheme>:<identifier>`, in one path segment the typed client escapes and
+signs whole as the request's resource (`AuthorityClient.list_owner_keys`): a
+request to an authority signs its operation, resource and query, never its
+path, so two segments would sign the identifier alone. The authority reads the
+owner with `principal_identity` and refuses `400 owner_invalid`, naming it, an
+owner of an unknown scheme, an identifier its scheme refuses, or a
+non-canonical form. It matches a key's stored owner scheme and identifier
+exactly, so a key with no recorded owner, which `_owner_admits` admits to any
+principal, is never listed. Nothing else is served under `/api/v1/owners`.
+
+The answer is one snapshot. `KeysService.list_owner_keys` holds
+`MUTATION_LOCK`, which a consume and a route's registration hold, then the
+route ledger's serialization, in the order a registration takes them
+(`RouteLedger.register_resource`); a route's `enabled` is the ledger's
+declaration, which the authority's own tables do not hold, so no one database
+session could give the snapshot. A consume or a registration racing the read
+is seen whole or not at all.
+
+**What each key reports.** The authority's read and the storefront's route
+answer one model, `OwnerKeysResponse` (`arkhai_api_contracts.models`). Keys are
+ordered by creation, then key id. Each carries its `key_id`, `status` and
+`balance`; its `scope`, the service and resource of the grant that created it
+— a key's scope rather than a listing's, since a top-up from any listing in it
+lands on the key — or `null` where that grant names no service or no resource;
+its `route`, the endpoint record's `base_url` and the declaration's own
+`enabled` for the scope's resource, or `null` where the scope is `null`, the
+resource has no endpoint record, or it has no declaration; and
+`recent_usage`, its twenty newest consumptions, newest first, each an amount
+and an ISO 8601 time. A withdrawn route keeps its address, so `enabled: false`
+tells a buyer its key has nowhere to be served, and a moved route answers its
+new address while the delivery's record keeps the one issued. A consumption's
+idempotency key, which the gated application chose, the grant list, the accepted terms
+and any request charge they pin are withheld. The model and each of its
+parts refuse an unknown field, at the storefront's client and at the buyer's
+command alike, so a field added to it reaches a storefront with or before its
+authority; a buyer's command older than the field cannot parse the answer and
+shows its own record, marked not current, until it is upgraded.
+
+**The storefront route.** Both api-family storefronts serve `GET /api/v1/keys` under
+the operation `buyer_keys_list`, admitting any principal whose signature verifies as
+the buyer and never the operator as one. The route's method, path, operation and role
+are declared once, in `arkhai_api_contracts.storefront_routes` (`BUYER_KEYS_LIST`),
+where `selling` and `buying` both read them, as the storefront client's settlement
+routes are shared, and apart from `AUTHORITY_ROUTES`, since it is no authority route;
+its two refusal codes sit beside it, so a buyer matches them without importing
+`selling`. Its admission is a row of `selling`'s `ROUTES`, the buyer with no target,
+since the signer is the owner. The route service, `KeyRoutes` in
+`arkhai_api_selling.route_services`, reads the owner read for the verified signer's
+canonical principal through the authority client issuance uses and returns it
+unchanged but for the ledger below, keeping nothing of it. The authority decides which
+keys a principal owns, and the storefront holds no balance ([`market-composition`,
+"Marketplace roles hold no payment
+ledger"](../market-composition/spec.md#requirement-marketplace-roles-hold-no-payment-ledger)),
+so the route answers the authority or nothing:
+
+- `503 key_authority_unavailable`, with a hint, when the authority gives no
+  readable answer — it cannot be reached, answers a `5xx`, or answers what does
+  not authenticate or parse; only the error's kind is logged, since a
+  validation error quotes the answer;
+- `502 key_authority_refused`, naming the authority's error, when the
+  authority refuses the storefront's own call, which a buyer's retry cannot
+  change — as an authority without the owner read refuses it;
+- `503` while the storefront is not initialized, as its other routes answer.
+
+Neither refusal carries a key or a ledger. The split is the gate's: `503` for a call with
+no readable answer, `502` for a refusal of the caller's own call.
+
+**The ledger beside the balance.** A storefront whose domain meters usage adds to each
+key a `ledger` of its own: `purchased`, the credits it sold onto the key, `charged`,
+what its [commercial ledger](#usage-reports-and-the-commercial-ledger) charged, and
+`remaining`, the difference. It has names of its own because it is another party's
+figure: `balance` stays the authority's. The two agree once the storefront has read
+every report, unless it refused a report or found one missing, which leaves `remaining`
+above the balance by that debit, or an operator adjusted the key's balance, which is no
+purchase; a key charged past its purchases has `remaining` 0. A storefront that meters
+nothing leaves the field out. The authority answers the same model and never fills it.
+
+**The `keys` command.** The buying library registers `keys` in every domain's
+command group beside `credentials` (`market inference keys`, `market credits
+keys`; `arkhai_api_buying.keys`). It asks only the storefronts the buyer's
+delivery runs for the domain record — a storefront the buyer has no run for is
+one it holds no principals to trust and no key at — once per storefront and
+buyer principal those runs were recorded under, each read signed as that
+principal through the typed call `read_storefront_keys`. `--seller-url`
+narrows it to one recorded storefront. A run's storefront and the principals
+it trusts are read from its events as `core_buyer.deal_helpers.
+load_deal_context` reads them: the `seller_url` of the run's agreed attempt, so
+a `market buy` run that negotiated with several storefronts names only the one
+it agreed with, and the principals recorded with it, a later
+`publisher_trust_refreshed` replacing them; where several runs of one principal
+name one storefront, the run whose delivery was recorded last gives them. The
+command mirrors those rules rather than calling that reader, which always
+refreshes over the network and needs the whole deal, and calls it, unchanged,
+only to refresh.
+
+An answer verifies against those principals offline. One that does not
+authenticate is read once more after the run's signed listing refresh, which
+records `publisher_trust_refreshed` when the principals changed, so a
+storefront that rotated its signing principal since the purchase is still
+read. A storefront that cannot be read — a signed `503`, no answer, an answer
+that still does not authenticate or is not the model, a refresh that fails, an
+identity that cannot be resolved — is shown from the buyer's own delivery
+records instead: each key's last delivery, its key id, delivered address and
+balance at delivery, marked as the buyer's record and not current. Any other
+refusal is reported by its code. The command exits non-zero unless every
+storefront it asked was read, and prints no delivered secret. Its text is a
+panel per storefront and principal under the domain's noun, a key's ledger beside its
+balance where the storefront states one; `--json` carries,
+per storefront and principal, the answer or the refusal and record, each
+naming its `buyer_principal`. A run log that cannot be read is skipped with a
+warning, and the others are still read.
+
 ## Negotiation, publication, and lifecycle
 
 `selling` owns negotiation, publication, and the storefront's lifecycle, and
@@ -204,7 +357,17 @@ reads every domain-specific choice from the bundle:
 - **Escrow handling.** `selling` knows no mechanism, so escrow
   canonicalization at opening, the `EscrowAcceptance` that offers and accepts
   an escrow, and the mechanism a listing's accepted escrows publish under are
-  injected by the escrow stage.
+  injected by the escrow stage. A storefront naming no escrow mechanism
+  (`escrow_mechanism=None`, `OfferSettlementTerms` in
+  `arkhai_api_selling.listings`) publishes no accepted escrow: none its offer
+  supplies, and none a settlement clause compiles. The Alkahest option builder
+  returns the escrow wire it compiles from a clause beside the option, and with
+  no mechanism named the library drops those wires and their demands, each
+  option keeping its own under `settlement.accepted_escrow`. The inference
+  storefront names none, since an escrow carries no price and its listing prices
+  only through options; API credits names Alkahest and publishes its compiled
+  escrows, which equal its options'. The builder does not drop the wires itself,
+  because API credits' released listings carry them.
 - **Derivation.** A storefront holds its authority's site projections in the
   publication kit's per-process state and runs the family's own reconcile cycle
   (`ListingDerivation` in `arkhai_api_selling.derivation`) over the kit's
@@ -299,6 +462,40 @@ route-definitions document; a document that cannot be applied stops startup, and
 the root reports healthy only once it has run. The profile carries the domain's
 route resource model, which the registry validates a block against.
 
+The authority holds every amount exactly. A key's balance, a grant's quantity and
+result balance, a consumption's amount, a pinned request charge, and what a usage hold
+keeps are decimal-digit `TEXT` columns. The chain's `20261213_001_exact_amounts`
+rebuilds those a released database holds as `INTEGER`, carrying every row's value
+unchanged. Arithmetic stays in Python under the key service's lock, and issuance,
+top-up and `adjust` refuse a result beyond the uint256 domain, naming it. The rebuild
+is one step, not expand and contract: that pattern lets two versions of a service
+share a database while one replaces the other, and here none does — a deployment stops
+the old version before the new one opens the database, and the migrations after a
+chain's baseline fail forward from the backup taken before every upgrade
+([`migrations-at-startup.md`](../../../docs/guidance/repository/migrations-at-startup.md)).
+That contract is what admits a non-additive rebuild, and the migration-chain test from
+the released API-credits schema proves every amount reads back unchanged.
+
+Quota holds credits only as a dimension. The site ledger's `capacity` and
+`dimensions` maps are its source of truth and carry any integer exactly, while
+its scalar mirrors, a bucket's `total_units` and a reservation's `units`, are
+`INTEGER` columns of `kit/site`'s released schema. So the ledger a root composes
+(`arkhai_api_authority.route_ledger`) mirrors a dimension no route declares,
+and credits are claimed under `units` in the claim's `dimensions` alone, through
+one vocabulary function, `credit_claim` in `arkhai_api.purchase`, which the
+issuance and a storefront's purchase-time hold both build their claim with, so
+the hold an issuance commits cannot differ from the claim it makes. A snapshot
+row reports a credit resource's availability in its `available` map and no
+scalar `available_units`, and the selling library's quota guard, listing-source
+check and derivation read it there (`available_credits` in
+`arkhai_api_selling.capacity`). Widening the mirrors to `TEXT` would rebuild a
+released schema at every compute site for a value no compute site holds, and
+bounding `INTEGER` mirrors would cap an eighteen-decimal purchase near 9.2
+tokens; holding credits as a dimension changes no site schema, and no compute
+site migrates. Released quota rows carry their `capacity` and `dimensions`,
+which the migration-chain test proves from the released schema, so none falls
+back to the mirror, which names a dimension no route declares.
+
 The root admits the operator alone on the site's capacity resource declaration,
 in the family's own route table (`capacity_route_contracts` in
 `arkhai_api_authority.admission`), so a storefront holding the seller role
@@ -355,6 +552,66 @@ builder over the library's; its `services/fulfillment_service.py` only binds
 the storefront's process-wide objects to the library's functions, which is
 wiring and belongs in its composition root.
 
+Alkahest accepts a purchase only on its escrow path, which reads a listing's
+`accepted_escrows` and top-level `demands`; its registration has no
+accepted-obligation builder, so a buyer's selection of an Alkahest option is
+refused `settlement_selection_requires_plan`. A listing that publishes options
+only, as an inference listing does, has neither. The API family's own Alkahest
+packages therefore read such a listing through a view (`negotiation_listing` in
+each package's `listing_view`): for a listing carrying `alkahest.v1` options
+and no accepted escrow, a copy whose `accepted_escrows` are the options'
+`settlement.accepted_escrow` entries, in option order, and whose `demands` are
+those entries' demands, deduplicated in order. A listing with accepted escrows
+is its own view, so API credits — whose compiled escrows equal its options' —
+takes the path it always took, and its Agreement and its buyer's
+release-conditions record are byte for byte what they were. The view is never
+stored, hashed or published: the record is what the seller stores, hashes into
+the Agreement's `listing_hash`, and records as the accepted listing. Each
+package holds its own one-function copy, and both are tested over one
+options-only fixture to give the same view.
+
+The view reaches the shared escrow guards through one hook on each side. The
+selling library's `EscrowAcceptance` has `negotiation_listing(record)`, the
+listing its policies negotiate against, which the Alkahest acceptance answers
+with the view; the library hands it to the negotiation runtime as its `listing`
+and the stored record as its `listing_record`, so the round-zero
+normalization, the seller's reference amount, `escrow_shape_guard` and
+`accept_exact_listing` read the options' escrows as accepted escrows, and refuse
+any other proposal as they refuse one on a listing with accepted escrows. The
+buying library's `BuyerStage` has the twin hook, which the Alkahest stage
+answers with the view: the `buy` command's `select_settlement_for_matches`
+resolves a proposal against it and keeps a copy of it, so an options-only
+listing is neither skipped nor kept without its options' release conditions,
+and a resumed run records the selected option's release condition and derives
+its escrow from it. `kit/alkahest`'s functions, shared with the VMs and bare
+metal, take the view wherever they take a listing, and know nothing of it.
+
+On the view's path, the Agreement's settlement is the listing option whose
+accepted escrow the authorized proposal is — the same chain, escrow contract and
+literal fields, and a demand equal to the authorized release condition
+(`accepted_escrow_artifacts` in `arkhai_api_selling_alkahest.negotiation`) —
+and its selection names that option's `option_id`, so the delivery carries the
+option's price and usage rates. A proposal matching more than one option is
+refused `escrow_option_ambiguous` before anything is recorded; one pairing an
+option's escrow with another option's release condition passes the guards,
+since the view lists every escrow and every demand, and is refused
+`escrow_not_in_accepted_set` at acceptance. Two kinds of pair cannot both be
+bought: two options on one chain and escrow contract whose literal fields
+differ, since `kit/policy` holds a proposal to the first entry on its chain and
+contract, and two options equal in chain, contract, literal fields and demand.
+`unbuyable_option_pairs` names them, and a storefront publishing options only
+refuses a listing that has one. Two options differing only in demand — one
+clause offering two release models — are bought apart, the Agreement's match
+telling them apart by the demand.
+
+The listing does not publish the compiled escrows beside its options, since an
+escrow carries no price and would be a price-less term beside each option.
+Alkahest has no accepted-obligation builder for a buyer's selection, which would
+reach `kit/alkahest`, the buyer's selection path and the escrow verification
+shared with the VMs. The view is not inside `kit/alkahest`, whose VM and
+bare-metal listings would gain a path they never take, and it is not stored as
+the listing, which would change `listing_hash` and the published listing.
+
 On the buyer side, every step that differs by mechanism is a method of the
 stage the selected or accepted option names (`BuyerStage` in
 `arkhai_api_buying.stages`): selection and negotiation pricing, the acceptance
@@ -386,8 +643,8 @@ creates none and refuses before any chain call.
 
 `domains/api/gate` (`arkhai_api_gate`) is embedded in third-party applications,
 so its runtime dependency is httpx alone, with the identity kit as an optional
-extra for signed requests. It therefore keeps a local spelling of the verify
-and consume routes it calls; a development-only parity test
+extra for signed requests. It therefore keeps a local spelling of the verify,
+consume, reserve and settle routes it calls; a development-only parity test
 (`domains/api/gate/tests/test_contract_parity.py`) holds that spelling equal to
 `contracts`' declarations, and the published gate gains no dependency from it.
 
@@ -404,26 +661,48 @@ The Python, TypeScript, and Rust gates implement all three. The shared
 conformance trace under `domains/api/gate-ports/conformance/` pins the
 first two for every gate, and each gate's own tests pin the ordering.
 
-The Python gate verifies and charges in separable steps beside `authorize`, so
-a caller that must decide something between the two — the gateway's model
-check and its verification hook — charges only what it admitted. The split
-makes the same exchanges with the authority as `authorize` does, so the
-conformance trace holds for both.
+Every amount the family carries is exact, and the family writes it by one rule
+(`write_amount` in `arkhai_api.amounts`): a JSON integer within RFC 8785's
+integer domain, 2⁵³ − 1, and decimal-digit text beyond it. The rule covers the
+authority's responses, the request bodies a party signs canonically — the
+storefront client's issuance and adjust requests, the gates' verify, consume and
+batched consume bodies — the issuance request digest, the signed issuance
+evidence, the provision terms and the accepted-terms digest's input. A
+canonical JSON encoder refuses a larger integer, so without text a large
+issuance or consume would fail at signing. Keeping the integer within range
+keeps every response, digest and signature a released stack computed
+byte-identical: the released API-credits storefront reads an issuance result
+through a strict model with integer `quantity` and `balance`, and every
+recorded issuance pin recomputes. Text at every magnitude would break both, and
+a versioned digest would need machinery to accept both versions. Every reader — the authority's requests, the purchase shape, and every
+family client, gate and buyer reading a response — accepts either form and
+refuses a boolean, a fraction, a sign, an exponent or surrounding space. That is
+the family's permanent reading of the two forms its own rule writes, not a
+compatibility path, so no retirement is owed. The gates hold what they read
+exactly: the Python gate in integers, the TypeScript port as `bigint`, the Rust
+port as `u128` with no `i64` or `f64` path, each refusing a value it cannot
+carry rather than rounding it; the buying library and its Alkahest stage scale
+prices by the quantity in integer arithmetic, never through `float`.
 
-The authority is the one party holding both a key's pinned charge and its
-ledger, so it, not the gate, secures that a balance is spent at the charge each
-grant was bought at. It refuses a `consume`, or a batched item, whose amount
-differs from the request charge the key's first grant pins, as
-`charge_mismatch`: `409` for a single consume, an outcome in its place for a
-batched item that leaves the others applied, nothing debited either way, with
-the key's balance in the refusal. A key whose first grant pins none is charged
-the amount sent. The authority judges each consume in one order: an unknown
-key; a key out of scope; a repeat under an idempotency key already recorded for
-the key, at the recorded amount or on an unpinned key, answered as a duplicate;
-a revoked key; `charge_mismatch`, a pinned key's repeat at another amount
-included; then the balance. A caller thus learns a refusal of its key before a
-mismatch, a retry after its key was revoked still learns it applied, and no
-request reaches the ledger under an idempotency key already recorded.
+The Python gate verifies and charges in separable steps beside `authorize`, so a
+caller that must decide something between the two, such as the inference meter's
+verification hook, charges only what it admitted. The split makes the same exchanges
+with the authority as `authorize` does, so the conformance trace holds for both.
+
+The authority is the one party holding both a key's pinned charge and its ledger, so
+it, not the gate, secures that a balance is spent at the charge each grant was bought
+at. It refuses a `consume`, or a batched item, whose amount differs from the request
+charge the key's first grant pins, as `charge_mismatch`: `409` for a single consume,
+an outcome in its place for a batched item that leaves the others applied, nothing
+debited either way, with the key's balance in the refusal. A key whose first grant
+pins none is charged the amount sent. The authority judges each consume in one order:
+an unknown key; a key out of scope; any key of a domain that meters, refused
+`metered_key`; a repeat under an idempotency key already recorded for the key, at the
+recorded amount or on an unpinned key, answered as a duplicate; a revoked key;
+`charge_mismatch`, a pinned key's repeat at another amount included; then the balance.
+A caller thus learns a refusal of its key before a mismatch, a retry after its key was
+revoked still learns it applied, and no request reaches the ledger under an
+idempotency key already recorded.
 
 `charge_mismatch` is declared in `contracts` beside the other reasons and
 outside `CONSUME_REFUSALS`, which holds the refusals of a key or its credit, so
@@ -433,35 +712,123 @@ answer `502` naming the reason as a refusal of its own call, touching neither
 the key's balance nor its credit, and a batched item so refused is neither
 resent nor charged, its request having been served unpaid.
 
-## The gateway
+A gate's `402 insufficient_credits` states `balance` — between its error and its
+purchase pointer — only when the authority refused that request's own charge for
+credit with a balance that is a whole number, a non-negative integer and not a
+boolean; `3.0` is whole in every port, since TypeScript cannot tell it from `3`. Each
+client carries a refusal's balance as absent otherwise, never as `0`
+(`_refusal_balance`, `refusalBalance`, `refusal_balance`), so `ConsumeResult.balance`
+is optional in all three libraries, and a balance the refusal did not state leaves the
+gate's estimate where it was. A refusal the gate makes inside its recheck window,
+without asking the authority, states none: the last balance the authority reported
+would be presented as current after a top-up it has not seen. A batched item refused
+after its request was served still produces no body. The TypeScript and Rust gates
+answer any named refusal other than a revoked or unknown key as `402
+insufficient_credits`; they state a balance there only for the reason
+`insufficient_credits`. The shared trace pins the field on the authority's refusal
+with a balance, on one carrying none or one that is not a whole number, and on the
+window's refusal, each step stating it as `expect.balance`, which every runner checks
+wherever a step states it ([the conformance
+README](../../../domains/api/gate-ports/conformance/README.md#what-a-step-asserts)).
 
-`domains/api/gateway` (`arkhai_api_gateway`) is a reverse proxy in front of a
-service that speaks an OpenAI-style API. It parses the request body, refuses a
-service name the deployment does not serve before anything is charged, verifies
-the key, runs a verification hook, charges, replaces the buyer's
-`Authorization` with the deployment's own upstream credential, and forwards,
-streaming the response through when the request asks for a stream. It lists
-only the service it serves and leaves its health route ungated. The gate's
-middleware cannot stand in for it: the middleware authorizes on headers alone,
-so an unserved name would be charged before it was refused.
+**Metered requests.** A request whose cost is known only once it is answered cannot be
+charged before it runs, and charging it after lets concurrent requests spend one balance
+twice. So a domain that meters admits in two steps. The gate's `reserve` sends a
+verified key, a request identity and an upper bound of the request's usage; its `settle`
+sends the same identity with the usage measured. Both pass the bound and the usage
+through as opaque JSON, so the gate knows no domain. The caller that measures is the
+domain's own executable, which forwards through its own code: the family has no proxy
+library, since what one relays and reads depends on the interface it fronts.
 
-The library understands one value, `GatewayOffering`: the service name it
-admits, the key scope it enforces, the default charge, the purchase pointer a
-refusal names, the upstream address and credential reference, and the current
-terms it hands the verification hook. A domain's executable validates its own
-listing and projects it to an offering, so the library imports no domain.
+The authority prices both, through the domain's usage contribution its service root
+passes (`AuthorityConfig.metering`, `Metering` in `arkhai_api_authority.profile`). It is
+the one party holding a key's pinned price, its balance and its other requests, so a
+caller that sent an amount would be trusted for what the authority can derive. A reserve
+holds the bound's price when the key's free allowance, its balance less its live usage
+holds, covers it, and is refused `insufficient_credits` otherwise, answering `balance`,
+`available` and `required` apart, so a refusal under concurrent requests explains itself.
+A settle debits its charge up to the hold and the free allowance together, closes the
+hold, records the debit as a consumption event and signs the report, in one transaction
+under the key service's lock. Usage beyond what it may debit is the provider's loss.
 
-The gateway sends its offering's service and resource with every verify and
-consume, and the authority refuses, uncharged, a key whose first grant names
-another scope. Enforcement at the authority means a gateway cannot forget the
-check and no scope leaves the authority. The charge a request pays is the one
-the key's first grant pinned, which verification returns; the offering's
-default applies only to a key that pins none.
+- **A request identity is used once on a key.** A repeated reserve answers the hold it
+  made, and a repeated settle the outcome it recorded; a repeat that differs is refused
+  `request_mismatch`, and a reserve of a settled identity `request_settled`. So the gate
+  repeats a settle it has no answer to, a bounded number of times, and the debit is made
+  once.
+- **A revoked key's settle is admitted, and its reserve is not.** Revocation stops new
+  requests; the usage of one already running was consumed.
+- **A hold lapses.** The authority keeps a deadline on each from its own clock and
+  `metering.hold_seconds`, after which the hold counts for nothing, and deletes it at
+  the key's next reserve or settle, so a caller that dies strands no allowance and no
+  worker sweeps. A settle after its hold lapsed still debits, from the free allowance.
+- **A metered key has one debit path.** A domain that meters refuses a fixed `consume`
+  on every key, `409 metered_key`, or in place for a batched item: such a debit would
+  hold nothing and reach no report. An authority composed with no metering, as API
+  credits' is, serves neither operation and consumes as before.
 
-The verification hook receives the offering's current terms, the key's
-accepted terms, and their digest, after the key is verified and before it is
-charged, so a refusal costs the buyer nothing. It admits everything; it is the
-place a proof format attaches.
+The gate's `reserve` answers a reservation, with what was held and for how long, or a
+denial: `402` for credit, with the three amounts and the purchase pointer. That refusal
+does not mark the key exhausted, since a smaller bound may be covered, so a top-up is
+seen at the next reserve. `release` gives up a reservation its caller will not serve,
+sending nothing and leaving the hold to lapse. Any `4xx` the authority does not explain
+is a refusal of the gate's own call, `502`, and is not repeated; `408`, `429` and an
+answer that the same request is still in progress say nothing of the settle, so it is
+sent again.
+
+A trace of its own, `domains/api/gate-ports/conformance/metered.json`, pins these
+operations for the gates that offer them, which the Python gate alone does
+([`contract-conformance.md`](../../../docs/guidance/repository/contract-conformance.md#cross-language-contract-conformance)).
+
+## Usage reports and the commercial ledger
+
+Two parties keep an account of a metered key, each for what it answers for. The
+provider's authority keeps the allowance, which it enforces on every request; the
+storefront that sold the key keeps a commercial ledger of what the key was charged,
+which admits nothing and moves no money ([`market-composition`, "Marketplace roles
+hold no payment
+ledger"](../market-composition/spec.md#requirement-marketplace-roles-hold-no-payment-ledger)).
+A seller and its provider may be two parties, and a ledger that only repeated the
+provider's figures would check nothing.
+
+**The reports.** Each settled request's record is signed in the settle's transaction,
+stating the derived charge and what was debited, and is given the next position. The
+`seller` reads them by position, a page at a time (`GET /api/v1/usage-reports`).
+Positions are assigned under the authority's lock, so none is committed behind one
+already read, and are dense, so a reader that finds one missing knows a report is gone. A
+pull needs no callback route at the storefront and loses nothing while either side is
+down.
+
+Reports are kept without limit unless `metering.report_retention_days` is set, and one
+the storefront has not read is kept whatever its age. The `seller`'s read after a
+position is its acknowledgement of everything up to it, which the authority records;
+the operator may read the same route and acknowledges nothing. The consumption event
+of a settle that debited anything outlives its pruned report, so a late repeat is
+refused `request_settled` rather than debited again.
+
+**The ledger.** `selling`'s `UsageLedger` runs in a storefront whose bundle contributes
+`usage_reporting`, on the loop `usage-ledger`, at the interval the storefront polls its
+capacity site. It reads after its last position and records each page in one transaction
+before it reads the next, since the next read lets the authority prune what came before.
+For each report it finds the grant the storefront issued, by the key and the fulfillment
+identity; has the domain verify the report against that grant and its pinned price; and
+records one entry:
+
+- **charged**: the amount the authority says it debited, with the charge the storefront
+  derived for itself beside it and their difference as the provider's loss. The debit is
+  what is charged because it depends on the key's holds and top-ups at that instant,
+  which the storefront does not see; the derivation is what checks it.
+- **refused**: a report that does not verify, names a grant the storefront did not
+  issue, repeats a request already charged, or states a charge other than the one the
+  storefront derives. It charges nothing, and the entry keeps the reason.
+- **gap**: a run of positions the authority no longer serves.
+
+A refusal or a gap is final, and neither happens in a correct deployment, so each is
+also logged as a warning, which the operator handbook explains (["The inference
+meter"](../../../docs/operator-handbook.md#the-inference-meter)). A report is never
+judged by the instant it states: clocks that differ would lose its charge for good,
+and nothing the ledger records depends on that instant. The ledger's position is its
+highest entry, so the two cannot disagree, and every entry is kept.
 
 ## Current limits
 
@@ -483,21 +850,50 @@ place a proof format attaches.
 - A buyer has no record by which to check that a delivered address is the
   authority's: the storefront keeps no copy of the authority's signed answer,
   and its own signed evidence does not state the address.
+- A buyer reads its keys' balances from its storefront's account of the
+  authority's answer, not from the authority, which departs from
+  [`adversarial-design.md`, "An authority speaks for its own records and nothing else"](../../../docs/guidance/engineering/adversarial-design.md#an-authority-speaks-for-its-own-records-and-nothing-else):
+  the storefront keeps no copy of the authority's signed answer and does not
+  name the authority's principal. The storefront passing the authority's
+  signed owner read through verbatim, naming its principal, would remedy it,
+  and is unowned work in
+  [`openspec/changes/README.md`](../../changes/README.md) under the inference
+  campaign.
+- A buyer that keeps no run log has no record of its keys while its
+  storefront cannot read its authority: the `keys` command's fallback is the
+  buyer's own delivery records. The run log lives under the buyer's state
+  directory, beside its private credential store.
 - A key whose route is withdrawn, or replaced under a new route identity, keeps
   its balance with nowhere to be served, and a top-up from the successor listing
   is refused as out of scope.
 - A grant's accepted terms, their digest, and its request charge are kept in
   `grant_terms`, a table beside `credit_grants` that the authority chain's
-  `20261109_001_grant_terms` creates. A key's pinned values are its first
-  grant's row; a grant with no row is unpinned, and a key whose first grant is
-  unpinned accepts only unpinned top-ups and is charged the offering's default,
-  which is every API-credits key. The fields are omitted from the wire when
-  unset, so API credits' issuance digests and verify responses carry none.
+  `20261109_001_grant_terms` creates. A key's pinned values are its first grant's row;
+  a grant with no row is unpinned, and a key whose first grant is unpinned accepts
+  only unpinned top-ups and is charged the amount its gate sends, which is every
+  API-credits key. A grant may pin terms and no request charge, as every inference
+  grant does: its key is debited by settle alone, at the price its terms state. The
+  fields are omitted from the wire when unset, so API credits' issuance digests and
+  verify responses carry none.
 - A key holds one balance under one scope and one set of terms. A key meant to
   span services or prices needs balances per grant, which changes the ledger,
   the verify response, and the gate's pinned conformance contract.
-- A retried request is a second charge: the gateway passes no idempotency key
-  to the gate.
+- A grant is not renewed: its allowance is the whole purchase from the start, and only a
+  top-up raises it. An allowance released in parts, which would limit what a provider
+  risks or let a buyer pay afterwards, needs an operation the authority does not have.
+- An authority sells through one storefront. Its `seller` role trusts that storefront's
+  identity and one rotation of it, and the usage reports it serves are every key's. A
+  second storefront would read the first's buyers' usage and record it as refused, so it
+  needs grants that record who issued them and a read filtered by it.
+- A buyer holds no signed usage report. Its storefront's key read states what the ledger
+  charged and not why, so a dispute over a metered charge has no evidence of the buyer's
+  own.
+- No route lists the ledger's entries: an operator learns of a refused report or a gap
+  from the storefront's log.
+- A key read sums every charge the ledger holds for the key, so its cost grows with the
+  key's requests.
+- A request sent twice to a metering service is two requests and two charges, since each
+  is given its own identity. Only the repeats a gate makes of one settle are one.
 - The authority's baseline migration is identified
   `v0_3_0_baseline_apicredits_service` in every domain's database: the chain
   is one, and each domain's deployment runs it on its own database. Each

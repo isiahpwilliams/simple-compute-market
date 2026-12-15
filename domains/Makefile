@@ -6,9 +6,9 @@ export UV_BUILD_CONSTRAINT := $(or $(wildcard $(abspath ../build-constraints.txt
 	dist-bare-metal-storefront dist-storefront dist-provisioning-operator-client dist-provisioning-adapters \
 	dist-apicredits-domain dist-apicredits-service dist-apicredits-storefront \
 	dist-apicredits-sample-app dist-apicredits-buyer \
-	dist-inference-domain dist-inference-service dist-inference-storefront dist-inference-buyer dist-inference-gateway dist-buyer test-provisioning-iac test-provisioning-adapter test-storefront \
-	test-bare-metal test-compute test-compute-delivery test-vms-domain test-vms-buyer test-apicredits test-inference test-inference-service test-inference-storefront test-inference-buyer test-inference-gateway-service \
-	dist-api dist-api-contracts dist-api-client dist-api-authority dist-api-selling dist-api-selling-alkahest dist-api-selling-arkhai-payments dist-api-buying dist-api-buying-alkahest dist-api-buying-arkhai-payments dist-api-gate dist-api-gateway test-api test-api-client test-api-authority test-api-selling test-api-selling-alkahest test-api-selling-arkhai-payments test-api-buying test-api-buying-alkahest test-api-buying-arkhai-payments test-api-gate test-api-gateway
+	dist-inference-domain dist-inference-service dist-inference-storefront dist-inference-buyer dist-inference-meter dist-buyer test-provisioning-iac test-provisioning-adapter test-storefront \
+	test-bare-metal test-compute test-compute-delivery test-vms-domain test-vms-buyer test-apicredits test-inference test-inference-service test-inference-storefront test-inference-buyer test-inference-meter \
+	dist-api dist-api-contracts dist-api-client dist-api-authority dist-api-selling dist-api-selling-alkahest dist-api-selling-arkhai-payments dist-api-buying dist-api-buying-alkahest dist-api-buying-arkhai-payments dist-api-gate test-api test-api-client test-api-authority test-api-selling test-api-selling-alkahest test-api-selling-arkhai-payments test-api-buying test-api-buying-alkahest test-api-buying-arkhai-payments test-api-gate
 
 DIST_DIR ?= $(abspath ../.dist)
 
@@ -17,10 +17,10 @@ DIST_DIR ?= $(abspath ../.dist)
 # sample app, the demo API the end-to-end harness drives, which no operator installs.
 dist-release: dist-compute dist-compute-delivery dist-vms dist-vms-listings dist-vms-negotiation dist-vms-settlement dist-bare-metal dist-bare-metal-buyer dist-bare-metal-storefront \
 	dist-storefront dist-provisioning-operator-client dist-provisioning-adapters \
-	dist-api dist-api-contracts dist-api-client dist-api-authority dist-api-selling dist-api-selling-alkahest dist-api-selling-arkhai-payments dist-api-buying dist-api-buying-alkahest dist-api-buying-arkhai-payments dist-api-gate dist-api-gateway \
+	dist-api dist-api-contracts dist-api-client dist-api-authority dist-api-selling dist-api-selling-alkahest dist-api-selling-arkhai-payments dist-api-buying dist-api-buying-alkahest dist-api-buying-arkhai-payments dist-api-gate \
 	dist-apicredits-domain dist-apicredits-service dist-apicredits-storefront \
 	dist-apicredits-buyer \
-	dist-inference-domain dist-inference-service dist-inference-storefront dist-inference-buyer dist-inference-gateway \
+	dist-inference-domain dist-inference-service dist-inference-storefront dist-inference-buyer dist-inference-meter \
 	dist-buyer ## Build every domains-scoped wheel the release set carries
 
 dist: dist-release dist-apicredits-sample-app ## Build every domains-scoped wheel
@@ -168,11 +168,11 @@ dist-inference-buyer: dist-inference-domain ## Build arkhai-inference-buyer whee
 	@ls $(DIST_DIR)/arkhai_inference_buyer-*-none-any.whl > /dev/null 2>&1 || \
 		(echo "ERROR: arkhai-inference-buyer produced a platform-specific wheel -- must build inside Docker" && exit 1)
 
-dist-inference-gateway: dist-inference-domain ## Build arkhai-inference-gateway-service wheel into .dist/
+dist-inference-meter: dist-inference-domain ## Build arkhai-inference-meter-service wheel into .dist/
 	-mkdir -p $(DIST_DIR)
-	cd inference/gateway-service && uv build --wheel --out-dir $(DIST_DIR)
-	@ls $(DIST_DIR)/arkhai_inference_gateway_service-*-none-any.whl > /dev/null 2>&1 || \
-		(echo "ERROR: arkhai-inference-gateway-service produced a platform-specific wheel -- must build inside Docker" && exit 1)
+	cd inference/meter-service && uv build --wheel --out-dir $(DIST_DIR)
+	@ls $(DIST_DIR)/arkhai_inference_meter_service-*-none-any.whl > /dev/null 2>&1 || \
+		(echo "ERROR: arkhai-inference-meter-service produced a platform-specific wheel -- must build inside Docker" && exit 1)
 
 dist-buyer: dist-vms-listings dist-vms-negotiation dist-vms-settlement ## Build arkhai-vms-buyer (the VM buyer domain of the `market` CLI) wheel into .dist/
 	-mkdir -p $(DIST_DIR)
@@ -181,7 +181,7 @@ dist-buyer: dist-vms-listings dist-vms-negotiation dist-vms-settlement ## Build 
 		(echo "ERROR: arkhai-vms-buyer produced a platform-specific wheel -- must build inside Docker" && exit 1)
 
 # The api family's wheels: its vocabulary, contracts, client, authority, selling and
-# buying libraries, gate, and gateway.
+# buying libraries, and gate.
 dist-api: ## Build arkhai-api wheel into .dist/
 	-mkdir -p $(DIST_DIR)
 	cd api && uv build --wheel --out-dir $(DIST_DIR)
@@ -248,12 +248,6 @@ dist-api-gate: ## Build arkhai-api-gate wheel into .dist/
 	@ls $(DIST_DIR)/arkhai_api_gate-*-none-any.whl > /dev/null 2>&1 || \
 		(echo "ERROR: arkhai-api-gate produced a platform-specific wheel -- must build inside Docker" && exit 1)
 
-dist-api-gateway: dist-api-gate ## Build arkhai-api-gateway wheel into .dist/
-	-mkdir -p $(DIST_DIR)
-	cd api/gateway && uv build --wheel --out-dir $(DIST_DIR)
-	@ls $(DIST_DIR)/arkhai_api_gateway-*-none-any.whl > /dev/null 2>&1 || \
-		(echo "ERROR: arkhai-api-gateway produced a platform-specific wheel -- must build inside Docker" && exit 1)
-
 # ---------------------------------------------------------------------------
 # Test -- leaf test invocations for domains/-scoped packages. Same
 # cross-directory-prerequisite rule as the dist targets above: none of
@@ -302,8 +296,8 @@ test-inference-storefront: ## Inference storefront tests: unit and application i
 test-inference-buyer: ## Inference buyer plugin tests: unit
 	cd inference && $(MAKE) test-buyer
 
-test-inference-gateway-service: ## Inference gateway tests: unit and integration against the in-process authority
-	cd inference && $(MAKE) test-gateway-service
+test-inference-meter: ## Inference meter tests: unit and application integration against the in-process authority
+	cd inference && $(MAKE) test-meter-service
 
 
 test-provisioning-adapter: ## VM provisioning adapter tests against built wheels
@@ -314,8 +308,8 @@ test-bare-metal-iac:
 	cd bare_metal/provisioning/iac && $(MAKE) test
 
 # The api family's tests: its vocabulary, contracts, client, authority, selling and
-# buying libraries, gate and its ports, and gateway.
-test-api: ## api-family vocabulary, contracts, client, authority, selling-side, buyer-side, gate and its ports, and gateway tests
+# buying libraries, and gate and its ports.
+test-api: ## api-family vocabulary, contracts, client, authority, selling-side, buyer-side, and gate and its ports' tests
 	cd api && $(MAKE) test
 	cd api/contracts && $(MAKE) test
 	cd api/client && $(MAKE) test
@@ -327,7 +321,6 @@ test-api: ## api-family vocabulary, contracts, client, authority, selling-side, 
 	cd api/buying-alkahest && $(MAKE) test
 	cd api/buying-arkhai-payments && $(MAKE) test
 	cd api/gate && $(MAKE) test
-	cd api/gateway && $(MAKE) test
 	cd api && $(MAKE) test-middleware
 
 test-api-client: ## api-family client tests
@@ -356,6 +349,3 @@ test-api-buying-arkhai-payments: ## api-family buyer-side Arkhai payments tests
 
 test-api-gate: ## api-family gate tests: unit, the conformance replay, and the contract parity
 	cd api/gate && $(MAKE) test
-
-test-api-gateway: ## api-family gateway tests: unit and the library's integration level
-	cd api/gateway && $(MAKE) test

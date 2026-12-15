@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "arkhai-inference-meter-service"
+version = "0.1.0"
+license = "MIT"
+description = "Inference metering service: the upstream a provider's ingress forwards buyers' requests to, reserving each request's bound at the inference authority and settling what its response consumed"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "arkhai-api-gate[signed]>=0.3.0",
+    "arkhai-api-client>=0.3.0",
+    # The route listing the meter reads its routes from.
+    "arkhai-api-contracts>=0.7.0",
+    "arkhai-inference-domain>=0.4.0",
+    # The process's time source, which the gates sign by.
+    "arkhai-injected-time>=0.1.0",
+    "dynaconf>=3.0.0",
+    "fastapi>=0.115.0",
+    "httpx>=0.28.1",
+    "pydantic>=2.7",
+    "uvicorn[standard]>=0.34.0",
+]
+
+[dependency-groups]
+dev = [
+    # Test-only: the lane doubles' typed control client, through which the time
+    # control's suite drives it as the end-to-end harness does.
+    "lane-double-controls>=0.2.0",
+    "pytest>=8.3.4,<9.0.0",
+    "pytest-asyncio>=0.23.8,<1.0.0",
+    # Test-only: the real inference authority in process over a database
+    # migrated as its command migrates it, and the clients that register its
+    # routes and issue a key, as the operator and storefront would.
+    "arkhai-inference-service>=0.3.0",
+    "arkhai-api-authority>=0.5.0",
+    "arkhai-api>=0.4.0",
+    "arkhai-kit-identity==0.8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/inference_meter_service"]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 import pytest
@@ -15,11 +15,17 @@ from market_identity import (
     verify_market_request,
 )
 
-from arkhai_api.issuance import issuance_request, issuance_result_model
+from arkhai_api.issuance import issuance_request, issuance_request_model, issuance_result_model
 from arkhai_api_client import ADMIN_KEY_HEADER, AuthorityClient, AuthorityError, SyncAuthorityClient
 from arkhai_api_client import client as module
 from arkhai_api_contracts import operations
-from arkhai_api_contracts.models import IssuanceLabel, KeyDisposition, RouteDocument
+from arkhai_api_contracts.models import (
+    AdjustRequest,
+    IssuanceLabel,
+    KeyDisposition,
+    OwnerKeysResponse,
+    RouteDocument,
+)
 from arkhai_api_contracts.routes import ADMIN_ROLE, AUTHORITY_ROUTES, SELLER_ROLE, route
 
 LABEL = IssuanceLabel("example")
@@ -48,12 +54,14 @@ CALLS = {
     operations.ISSUE: (module._issue(ISSUANCE, 30.0), ISSUANCE.fulfillment_id),
     operations.ISSUANCE_GET: (module._issuance_get("f-1", None, 10.0), "f-1"),
     operations.KEY_GET: (module._key_get("k1", 10.0), "k1"),
+    operations.OWNER_KEYS_LIST: (module._owner_keys_list(OWNER, 10.0), f"eip191:{OWNER.identifier}"),
     operations.KEYS_LIST: (module._keys_list("active", None, 10.0), None),
     operations.KEY_GRANTS_LIST: (module._key_grants_list("k1", 10.0), "k1"),
     operations.KEY_USAGE_LIST: (module._key_usage_list("k1", 7, 50, 10.0), "k1"),
     operations.KEY_REVOKE: (module._key_revoke("k1", 10.0), "k1"),
     operations.KEY_ADJUST: (module._key_adjust("k1", -3, "rollback:s1", 10.0), "k1"),
     operations.ROUTES_LIST: (module._routes_list(10.0), None),
+    operations.USAGE_REPORTS_LIST: (module._usage_reports_list(41, 100, 10.0), None),
 }
 
 
@@ -82,6 +90,8 @@ def test_a_path_parameter_that_does_not_bind_the_declaration_is_refused():
 def test_query_parameters_are_carried_by_the_call():
     call, _ = CALLS[operations.KEY_USAGE_LIST]
     assert call.params == {"after_id": 7, "limit": 50}
+    reports, _ = CALLS[operations.USAGE_REPORTS_LIST]
+    assert reports.params == {"after": 41, "limit": 100}
     assert module._keys_list(None, None, 10.0).params is None
 
 
@@ -366,3 +376,96 @@ def test_an_identity_a_signed_request_cannot_carry_is_refused_by_name(route_id):
         module._route_put(route_id, _ROUTE, 10.0)
 
     assert refused.value.route_id == route_id and repr(route_id) in str(refused.value)
+
+
+# A development ed25519 principal, never used on any network: its base64url
+# identifier holds the characters a path segment escapes or keeps.
+ED25519_OWNER = Ed25519Signer(bytes(range(9, 41))).identity
+
+
+@pytest.mark.parametrize("owner", [OWNER, ED25519_OWNER], ids=["eip191", "ed25519"])
+def test_the_owner_read_signs_the_whole_owner_as_its_resource_in_one_escaped_segment(owner):
+    call = module._owner_keys_list(owner, 10.0)
+    whole = f"{owner.scheme.value}:{owner.identifier}"
+
+    assert (call.method, call.operation, call.resource) == ("GET", operations.OWNER_KEYS_LIST, whole)
+    assert call.path == f"/api/v1/owners/{quote(whole, safe='')}/keys"
+    assert ":" not in call.path.removeprefix("/api/v1/owners/").removesuffix("/keys")
+    prepared = _prepared(call)
+    stated = _stated(prepared, b"")
+    assert stated is not None
+    assert (stated.role, stated.operation, stated.resource) == (SELLER_ROLE, "owner_keys_list", whole)
+
+
+OWNER_KEYS = {
+    "keys": [
+        {
+            "key_id": "k1",
+            "status": "active",
+            "balance": 7,
+            "scope": {"service": "weather", "resource_id": "weather-route"},
+            "route": {"base_url": "https://api.provider.example", "enabled": True},
+            "recent_usage": [{"amount": 1, "occurred_at": "2026-12-12T15:02:11+00:00"}],
+        }
+    ]
+}
+
+
+async def test_the_owner_read_answers_the_authoritys_model():
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.raw_path.decode())
+        return httpx.Response(200, json=OWNER_KEYS)
+
+    client = AuthorityClient("http://authority", label=LABEL, transport=httpx.MockTransport(answer))
+    sync = SyncAuthorityClient("http://authority", label=LABEL, transport=httpx.MockTransport(answer))
+
+    expected = OwnerKeysResponse.model_validate(OWNER_KEYS)
+    assert await client.list_owner_keys(OWNER) == expected
+    assert sync.list_owner_keys(OWNER) == expected
+    assert asked == [f"/api/v1/owners/eip191%3A{OWNER.identifier}/keys"] * 2
+
+
+async def test_an_owner_read_the_authority_refuses_raises_its_reason():
+    def refuse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "owner_invalid", "detail": "not a principal"})
+
+    client = AuthorityClient("http://authority", label=LABEL, transport=httpx.MockTransport(refuse))
+
+    with pytest.raises(AuthorityError) as refused:
+        await client.list_owner_keys(OWNER)
+    assert (refused.value.reason, refused.value.status_code) == ("owner_invalid", 400)
+
+
+# Amounts beyond the canonical integer domain
+
+
+def test_a_signed_request_beyond_the_canonical_integer_domain():
+    issuance = _request(quantity=10**20)
+    for call in (module._issue(issuance, 30.0), module._key_adjust("k1", -(10**20), "rollback:s1", 10.0)):
+        prepared = _prepared(call)
+        assert _stated(prepared, prepared.content) is not None
+    issued = module._issue(issuance, 30.0).body
+    adjusted = module._key_adjust("k1", -(10**20), "rollback:s1", 10.0).body
+    assert (issued["quantity"], adjusted["delta"]) == ("100000000000000000000", "-100000000000000000000")
+    # The authority's wire models read the bodies exactly, the request's digest holding.
+    assert issuance_request_model(LABEL).model_validate(issued) == issuance
+    assert AdjustRequest.model_validate(adjusted).delta == -(10**20)
+
+
+def test_a_body_within_range_signs_byte_identically():
+    # Within 2^53 - 1 the amounts stay JSON integers, as the authority's
+    # released readers parse them.
+    assert canonical_json(module._key_adjust("k1", -3, "rollback:s1", 10.0).body) == (
+        b'{"delta":-3,"reason":"rollback:s1"}'
+    )
+    assert module._issue(ISSUANCE, 30.0).body["quantity"] == 2
+
+
+def test_a_rollback_reads_a_quantity_in_either_form_exactly():
+    assert module._rollback_target({"key_id": "k1", "quantity": "100000000000000000000"})[1] == 10**20
+    assert module._rollback_target({"key_id": "k1", "quantity": 5})[1] == 5
+    for refused in ("1.5", True, " 5"):
+        with pytest.raises(ValueError):
+            module._rollback_target({"key_id": "k1", "quantity": refused})

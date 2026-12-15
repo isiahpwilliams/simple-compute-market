@@ -36,7 +36,6 @@ from pydantic import BaseModel, ConfigDict
 from arkhai_api_selling.migrations import migrate_storefront_database, storefront_chain
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from arkhai_api_selling.contributions import (
-    ConsumptionRule,
     IssuanceSubject,
     SellingContributions,
 )
@@ -63,7 +62,7 @@ class ExampleListing(BaseModel):
     listing_resource: ExampleResource
 
 
-def _subject(listing_resource: Mapping[str, Any]) -> IssuanceSubject:
+def _subject(listing_resource: Mapping[str, Any], _settlement_option: Any = None, /) -> IssuanceSubject:
     return IssuanceSubject(
         service=str(listing_resource.get("product") or ""),
         resource_id=listing_resource.get("quota"),
@@ -78,7 +77,6 @@ EXAMPLE = SellingContributions(
     table_prefix="example",
     listing_schema=ExampleListing,
     issuance_projection=_subject,
-    consumption_rule=ConsumptionRule.FIXED_PER_REQUEST,
 )
 
 
@@ -123,7 +121,7 @@ def with_extension(extension) -> SellingContributions:
 def with_terms(accepted_terms: Mapping[str, Any], *, request_charge: int) -> SellingContributions:
     """The bundle whose projection pins ``accepted_terms`` and ``request_charge`` on every subject."""
 
-    def projection(listing_resource: Mapping[str, Any]) -> IssuanceSubject:
+    def projection(listing_resource: Mapping[str, Any], _settlement_option: Any = None, /) -> IssuanceSubject:
         return replace(
             _subject(listing_resource),
             accepted_terms=accepted_terms,

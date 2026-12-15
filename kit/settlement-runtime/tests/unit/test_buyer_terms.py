@@ -35,10 +35,18 @@ SPOT["entitlements"]["payee"] = {"notice_seconds": 120, "settles_through": "last
 del SPOT["premature_stop_penalty"]
 
 
-def _option(*, deadline: bool = True, early: dict | None = None, adapter: bool = True) -> SettlementOption:
+#: Usage rates priced beside the option's rate slot, fractional as a seller may state them.
+USAGE = [{"per": "million_prompt_tokens", "value": "7.5"}, {"per": "request", "value": "1"}]
+
+
+def _option(
+    *, deadline: bool = True, early: dict | None = None, adapter: bool = True,
+    usage: list[dict] | None = None,
+) -> SettlementOption:
     mechanism = MECHANISM if adapter else "fixture.escrow.v1"
     body: dict = {
-        "price": {"asset": "USD/6", "rates": [{"field": "amount", "per": "hour", "value": "2500000"}]},
+        "price": {"asset": "USD/6", "rates": [{"field": "amount", "per": "hour", "value": "2500000"}],
+                  **({"usage": usage} if usage else {})},
         "settlement": {"schema": mechanism, **({"period": "PT15M"} if early else {})},
     }
     if adapter:
@@ -95,6 +103,22 @@ def test_each_option_is_refused_by_a_default_buyer_naming_its_term():
         ), term
     assert _policy().rank(_option(early=ON_DEMAND)) == 0
     assert _policy().rank(_option(early={**SPOT, "premature_stop_penalty": "0"})) == 0
+
+
+def test_usage_rates_change_no_refusal_or_ranking():
+    for term, option in REFUSED.items():
+        priced = SettlementOption.model_validate({
+            **option.model_dump(exclude={"option_id"}),
+            "price": {**option.price.model_dump(mode="json"), "usage": USAGE},
+            "option_id": derive_settlement_option_id(
+                settlement=option.settlement, lifecycle=option.lifecycle,
+                price={**option.price.model_dump(mode="json"), "usage": USAGE},
+            ),
+        })
+        with pytest.raises(ValueError) as refused:
+            _policy().rank(priced)
+        assert str(refused.value).endswith(DEFAULT_REFUSAL_REASONS[term]), term
+    assert _policy().rank(_option(early=ON_DEMAND, usage=USAGE)) == 0
 
 
 @pytest.mark.parametrize("waived", sorted(REFUSED))

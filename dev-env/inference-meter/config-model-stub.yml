@@ -1,0 +1,5 @@
+# The local inference stack's one metered route, served by the deterministic
+# model stub. Layered after config-inference-stack.yml.
+routes:
+  - route_id: stub-instruct-quota
+    upstream_base_url: "http://model-stub:8000/v1"

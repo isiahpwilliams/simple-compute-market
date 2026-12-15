@@ -1713,7 +1713,7 @@ set no injected time.
 The development stack MUST be able to stand up the inference market beside the
 compute and API-credits markets: a registry instance selecting the packaged
 `inference` filter specification by path, with its own authority identity, the inference authority,
-the gateway in front of a model server, and the inference storefront. Each
+the metering service in front of a model server, and the inference storefront. Each
 signing role MUST have its own development credential supplied through an
 explicit, role-scoped reference, and a signing role's credential MUST NOT be
 committed in a stack definition. A lane overlay MAY state a public development
@@ -1725,7 +1725,7 @@ fetching a model from an external host.
 - **WHEN** a contributor brings up the root development stack with the
   development identities
 - **THEN** three registry instances serve three schema identities, and the
-  inference authority, gateway, model server, and storefront report healthy
+  inference authority, meter, model server, and storefront report healthy
 
 #### Scenario: The inference stack is brought up alone
 
@@ -1741,7 +1741,7 @@ fetching a model from an external host.
 #### Scenario: A real model server is wanted locally
 
 - **WHEN** a contributor selects the stack's model-server profile
-- **THEN** the gateway fronts that model server and no other service's
+- **THEN** the meter forwards to that model server and no other service's
   configuration changes
 
 ### Requirement: Every migration chain declares its floor

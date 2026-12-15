@@ -37,6 +37,7 @@ from urllib.parse import quote
 import httpx
 import injected_time
 from market_identity import (
+    Identity,
     MarketRequest,
     RequestBinding,
     Signer,
@@ -44,23 +45,28 @@ from market_identity import (
     VerificationCode,
     canonical_json,
     encode_query,
+    principal_text,
     sign_market_request,
     verify_market_response,
 )
 
 from arkhai_api_contracts import operations
 from arkhai_api_contracts.models import (
+    AdjustRequest,
     IssuanceLabel,
     IssuanceRequest,
     IssuanceResult,
+    OwnerKeysResponse,
     Route,
     RouteDefinitionsExportResponse,
     RouteDefinitionsImportRequest,
     RouteDefinitionsImportResponse,
     RouteDocument,
     RouteListResponse,
+    UsageReportsResponse,
     issuance_request_model,
     issuance_result_model,
+    read_amount,
 )
 from arkhai_api_contracts.routes import SELLER_ROLE, route
 
@@ -303,6 +309,11 @@ def _keys_list(status: str | None, owner_id: str | None, timeout: float) -> _Cal
     return _call(operations.KEYS_LIST, params=params or None, timeout=timeout)
 
 
+def _owner_keys_list(owner: Identity, timeout: float) -> _Call:
+    # The owner is the one segment the declaration signs as its resource.
+    return _call(operations.OWNER_KEYS_LIST, owner=principal_text(owner), timeout=timeout)
+
+
 def _key_grants_list(key_id: str, timeout: float) -> _Call:
     return _call(operations.KEY_GRANTS_LIST, key_id=key_id, timeout=timeout)
 
@@ -316,6 +327,14 @@ def _key_usage_list(key_id: str, after_id: int, limit: int, timeout: float) -> _
     )
 
 
+def _usage_reports_list(after: int, limit: int, timeout: float) -> _Call:
+    return _call(
+        operations.USAGE_REPORTS_LIST,
+        params={"after": int(after), "limit": int(limit)},
+        timeout=timeout,
+    )
+
+
 def _key_revoke(key_id: str, timeout: float) -> _Call:
     return _call(operations.KEY_REVOKE, key_id=key_id, timeout=timeout)
 
@@ -324,7 +343,9 @@ def _key_adjust(key_id: str, delta: int, reason: str, timeout: float) -> _Call:
     return _call(
         operations.KEY_ADJUST,
         key_id=key_id,
-        body={"delta": int(delta), "reason": reason},
+        # The wire model writes the delta by the family's rule, so a signed
+        # body carries any delta the family admits.
+        body=AdjustRequest(delta=delta, reason=reason).model_dump(mode="json"),
         timeout=timeout,
     )
 
@@ -426,7 +447,7 @@ def _json(response: httpx.Response) -> dict[str, Any]:
 
 def _rollback_target(issuance: Mapping[str, Any]) -> tuple[str, int, dict[str, Any]]:
     key_id = str(issuance.get("key_id") or "")
-    quantity = int(issuance.get("quantity") or 0)
+    quantity = read_amount(issuance.get("quantity") or 0)
     outcome: dict[str, Any] = {"key_id": key_id, "rolled_back": False}
     if not key_id or quantity <= 0:
         outcome["reason"] = "nothing_to_roll_back"
@@ -566,6 +587,14 @@ class AuthorityClient:
     ) -> dict[str, Any]:
         return _json(await self._request(_keys_list(status, owner_id, timeout), request_id))
 
+    async def list_owner_keys(
+        self, owner: Identity, *, timeout: float = 10.0, request_id: str | None = None
+    ) -> OwnerKeysResponse:
+        """Every key ``owner`` holds, with its balance, scope, route and recent usage."""
+        return OwnerKeysResponse.model_validate(
+            _answered(await self._request(_owner_keys_list(owner, timeout), request_id))
+        )
+
     async def list_key_grants(
         self, key_id: str, *, timeout: float = 10.0, request_id: str | None = None
     ) -> dict[str, Any]:
@@ -576,6 +605,14 @@ class AuthorityClient:
         request_id: str | None = None
     ) -> dict[str, Any]:
         return _json(await self._request(_key_usage_list(key_id, after_id, limit, timeout), request_id))
+
+    async def list_usage_reports(
+        self, *, after: int = 0, limit: int = 100, timeout: float = 10.0, request_id: str | None = None
+    ) -> UsageReportsResponse:
+        """The signed usage reports after position ``after``, a page of at most ``limit``, in order."""
+        return UsageReportsResponse.model_validate(
+            _answered(await self._request(_usage_reports_list(after, limit, timeout), request_id))
+        )
 
     async def revoke_key(
         self, key_id: str, *, timeout: float = 10.0, request_id: str | None = None
@@ -768,6 +805,12 @@ class SyncAuthorityClient:
     ) -> dict[str, Any]:
         return _json(self._request(_keys_list(status, owner_id, timeout), request_id))
 
+    def list_owner_keys(
+        self, owner: Identity, *, timeout: float = 10.0, request_id: str | None = None
+    ) -> OwnerKeysResponse:
+        """Every key ``owner`` holds, with its balance, scope, route and recent usage."""
+        return OwnerKeysResponse.model_validate(_answered(self._request(_owner_keys_list(owner, timeout), request_id)))
+
     def list_key_grants(
         self, key_id: str, *, timeout: float = 10.0, request_id: str | None = None
     ) -> dict[str, Any]:
@@ -778,6 +821,14 @@ class SyncAuthorityClient:
         request_id: str | None = None
     ) -> dict[str, Any]:
         return _json(self._request(_key_usage_list(key_id, after_id, limit, timeout), request_id))
+
+    def list_usage_reports(
+        self, *, after: int = 0, limit: int = 100, timeout: float = 10.0, request_id: str | None = None
+    ) -> UsageReportsResponse:
+        """The signed usage reports after position ``after``, a page of at most ``limit``, in order."""
+        return UsageReportsResponse.model_validate(
+            _answered(self._request(_usage_reports_list(after, limit, timeout), request_id))
+        )
 
     def revoke_key(
         self, key_id: str, *, timeout: float = 10.0, request_id: str | None = None

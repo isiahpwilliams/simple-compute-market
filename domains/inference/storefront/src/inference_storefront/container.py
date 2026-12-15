@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 from arkhai_api_selling.admission import StorefrontAdmission
 from arkhai_api_selling.capacity import QuotaCapacity
 from arkhai_api_selling.contributions import (
-    ConsumptionRule,
     RoutePublication,
     SellingContributions,
 )
@@ -21,12 +20,13 @@ from arkhai_api_selling.evidence_store import (
     IssuanceEvidenceService,
     PrivateResultRepository,
 )
-from arkhai_api_selling.lifecycle import ContributedLoop, StorefrontLoops
+from arkhai_api_selling.lifecycle import ContributedLoop, StorefrontLoops, usage_ledger_loop
 from arkhai_api_selling.listings import OfferSettlementTerms
 from arkhai_api_selling.offers import Offers, read_offers
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from arkhai_api_selling.publication import QuotaPublication, RegistryPublication
 from arkhai_api_selling.route_services import (
+    KeyRoutes,
     ListingRoutes,
     NegotiateRoutes,
     NegotiationRoutes,
@@ -34,7 +34,7 @@ from arkhai_api_selling.route_services import (
     SystemRoutes,
 )
 from arkhai_api_selling.system import SystemService
-from arkhai_api_selling_alkahest.publication import OFFER_ESCROW_SETTINGS
+from arkhai_api_selling.usage_ledger import UsageLedger
 from arkhai_api_selling_alkahest.stage import AlkahestSellerStage
 from arkhai_inference.label import INFERENCE_LABEL
 from arkhai_inference.listings import INFERENCE_KIND, INFERENCE_OFFERING_MODE
@@ -53,10 +53,12 @@ from inference_storefront.issuance import issuance_projection
 from inference_storefront.materialization import public_result_extension
 from inference_storefront.migrate import TABLE_PREFIX
 from inference_storefront.model_card import SERVED_FACTS, route_model_card
-from inference_storefront.rate_card_guard import request_priced_guard
+from inference_storefront.option_guard import MeteredTerms
+from inference_storefront.usage_reporting import USAGE_REPORTING
 from inference_storefront.utils import config
 
 if TYPE_CHECKING:
+    from arkhai_api_client import AuthorityClient
     from arkhai_api_selling.settlement_composition import SellingSettlementComposition
     from core_storefront.services.negotiation_service import NegotiationService
     from market_alkahest import AlkahestChainProbe
@@ -81,18 +83,16 @@ SELLING_CONTRIBUTIONS = SellingContributions(
     table_prefix=TABLE_PREFIX,
     listing_schema=InferenceListing,
     issuance_projection=issuance_projection,
-    consumption_rule=ConsumptionRule.FIXED_PER_REQUEST,
-    publication_guards=(request_priced_guard,),
     public_result_extension=public_result_extension,
+    pins_selected_option=True,
     refusal_noun="inference",
     route_publication=RoutePublication(
         view_kind=INFERENCE_ROUTE_KIND,
         identity_field="served_model_name",
         served_facts=SERVED_FACTS,
-        listing_resource=lambda view, terms, source: route_model_card(
-            view, terms, source, escrow_settings=OFFER_ESCROW_SETTINGS
-        ),
+        listing_resource=route_model_card,
     ),
+    usage_reporting=USAGE_REPORTING,
 )
 
 
@@ -213,17 +213,17 @@ LISTING_DERIVATION = ListingDerivation(
     projections=_site_projections,
     site_ids=QUOTA_CAPACITY.configured_site_ids,
     offers=_offers,
-    settlement_terms=OfferSettlementTerms(
-        composition=lambda: resolved_settlement_composition,
-        seller_principal=lambda: config.resolve_identity_config().principal,
-        settlement_defaults=config.settlement_publication_defaults,
-        escrow_mechanism=ALKAHEST_STAGE.mechanism,
-        offer_escrows=ALKAHEST_STAGE.offer_accepted_escrows,
-        release_conditions=lambda escrows, *, readiness: ALKAHEST_STAGE.release_conditions(
-            resolved_settlement_composition, escrows, readiness=readiness
-        ),
+    # No escrow mechanism: an inference listing prices only through its
+    # settlement options, whose usage rates an accepted escrow has no price to
+    # state, so the escrow wire a clause compiles is dropped with its demand.
+    settlement_terms=MeteredTerms(
+        OfferSettlementTerms(
+            composition=lambda: resolved_settlement_composition,
+            seller_principal=lambda: config.resolve_identity_config().principal,
+            settlement_defaults=config.settlement_publication_defaults,
+        )
     ),
-    availability=lambda: QUOTA_CAPACITY.runtime(lambda: resolved_sqlite_client).availability(),
+    availability=lambda: QUOTA_CAPACITY.availability(lambda: resolved_sqlite_client),
     seller_principal=lambda: config.resolve_identity_config().principal,
     storefront_url=lambda: config.BASE_URL_OVERRIDE,
     stage_event=stage_event,
@@ -248,19 +248,45 @@ def mechanism_health(stages: SettlementStageTable) -> dict[str, str]:
     return checks
 
 
+def _database_path() -> str | None:
+    db = resolved_sqlite_client
+    return None if db is None else str(db.db_path)
+
+
+def _authority_client() -> "AuthorityClient | None":
+    """The client the settlement composition issues keys with, so every read
+    of the authority speaks to the one it sells for, as one seller."""
+    composition = resolved_settlement_composition
+    return None if composition is None else composition.credits_client
+
+
+#: What buyers' metered usage costs them, read from the authority's signed reports.
+USAGE_LEDGER = UsageLedger(
+    SELLING_CONTRIBUTIONS,
+    database_path=_database_path,
+    authority=_authority_client,
+    trusted_issuers=config.credits_expected_authorities,
+)
+
+
+def contributed_loops() -> tuple[ContributedLoop, ...]:
+    """The loops the composed parts add: each mechanism's, and the usage
+    ledger's, which reads the authority as often as the capacity poll does."""
+    return (
+        *mechanism_loops(SELLER_STAGES),
+        usage_ledger_loop(USAGE_LEDGER, interval_seconds=config.capacity_poll_interval()),
+    )
+
+
 STOREFRONT_LOOPS = StorefrontLoops(
     sqlite_client=lambda: resolved_sqlite_client,
     settlement_worker=lambda: resolved_settlement_worker,
     capacity=QUOTA_CAPACITY,
     settings=config.LOOP_SETTINGS,
     stage_event=stage_event,
-    contributed_loops=lambda: mechanism_loops(SELLER_STAGES),
+    contributed_loops=contributed_loops,
     derivation=lambda: LISTING_DERIVATION,
 )
-
-def _database_path() -> str | None:
-    db = resolved_sqlite_client
-    return None if db is None else str(db.db_path)
 
 
 ADMISSION = StorefrontAdmission(
@@ -293,6 +319,7 @@ SETTLE_ROUTES = SettleRoutes(
     coordinator=lambda: resolved_settlement_coordinator,
     signer=lambda: resolved_marketplace_signer,
 )
+KEY_ROUTES = KeyRoutes(authority=_authority_client, usage_ledger=USAGE_LEDGER)
 
 resolved_market_domain: "MarketDomainContract | None" = None
 resolved_sqlite_client: "StorefrontSQLiteClient | None" = None

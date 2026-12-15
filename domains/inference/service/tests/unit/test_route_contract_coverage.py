@@ -98,13 +98,13 @@ def test_each_mark_names_a_mounted_route(main: ModuleType) -> None:
 
 def test_every_contract_serves_a_mounted_route(main: ModuleType) -> None:
     mounted = _mounted(main)
-    unserved = [
+    unserved = {
         contract.operation
         for contract in ALL_CONTRACTS
         if not any(contract.serves_template(method, path) for method, path in mounted)
-    ]
+    }
 
-    assert unserved == []
+    assert unserved == set()
 
 
 def test_the_core_refuses_to_start_over_an_unmarked_version_probe(main: ModuleType) -> None:
@@ -127,11 +127,13 @@ def test_operations_are_unique_across_both_tables() -> None:
     assert not duplicates, f"duplicate signed operation names: {duplicates}"
 
 
-def test_consume_is_reachable_by_the_gateway_only() -> None:
-    """The gateway may spend request credits but not mint or revoke them; the
+def test_a_key_s_credits_are_spent_by_the_meter_s_role_only() -> None:
+    """The meter may hold and debit credits but not mint or revoke them; the
     storefront mints and revokes but does not spend."""
     by_operation = {contract.operation: contract for contract in INFERENCE_ROUTE_CONTRACTS}
-    for operation in ("credits_key_consume", "credits_key_consume_batch"):
+    for operation in (
+        "credits_key_consume", "credits_key_consume_batch", "credits_key_reserve", "credits_key_settle",
+    ):
         assert by_operation[operation].roles == {"service", "admin"}, operation
     for operation in ("credits_issue", "credits_key_revoke", "credits_key_adjust"):
         assert by_operation[operation].roles == {"seller", "admin"}, operation

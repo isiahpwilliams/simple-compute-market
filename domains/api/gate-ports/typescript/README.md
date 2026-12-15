@@ -55,8 +55,13 @@ export default { fetch: fetchHandler };
 `gateConfigFromEnv()` reads `APICREDITS_MIDDLEWARE_*` variables
 (`SERVICE_URL`, `ADMIN_KEY`, `AMOUNT_PER_REQUEST`, the `PURCHASE_*`
 pointer fields, …); `gateConfig({ serviceUrl, … })` takes the same
-fields inline. All verification and accounting authority stays in the
-credits service — the gate only caches and meters.
+fields inline. Amounts — `amountPerRequest`, `lowBalanceThreshold`, and
+every balance and charge the client reads or sends — are `bigint`s
+(`gateConfig({ serviceUrl, amountPerRequest: 5n })`), so a balance beyond
+2^53 is held exactly, up to 2^256 − 1; an answer carrying an amount the
+client cannot read exactly is treated as no answer, and the gate fails
+closed. All verification and accounting authority stays in the credits
+service — the gate only caches and meters.
 
 ## Layout
 
@@ -78,7 +83,7 @@ directly).
 ```sh
 npm install
 npm run typecheck      # tsc --noEmit
-npm test               # node --test over the conformance + gate suites
+npm test               # node --test over the conformance, client and gate suites
 npm run check          # typecheck + test
 npm run build          # emit dist/ (.js + .d.ts) for publishing
 ```

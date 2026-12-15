@@ -13,7 +13,6 @@ from typing import Any
 from arkhai_api.labels import IssuanceLabel
 from arkhai_api.purchase import provision_terms_model
 from arkhai_api_selling.contributions import (
-    ConsumptionRule,
     IssuanceSubject,
     SellingContributions,
 )
@@ -50,7 +49,7 @@ class ExampleListing(BaseModel):
     listing_resource: ExampleResource
 
 
-def _subject(listing_resource: Mapping[str, Any]) -> IssuanceSubject:
+def _subject(listing_resource: Mapping[str, Any], _settlement_option: Any = None, /) -> IssuanceSubject:
     return IssuanceSubject(
         service=str(listing_resource.get("product") or ""),
         resource_id=listing_resource.get("quota"),
@@ -65,7 +64,6 @@ EXAMPLE = SellingContributions(
     table_prefix="example",
     listing_schema=ExampleListing,
     issuance_projection=_subject,
-    consumption_rule=ConsumptionRule.FIXED_PER_REQUEST,
 )
 
 #: The family's chain under the example bundle's prefix.

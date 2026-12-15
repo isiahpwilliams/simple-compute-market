@@ -1,44 +1,52 @@
 """The rates an inference listing may advertise.
 
-One credit is one base unit of the settlement asset, so every rate a listing
-advertises is exactly one per credit and a purchase of a quantity settles for
-that quantity. The rate card prices consumption, not purchase.
+One credit is one base unit of the settlement option's asset, so every option
+advertises exactly one amount rate of one per credit and a purchase of a
+quantity settles for that quantity. Consumption is priced by the option's
+usage rates, in base units of the same asset: each option is self-contained,
+and options on one listing may name different assets.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from fractions import Fraction
 from typing import Any
 
-from arkhai_api.issuance import MAX_REQUEST_CHARGE
-from market_core.schemas import SettlementOption
+from market_core.schemas import SettlementOption, SettlementPrice
 
-from arkhai_inference.listings.models import MAX_BASE_UNIT_AMOUNT, InferenceRateCard
+from arkhai_inference.listings.models import MAX_BASE_UNIT_AMOUNT
 
 UNIT_RATE = 1
 
-#: The rate-card fields that price metered consumption rather than a request.
-METERED_RATE_FIELDS = (
-    "prompt_credits_per_million",
-    "cached_prompt_credits_per_million",
-    "completion_credits_per_million",
-    "image_credits_per_unit",
-)
+PROMPT_RATE = "million_prompt_tokens"
+COMPLETION_RATE = "million_completion_tokens"
+CACHED_PROMPT_RATE = "million_cached_prompt_tokens"
+IMAGE_RATE = "image"
+REQUEST_RATE = "request"
+
+#: The units an inference option's usage rates may price, each at most once.
+USAGE_RATES = (PROMPT_RATE, CACHED_PROMPT_RATE, COMPLETION_RATE, IMAGE_RATE, REQUEST_RATE)
+
+#: The usage rates every inference option states; any other it omits is zero.
+REQUIRED_USAGE_RATES = (PROMPT_RATE, COMPLETION_RATE)
 
 
-def non_request_priced_rate(card: InferenceRateCard) -> str | None:
-    """The field that keeps ``card`` from a fixed per-request charge, or ``None``.
+def usage_rates(price: SettlementPrice) -> dict[str, Fraction]:
+    """Every inference usage rate of ``price`` as an exact fraction, an omitted one zero.
 
-    Metered rates must be zero, since nothing meters consumption. The request
-    charge is at least one (``consume`` refuses less) and at most
-    ``MAX_REQUEST_CHARGE``, the canonical-JSON integer bound of the issuance digest.
+    A rate is decimal text that may carry a fraction of a base unit, so it is
+    read as a ``Fraction``: a float would round it, and a ``Decimal`` context
+    rounds a product to its precision, so two readers could disagree on a
+    charge. A unit outside the inference vocabulary is refused, since no
+    charge would read it and the seller would publish a price it never charges.
     """
-    for field in METERED_RATE_FIELDS:
-        if getattr(card, field):
-            return field
-    if not 1 <= card.request_credits <= MAX_REQUEST_CHARGE:
-        return "request_credits"
-    return None
+    rates = dict.fromkeys(USAGE_RATES, Fraction(0))
+    for entry in price.usage:
+        if entry.per not in rates:
+            raise ValueError(f"an inference usage rate prices no unit {entry.per!r}")
+        rates[entry.per] = Fraction(entry.value)
+    return rates
 
 
 def checked_credit_total(unit_rate: Any, quantity: Any) -> int:
@@ -60,54 +68,45 @@ def checked_credit_total(unit_rate: Any, quantity: Any) -> int:
     return total
 
 
-def _check_unit_rate(value: Any, per: Any) -> None:
-    if per != "credit":
-        raise ValueError("inference settlement rate must be per credit")
-    if isinstance(value, str) and value.strip().isdigit():
-        value = int(value.strip())
-    if checked_credit_total(value, 1) != UNIT_RATE:
-        raise ValueError("inference settlement rate must be exactly one base unit per credit")
+def validate_price(price: SettlementPrice | None) -> None:
+    """Refuse a price other than one amount rate of one per credit beside the inference usage rates.
 
-
-def _check_option(option: SettlementOption, asset: str | None) -> None:
-    """Refuse an option without one amount rate of one per credit, in ``asset``."""
-    if asset is not None and option.price_asset != asset:
-        raise ValueError("settlement option asset does not match the rate card's asset")
-    amount_rates = [rate for rate in option.price_rates if rate.field == "amount"]
-    if len(amount_rates) != 1:
+    The amount rate is the price's only rate, so a quantity of credits settles
+    for exactly that quantity and no other obligation field is filled beside it.
+    Every other part of the price is then a fixed name, a vocabulary unit or
+    decimal text, so a record pinning it carries no free text but its asset.
+    """
+    rates = [] if price is None else price.rates
+    if price is None or len(rates) != 1 or rates[0].field != "amount":
         raise ValueError("an inference settlement option advertises exactly one amount rate")
-    _check_unit_rate(amount_rates[0].value, amount_rates[0].per)
+    if rates[0].per != "credit":
+        raise ValueError("inference settlement rate must be per credit")
+    if checked_credit_total(rates[0].value, 1) != UNIT_RATE:
+        raise ValueError("inference settlement rate must be exactly one base unit per credit")
+    usage_rates(price)
+    stated = {entry.per for entry in price.usage}
+    for per in REQUIRED_USAGE_RATES:
+        if per not in stated:
+            raise ValueError(f"an inference settlement option states its {per} usage rate")
+
+
+def validate_option(option: SettlementOption) -> None:
+    """Refuse an option a buyer could not select at one base unit per credit, priced in usage rates."""
+    validate_price(option.price)
 
 
 def validate_listing_rates(
     settlement_options: Iterable[SettlementOption],
-    accepted_escrows: Iterable[dict[str, Any]],
-    *,
-    asset: str | None = None,
+    accepted_escrows: Sequence[dict[str, Any]],
 ) -> None:
-    """Refuse an advertised rate other than one base unit per credit.
+    """Refuse a listing a buyer could not select at one base unit per credit, priced in usage rates.
 
-    Each settlement option and each accepted escrow advertises exactly one
-    amount rate, so a listing that publishes is one a buyer can select and no
-    escrow is left to a configured floor to price. An escrow's rate names its
-    field and unit, as the selling library reads it. With ``asset`` given,
-    also refuse an option or escrow token settling in another asset: the rate
-    card's integers are base units of exactly one asset, and a listing taking
-    payment in two would let a discovery bound read them in whichever matched.
-    An escrow that names no token asserts no asset.
+    An accepted escrow carries no price envelope to state usage rates in, so an
+    inference listing prices only through settlement options and carries none.
+    Each option is read in its own asset alone, so a rate bound never reads a
+    price in an asset the option does not settle in.
     """
+    if accepted_escrows:
+        raise ValueError("an inference listing prices only through settlement options, not an accepted escrow")
     for option in settlement_options:
-        _check_option(option, asset)
-    for entry in accepted_escrows:
-        literal_fields = entry.get("literal_fields")
-        token = literal_fields.get("token") if isinstance(literal_fields, dict) else None
-        if asset is not None and token is not None and token != asset:
-            raise ValueError("accepted escrow token does not match the rate card's asset")
-        amount_rates = [
-            rate
-            for rate in entry.get("rates") or []
-            if isinstance(rate, dict) and rate.get("field") == "amount"
-        ]
-        if len(amount_rates) != 1:
-            raise ValueError("an inference accepted escrow advertises exactly one amount rate")
-        _check_unit_rate(amount_rates[0].get("value"), amount_rates[0].get("per"))
+        validate_option(option)

@@ -80,6 +80,8 @@ identities = []
 #   url = "https://site-authority.example"
 # and a nested [capacity.sites.<site_id>.expected_authorities] table carrying an
 # identities array of 1-2 ordered principals. No fallback trust is permitted.
+# poll_interval, in seconds, paces the capacity and listing reads of the
+# authority and the usage ledger's read of its reports.
 poll_interval    = 5
 placement        = "fill_first"
 hold_ttl_seconds = 0

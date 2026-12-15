@@ -1,0 +1,472 @@
+{
+  "listing": {
+    "listing_id": "lst-options-only",
+    "status": "open",
+    "listing_resource": {
+      "product": "example-model",
+      "quota": "q-1"
+    },
+    "settlement_options": [
+      {
+        "option_id": "7d02ec357a1dd44500413c46f0c30e44bb0fec011c45b223ced50e87f50f08e7",
+        "price": {
+          "asset": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "rates": [
+            {
+              "field": "amount",
+              "per": "credit",
+              "value": "1"
+            }
+          ],
+          "usage": [
+            {
+              "per": "million_prompt_tokens",
+              "value": "0"
+            },
+            {
+              "per": "million_completion_tokens",
+              "value": "0"
+            },
+            {
+              "per": "request",
+              "value": "1"
+            }
+          ]
+        },
+        "settlement": {
+          "schema": "alkahest.v1",
+          "accepted_escrow": {
+            "chain_name": "anvil",
+            "escrow_address": "0x851356ae760d987e095750cceb3bc6014560891c",
+            "literal_fields": {
+              "token": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+            },
+            "rates": [
+              {
+                "field": "amount",
+                "per": "credit",
+                "value": "1"
+              }
+            ],
+            "demand": {
+              "chain_name": "anvil",
+              "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+              "demand_data": {
+                "recipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+              }
+            }
+          }
+        }
+      },
+      {
+        "option_id": "b969616047e76792d4201068bcb01ee6faec28c6ee00f05f5fb81fe6b8c4dd7a",
+        "price": {
+          "asset": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "rates": [
+            {
+              "field": "amount",
+              "per": "credit",
+              "value": "1"
+            }
+          ],
+          "usage": [
+            {
+              "per": "million_prompt_tokens",
+              "value": "0"
+            },
+            {
+              "per": "million_completion_tokens",
+              "value": "0"
+            },
+            {
+              "per": "request",
+              "value": "3"
+            }
+          ]
+        },
+        "settlement": {
+          "schema": "alkahest.v1",
+          "accepted_escrow": {
+            "chain_name": "anvil",
+            "escrow_address": "0x851356ae760d987e095750cceb3bc6014560891c",
+            "literal_fields": {
+              "token": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+            },
+            "rates": [
+              {
+                "field": "amount",
+                "per": "credit",
+                "value": "1"
+              }
+            ],
+            "demand": {
+              "chain_name": "anvil",
+              "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+              "demand_data": {
+                "recipient": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+              }
+            }
+          }
+        }
+      },
+      {
+        "option_id": "146cf4407977eebbd757d0db7e8aba7c52a57c37f68bb20c0bdcfbc0c353b82f",
+        "price": {
+          "asset": "USD/2",
+          "rates": [
+            {
+              "field": "amount",
+              "per": "credit",
+              "value": "1"
+            }
+          ],
+          "usage": [
+            {
+              "per": "million_prompt_tokens",
+              "value": "0"
+            },
+            {
+              "per": "million_completion_tokens",
+              "value": "0"
+            },
+            {
+              "per": "request",
+              "value": "2"
+            }
+          ]
+        },
+        "settlement": {
+          "schema": "arkhai.payments.v1",
+          "payee_account": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      {
+        "option_id": "b11912c0bdd884611142302a56c0b888f9e259a52b6f3ae0bc94220becd712f9",
+        "price": {
+          "asset": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "rates": [
+            {
+              "field": "amount",
+              "per": "credit",
+              "value": "1"
+            }
+          ],
+          "usage": [
+            {
+              "per": "million_prompt_tokens",
+              "value": "0"
+            },
+            {
+              "per": "million_completion_tokens",
+              "value": "0"
+            },
+            {
+              "per": "request",
+              "value": "5"
+            }
+          ]
+        },
+        "settlement": {
+          "schema": "alkahest.v1",
+          "accepted_escrow": {
+            "chain_name": "anvil",
+            "escrow_address": "0x36c02da8a0983159322a80ffe9f24b1acff8b570",
+            "literal_fields": {
+              "token": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+            },
+            "rates": [
+              {
+                "field": "amount",
+                "per": "credit",
+                "value": "1"
+              }
+            ],
+            "demand": {
+              "chain_name": "anvil",
+              "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+              "demand_data": {
+                "recipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "accepted_escrows": []
+  },
+  "view": {
+    "listing_id": "lst-options-only",
+    "status": "open",
+    "listing_resource": {
+      "product": "example-model",
+      "quota": "q-1"
+    },
+    "settlement_options": [
+      {
+        "option_id": "7d02ec357a1dd44500413c46f0c30e44bb0fec011c45b223ced50e87f50f08e7",
+        "price": {
+          "asset": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "rates": [
+            {
+              "field": "amount",
+              "per": "credit",
+              "value": "1"
+            }
+          ],
+          "usage": [
+            {
+              "per": "million_prompt_tokens",
+              "value": "0"
+            },
+            {
+              "per": "million_completion_tokens",
+              "value": "0"
+            },
+            {
+              "per": "request",
+              "value": "1"
+            }
+          ]
+        },
+        "settlement": {
+          "schema": "alkahest.v1",
+          "accepted_escrow": {
+            "chain_name": "anvil",
+            "escrow_address": "0x851356ae760d987e095750cceb3bc6014560891c",
+            "literal_fields": {
+              "token": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+            },
+            "rates": [
+              {
+                "field": "amount",
+                "per": "credit",
+                "value": "1"
+              }
+            ],
+            "demand": {
+              "chain_name": "anvil",
+              "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+              "demand_data": {
+                "recipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+              }
+            }
+          }
+        }
+      },
+      {
+        "option_id": "b969616047e76792d4201068bcb01ee6faec28c6ee00f05f5fb81fe6b8c4dd7a",
+        "price": {
+          "asset": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "rates": [
+            {
+              "field": "amount",
+              "per": "credit",
+              "value": "1"
+            }
+          ],
+          "usage": [
+            {
+              "per": "million_prompt_tokens",
+              "value": "0"
+            },
+            {
+              "per": "million_completion_tokens",
+              "value": "0"
+            },
+            {
+              "per": "request",
+              "value": "3"
+            }
+          ]
+        },
+        "settlement": {
+          "schema": "alkahest.v1",
+          "accepted_escrow": {
+            "chain_name": "anvil",
+            "escrow_address": "0x851356ae760d987e095750cceb3bc6014560891c",
+            "literal_fields": {
+              "token": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+            },
+            "rates": [
+              {
+                "field": "amount",
+                "per": "credit",
+                "value": "1"
+              }
+            ],
+            "demand": {
+              "chain_name": "anvil",
+              "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+              "demand_data": {
+                "recipient": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+              }
+            }
+          }
+        }
+      },
+      {
+        "option_id": "146cf4407977eebbd757d0db7e8aba7c52a57c37f68bb20c0bdcfbc0c353b82f",
+        "price": {
+          "asset": "USD/2",
+          "rates": [
+            {
+              "field": "amount",
+              "per": "credit",
+              "value": "1"
+            }
+          ],
+          "usage": [
+            {
+              "per": "million_prompt_tokens",
+              "value": "0"
+            },
+            {
+              "per": "million_completion_tokens",
+              "value": "0"
+            },
+            {
+              "per": "request",
+              "value": "2"
+            }
+          ]
+        },
+        "settlement": {
+          "schema": "arkhai.payments.v1",
+          "payee_account": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      {
+        "option_id": "b11912c0bdd884611142302a56c0b888f9e259a52b6f3ae0bc94220becd712f9",
+        "price": {
+          "asset": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+          "rates": [
+            {
+              "field": "amount",
+              "per": "credit",
+              "value": "1"
+            }
+          ],
+          "usage": [
+            {
+              "per": "million_prompt_tokens",
+              "value": "0"
+            },
+            {
+              "per": "million_completion_tokens",
+              "value": "0"
+            },
+            {
+              "per": "request",
+              "value": "5"
+            }
+          ]
+        },
+        "settlement": {
+          "schema": "alkahest.v1",
+          "accepted_escrow": {
+            "chain_name": "anvil",
+            "escrow_address": "0x36c02da8a0983159322a80ffe9f24b1acff8b570",
+            "literal_fields": {
+              "token": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+            },
+            "rates": [
+              {
+                "field": "amount",
+                "per": "credit",
+                "value": "1"
+              }
+            ],
+            "demand": {
+              "chain_name": "anvil",
+              "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+              "demand_data": {
+                "recipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "accepted_escrows": [
+      {
+        "chain_name": "anvil",
+        "escrow_address": "0x851356ae760d987e095750cceb3bc6014560891c",
+        "literal_fields": {
+          "token": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+        },
+        "rates": [
+          {
+            "field": "amount",
+            "per": "credit",
+            "value": "1"
+          }
+        ],
+        "demand": {
+          "chain_name": "anvil",
+          "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+          "demand_data": {
+            "recipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+          }
+        }
+      },
+      {
+        "chain_name": "anvil",
+        "escrow_address": "0x851356ae760d987e095750cceb3bc6014560891c",
+        "literal_fields": {
+          "token": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+        },
+        "rates": [
+          {
+            "field": "amount",
+            "per": "credit",
+            "value": "1"
+          }
+        ],
+        "demand": {
+          "chain_name": "anvil",
+          "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+          "demand_data": {
+            "recipient": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+          }
+        }
+      },
+      {
+        "chain_name": "anvil",
+        "escrow_address": "0x36c02da8a0983159322a80ffe9f24b1acff8b570",
+        "literal_fields": {
+          "token": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+        },
+        "rates": [
+          {
+            "field": "amount",
+            "per": "credit",
+            "value": "1"
+          }
+        ],
+        "demand": {
+          "chain_name": "anvil",
+          "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+          "demand_data": {
+            "recipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+          }
+        }
+      }
+    ],
+    "demands": [
+      {
+        "chain_name": "anvil",
+        "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+        "demand_data": {
+          "recipient": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
+        }
+      },
+      {
+        "chain_name": "anvil",
+        "arbiter": "0xc6e7df5e7b4f2a278906862b61205850344d4e7d",
+        "demand_data": {
+          "recipient": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
+        }
+      }
+    ]
+  }
+}

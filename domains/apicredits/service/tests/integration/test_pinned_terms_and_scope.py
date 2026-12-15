@@ -28,7 +28,7 @@ async def app(tmp_path: Path, monkeypatch):
     try:
         await _capacity_admin(app).register_resource(
             "weather-quota",
-            total_units=100,
+            capacity={"units": 100},
             resource_type="api.credits",
             attributes={"service": "weather-api"},
             pool_id="default",

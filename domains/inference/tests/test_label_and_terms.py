@@ -2,8 +2,26 @@
 
 from __future__ import annotations
 
+from market_core.schemas import SettlementOption, derive_settlement_option_id
+
 from arkhai_inference.label import INFERENCE_LABEL
 from arkhai_inference.listings import InferenceModelCard, accepted_terms
+
+
+def _option(request: str) -> SettlementOption:
+    price = {
+        "asset": "0x" + "01" * 20,
+        "rates": [{"field": "amount", "per": "credit", "value": "1"}],
+        "usage": [
+            {"per": "million_prompt_tokens", "value": "0"},
+            {"per": "million_completion_tokens", "value": "0"},
+            {"per": "request", "value": request},
+        ],
+    }
+    settlement = {"schema": "alkahest.v1"}
+    return SettlementOption.model_validate(
+        {"option_id": derive_settlement_option_id(price=price, settlement=settlement), "price": price, "settlement": settlement}
+    )
 
 
 def _card(**fields) -> InferenceModelCard:
@@ -18,12 +36,6 @@ def _card(**fields) -> InferenceModelCard:
             "architecture": {"modality": "text->text"},
             "supported_parameters": [],
             "api_style": "openai.v1",
-            "rate_card": {
-                "asset": "0x" + "01" * 20,
-                "prompt_credits_per_million": 0,
-                "completion_credits_per_million": 0,
-                "request_credits": 1,
-            },
             "capacity_site_id": "default",
             **fields,
         }
@@ -36,12 +48,21 @@ def test_the_label_spells_inference_schemas_and_the_default_fulfilment_prefix() 
     assert INFERENCE_LABEL.issuance_request_schema == "arkhai.inference.issuance-request.v1"
 
 
-def test_the_accepted_terms_are_the_rate_card_and_attestation_as_plain_json() -> None:
+def test_the_accepted_terms_are_the_selected_options_price_and_the_attestation_as_plain_json() -> None:
     attestation = {"kind": "example.v1", "schema_version": 1, "payload": {}}
     card = _card(attestation=attestation)
+    option = _option("1")
 
-    assert accepted_terms(card) == {
-        "rate_card": card.rate_card.model_dump(mode="json"),
+    assert accepted_terms(card, option) == {
+        "price": option.price.model_dump(mode="json"),
         "attestation": attestation,
     }
-    assert accepted_terms(_card())["attestation"] is None
+    assert accepted_terms(_card(), option)["attestation"] is None
+
+
+def test_two_options_of_one_listing_give_two_sets_of_terms() -> None:
+    card = _card()
+    one, three = accepted_terms(card, _option("1")), accepted_terms(card, _option("3"))
+    assert one != three
+    assert one["price"]["usage"][2] == {"per": "request", "value": "1"}
+    assert three["price"]["usage"][2] == {"per": "request", "value": "3"}

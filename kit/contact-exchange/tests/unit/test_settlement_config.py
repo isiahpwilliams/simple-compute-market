@@ -17,6 +17,7 @@ from market_core.schemas import (
     PriceBasis,
     SettlementOption,
     derive_settlement_option_id,
+    settlement_option_rates,
 )
 from market_settlement_runtime import (
     SettlementConfigurationError,
@@ -126,9 +127,10 @@ def test_an_introduction_projects_as_a_total_with_no_periodic_obligation() -> No
 @pytest.mark.parametrize("changes", [
     {"price": {"asset": "USD/2", "rates": [{"field": "amount", "per": "hour", "value": "1"}]}},
     {"price": {"asset": "USD/2", "rates": []}},
+    {"price": {"asset": "USD/2", "usage": [{"per": "request", "value": "0.5"}]}},
     {"settlement": {"schema": "contact-exchange.v1", "profile": "default", "period": "PT1M"}},
     {"settlement": {"schema": "fixture.other.v1"}},
-], ids=["rate", "asset", "parameters", "schema"])
+], ids=["rate", "asset", "usage", "parameters", "schema"])
 def test_a_priced_or_foreign_option_has_no_introduction_projection(changes: dict[str, Any]) -> None:
     project = create_contact_exchange_registration().project_billing
     assert project is not None
@@ -153,6 +155,28 @@ async def test_option_builder_rejects_scalar_rate_clauses() -> None:
                     "asset": "introduction",
                     "rate": "100",
                     "per": "hour",
+                    "mechanism_input": {"profile": "default"},
+                },
+                "claimant_principal": _CLAIMANT,
+            },
+        )
+
+
+async def test_option_builder_rejects_usage_rate_clauses() -> None:
+    registry = _registry()
+    config = registry.resolve(_seller_raw(), role="seller")
+    (readiness,) = await registry.ordered_readiness(config, role="seller")
+    with pytest.raises(ValueError, match="declines usage rates"):
+        registry.build_option(
+            readiness,
+            config,
+            role="seller",
+            resources={
+                "origin": "default",
+                "publication_clause": {
+                    "mechanism": "contact-exchange.v1",
+                    "asset": "introduction",
+                    "usage": [{"per": "request", "value": "1"}],
                     "mechanism_input": {"profile": "default"},
                 },
                 "claimant_principal": _CLAIMANT,
@@ -230,6 +254,22 @@ def test_buyer_compatibility_requires_a_rateless_introduction_option() -> None:
     )
     disabled = ContactSettlementConfig.model_validate({"enabled": False})
     assert not contact_buyer_compatibility(disabled, option, {})
+
+
+def test_a_usage_list_is_no_rate_slot_to_the_has_rates_checks() -> None:
+    # The has-rates checks read ``price.rates``, which a usage list is not; a
+    # usage-priced option is refused by its asset, as an asset-only one is.
+    section = ContactSettlementConfig.model_validate({"enabled": True})
+    usage = [{"per": "request", "value": "0.5"}]
+    priced = _introduction(price={"asset": "USD/2", "usage": usage})
+    assert priced.price_rates == []
+    assert settlement_option_rates(priced) == []
+    assert settlement_option_rates(priced.model_dump(mode="json")) == []
+    assert not contact_buyer_compatibility(section, priced, {})
+    project = create_contact_exchange_registration().project_billing
+    assert project is not None
+    with pytest.raises(ValueError, match="contact billing requires a rateless"):
+        project(priced)
 
 
 def test_buyer_role_resolves_a_minimal_enabled_section() -> None:

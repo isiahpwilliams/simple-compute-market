@@ -12,8 +12,8 @@ composing storefront declares the chain's floor too: one whose storefront a
 release shipped names the IDs that release recorded, and a database recording
 every one of them is adopted at the baseline without running it; one with no
 earlier history declares ``0.0.0`` and adopts nothing. A later change to the
-family's tables is a migration appended to :data:`MIGRATIONS`, never an edit to
-the baseline.
+family's tables is a migration appended to :func:`storefront_migrations`, never
+an edit to the baseline.
 See openspec/specs/deployment-state/spec.md.
 """
 
@@ -42,6 +42,10 @@ from arkhai_api_selling.contributions import family_table
 #: terms are the vocabulary's shape, the same for every domain, so the table
 #: carries no prefix.
 TERMS_TABLE = "credit_deal_terms"
+
+#: The ledger of reported usage, under the domain's prefix.
+USAGE_LEDGER_TABLE = "usage_ledger"
+USAGE_LEDGER_MIGRATION_ID = "20261214_001_usage_ledger"
 
 _PREFIXED_TABLES = (
     "settlement_evidence",
@@ -148,8 +152,47 @@ def storefront_baseline(
     return Migration(baseline_id, _create)
 
 
-MIGRATIONS: tuple[Migration[sqlite3.Connection], ...] = ()
-"""The family's migrations after its baseline, in the order they apply."""
+def _usage_ledger_ddl(table_prefix: str) -> tuple[str, ...]:
+    ledger = family_table(table_prefix, USAGE_LEDGER_TABLE)
+    progress = family_table(table_prefix, "issuance_progress")
+    return (
+        # One entry for each position, or run of missing positions, of the
+        # authority's usage reports. Amounts are uint256 decimal text, which
+        # SQLite's integers cannot hold.
+        f"""
+        CREATE TABLE {ledger} (
+          position INTEGER PRIMARY KEY,
+          last_position INTEGER NOT NULL CHECK(last_position >= position),
+          status TEXT NOT NULL CHECK(status IN ('charged', 'refused', 'gap')),
+          key_id TEXT,
+          request_id TEXT,
+          grant_id TEXT,
+          charged TEXT NOT NULL,
+          derived_charge TEXT,
+          provider_loss TEXT,
+          reason TEXT,
+          report TEXT,
+          recorded_at TEXT NOT NULL
+        )
+        """,
+        f"CREATE UNIQUE INDEX idx_{table_prefix}_usage_ledger_request"
+        f" ON {ledger}(key_id, request_id) WHERE status = 'charged'",
+        # A report names its key, whose deliveries are found by the key their
+        # public results carry.
+        f"CREATE INDEX idx_{table_prefix}_issuance_progress_key"
+        f" ON {progress}(json_extract(public_result, '$.key_id'))",
+    )
+
+
+def storefront_migrations(table_prefix: str) -> tuple[Migration[sqlite3.Connection], ...]:
+    """The family's migrations after its baseline, under ``table_prefix``, in the order they apply."""
+    usage_ledger = _usage_ledger_ddl(table_prefix)
+
+    def _create_usage_ledger(connection: sqlite3.Connection) -> None:
+        for statement in usage_ledger:
+            connection.execute(statement)
+
+    return (Migration(USAGE_LEDGER_MIGRATION_ID, _create_usage_ledger),)
 
 
 def storefront_chain(
@@ -174,7 +217,9 @@ def storefront_chain(
             storefront_baseline(table_prefix, baseline_id=baseline_id),
         ),
         migrations=(
-            *core_migrations.MIGRATIONS, *MIGRATIONS, *core_migrations.ADMISSION_MIGRATIONS
+            *core_migrations.MIGRATIONS,
+            *storefront_migrations(table_prefix),
+            *core_migrations.ADMISSION_MIGRATIONS,
         ),
         floor=floor,
     )
@@ -229,8 +274,9 @@ def require_compatible_storefront_database(
 
 
 __all__ = [
-    "MIGRATIONS",
     "TERMS_TABLE",
+    "USAGE_LEDGER_MIGRATION_ID",
+    "USAGE_LEDGER_TABLE",
     "IncompatibleStorefrontDatabase",
     "baseline_tables",
     "check_storefront_database",
@@ -238,4 +284,5 @@ __all__ = [
     "require_compatible_storefront_database",
     "storefront_baseline",
     "storefront_chain",
+    "storefront_migrations",
 ]

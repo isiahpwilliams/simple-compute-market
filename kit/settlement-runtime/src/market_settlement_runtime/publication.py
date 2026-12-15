@@ -8,7 +8,16 @@ from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from market_core.schemas import UsageRates
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from .rate_publication import RecurringPublicationPreset
 
@@ -47,7 +56,15 @@ def _validate_public_json(value: Any, *, path: str) -> Any:
 
 
 class SettlementPublicationClause(BaseModel):
-    """One validated, role-neutral settlement option publication request."""
+    """One validated, role-neutral settlement option publication request.
+
+    ``usage`` prices consumption of what the option buys, in base units of the
+    clause's asset, as core's usage entries state it. The mechanism compiling
+    the clause copies it into the option's ``price`` before deriving the option
+    ID, and reads none of it as an obligation field. Usage is stated per
+    clause, so two options in one asset may carry different usage rates. An
+    empty list is omitted when the clause is serialized.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -56,10 +73,23 @@ class SettlementPublicationClause(BaseModel):
     rate: str | None = None
     per: str | None = None
     recurring: RecurringPublicationPreset | None = None
+    usage: UsageRates = Field(
+        default_factory=list,
+        description="Usage rates the compiled option's price carries.",
+    )
     mechanism_input: dict[str, Any] = Field(
         default_factory=dict,
         description="Mechanism-owned public publication input.",
     )
+
+    @model_serializer(mode="wrap")
+    def _serialize_clause(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        value: dict[str, Any] = handler(self)
+        if not value.get("usage"):
+            value.pop("usage", None)
+        return value
 
     @field_validator("mechanism", "asset")
     @classmethod
@@ -156,6 +186,7 @@ def _parse_cli_clause(source: str) -> dict[str, Any]:
         raise SettlementConfigurationError("settlement publication clause is empty")
 
     scalar: dict[str, str] = {}
+    usage: list[dict[str, str]] = []
     mechanism_fields: dict[str, str] = {}
     seen: set[str] = set()
     for token in tokens:
@@ -171,6 +202,9 @@ def _parse_cli_clause(source: str) -> dict[str, Any]:
         seen.add(key)
         if key in {"mechanism", "asset", "rate"}:
             scalar[key] = raw_value
+        elif key.startswith("usage."):
+            # ``usage.<per>=<value>``: one usage rate, in the clause's base units.
+            usage.append({"per": key.removeprefix("usage."), "value": raw_value})
         elif key.startswith("public."):
             raise SettlementConfigurationError(
                 "public.* settlement publication fields are unsupported"
@@ -187,6 +221,7 @@ def _parse_cli_clause(source: str) -> dict[str, Any]:
         scalar["per"] = per
     return {
         **scalar,
+        **({"usage": usage} if usage else {}),
         "_mechanism_fields": mechanism_fields,
     }
 

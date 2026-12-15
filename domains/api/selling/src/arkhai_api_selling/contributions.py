@@ -5,14 +5,15 @@ The library discovers or imports no domain.
 
 from __future__ import annotations
 
-import enum
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from arkhai_api.issuance import IssuanceResult
 from arkhai_api.labels import IssuanceLabel
+from market_core.schemas import SettlementOption
+from market_identity import TrustedIdentitySet
 from market_negotiation_runtime import Acceptance
 from pydantic import BaseModel
 
@@ -46,14 +47,30 @@ class IssuanceSubject:
 
 @dataclass(frozen=True)
 class DeliveryContext:
-    """The settlement a delivery issues from: the agreed mechanism and its stage's reference."""
+    """The settlement a delivery issues from: the agreed mechanism, its stage's
+    reference, and the settlement option the accepted Agreement selected, absent
+    where the stored evidence records none."""
 
     mechanism: str
     settlement_ref: str | None
+    settlement_option: SettlementOption | None = None
 
 
-IssuanceProjection = Callable[[Mapping[str, Any]], IssuanceSubject]
-"""Maps a listing's ``listing_resource`` to its issuance subject."""
+class IssuanceProjection(Protocol):
+    """Maps a listing's ``listing_resource``, and the settlement option the
+    accepted Agreement selected, to its issuance subject.
+
+    The option is present where a delivery issues and absent where a caller
+    reads only the subject's service and resource, such as publication and
+    carry-over; a domain whose subject does not depend on it ignores it.
+    """
+
+    def __call__(
+        self,
+        listing_resource: Mapping[str, Any],
+        settlement_option: SettlementOption | None = None,
+        /,
+    ) -> IssuanceSubject: ...
 
 
 @dataclass(frozen=True)
@@ -104,10 +121,62 @@ PublicResultExtension = Callable[
 """Public fields a delivery carries beside its connection payload; never the secret."""
 
 
-class ConsumptionRule(enum.Enum):
-    """How the domain's gate charges an admitted request."""
+class UsageReportRefused(ValueError):
+    """A usage report the domain does not accept; its message is the reason the ledger records."""
 
-    FIXED_PER_REQUEST = "fixed_per_request"
+
+@dataclass(frozen=True)
+class ReportedRequest:
+    """The key, request and grant a usage report names, as the report states them."""
+
+    key_id: str
+    request_id: str
+    grant_id: str
+
+
+@dataclass(frozen=True)
+class IssuedGrant:
+    """A grant this storefront issued: its identity, its key, and the subject it was issued under,
+    whose accepted terms carry the price recorded at acceptance."""
+
+    grant_id: str
+    key_id: str
+    subject: IssuanceSubject
+
+
+@dataclass(frozen=True)
+class VerifiedUsage:
+    """A verified report's two amounts: the charge the domain derived from the
+    reported usage and the grant's price, and what the authority debited."""
+
+    derived_charge: int
+    debited: int
+
+
+class UsageReportVerifier(Protocol):
+    """Verifies one usage report against the grant it names, and derives its charge."""
+
+    def __call__(
+        self,
+        evidence: str,
+        grant: IssuedGrant,
+        /,
+        *,
+        trusted_issuers: TrustedIdentitySet,
+    ) -> VerifiedUsage: ...
+
+
+@dataclass(frozen=True)
+class UsageReporting:
+    """How a domain that meters usage reads its authority's usage reports.
+
+    ``read`` names the request a report is about, so the library can find the
+    grant to ``verify`` it against; what it returns is unverified. Each raises
+    :class:`UsageReportRefused` for a report it does not accept.
+    """
+
+    read: Callable[[str], ReportedRequest]
+    verify: UsageReportVerifier
 
 
 @dataclass(frozen=True)
@@ -127,14 +196,20 @@ class SellingContributions:
     table_prefix: str
     listing_schema: type[BaseModel]
     issuance_projection: IssuanceProjection
-    consumption_rule: ConsumptionRule
     publication_guards: tuple[PublicationGuard, ...] = ()
     acceptance_hook: AcceptanceHook | None = None
     public_result_extension: PublicResultExtension | None = None
+    # Set, the domain's projection pins the option the accepted Agreement
+    # selected, so a delivery whose evidence records none is refused before
+    # anything is issued; unset, such evidence issues, as a released
+    # storefront's stored evidence does.
+    pins_selected_option: bool = False
     refusal_noun: str = "credit"
     # Unset, the storefront derives no listing, and no listing is judged
     # against a route.
     route_publication: RoutePublication | None = None
+    # Unset, the domain meters no usage, and the storefront keeps no usage ledger.
+    usage_reporting: UsageReporting | None = None
 
     def __post_init__(self) -> None:
         if not _KIND.fullmatch(self.kind):

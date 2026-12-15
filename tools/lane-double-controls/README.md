@@ -5,8 +5,8 @@ The control contract of the end-to-end lanes' doubles, the payments double
 (`tools/mediation-lane-double`) and the account double
 (`tools/account-lane-double`), and of the API-credits lane's sample app
 (`domains/apicredits/sample-app`), which serves its time control alone: the
-contract a party serves and a scenario calls. The inference lane's gateway
-(`domains/inference/gateway-service`), a published package, serves the time
+contract a party serves and a scenario calls. The inference lane's metering
+service (`domains/inference/meter-service`), a published package, serves the time
 route and the status on this wire without importing this package; the typed
 client here drives it. It holds the wire models, the
 control route declarations, a typed client, the transport-fault middleware, the
@@ -20,9 +20,9 @@ the market runtime.
 Every control is a deterministic step a scenario takes: nothing here delays,
 races or runs in the background. Control routes sit under `/test/` on each
 party's own API port, and each is authenticated by the party's control token as
-a bearer token: a double's fixture token, the sample app's and the inference
-gateway's from their environment. No lane publishes a double's port to its host;
-the sample app's control and the gateway's sit on their published API ports,
+a bearer token: a double's fixture token, the sample app's from its environment
+and the metering service's from its secret profile. No lane publishes a double's
+port to its host; the sample app's control and the meter's sit on their published API ports,
 behind their tokens and outside their metering gates.
 
 | Route | Parties | Control |

@@ -18,13 +18,18 @@ from arkhai_inference.usage.evidence import (
     usage_evidence_digest,
     verify_inference_usage_evidence,
 )
+from arkhai_inference.usage.models import UNCHARGED_OUTCOMES
 
 _SECRET = "ak_1.SECRET-BEARER-MATERIAL"
 _PROMPT = "PROMPT-TEXT-MUST-NOT-LEAK"
 _COMPLETION = "COMPLETION-TEXT-MUST-NOT-LEAK"
 _NOW = 2_000_000_000
 _ASSET = "0x" + "01" * 20
-_RATE_CARD = {"asset": _ASSET, "prompt_credits_per_million": 500, "completion_credits_per_million": 1500}
+_USAGE = [
+    {"per": "million_prompt_tokens", "value": "500"},
+    {"per": "million_completion_tokens", "value": "1500"},
+]
+_PRICE = {"asset": _ASSET, "rates": [{"field": "amount", "per": "credit", "value": "1"}], "usage": _USAGE}
 
 
 def _issue(*, bearer_secret, prompt, completion, prompt_tokens=1_000_000, completion_tokens=2_000_000, outcome="completed", **extra):
@@ -39,8 +44,9 @@ def _issue(*, bearer_secret, prompt, completion, prompt_tokens=1_000_000, comple
             "completion_tokens": completion_tokens,
             "outcome": outcome,
         },
-        "rate_card": _RATE_CARD,
-        "charge": 3500 if outcome != "failed" else 0,
+        "price": _PRICE,
+        "charge": 0 if outcome in UNCHARGED_OUTCOMES else 3500,
+        "debited": 0 if outcome in UNCHARGED_OUTCOMES else 3500,
         "grant_id": "inference-fulfillment.v1:" + "a" * 64,
         "fulfillment_id": "inference-fulfillment.v1:" + "a" * 64,
         "recorded_at_unix": _NOW,
@@ -63,7 +69,7 @@ def _expected(body, **overrides):
         "request_id": body.record.request_id,
         "key_id": body.record.key_id,
         "model_id": body.record.model_id,
-        "rate_card": body.rate_card,
+        "price": body.price,
         "issuer": body.issuer,
     }
     facts.update(overrides)
@@ -73,7 +79,6 @@ def _expected(body, **overrides):
 def _verify(evidence, signer, body, **kwargs):
     kwargs.setdefault("trusted_issuers", TrustedIdentitySet(identities=(signer.identity,)))
     kwargs.setdefault("expected", _expected(body))
-    kwargs.setdefault("now_unix", _NOW)
     return verify_inference_usage_evidence(evidence, **kwargs)
 
 
@@ -88,12 +93,53 @@ def test_signed_evidence_is_canonical_verifiable_and_secret_free():
     assert _verify(evidence, signer, body) == body
 
 
-def test_body_rejects_a_charge_that_does_not_match_the_card():
+def test_body_rejects_a_charge_that_does_not_match_the_price():
     signer = Ed25519Signer(bytes(range(32)))
     with pytest.raises(ValidationError, match="charge does not match"):
         InferenceUsageEvidenceBodyV1.model_validate(
             _issue(bearer_secret=_SECRET, prompt=_PROMPT, completion=_COMPLETION, issuer=signer.identity, charge=1)
         )
+
+
+def test_body_rejects_a_debit_above_its_charge():
+    signer = Ed25519Signer(bytes(range(32)))
+    with pytest.raises(ValidationError, match="debited exceeds the charge"):
+        InferenceUsageEvidenceBodyV1.model_validate(
+            _issue(bearer_secret=_SECRET, prompt=_PROMPT, completion=_COMPLETION, issuer=signer.identity, debited=3501)
+        )
+
+
+def test_a_debit_below_its_charge_signs_and_verifies():
+    # The authority debits less only where the key's allowance could not cover
+    # the charge; the evidence states both, and the shortfall is the provider's loss.
+    signer, body = _fixture(debited=3000)
+    evidence = sign_inference_usage_evidence(body, signer)
+    decoded = decode_signed_usage_evidence(canonical_signed_usage_evidence(evidence))
+    assert (decoded.body.charge, decoded.body.debited) == (3500, 3000)
+    assert '"debited":"3000"' in canonical_signed_usage_evidence(evidence)
+    assert _verify(decoded, signer, body) == body
+
+
+def test_body_rejects_evidence_stating_no_debit():
+    signer = Ed25519Signer(bytes(range(32)))
+    fields = _issue(bearer_secret=_SECRET, prompt=_PROMPT, completion=_COMPLETION, issuer=signer.identity)
+    del fields["debited"]
+    with pytest.raises(ValidationError, match="debited"):
+        InferenceUsageEvidenceBodyV1.model_validate(fields)
+
+
+@pytest.mark.parametrize("debited", [-1, "1.5", 1.5, True, None])
+def test_body_rejects_a_debit_that_is_not_a_whole_amount(debited):
+    signer = Ed25519Signer(bytes(range(32)))
+    with pytest.raises(ValidationError):
+        InferenceUsageEvidenceBodyV1.model_validate(
+            _issue(bearer_secret=_SECRET, prompt=_PROMPT, completion=_COMPLETION, issuer=signer.identity, debited=debited)
+        )
+
+
+def test_unmeasured_request_evidence_carries_zero_charge_and_debit():
+    _, body = _fixture(outcome="unmeasured")
+    assert (body.charge, body.debited) == (0, 0)
 
 
 def test_tampered_charge_fails_to_decode():
@@ -136,21 +182,6 @@ def test_forged_signature_is_rejected():
         _verify(forged, signer, body)
 
 
-def test_future_dated_evidence_is_rejected():
-    signer, body = _fixture()
-    evidence = sign_inference_usage_evidence(body, signer)
-    with pytest.raises(UsageEvidenceError, match="future"):
-        _verify(evidence, signer, body, now_unix=_NOW - 3600)
-
-
-def test_evidence_older_than_the_retention_bound_is_stale():
-    signer, body = _fixture()
-    evidence = sign_inference_usage_evidence(body, signer)
-    assert _verify(evidence, signer, body, now_unix=_NOW + 3600, max_age_seconds=3600) == body
-    with pytest.raises(UsageEvidenceError, match="stale"):
-        _verify(evidence, signer, body, now_unix=_NOW + 3601, max_age_seconds=3600)
-
-
 @pytest.mark.parametrize(
     "fact,value",
     [
@@ -159,7 +190,8 @@ def test_evidence_older_than_the_retention_bound_is_stale():
         ("request_id", "req-2"),
         ("key_id", "ak_2"),
         ("model_id", "meta-llama/llama-3.1-70b-instruct"),
-        ("rate_card", {**_RATE_CARD, "completion_credits_per_million": 1600}),
+        ("price", {**_PRICE, "usage": [_USAGE[0], {**_USAGE[1], "value": "1600"}]}),
+        ("price", {**_PRICE, "asset": "USD/2"}),
     ],
 )
 def test_evidence_for_another_grant_is_refused(fact, value):
@@ -185,18 +217,19 @@ def test_failed_request_evidence_carries_zero_charge():
     assert body.charge == 0
 
 
-def test_evidence_on_an_eighteen_decimal_card_signs_and_round_trips():
-    # 10**21 base units per million tokens is past 2**53-1: the card and the
+def test_evidence_on_an_eighteen_decimal_price_signs_and_round_trips():
+    # 10**21 base units per million tokens is past 2**53-1: the rate and the
     # charge travel as decimal text, so the body stays canonical and signable.
-    rate_card = {**_RATE_CARD, "prompt_credits_per_million": 10**21, "completion_credits_per_million": 0}
-    signer, body = _fixture(rate_card=rate_card, prompt_tokens=1_000_000, completion_tokens=0, charge=10**21)
+    rate = str(10**21)
+    price = {**_PRICE, "usage": [{"per": "million_prompt_tokens", "value": rate}, {**_USAGE[1], "value": "0"}]}
+    signer, body = _fixture(price=price, prompt_tokens=1_000_000, completion_tokens=0, charge=10**21, debited=10**21)
     evidence = sign_inference_usage_evidence(body, signer)
     encoded = canonical_signed_usage_evidence(evidence)
-    assert '"charge":"1000000000000000000000"' in encoded
-    assert '"prompt_credits_per_million":"1000000000000000000000"' in encoded
+    assert f'"charge":"{rate}"' in encoded
+    assert f'{{"per":"million_prompt_tokens","value":"{rate}"}}' in encoded
     decoded = decode_signed_usage_evidence(encoded)
     assert decoded.body.charge == 10**21
-    assert _verify(decoded, signer, body).rate_card.prompt_credits_per_million == 10**21
+    assert _verify(decoded, signer, body).price.usage[0].value == rate
 
 
 @pytest.mark.parametrize(
@@ -210,7 +243,25 @@ def test_evidence_on_an_eighteen_decimal_card_signs_and_round_trips():
     ids=["payload", "digest", "kind-secret", "kind-prompt"],
 )
 def test_attestation_cannot_carry_a_secret_or_a_text(attestation):
-    # The reference is the one field a producer could fill freely; each slot
-    # either refuses free text or bounds it to a digest.
+    # Each slot of the reference either refuses free text or bounds it to a digest.
     with pytest.raises(ValidationError):
         _fixture(attestation=attestation)
+
+
+_UNIT_RATE = _PRICE["rates"][0]
+
+
+@pytest.mark.parametrize(
+    "rates",
+    [
+        [{**_UNIT_RATE, "field": _SECRET}],
+        [{**_UNIT_RATE, "per": _PROMPT}],
+        [_UNIT_RATE, {**_UNIT_RATE, "field": _SECRET}],
+    ],
+    ids=["field", "per", "second-rate"],
+)
+def test_the_pinned_price_cannot_carry_a_secret_or_a_text(rates):
+    # The price is held to an inference option's shape: its rate slots are
+    # fixed names, so none can carry free text into the signed record.
+    with pytest.raises(ValidationError, match="amount rate|per credit"):
+        _fixture(price={**_PRICE, "rates": rates})

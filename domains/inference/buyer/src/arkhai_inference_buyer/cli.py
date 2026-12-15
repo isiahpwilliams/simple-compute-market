@@ -38,13 +38,9 @@ def _summary(resource: Mapping[str, Any]) -> str:
     return model if not served or served == model else f"{model} (as {served})"
 
 
-def _request_charge(resource: Mapping[str, Any]) -> str:
-    return _text((resource.get("rate_card") or {}).get("request_credits"))
-
-
 def _details(resource: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
-    # The address a buyer calls is the one issued with the key, never a card's.
-    rate_card = resource.get("rate_card") or {}
+    # The address a buyer calls is the one issued with the key, never a card's,
+    # and the card states no price: each settlement option carries its own.
     attestation = resource.get("attestation") or {}
     return (
         ("Model", _text(resource.get("model_id"))),
@@ -56,8 +52,6 @@ def _details(resource: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
         ("Quantization", _text(resource.get("quantization"))),
         ("Context length", _text(resource.get("context_length"))),
         ("Interface", _text(resource.get("api_style"))),
-        ("Rate asset", _text(rate_card.get("asset"))),
-        ("Request charge", _request_charge(resource)),
         ("Attestation", _text(attestation.get("kind"))),
     )
 
@@ -78,7 +72,6 @@ CONTRIBUTIONS = BuyingContributions(
             ("Quantization", lambda resource: _text(resource.get("quantization"))),
             ("Context", lambda resource: _text(resource.get("context_length"))),
             ("Provenance", lambda resource: _text(resource.get("provenance"))),
-            ("Per request", _request_charge),
         ),
         details=_details,
     ),

@@ -106,3 +106,38 @@ class TestScalingRefusesWhatItCannotRepresent:
     def test_a_negative_price_is_refused(self):
         with pytest.raises(ValueError, match="non-negative"):
             display_to_base_units(-1, 18, field="--initial-price")
+
+
+class TestScalingIsExactAtAnyMagnitude:
+    def test_a_quantity_of_10_20_at_one_base_unit_scales_to_exactly_10_20(self):
+        assert scaled_base_units(1, 10**20, field="initial_price") == 10**20
+
+    def test_a_product_past_28_significant_digits_keeps_every_digit(self):
+        """The default `Decimal` context rounds this to 3.703703670370370367037037037E+29."""
+        per_unit = 123456789012345678901234567890
+
+        assert scaled_base_units(per_unit, 3, field="initial_price") == per_unit * 3
+
+    def test_a_price_past_28_significant_digits_shifts_exactly(self):
+        price = 123456789012345678901234567890
+
+        assert display_to_base_units(price, 18, field="--max-price") == price * 10**18
+
+    def test_a_fractional_vm_count_keeps_its_result(self):
+        """A lease of 2.25 hours at 4 base units an hour, as a VM buyer passes it."""
+        assert scaled_base_units(4, 2.25, field="max_price") == 9
+
+    def test_a_fractional_price_shifts_as_its_decimal_text_says(self):
+        assert display_to_base_units(0.1, 18, field="--initial-price") == 10**17
+
+    @pytest.mark.parametrize("count", [True, "3/2", float("nan"), float("inf")])
+    def test_a_count_that_is_not_a_finite_decimal_is_refused(self, count):
+        with pytest.raises(RuntimeError, match="not a numeric amount"):
+            scaled_base_units(1, count, field="initial_price")
+
+    def test_a_price_that_is_not_a_finite_decimal_is_refused(self):
+        with pytest.raises(ValueError, match="not a numeric price"):
+            display_to_base_units("3/2", 18, field="--initial-price")
+
+    def test_a_negative_exponent_shifts_down_exactly(self):
+        assert display_to_base_units(7000, -2, field="--initial-price") == 70

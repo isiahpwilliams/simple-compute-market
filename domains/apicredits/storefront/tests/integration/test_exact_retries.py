@@ -48,7 +48,7 @@ _NOT_DOMAIN_STATE = {"authenticated_request_replay", "stage_events"}
 _NOT_MUTATIONS = {
     "admin_system_status", "admin_system_events", "admin_list_negotiations",
     "admin_get_negotiation", "settle_status", "admin_settle_wait",
-    "admin_dry_run_lifecycle_cycle",
+    "admin_dry_run_lifecycle_cycle", "buyer_keys_list",
 }
 
 T = 1794822300

@@ -1,18 +1,20 @@
 [project]
 name = "arkhai-apicredits-storefront"
-version = "0.25.0"
+version = "0.26.0"
 license = "MIT"
 description = "Seller-side storefront for the API-credits domain: quota-backed listings, sync negotiation with ownership/quota guards, issuance-backed settlement."
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "arkhai-kit-arkhai-mediation>=0.1.0",
     "arkhai-core>=0.4.0",
-    "arkhai-api-client>=0.2.0",
-    "arkhai-api-selling>=0.8.0",
+    "arkhai-api-client>=0.3.0",
+    # The buyer key route's declaration and answer.
+    "arkhai-api-contracts>=0.7.0",
+    "arkhai-api-selling>=0.9.0",
     "arkhai-api-selling-alkahest>=0.3.0",
     # The projection state and derivation log the storefront composes its listing derivation over.
     "arkhai-kit-capacity-publication>=0.11.0",
-    "arkhai-api-selling-arkhai-payments>=0.1.0",
+    "arkhai-api-selling-arkhai-payments>=0.1.1",
     "arkhai-apicredits-domain>=0.12.0",
     "arkhai-core-storefront>=0.20.0",
     "arkhai-kit-authenticated-requests>=0.2.0",
@@ -24,7 +26,7 @@ dependencies = [
     "arkhai-kit-settlement-runtime>=0.8.0",
     "arkhai-kit-schema-migrations>=0.2.0",
     "arkhai-kit-storefront==0.13.1",
-    "arkhai-kit-negotiation-runtime==0.7.0",
+    "arkhai-kit-negotiation-runtime==0.7.1",
     "alkahest-py==1.1.2",
     "fastapi~=0.115.8",
     # [all] carries typing-inspect, which fastapi_utils.cbv imports
@@ -53,9 +55,13 @@ dev = [
     # commands, which the negotiation integration tests drive against the
     # served storefront. Test-only; production code never imports it.
     "arkhai-apicredits-buyer>=0.9.0",
-    # The buying library's modules those tests drive the commands through. Test-only.
-    "arkhai-api-buying>=0.1.0",
+    # The buying library's modules those tests drive the commands through, and
+    # its typed read of a buyer's keys. Test-only.
+    "arkhai-api-buying>=0.5.0",
     "arkhai-api-buying-arkhai-payments>=0.1.0",
+    # The Alkahest buyer stage whose release-conditions record the Agreement
+    # pins test reads. Test-only.
+    "arkhai-api-buying-alkahest>=0.3.0",
     # Buyer orchestration and identity types the same tests drive and stand in
     # for directly: run results and the run log, the publisher-trust refresh,
     # the resolved buyer identity, and registry authorities. Test-only.

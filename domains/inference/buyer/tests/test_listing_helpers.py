@@ -14,7 +14,6 @@ _CARD = {
     "context_length": 8192,
     "quantization": "none",
     "api_style": "openai.v1",
-    "rate_card": {"asset": "0xabc", "prompt_credits_per_million": 0, "completion_credits_per_million": 0, "request_credits": 1},
 }
 
 
@@ -26,13 +25,12 @@ def test_summary_names_the_model_and_the_served_name_when_they_differ():
     assert rendering.summary(rendering.resource("not json")) == "-"
 
 
-def test_columns_are_quantization_context_provenance_and_request_charge():
+def test_columns_are_quantization_context_and_provenance():
     rendering = CONTRIBUTIONS.rendering
     assert [(header, value(_CARD)) for header, value in rendering.columns] == [
         ("Quantization", "none"),
         ("Context", "8192"),
         ("Provenance", "self-hosted"),
-        ("Per request", "1"),
     ]
 
 
@@ -40,13 +38,13 @@ def test_details_carry_the_cards_fields():
     details = dict(CONTRIBUTIONS.rendering.details(_CARD))
     assert details["Served as"] == "stub-instruct"
     assert details["Interface"] == "openai.v1"
-    assert details["Rate asset"] == "0xabc"
-    assert details["Request charge"] == "1"
     assert details["Attestation"] == "-"
+    # The card states no price; the options' prices are the family's to render.
+    assert not {"Rate asset", "Request charge"} & set(details)
 
 
 def test_details_show_no_address_even_where_an_earlier_card_states_one():
-    earlier = {**_CARD, "endpoint": {"base_url": "http://inference-gateway:8105/v1"}}
+    earlier = {**_CARD, "endpoint": {"base_url": "http://inference-meter:8105/v1"}}
     rows = CONTRIBUTIONS.rendering.details(earlier)
     assert "Base URL" not in dict(rows)
-    assert all("inference-gateway" not in value for _, value in rows)
+    assert all("inference-meter" not in value for _, value in rows)

@@ -2,7 +2,9 @@ import pytest
 from pydantic import ValidationError
 
 from arkhai_api.purchase import (
+    CREDIT_DIMENSION,
     ProvisionTerms,
+    credit_claim,
     provision_key_id,
     provision_key_mode,
     provision_quantity,
@@ -81,10 +83,23 @@ def test_only_the_two_key_shapes_are_admitted(key):
         FIRST(payload={"quantity": 1, "key": key})
 
 
-@pytest.mark.parametrize("quantity", [True, "5", 1.0, 1.5])
-def test_quantity_is_a_strict_integer(quantity):
+@pytest.mark.parametrize("quantity", [True, 1.0, 1.5, "1.5", "-5", "1e3", " 5", "", 2**256])
+def test_a_quantity_is_not_an_exact_integer(quantity):
     with pytest.raises(ValidationError):
         FIRST(payload={"quantity": quantity})
+    assert provision_quantity({"payload": {"quantity": quantity}}) is None
+
+
+def test_a_quantity_beyond_the_json_safe_range_is_purchased():
+    terms = FIRST(payload={"quantity": "100000000000000000000"})
+    assert terms.quantity == provision_quantity(terms) == 10**20
+    # Held in the canonical form: text beyond 2^53 - 1, whichever form it was given in.
+    assert FIRST.purchase(quantity=10**20).payload == terms.payload == {
+        "quantity": "100000000000000000000", "key": {"mode": "new"},
+    }
+    # Within the range both forms are one quantity, held as a JSON integer.
+    assert FIRST(payload={"quantity": 5}) == FIRST(payload={"quantity": "5"})
+    assert FIRST(payload={"quantity": "5"}).payload["quantity"] == 5
 
 
 def test_a_purchase_does_not_truncate_a_fractional_quantity():
@@ -92,3 +107,16 @@ def test_a_purchase_does_not_truncate_a_fractional_quantity():
         FIRST.purchase(quantity=1.5)
     with pytest.raises(ValidationError):
         FIRST.purchase(quantity=1, key_id="ak_1")
+
+
+def test_a_purchase_claims_its_credits_only_as_the_credit_dimension():
+    """The one claim the authority's issuance and a storefront's purchase-time
+    hold both make: the credits under the credit dimension, exactly, and no
+    scalar ``units`` beside it."""
+    claim = credit_claim(offering_mode="api_credits", resource_id="svc-quota", quantity=10**20)
+    assert claim == {
+        "offering_mode": "api_credits",
+        "resource_id": "svc-quota",
+        "dimensions": {CREDIT_DIMENSION: 100_000_000_000_000_000_000},
+    }
+    assert CREDIT_DIMENSION == "units"

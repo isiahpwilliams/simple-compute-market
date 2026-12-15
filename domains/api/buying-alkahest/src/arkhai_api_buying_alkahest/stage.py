@@ -66,6 +66,7 @@ from arkhai_api_buying_alkahest.escrow_selection import (
     policy_compatible_escrows,
     select_escrow_entry,
 )
+from arkhai_api_buying_alkahest.listing_view import negotiation_listing
 
 
 def format_accepted_escrows(raw: Any) -> str:
@@ -273,6 +274,7 @@ class AlkahestBuySession:
 
     def propose(self, listing: Mapping[str, Any], *, expiration_unix: int) -> Any | None:
         policy = self._request.policy
+        listing = negotiation_listing(listing)
         admitted = policy_compatible_escrows(listing, policy.compatible)
         if not self.available or not accepted_chain_names(admitted) & set(self._chains):
             return None
@@ -320,7 +322,7 @@ class AlkahestBuySession:
 
         hook = make_escrow_settle_hook(
             config=run.config,
-            unit_count=float(run.quantity),
+            unit_count=int(run.quantity),
             duration_seconds=0,
             build_escrow_terms=make_buyer_payment_escrow_terms_fn(
                 chain_name=chain.name, addr_config_path=address_config
@@ -350,8 +352,9 @@ class AlkahestBuyerStage:
     """``wallet`` and ``chains`` resolve the buyer's EVM wallet and configured chains; each defaults to the buyer's configuration.
 
     ``submit_settlement`` and ``wait_settlement`` are the seller calls a
-    resumed settlement makes; each defaults to the function this module
-    imports, looked up when called.
+    resumed settlement makes, and ``create_escrow`` builds, for a chain, the
+    call that funds its escrow on chain; each defaults to the function this
+    module imports, looked up when called.
     """
 
     mechanism_id = ALKAHEST_MECHANISM_ID
@@ -367,11 +370,13 @@ class AlkahestBuyerStage:
         chains: Callable[[], dict[str, Any]] | None = None,
         submit_settlement: Callable[..., Any] | None = None,
         wait_settlement: Callable[..., Any] | None = None,
+        create_escrow: Callable[..., Any] | None = None,
     ) -> None:
         self._wallet = wallet
         self._chains = chains
         self._submit_settlement = submit_settlement
         self._wait_settlement = wait_settlement
+        self._create_escrow = create_escrow
 
     def wallet(self) -> tuple[str | None, str | None]:
         return (self._wallet or resolve_buyer_wallet)()
@@ -465,7 +470,7 @@ class AlkahestBuyerStage:
 
     def proposal(self, listing: Any, selected: Any) -> Any:
         return escrow_proposal_from_accepted_entry(
-            listing=listing, entry=self.accepted_entry(selected),
+            listing=negotiation_listing(listing), entry=self.accepted_entry(selected),
             expiration_unix=selected.selection.expiration_unix,
         )
 
@@ -486,10 +491,15 @@ class AlkahestBuyerStage:
 
     def listing_record(self, listing: Any) -> dict[str, Any]:
         """The listing's advertised release conditions, which a resumed run derives from."""
-        return release_conditions_record(listing)
+        return release_conditions_record(negotiation_listing(listing))
 
     def listing_rows(self, listing: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
-        return (("Accepted escrows", format_accepted_escrows(listing.get("accepted_escrows", []))),)
+        escrows = negotiation_listing(listing).get("accepted_escrows", [])
+        return (("Accepted escrows", format_accepted_escrows(escrows)),)
+
+    def negotiation_listing(self, listing: Mapping[str, Any]) -> Mapping[str, Any]:
+        """A listing publishing Alkahest options only, read with its options' escrows and release conditions as its own."""
+        return negotiation_listing(listing)
 
     def open_buy(self, request: BuyRequest) -> AlkahestBuySession:
         return AlkahestBuySession(self, request)
@@ -572,7 +582,7 @@ class AlkahestBuyerStage:
                 )
             except ValueError as exc:
                 _refuse_without_release_condition(log, str(exc))
-            create_escrow = make_create_escrow_fn(
+            create_escrow = (self._create_escrow or make_create_escrow_fn)(
                 private_key=chain.buyer_private_key,
                 rpc_url=chain.rpc_url,
                 chain_name=chain.chain_name,

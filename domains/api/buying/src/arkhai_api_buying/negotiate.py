@@ -21,6 +21,7 @@ from core_buyer.negotiation_client import (
     ResumeState,
     load_buyer_chain as _core_load_buyer_chain,
     negotiate_with_seller as _core_negotiate_with_seller,
+    scaled_base_units,
 )
 from core_buyer.orchestration import make_publisher_trust_resolver
 from core_buyer.orchestrator import BuyConfig, fetch_listing_dict
@@ -591,19 +592,25 @@ def register(
                 selected_settlement.option.model_dump(mode="json")
             )
 
-        # Fresh core rounds scale per-credit bounds; resumed core rounds expect
-        # absolute bounds because their opening proposal is already persisted.
-        resume_units = float(quantity) if resume_state is not None else 1.0
         try:
+            # Fresh core rounds scale per-credit bounds by the quantity;
+            # resumed core rounds expect absolute bounds because their opening
+            # proposal is already persisted, so they are scaled here, exactly.
+            if resume_state is None:
+                initial_bound, max_bound, unit_count = initial_price or 0, max_price, int(quantity)
+            else:
+                initial_bound = scaled_base_units(initial_price or 0, quantity, field="initial_price")
+                max_bound = scaled_base_units(max_price, quantity, field="max_price")
+                unit_count = None
             outcome = negotiate_with_seller(
                 settlement,
                 seller_url=seller_url,
                 principal=principal,
                 signer=signer,
                 listing_id=listing_id,
-                initial_price=(initial_price or 0) * resume_units,
-                max_price=max_price * resume_units,
-                unit_count=(float(quantity) if resume_state is None else None),
+                initial_price=initial_bound,
+                max_price=max_bound,
+                unit_count=unit_count,
                 provision_terms=provision_terms,
                 escrow_proposal=escrow_proposal,
                 settlement_selection=settlement_selection,

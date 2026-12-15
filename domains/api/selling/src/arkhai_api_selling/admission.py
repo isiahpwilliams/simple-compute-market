@@ -26,6 +26,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
 from core_storefront.admission import (
     ADMIN_ROLE,
     ADMIN_TIME_OPERATION,
@@ -89,6 +90,9 @@ ROUTES: Mapping[str, Declaration] = {
     SETTLE.operation: Declaration(_BUYER, RERUN, "escrow_uid"),
     SETTLE_STATUS.operation: Declaration(_BUYER, RERUN, "escrow_uid"),
     REFUND.operation: Declaration(_SELLER, RERUN, "negotiation_id"),
+    # The signer is the owner whose keys are read, so there is no target and
+    # no other principal to refuse; the answer is the authority's at each read.
+    BUYER_KEYS_LIST.operation: Declaration(_BUYER, RERUN),
     "admin_settle_wait": Declaration(_ADMIN, RERUN, "escrow_uid"),
     "admin_pause": Declaration(_ADMIN, RECORDED),
     "admin_resume": Declaration(_ADMIN, RECORDED),

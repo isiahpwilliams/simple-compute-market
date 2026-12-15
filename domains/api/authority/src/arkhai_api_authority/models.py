@@ -9,11 +9,26 @@ address is an endpoint record keyed by the route, which is the site ledger's
 resource; the ledger holds everything else a route states. A grant issued
 over a route has one ``grant_addresses`` row: the address its result carried,
 which a repeat returns whatever the route's has become.
+
+A metering domain's admission keeps two more tables. ``usage_holds`` keeps
+the open usage holds alone: a settle deletes the usage hold it closes, and a
+lapsed one is deleted when its key is next reserved or settled. ``usage_reports`` keeps
+each settled request's signed report under a dense position, and
+``usage_report_reads`` the position its reader has read through, so the retention
+prunes no report still owed to it.
+
+Every balance, quantity, consumed amount and pinned charge is stored as
+decimal-digit text and read as a Python integer, exact at any magnitude the
+family carries: an SQLite ``INTEGER`` holds at most 2^63 - 1, and the
+arithmetic over these values is done in Python under the authority's lock,
+never in SQL.
 """
 
 from __future__ import annotations
 
 import injected_time
+from typing import Any
+
 from sqlalchemy import (
     Column,
     DateTime,
@@ -21,6 +36,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
 )
 from sqlalchemy.orm import declarative_base
@@ -32,6 +48,23 @@ Base = declarative_base()
 _utcnow = injected_time.now_datetime
 
 
+class ExactInteger(TypeDecorator[int]):
+    """An integer stored as its decimal text: an adjustment's grant row is negative."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError("an exact integer column stores an integer")
+        return str(value)
+
+    def process_result_value(self, value: Any, dialect: Any) -> int | None:
+        return None if value is None else int(value)
+
+
 class ApiKey(Base):
     __tablename__ = "api_keys"
 
@@ -40,7 +73,7 @@ class ApiKey(Base):
     owner_scheme = Column(String, nullable=True)  # "eip191" | "ed25519" | None
     owner_id = Column(String, nullable=True)
     status = Column(String, nullable=False, default="active")  # active | revoked
-    balance = Column(Integer, nullable=False, default=0)
+    balance = Column(ExactInteger, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at = Column(
         DateTime(timezone=True),
@@ -65,8 +98,8 @@ class CreditGrant(Base):
     owner_id = Column(String, nullable=True)
     request_digest = Column(String, nullable=True)
     capacity_reservation_id = Column(String, nullable=True)
-    result_balance = Column(Integer, nullable=True)
-    quantity = Column(Integer, nullable=False)
+    result_balance = Column(ExactInteger, nullable=True)
+    quantity = Column(ExactInteger, nullable=False)
     reason = Column(
         String, nullable=False, default="issuance"
     )  # issuance | admin_adjustment
@@ -74,14 +107,20 @@ class CreditGrant(Base):
 
 
 class GrantTerms(Base):
-    """The accepted terms a grant was issued under; a key pins its first grant's row."""
+    """The accepted terms a grant was issued under; a key pins its first grant's row.
+
+    ``request_charge`` is null for a grant pinning terms and no per-request
+    charge: on an authority composing metering its key is debited at settle,
+    priced over the terms; on one that meters nothing it is charged the amount
+    each consume sends, as an unpinned key is.
+    """
 
     __tablename__ = "grant_terms"
 
     grant_id = Column(Integer, ForeignKey("credit_grants.id"), primary_key=True)
     accepted_terms = Column(Text, nullable=False)
     terms_digest = Column(String, nullable=False)
-    request_charge = Column(Integer, nullable=False)
+    request_charge = Column(ExactInteger, nullable=True)
 
 
 class ConsumptionEvent(Base):
@@ -89,13 +128,73 @@ class ConsumptionEvent(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     key_id = Column(String, ForeignKey("api_keys.key_id"), nullable=False, index=True)
-    amount = Column(Integer, nullable=False)
+    amount = Column(ExactInteger, nullable=False)
     idempotency_key = Column(String, nullable=True)
     occurred_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (
         UniqueConstraint("key_id", "idempotency_key", name="uq_consumption_idem"),
     )
+
+
+class UsageHold(Base):
+    """A usage hold: an amount a key holds for one request until it settles or the usage hold lapses.
+
+    The bound is the canonical JSON the request was reserved with, so a repeat
+    under the same identity is recognised by its bound and scope; the deadline
+    is Unix seconds on the authority's clock.
+    """
+
+    __tablename__ = "usage_holds"
+
+    key_id = Column(String, ForeignKey("api_keys.key_id"), primary_key=True)
+    request_id = Column(String, primary_key=True)
+    service = Column(String, nullable=True)
+    resource_id = Column(String, nullable=True)
+    bound = Column(Text, nullable=False)
+    amount = Column(ExactInteger, nullable=False)
+    deadline_unix = Column(Integer, nullable=False)
+
+
+class UsageReport(Base):
+    """One settled request: its usage, derived charge and debit, and its signed evidence.
+
+    A key's request is settled once, so ``(key_id, request_id)`` is unique; a
+    repeat is recognised by its usage and scope and answered from this row.
+    """
+
+    __tablename__ = "usage_reports"
+
+    position = Column(Integer, primary_key=True, autoincrement=False)
+    key_id = Column(String, ForeignKey("api_keys.key_id"), nullable=False)
+    request_id = Column(String, nullable=False)
+    service = Column(String, nullable=True)
+    resource_id = Column(String, nullable=True)
+    usage = Column(Text, nullable=False)
+    charge = Column(ExactInteger, nullable=False)
+    debited = Column(ExactInteger, nullable=False)
+    evidence = Column(Text, nullable=False)
+    recorded_at_unix = Column(Integer, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("key_id", "request_id", name="uq_usage_report_request"),
+    )
+
+
+class UsageReportRead(Base):
+    """The position the storefront has read the usage reports through.
+
+    The ``seller``'s read after a position acknowledges every report up to it,
+    and the operator's acknowledges none, so a report past its retention is
+    pruned only once the storefront has read it. The authority serves its
+    reports to one storefront, its ``seller``, so one row is kept, under that
+    role's name.
+    """
+
+    __tablename__ = "usage_report_reads"
+
+    reader = Column(String, primary_key=True)
+    read_through = Column(Integer, nullable=False)
 
 
 class GrantAddress(Base):

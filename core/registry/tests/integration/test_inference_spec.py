@@ -4,9 +4,9 @@ Runs the registry against the packaged inference filter specification with its
 database, through the canonical `RegistryClient` over `ASGITransport`: a valid
 model-card listing publishes and is found by every declared filter, and both
 publication and the dry run refuse the shapes the specification exists to
-refuse. The storefront's domain codec refuses more than the served shape can
-express, the unit rate and the one-asset rule, and is proven in the domain's
-own tests.
+refuse. The storefront's domain codec holds more than the served shape, the
+unit rate and each option's required usage rates, and is proven in the
+domain's own tests.
 """
 
 from __future__ import annotations
@@ -25,20 +25,30 @@ pytestmark = pytest.mark.asyncio
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _INFERENCE_SPEC = _REPO_ROOT / "domains/inference/registry/filter-spec.yaml"
 _ASSET = "0x" + "22" * 20
-_ESCROW = {
-    "chain_name": "anvil",
-    "escrow_address": "0x" + "11" * 20,
-    "literal_fields": {"token": _ASSET},
-    "rates": [{"field": "amount", "per": "credit", "value": "1"}],
-}
-_OPTION = {
-    "option_id": "a" * 64,
-    "price": {
-        "asset": _ASSET,
-        "rates": [{"field": "amount", "per": "credit", "value": "1"}],
-    },
-    "settlement": {"schema": "alkahest.v1"},
-}
+_OTHER_ASSET = "0x" + "33" * 20
+_USD = "USD/2"
+
+
+def _option(prompt="500", completion="1500", asset=_ASSET, option_id="a" * 64):
+    # The registry stores the option as published; its identity is the
+    # storefront's to derive and the domain codec's to check.
+    usage = []
+    if prompt is not None:
+        usage.append({"per": "million_prompt_tokens", "value": str(prompt)})
+    if completion is not None:
+        usage.append({"per": "million_completion_tokens", "value": str(completion)})
+    return {
+        "option_id": option_id,
+        "price": {
+            "asset": asset,
+            "rates": [{"field": "amount", "per": "credit", "value": "1"}],
+            "usage": usage,
+        },
+        "settlement": {"schema": "alkahest.v1"},
+    }
+
+
+_OPTION = _option()
 
 # One query per declared filter, each matching `inference-1` as published
 # below. The test refuses a specification that declares a filter this table
@@ -52,20 +62,11 @@ _QUERY_PER_FILTER = {
     "provenance": {"provenance": "self-hosted"},
     "offering_mode": {"offering_mode": "inference"},
     "context_length_min": {"context_length_min": "65536"},
-    "prompt_credits_max": {"prompt_credits_max": "600", "rate_card_asset": _ASSET},
-    "completion_credits_max": {"completion_credits_max": "3000", "rate_card_asset": _ASSET},
-    "rate_card_asset": {"rate_card_asset": _ASSET},
-    "token": {"token": _ASSET},
-    "token_exclude": {"token_exclude": "not_in:[0x" + "33" * 20 + "]"},
+    "prompt_rate_max": {"prompt_rate_max": "600", "option_asset": _ASSET},
+    "completion_rate_max": {"completion_rate_max": "3000", "option_asset": _ASSET},
+    "option_asset": {"option_asset": _ASSET},
     "settlement_mechanism": {"settlement_mechanism": "alkahest.v1"},
-    "settlement_asset": {"settlement_asset": _ASSET},
 }
-
-
-def _rate_card(prompt, completion, asset=_ASSET):
-    # Decimal-digit strings: the registry stores the card as published and
-    # compares the bounds as exact decimals.
-    return {"asset": asset, "prompt_credits_per_million": str(prompt), "completion_credits_per_million": str(completion)}
 
 
 def _card(**overrides):
@@ -81,7 +82,6 @@ def _card(**overrides):
         "architecture": {"modality": "text->text"},
         "supported_parameters": ["tools", "response_format"],
         "api_style": "openai.v1",
-        "rate_card": _rate_card(500, 1500),
         "capacity_site_id": "site-a",
         "offering_mode": "inference",
     }
@@ -126,13 +126,13 @@ def served_narrowed_spec(monkeypatch, tmp_path):
     _stop_serving()
 
 
-async def _publish(registry_client, listing_id, card):
+async def _publish(registry_client, listing_id, card, options=(_OPTION,)):
     await registry_client.publish_listing(
         ListingRequest(
             listing_id=listing_id,
             listing_resource=card,
-            accepted_escrows=[_ESCROW],
-            settlement_options=[_OPTION],
+            accepted_escrows=[],
+            settlement_options=list(options),
             storefront_url="http://seller",
         )
     )
@@ -144,7 +144,7 @@ async def _ids(registry_client, **query):
 
 
 async def test_spec_identity(served_inference_spec):
-    assert (served_inference_spec.version, served_inference_spec.schema_identity.id) == (2, "inference")
+    assert (served_inference_spec.version, served_inference_spec.schema_identity.id) == (3, "inference")
     assert served_inference_spec.schema_identity.version == 1
     assert "listing_resource" in served_inference_spec.listing_shape["required"]
 
@@ -158,12 +158,12 @@ async def test_a_model_card_publishes_and_each_filter_finds_it(
     served_inference_spec, registry_client
 ):
     await _publish(registry_client, "inference-1", _card())
-    await _publish(registry_client, "inference-2", _card(
-        quantization="bf16",
-        provenance="resold",
-        context_length=8192,
-        rate_card=_rate_card(900, 2700),
-    ))
+    await _publish(
+        registry_client,
+        "inference-2",
+        _card(quantization="bf16", provenance="resold", context_length=8192),
+        options=[_option(900, 2700)],
+    )
 
     for name, query in _QUERY_PER_FILTER.items():
         assert "inference-1" in await _ids(registry_client, **query), name
@@ -172,37 +172,63 @@ async def test_a_model_card_publishes_and_each_filter_finds_it(
     assert await _ids(registry_client, quantization="fp8") == {"inference-1"}
     assert await _ids(registry_client, provenance="resold") == {"inference-2"}
     assert await _ids(registry_client, context_length_min="65536") == {"inference-1"}
-    assert await _ids(registry_client, prompt_credits_max="600", rate_card_asset=_ASSET) == {"inference-1"}
-    assert await _ids(registry_client, completion_credits_max="3000", rate_card_asset=_ASSET) == {"inference-1", "inference-2"}
-    assert await _ids(registry_client, prompt_credits_max="600", rate_card_asset="0x" + "33" * 20) == set()
-    assert await _ids(registry_client, token_exclude=f"not_in:[{_ASSET}]") == set()
     assert await _ids(registry_client, settlement_mechanism="arkhai.payments.v1") == set()
-    assert await _ids(registry_client, settlement_asset="0x" + "33" * 20) == set()
+    assert await _ids(registry_client, option_asset=_OTHER_ASSET) == set()
 
     fetched = await registry_client.get_listing("inference-1")
-    assert fetched.listing_resource["rate_card"]["prompt_credits_per_million"] == "500"
+    assert fetched.settlement_options[0]["price"]["usage"][0] == {"per": "million_prompt_tokens", "value": "500"}
 
 
-async def test_a_rate_bound_without_its_asset_is_refused(served_inference_spec, registry_client):
+async def test_buyer_bounds_a_rate(served_inference_spec, registry_client):
+    await _publish(registry_client, "cheap", _card(), options=[_option(completion="400")])
+    await _publish(registry_client, "dear", _card(), options=[_option(completion="600")])
+    await _publish(registry_client, "unrated", _card(), options=[_option(completion=None)])
+    await _publish(registry_client, "elsewhere", _card(), options=[_option(completion="400", asset=_OTHER_ASSET)])
+
+    # An option in the asset without the rate is excluded rather than matched.
+    assert await _ids(registry_client, completion_rate_max="500", option_asset=_ASSET) == {"cheap"}
+    assert await _ids(registry_client, prompt_rate_max="500", option_asset=_ASSET) == {"cheap", "dear", "unrated"}
+
+
+async def test_buyer_bounds_a_fractional_rate(served_inference_spec, registry_client):
+    await _publish(registry_client, "at", _card(), options=[_option(prompt="7.5", asset=_USD)])
+    await _publish(registry_client, "above", _card(), options=[_option(prompt="7.51", asset=_USD)])
+    assert await _ids(registry_client, prompt_rate_max="7.5", option_asset=_USD) == {"at"}
+
+
+async def test_the_asset_and_the_rate_met_by_different_options_do_not_match(
+    served_inference_spec, registry_client
+):
+    await _publish(
+        registry_client,
+        "split",
+        _card(),
+        options=[
+            _option(completion="50", asset=_USD, option_id="b" * 64),
+            _option(completion="5", asset=_ASSET, option_id="c" * 64),
+        ],
+    )
+    assert await _ids(registry_client, completion_rate_max="10", option_asset=_USD) == set()
+    assert await _ids(registry_client, completion_rate_max="10", option_asset=_ASSET) == {"split"}
+    assert await _ids(registry_client, completion_rate_max="50", option_asset=_USD) == {"split"}
+
+
+@pytest.mark.parametrize("bound", ["prompt_rate_max", "completion_rate_max"])
+async def test_a_rate_bound_without_its_asset_is_refused(served_inference_spec, registry_client, bound):
     await _publish(registry_client, "inference-1", _card())
-    with pytest.raises(RegistryClientError):
-        await registry_client.list_listings(prompt_credits_max="600")
-    with pytest.raises(RegistryClientError):
-        await registry_client.list_listings(completion_credits_max="3000")
-    # The option projection is not the card's asset: a bound paired with it
-    # alone is still unpaired.
-    with pytest.raises(RegistryClientError):
-        await registry_client.list_listings(prompt_credits_max="600", settlement_asset=_ASSET)
-    assert await _ids(registry_client, settlement_asset=_ASSET) == {"inference-1"}
-    assert await _ids(registry_client, rate_card_asset=_ASSET) == {"inference-1"}
+    with pytest.raises(RegistryClientError) as refused:
+        await registry_client.list_listings(**{bound: "600"})
+    assert refused.value.status_code == 400
+    assert "option_asset" in refused.value.body
+    assert await _ids(registry_client, option_asset=_ASSET) == {"inference-1"}
 
 
-async def test_an_eighteen_decimal_rate_card_publishes_and_bounds_exactly(served_inference_spec, registry_client):
-    # 7e21 base units is past 2**53-1; it publishes as decimal text under the
-    # publisher's canonical signature and the bound compares it exactly.
-    await _publish(registry_client, "big", _card(rate_card=_rate_card(7 * 10**21, 0)))
-    assert await _ids(registry_client, prompt_credits_max=str(7 * 10**21), rate_card_asset=_ASSET) == {"big"}
-    assert await _ids(registry_client, prompt_credits_max=str(7 * 10**21 - 1), rate_card_asset=_ASSET) == set()
+async def test_an_eighteen_decimal_rate_publishes_and_bounds_exactly(served_inference_spec, registry_client):
+    # 7e21 base units is past 2**53-1; it publishes as decimal text and the
+    # bound compares it exactly.
+    await _publish(registry_client, "big", _card(), options=[_option(prompt=7 * 10**21, completion=0)])
+    assert await _ids(registry_client, prompt_rate_max=str(7 * 10**21), option_asset=_ASSET) == {"big"}
+    assert await _ids(registry_client, prompt_rate_max=str(7 * 10**21 - 1), option_asset=_ASSET) == set()
 
 
 async def test_attestation_is_admitted_and_not_filterable(served_inference_spec, registry_client):
@@ -218,7 +244,7 @@ async def _dry_run(registry_client, card):
         ValidatePublishRequest(
             listing_id="candidate",
             listing_resource=card,
-            accepted_escrows=[_ESCROW],
+            accepted_escrows=[],
             settlement_options=[_OPTION],
             storefront_url="http://seller",
         )
@@ -234,16 +260,14 @@ async def test_a_complete_card_passes_the_dry_run(served_inference_spec, registr
 @pytest.mark.parametrize(
     "card,field",
     [
-        ({k: v for k, v in _card().items() if k != "rate_card"}, "rate_card"),
+        (_card(rate_card={"asset": _ASSET, "prompt_credits_per_million": "500"}), "rate_card"),
         ({k: v for k, v in _card().items() if k != "provenance"}, "provenance"),
         (_card(quantization="q4_k_m"), "quantization"),
         (_card(offering_mode="api_credits"), "offering_mode"),
-        (_card(rate_card={"asset": _ASSET, "prompt_credits_per_million": 500, "completion_credits_per_million": "1500"}), "prompt_credits_per_million"),
-        (_card(rate_card={"prompt_credits_per_million": "500", "completion_credits_per_million": "1500"}), "asset"),
         ({k: v for k, v in _card().items() if k != "api_style"}, "api_style"),
         (_card(api_style="grpc"), "api_style"),
     ],
-    ids=["no-rate-card", "no-provenance", "bad-quantization", "wrong-offering-mode", "numeric-rate", "no-rate-card-asset", "no-api-style", "another-api-style"],
+    ids=["rate-card", "no-provenance", "bad-quantization", "wrong-offering-mode", "no-api-style", "another-api-style"],
 )
 async def test_malformed_cards_fail_the_dry_run(served_inference_spec, registry_client, card, field):
     response = await _dry_run(registry_client, card)
@@ -254,10 +278,10 @@ async def test_malformed_cards_fail_the_dry_run(served_inference_spec, registry_
 @pytest.mark.parametrize(
     "card,field",
     [
-        ({k: v for k, v in _card().items() if k != "rate_card"}, "rate_card"),
+        (_card(rate_card={"asset": _ASSET, "prompt_credits_per_million": "500"}), "rate_card"),
         ({k: v for k, v in _card().items() if k != "context_length"}, "context_length"),
     ],
-    ids=["no-rate-card", "no-context-length"],
+    ids=["rate-card", "no-context-length"],
 )
 async def test_a_malformed_card_is_refused_at_publication_and_not_stored(
     served_inference_spec, registry_client, card, field

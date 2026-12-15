@@ -88,7 +88,7 @@ API_CREDIT_SERVICES = {
 INFERENCE_SERVICES = {
     "inference-registry",
     "inference-service",
-    "inference-gateway",
+    "inference-meter",
     "inference-storefront",
     "model-stub",
     "inference-buyer-cli",
@@ -119,11 +119,13 @@ def _render_files(
     profiles: tuple[str, ...] = (),
     environment: dict[str, str] | None = None,
 ) -> dict:
-    """Render ``files`` from the repository root with no environment file; the
-    one variable the stacks read, PROVISIONING_MODE, is ``mode`` or unset, and
-    ``environment`` adds a run's own variables."""
+    """Render ``files`` from the repository root with no environment file; of the
+    variables choosing a stack's profile, PROVISIONING_MODE is ``mode`` or unset
+    and INFERENCE_MODEL_PROFILE is unset unless ``environment``, which adds a
+    run's own variables, sets it."""
     env = dict(os.environ)
     env.pop("PROVISIONING_MODE", None)
+    env.pop("INFERENCE_MODEL_PROFILE", None)
     if mode is not None:
         env["PROVISIONING_MODE"] = mode
     env.update(environment or {})
@@ -227,43 +229,72 @@ def test_the_inference_lane_composes_its_own_compute_and_api_credit_registries()
     )
 
 
-def test_the_gateway_fronts_the_stub_unless_the_vllm_upstream_is_named() -> None:
-    project, files = STACKS["inference"]
+def _meter_profiles(meter: dict) -> dict[str, dict]:
+    """The profiles a rendered meter loads, in order: those its ACTIVE_PROFILES
+    name, read from the directory bound at its image's CONFIG_DIRECTORY."""
+    directory = Path(_mounts(meter)["/app/config"])
+    return {
+        name: yaml.safe_load((directory / f"config-{name}.yml").read_text(encoding="utf-8"))
+        for name in meter["environment"]["ACTIVE_PROFILES"].split(",")
+    }
+
+
+def _metered_upstreams(meter: dict) -> list[str]:
+    """Where a rendered meter forwards: every profile's routes, which its loader adds together."""
+    return [route["upstream_base_url"] for profile in _meter_profiles(meter).values()
+            for route in profile.get("routes", [])]
+
+
+def test_the_meter_forwards_to_the_stub_unless_the_model_server_profile_is_named() -> None:
+    """`deployment-state`'s "A real model server is wanted locally": beside the
+    model server itself, only the meter's own profile changes."""
+    project = "simple-market-inference-local"
+    files = ("compose.inference.yml", "compose.inference-local.yml")
     default = _render_files(project, files)["services"]
     assert "model-server" not in default
-    gateway = default["inference-gateway"]["environment"]
-    assert gateway["INFERENCE_GATEWAY_UPSTREAM_BASE_URL"] == "http://model-stub:8000/v1"
+    assert _metered_upstreams(default["inference-meter"]) == ["http://model-stub:8000/v1"]
 
     vllm = _render_files(
         project, files, profiles=("vllm",),
-        environment={"INFERENCE_MODEL_BASE_URL": "http://model-server:8000/v1"},
+        environment={"INFERENCE_MODEL_PROFILE": "model-server"},
     )["services"]
-    command = vllm["model-server"]["command"]
+    command = vllm.pop("model-server")["command"]
     # Served under the seeded card's model name, so the listing still describes it.
     assert command[command.index("--served-model-name") + 1] == "stub-instruct"
-    gateway = vllm["inference-gateway"]["environment"]
-    assert gateway["INFERENCE_GATEWAY_UPSTREAM_BASE_URL"] == "http://model-server:8000/v1"
+    assert _metered_upstreams(vllm.pop("inference-meter")) == ["http://model-server:8000/v1"]
+    default.pop("inference-meter")
+    assert vllm == default
 
 
-def test_only_the_inference_lane_runs_its_service_gateway_and_storefront_on_injected_time() -> None:
-    """The lane sets the service's and the gateway's source in their
-    environment, trusts its operator as the service's `admin`, gives the gateway
-    its control token, and mounts the storefront's lane configuration; the full
-    local stack does none of it, so its gateway serves no time control."""
+def test_the_inference_meter_s_credential_is_bound_where_its_profile_reads_it() -> None:
+    for stack in ("inference", "full"):
+        meter = _render(stack)["services"]["inference-meter"]
+        path = _meter_profiles(meter)["inference-stack"]["authority"]["identity_credential_file"]
+        assert _mounts(meter)[path] == str(REPO_ROOT / "dev-env/identities/inference-meter.ed25519")
+        # Only the variable choosing its profiles: every setting is in them.
+        assert set(meter["environment"]) == {"ACTIVE_PROFILES"}
+
+
+def test_only_the_inference_lane_runs_its_service_meter_and_storefront_on_injected_time() -> None:
+    """The lane sets the service's source in its environment and the meter's in
+    a profile beside the one holding its control token, trusts its operator as
+    the service's `admin`, and mounts the storefront's lane configuration; the
+    full local stack does none of it, so its meter serves no time control."""
     lane, full = _render("inference")["services"], _render("full")["services"]
     storefront = "/etc/arkhai/storefront.toml"
     profiles = REPO_ROOT / "domains/inference/storefront"
 
     assert lane["inference-service"]["environment"]["INFERENCE_TIME__SOURCE"] == "injected"
-    assert lane["inference-gateway"]["environment"]["INFERENCE_GATEWAY_TIME_SOURCE"] == "injected"
-    assert lane["inference-gateway"]["environment"]["INFERENCE_GATEWAY_CONTROL_TOKEN"]
+    meter = _meter_profiles(lane["inference-meter"])
+    assert meter["lane-time"] == {"time": {"source": "injected"}}
+    assert meter["lane-control"]["time"]["control_token"]
     assert '"admin"' in lane["inference-service"]["environment"]["INFERENCE_TRUSTED_PRINCIPALS"]
     assert _mounts(lane["inference-storefront"])[storefront] == str(
         profiles / "storefront.inference.lane.toml")
 
     assert "INFERENCE_TIME__SOURCE" not in full["inference-service"]["environment"]
-    assert not {name for name in full["inference-gateway"]["environment"]
-                if name.endswith(("_TIME_SOURCE", "_CONTROL_TOKEN"))}
+    assert not [name for name, profile in _meter_profiles(full["inference-meter"]).items()
+                if "time" in profile]
     assert '"admin"' not in full["inference-service"]["environment"]["INFERENCE_TRUSTED_PRINCIPALS"]
     assert _mounts(full["inference-storefront"])[storefront] == str(
         profiles / "storefront.inference.toml")

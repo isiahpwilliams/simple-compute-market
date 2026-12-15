@@ -81,7 +81,7 @@ composition root installs from one setting, `"wall"` by default or `"injected"`
 | Inference service | `time.source` (`INFERENCE_TIME__SOURCE`) |
 | Registry | `TIME_SOURCE` in its profile env file |
 | API-credits sample app | `APICREDITS_SAMPLE_APP_TIME_SOURCE` |
-| Inference gateway | `INFERENCE_GATEWAY_TIME_SOURCE`, with `INFERENCE_GATEWAY_CONTROL_TOKEN` the bearer token of its time control under `"injected"` |
+| Inference metering service | `time.source` in its profile, with `time.control_token`, from a secret profile, the bearer token of its time control under `"injected"` |
 | Payments and mediation lane doubles | `PAYMENTS_LANE_DOUBLE_TIME_SOURCE`, `MEDIATION_LANE_DOUBLE_TIME_SOURCE` |
 | Buyer | `[time] source`, with `[time] file` naming its time file under `"injected"` |
 
@@ -504,11 +504,13 @@ authorities:
 - `compose.bare-metal.yml` composes the dedicated bare-metal storefront with a
   compute-family registry and the selected-site provisioning authority.
 - `compose.inference.yml` composes the inference registry, the inference
-  service, the gateway in front of a model server, the deterministic model
-  stub, and the inference storefront, from `domains/inference/compose.yml`. The
-  stub is a test image answering an OpenAI-style API with a digest of the prompt; the
-  `vllm` profile adds a CPU model server under the stub's model name, and the
-  gateway fronts it when `INFERENCE_MODEL_BASE_URL` names it.
+  service, the metering service in front of a model server, the deterministic
+  model stub, and the inference storefront, from `domains/inference/compose.yml`.
+  The stub is a test image answering an OpenAI-style API with a digest of the
+  prompt; the `vllm` Compose profile adds a CPU model server under the stub's
+  model name, and the meter forwards to it when the run sets
+  `INFERENCE_MODEL_PROFILE=model-server`. No ingress runs in the stack: buyers
+  call the meter itself, at the address its route registers.
 - `docker-compose.yml` is the full local stack: it includes `compose.vms.yml`,
   `domains/apicredits/compose.yml`, and `domains/inference/compose.yml`, so the
   dev chain enters once.
@@ -533,11 +535,11 @@ of whose headers gives the command it belongs to:
 | `compose.vms-local.yml` | the VM services' identities; Bob's and Alice's `storefront.toml` and secret overlays; both VM registries' profiles and credentials; both provisioning services' site profiles; the development Alkahest address book; the VM buyer service |
 | `compose.apicredits-local.yml` | the API-credit services' identities and admin key; the credits service's route-definitions document, `domains/apicredits/routes.credits.yaml`; the storefront's `storefront.toml` and secret overlay; the API-credit registry's profile; the credits buyer service |
 | `compose.bare-metal-local.yml` | the bare-metal registry's and site's profiles, identities and definition documents; the storefront's development `storefront.toml`, secret overlay, address book and lane CA; the buyer service and Mailpit |
-| `compose.inference-local.yml` | the inference services' identities; the inference service's route-definitions document, `domains/inference/routes.inference.yaml`, whose route is the gateway's address; the storefront's `storefront.toml` and secret overlay; the inference registry's profile; the gateway's signing credential; the inference buyer service |
+| `compose.inference-local.yml` | the inference services' identities; the inference service's route-definitions document, `domains/inference/routes.inference.yaml`, whose route is the meter's address; the storefront's `storefront.toml` and secret overlay; the inference registry's profile; the meter's signing credential and its profiles, `dev-env/inference-meter/`, of which it layers `inference-stack`, then the one naming the model server it forwards to; the inference buyer service |
 | `compose.payments-double.yml` | the payments lane double, run by every end-to-end lane and never by the full local stack; both lane doubles on injected time (`PAYMENTS_LANE_DOUBLE_TIME_SOURCE`, `MEDIATION_LANE_DOUBLE_TIME_SOURCE`) |
 | `compose.inference-lane.yml` | the inference lane's own bindings: its route-definitions document, `domains/inference/routes.inference.lane.yaml`, over the development stack's; a compute-schema and an API-credit-schema registry of the lane's own, which its schema-filter scenario routes discovery away from; the lane profile on all three registries; the model stub's streaming pace |
 | `compose.vms-lane.yml`, `compose.apicredits-lane.yml` | each lane's own bindings: its payment storefront's lane configuration and the lane CA, and the registry profile recommending the double's pinned dispute authority; the VM lane also runs the account lane double, `account-double`, on injected time (`ACCOUNT_LANE_DOUBLE_TIME_SOURCE`) with no host port, and layers the registry profile pinning it as an account issuer, `config-account-lane.env`, on both its registries; the API-credit lane also runs a compute-schema registry of its own, which the credits scenario routes discovery away from and the full local stack never runs, since VM's registry fills that role there |
-| the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, the inference service's `INFERENCE_TIME__SOURCE`, its lane `admin` principal, and the gateway's `INFERENCE_GATEWAY_TIME_SOURCE` and control token. The full local stack stays on wall time |
+| the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, the inference service's `INFERENCE_TIME__SOURCE`, its lane `admin` principal, and the meter's profiles `lane-time` and `lane-control`, its `time.source` and its control token. The full local stack stays on wall time |
 
 Each buyer service is a one-shot container in the `buyer` Compose profile, run by
 hand; no stack needs a long-running buyer.
@@ -554,9 +556,12 @@ registry, `config-introduction-custody.env`, the secret profile every stack laye
 next on each registry offering RFQs, every one but `inference-registry`, carrying introduction custody's public development keyset,
 `config-payments-lane.env`, which each lane layers last, and
 `config-account-lane.env`, which the VM lane layers on both its registries before it,
-pinning the account double's issuer key; and
+pinning the account double's issuer key;
 `dev-env/provisioning/` for each site's profile (`config-<site>.yml`), holding its
-service, storefront and administrator identities and its site id. Each
+service, storefront and administrator identities and its site id; and
+`dev-env/inference-meter/` for the metering service's profiles, which hold its
+authority, its routes, the storefront's and registry's addresses, and the lane's
+injected time and control token. Each
 provisioning service sets `CONFIG_DIRECTORY=/app/config` and binds single files
 into it, the packaged `config.yml` and `config-docker.yml` from their source and
 its site profile, the mount shape the provisioning chart uses. A lane's payment
@@ -578,7 +583,7 @@ The bare-metal stack also layers `compose.dev.yml` for its dev chain.
 The full local stack is
 
 ```console
-docker compose -f docker-compose.yml -f compose.vms-local.yml -f compose.apicredits-local.yml up -d
+docker compose -f docker-compose.yml -f compose.vms-local.yml -f compose.apicredits-local.yml -f compose.inference-local.yml up -d
 ```
 
 and each end-to-end lane's target in `e2e-tests/Makefile` names its own
@@ -586,15 +591,18 @@ and each end-to-end lane's target in `e2e-tests/Makefile` names its own
 
 Whether a compute stack provisions through its provisioning service's `mock`
 profile is chosen per run, not per stack file and never by a storefront.
-`PROVISIONING_MODE` (`mock` or `real`, default `mock`) is the one value a run
-supplies. Each overlay states a provisioning service's profiles with the mode
+`PROVISIONING_MODE` (`mock` or `real`, default `mock`) is the one value a compute
+run supplies. Each overlay states a provisioning service's profiles with the mode
 last, `docker,<site>,${PROVISIONING_MODE:-mock}`; `e2e-tests/Makefile` refuses any
 other value and exports it to Compose. No `real` profile file exists, and the
 loader skips a missing profile file; mock delivery is selected by the profile name
 `mock`, so under `real` the service is not mocked. The base files state
 `ACTIVE_PROFILES=docker`, real provisioning, as the provisioning Helm chart's
 `mockMode` defaults to false. The API-credit stack has no provisioning service
-and ignores the setting.
+and ignores the setting, as does the inference stack, whose run supplies
+`INFERENCE_MODEL_PROFILE` instead (`model-stub` or `model-server`, default
+`model-stub`), the meter profile naming the model server; the inference lane's
+overlay states `model-stub` and takes no value.
 
 The VM development stack runs Bob and Alice as separate storefronts with
 separate provisioning authorities. Each authority has its own service signer,
@@ -877,8 +885,9 @@ and the storefront migrates and serves without it. Each in-house migration commi
 failure leaves the migrations before it applied and recorded; under Alembic,
 SQLite DDL is not transactional, so a fresh registry database whose migration
 fails partway is unsupported and is replaced by a fresh one. The family authority's chain ends at
-`20261109_001_grant_terms`, which creates the table a grant's accepted terms
-are kept in. An image rolled back
+`20261214_003_usage_report_reads`, after `20261213_001_exact_amounts` rebuilds its amount
+columns as decimal text, `20261214_001_metering` adds metering's tables and
+`20261214_002_optional_request_charge` makes a grant's request charge nullable (below). An image rolled back
 over a migrated database is refused as ahead, so an upgrade is rolled back by
 restoring the backup taken before it. The operator handbook's
 ["Upgrading a deployment"](../operator-handbook.md#upgrading-a-deployment) is the
@@ -923,6 +932,27 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   exports the migration outside its `MIGRATIONS`, and only the `api` family
   authority's chain composes it, so the inference service runs it too. It drops the index first where present, so a fresh database ends
   unchanged.
+- The `api` family authority's chain then rebuilds its amount columns as
+  decimal-digit `TEXT` (`20261213_001_exact_amounts`): a key's balance, a grant's
+  quantity and result balance, a consumption's amount and a pinned request
+  charge, each row's value carried unchanged, so a balance past an `INTEGER`
+  column's 2^63 - 1 is stored.
+- The `api` family authority's chain then creates metering's tables
+  (`20261214_001_metering`): a request's hold and the signed usage reports, each
+  amount decimal-digit `TEXT`. Both are additive and stay empty on an authority
+  that meters nothing, as API credits does.
+- The `api` family authority's chain then rebuilds `grant_terms` with its
+  request charge nullable (`20261214_002_optional_request_charge`), so a grant
+  may pin its accepted terms and no per-request charge; every stored row, and
+  so every pinned charge, is carried unchanged.
+- The `api` family authority's chain ends by creating the usage reports' read
+  position (`20261214_003_usage_report_reads`), so the report retention prunes
+  only reports the storefront has read. It is additive and stays empty until the
+  storefront first reads the reports.
+- The `api` family storefronts' chain creates the ledger of reported usage under
+  the domain's table prefix (`20261214_001_usage_ledger`), and an index on the
+  key each recorded delivery names. Both are additive; the table stays empty on a
+  storefront whose domain meters nothing, as API credits' does.
 - Compute provisioning rewrites every host's `ssh` connection stored at version 1
   to version 2 with the same public fields and ciphertext
   (`20261108_001_ssh_connections_version_2`), failing, naming every refused host
@@ -1015,9 +1045,9 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   `authenticated_request_replay`, by the migration `kit/authenticated-requests`
   exports (`authenticated_requests_0001_replay_table`): each storefront chain
   after its own later migrations, compute provisioning's after its event store's
-  migrations, and the API-credit service's last; the registry creates it in the
-  Alembic revision `20261127_001_registry_replay_table`, from the same
-  statements.
+  migrations, and the API-credit service's just before the amounts' rebuild; the
+  registry creates it in the Alembic revision `20261127_001_registry_replay_table`,
+  from the same statements.
 - The migration chains drop the 0.4.0 replay tables with their rows:
   `auth_replay_reservations` in every storefront chain, right after the replay
   table (`20261129_001_drop_auth_replay_reservations`, which core exports),

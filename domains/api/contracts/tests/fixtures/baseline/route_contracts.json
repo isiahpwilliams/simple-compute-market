@@ -293,6 +293,17 @@
       ],
       "body_resource": null,
       "exact_retry": "rerun",
+      "method": "POST",
+      "operation": "credits_grant_cancel",
+      "path_resource": "fulfillment_id",
+      "pattern": "/api/v1/grants/(?P<fulfillment_id>[^/]+)/cancel"
+    },
+    {
+      "allowed_roles": [
+        "seller"
+      ],
+      "body_resource": null,
+      "exact_retry": "rerun",
       "method": "GET",
       "operation": "credits_key_grants_list",
       "path_resource": "key_id",

@@ -19,6 +19,7 @@ from arkhai_api_contracts.models import (
     RouteDocument,
 )
 from arkhai_api_contracts.refusals import (
+    GRANT_NOT_FOUND,
     METERED_KEY,
     OWNER_INVALID,
     REQUEST_MISMATCH,
@@ -301,6 +302,19 @@ class AuthorityRouteService:
         if key is None:
             raise _not_found(key_id)
         return canonical_amounts(key)
+
+    def cancel_grant(self, fulfillment_id: str, *, reason: str, reference: str) -> dict[str, Any]:
+        """Cancel a grant's unused allowance, once; a grant the authority never issued is refused 404."""
+        cancelled = self._keys.cancel_grant(fulfillment_id, reason=reason, reference=reference)
+        if cancelled is None:
+            raise RouteRefusal(
+                404, {"error": GRANT_NOT_FOUND, "detail": f"no grant was issued under {fulfillment_id!r}"}
+            )
+        logger.info(
+            "[GRANTS] cancelled fulfillment=%s key=%s unused=%d (%s %s)",
+            fulfillment_id, cancelled["key_id"], cancelled["cancelled"], reason, reference,
+        )
+        return canonical_amounts(cancelled)
 
     def list_grants(self, key_id: str) -> dict[str, Any]:
         grants = self._keys.list_grants(key_id)

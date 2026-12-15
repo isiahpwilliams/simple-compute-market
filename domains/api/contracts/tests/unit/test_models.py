@@ -41,8 +41,10 @@ def _component(model, mode: str) -> dict:
         (models.ConsumeBatchRequest, "validation"),
         (models.VerifyRequest, "validation"),
         (models.AdjustRequest, "validation"),
+        (models.GrantCancelRequest, "validation"),
         (models.issuance_response_model(API_CREDITS), "serialization"),
         (models.ConsumeBatchResponse, "serialization"),
+        (models.GrantCancellation, "serialization"),
         (models.KeyListResponse, "serialization"),
         (models.GrantListResponse, "serialization"),
         (models.UsageListResponse, "serialization"),
@@ -57,6 +59,35 @@ def _component(model, mode: str) -> dict:
 )
 def test_a_wire_model_is_the_recorded_openapi_component(model, mode):
     assert _component(model, mode) == COMPONENTS[model.__name__]
+
+
+CANCEL = {"reason": "payment_reversed", "reference": "tx-1:events:7"}
+CANCELLED = {"key_id": "ak_1", "fulfillment_id": "f-1", "cancelled": 300, "balance": str(2**53 + 1)}
+
+
+def test_a_cancellation_and_its_answer_are_read_as_sent():
+    assert models.GrantCancelRequest.model_validate(CANCEL).model_dump(mode="json") == CANCEL
+    answered = models.GrantCancellation.model_validate(CANCELLED)
+    assert (answered.cancelled, answered.balance) == (300, 2**53 + 1)
+    assert answered.model_dump(mode="json") == CANCELLED
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"reason": "goodwill"}, {"reference": ""}, {"reference": 7}, {"amount": 5}],
+    ids=["another-reason", "empty-reference", "reference-not-text", "unknown-field"],
+)
+def test_a_cancellation_outside_its_form_is_refused(changed):
+    with pytest.raises(ValidationError):
+        models.GrantCancelRequest.model_validate({**CANCEL, **changed})
+
+
+@pytest.mark.parametrize(
+    "changed", [{"cancelled": -1}, {"balance": 1.5}, {"note": "x"}], ids=["negative", "fraction", "unknown-field"]
+)
+def test_an_answer_outside_its_form_is_refused(changed):
+    with pytest.raises(ValidationError):
+        models.GrantCancellation.model_validate({**CANCELLED, **changed})
 
 
 def test_the_response_is_bound_to_its_label_and_carries_the_secret():

@@ -40,6 +40,7 @@ from market_identity import (
     Identity,
     MarketRequest,
     RequestBinding,
+    ResponseRecord,
     Signer,
     TrustedIdentitySet,
     VerificationCode,
@@ -53,6 +54,8 @@ from market_identity import (
 from arkhai_api_contracts import operations
 from arkhai_api_contracts.models import (
     AdjustRequest,
+    GrantCancellation,
+    GrantCancelRequest,
     IssuanceLabel,
     IssuanceRequest,
     IssuanceResult,
@@ -98,6 +101,32 @@ class AuthorityError(RuntimeError):
 
 class AuthorityAuthenticationError(AuthorityError):
     """Something answered, but not verifiably the authority."""
+
+
+@dataclass(frozen=True)
+class SignedAnswer:
+    """An answer the authority signed, as its caller keeps it for evidence.
+
+    ``record`` is the answer's signed values, which name the request it
+    answers, and ``body`` the exact bytes its digest covers; together they
+    verify again without the exchange
+    (``market_identity.verify_response_evidence``).
+    """
+
+    record: ResponseRecord
+    body: bytes
+
+
+@dataclass(frozen=True)
+class CancelledGrant:
+    """A grant's cancellation, and the authority's signed answer stating it.
+
+    ``answer`` is None from an authority called under the shared secret, which
+    signs nothing.
+    """
+
+    cancellation: GrantCancellation
+    answer: SignedAnswer | None
 
 
 @dataclass(frozen=True)
@@ -233,8 +262,8 @@ def _verify(
     *,
     expected_authorities: TrustedIdentitySet,
     max_skew: int,
-) -> None:
-    """Establish that a trusted authority answered the request that was signed.
+) -> ResponseRecord:
+    """Establish that a trusted authority answered the request that was signed, and return its signed values.
 
     Verified against the request as it was signed, never values recovered from
     the answer, so a substituted answer cannot nominate the question it is
@@ -256,6 +285,8 @@ def _verify(
             f"HTTP {response.status_code}: authority response authentication failed: {result.code.value}",
             status_code=response.status_code,
         )
+    assert result.record is not None
+    return result.record
 
 
 def _service_error(response: httpx.Response) -> AuthorityError:
@@ -397,6 +428,22 @@ def _system_status(timeout: float) -> _Call:
     return _call(operations.SYSTEM_STATUS, timeout=timeout)
 
 
+def _grant_cancel(fulfillment_id: str, reason: str, reference: str, timeout: float) -> _Call:
+    return _call(
+        operations.GRANT_CANCEL,
+        fulfillment_id=fulfillment_id,
+        body=GrantCancelRequest(reason=reason, reference=reference).model_dump(mode="json"),
+        timeout=timeout,
+    )
+
+
+def _cancelled(response: httpx.Response, record: ResponseRecord | None) -> CancelledGrant:
+    return CancelledGrant(
+        cancellation=GrantCancellation.model_validate(_answered(response)),
+        answer=None if record is None else SignedAnswer(record=record, body=response.content),
+    )
+
+
 def _set_time(now: int, timeout: float) -> _Call:
     return _call(operations.SYSTEM_TIME, body={"now": now}, timeout=timeout)
 
@@ -523,6 +570,11 @@ class AuthorityClient:
             self._http = None
 
     async def _request(self, call: _Call, request_id: str | None) -> httpx.Response:
+        response, _ = await self._exchange(call, request_id)
+        return response
+
+    async def _exchange(self, call: _Call, request_id: str | None) -> tuple[httpx.Response, ResponseRecord | None]:
+        """Send ``call``: its verified answer, and the answer's signed values where it was signed."""
         prepared = _prepare(
             call,
             service_url=self._service_url,
@@ -546,15 +598,15 @@ class AuthorityClient:
             params=prepared.params,
             timeout=call.timeout,
         )
-        if prepared.binding is not None:
-            assert self._expected_authorities is not None
-            _verify(
-                response,
-                prepared.binding,
-                expected_authorities=self._expected_authorities,
-                max_skew=self._max_response_skew,
-            )
-        return response
+        if prepared.binding is None:
+            return response, None
+        assert self._expected_authorities is not None
+        return response, _verify(
+            response,
+            prepared.binding,
+            expected_authorities=self._expected_authorities,
+            max_skew=self._max_response_skew,
+        )
 
     async def submit_issuance(
         self, request: IssuanceRequest, *, timeout: float = 30.0, request_id: str | None = None
@@ -624,6 +676,19 @@ class AuthorityClient:
         request_id: str | None = None
     ) -> dict[str, Any]:
         return _json(await self._request(_key_adjust(key_id, delta, reason, timeout), request_id))
+
+    async def cancel_grant(
+        self, fulfillment_id: str, *, reason: str, reference: str, timeout: float = 10.0,
+        request_id: str | None = None
+    ) -> CancelledGrant:
+        """Cancel, once, what the grant issued under ``fulfillment_id`` has left unspent.
+
+        A repeat answers the amount first cancelled. A grant the authority
+        never issued raises ``AuthorityError`` with reason ``grant_not_found``.
+        """
+        return _cancelled(
+            *await self._exchange(_grant_cancel(fulfillment_id, reason, reference, timeout), request_id)
+        )
 
     async def register_route(
         self, route_id: str, document: RouteDocument, *, timeout: float = 10.0, request_id: str | None = None
@@ -747,6 +812,11 @@ class SyncAuthorityClient:
             self._http = None
 
     def _request(self, call: _Call, request_id: str | None) -> httpx.Response:
+        response, _ = self._exchange(call, request_id)
+        return response
+
+    def _exchange(self, call: _Call, request_id: str | None) -> tuple[httpx.Response, ResponseRecord | None]:
+        """Send ``call``: its verified answer, and the answer's signed values where it was signed."""
         prepared = _prepare(
             call,
             service_url=self._service_url,
@@ -768,15 +838,15 @@ class SyncAuthorityClient:
             params=prepared.params,
             timeout=call.timeout,
         )
-        if prepared.binding is not None:
-            assert self._expected_authorities is not None
-            _verify(
-                response,
-                prepared.binding,
-                expected_authorities=self._expected_authorities,
-                max_skew=self._max_response_skew,
-            )
-        return response
+        if prepared.binding is None:
+            return response, None
+        assert self._expected_authorities is not None
+        return response, _verify(
+            response,
+            prepared.binding,
+            expected_authorities=self._expected_authorities,
+            max_skew=self._max_response_skew,
+        )
 
     def submit_issuance(
         self, request: IssuanceRequest, *, timeout: float = 30.0, request_id: str | None = None
@@ -840,6 +910,19 @@ class SyncAuthorityClient:
         request_id: str | None = None
     ) -> dict[str, Any]:
         return _json(self._request(_key_adjust(key_id, delta, reason, timeout), request_id))
+
+    def cancel_grant(
+        self, fulfillment_id: str, *, reason: str, reference: str, timeout: float = 10.0,
+        request_id: str | None = None
+    ) -> CancelledGrant:
+        """Cancel, once, what the grant issued under ``fulfillment_id`` has left unspent.
+
+        A repeat answers the amount first cancelled. A grant the authority
+        never issued raises ``AuthorityError`` with reason ``grant_not_found``.
+        """
+        return _cancelled(
+            *self._exchange(_grant_cancel(fulfillment_id, reason, reference, timeout), request_id)
+        )
 
     def register_route(
         self, route_id: str, document: RouteDocument, *, timeout: float = 10.0, request_id: str | None = None

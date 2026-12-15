@@ -56,6 +56,7 @@ CALLS = {
     operations.KEY_GET: (module._key_get("k1", 10.0), "k1"),
     operations.OWNER_KEYS_LIST: (module._owner_keys_list(OWNER, 10.0), f"eip191:{OWNER.identifier}"),
     operations.KEYS_LIST: (module._keys_list("active", None, 10.0), None),
+    operations.GRANT_CANCEL: (module._grant_cancel("f-1", "payment_reversed", "tx-1:events:7", 10.0), "f-1"),
     operations.KEY_GRANTS_LIST: (module._key_grants_list("k1", 10.0), "k1"),
     operations.KEY_USAGE_LIST: (module._key_usage_list("k1", 7, 50, 10.0), "k1"),
     operations.KEY_REVOKE: (module._key_revoke("k1", 10.0), "k1"),

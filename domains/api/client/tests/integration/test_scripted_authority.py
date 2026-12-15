@@ -24,6 +24,7 @@ from market_identity import (
     TrustedIdentitySet,
     sign_market_response,
     verify_market_request,
+    verify_response_evidence,
 )
 
 from arkhai_api.issuance import issuance_request
@@ -354,6 +355,56 @@ async def test_a_signed_refusal_is_read_rather_than_failing_authentication():
     async_client, sync_client = _signed_clients(authority)
     assert await async_client.get_issuance("f-missing") is None
     assert sync_client.get_issuance("f-missing") is None
+
+
+CANCELLED = {"key_id": "k1", "fulfillment_id": "f-1", "cancelled": 300, "balance": "9007199254740993"}
+
+
+async def test_a_cancellation_is_read_with_the_answer_the_authority_signed():
+    authority = ScriptedAuthority(
+        lambda _r, _b: (200, CANCELLED),
+        signer=AUTHORITY,
+        trusted_sellers=TrustedIdentitySet(identities=(SELLER.identity,)),
+    )
+    async_client, sync_client = _signed_clients(authority)
+
+    for cancelled in (
+        await async_client.cancel_grant("f-1", reason="payment_reversed", reference="tx-1:events:7"),
+        sync_client.cancel_grant("f-1", reason="payment_reversed", reference="tx-1:events:7"),
+    ):
+        assert (cancelled.cancellation.cancelled, cancelled.cancellation.balance) == (300, 2**53 + 1)
+        # The kept answer verifies on its own, and names the grant it is about.
+        kept = verify_response_evidence(
+            cancelled.answer.record.model_dump(mode="json"), body=cancelled.answer.body, trusted=TRUSTED_AUTHORITY,
+            expected_operation="credits_grant_cancel", expected_resource="f-1",
+        )
+        assert kept.verified, kept.code
+        assert json.loads(cancelled.answer.body) == CANCELLED
+    for sent in authority.requests:
+        assert (sent.method, sent.url.path) == ("POST", "/api/v1/grants/f-1/cancel")
+        assert json.loads(sent.content) == {"reason": "payment_reversed", "reference": "tx-1:events:7"}
+
+
+async def test_a_cancellation_under_the_shared_secret_keeps_no_signed_answer():
+    async_client, sync_client = _shared_secret_clients(ScriptedAuthority(lambda _r, _b: (200, CANCELLED)))
+
+    assert (await async_client.cancel_grant("f-1", reason="payment_reversed", reference="r")).answer is None
+    assert sync_client.cancel_grant("f-1", reason="payment_reversed", reference="r").answer is None
+
+
+async def test_a_cancellation_of_no_grant_raises_the_authoritys_reason():
+    authority = ScriptedAuthority(
+        lambda _r, _b: (404, {"error": "grant_not_found", "detail": "no grant was issued under 'f-1'"}),
+        signer=AUTHORITY,
+        trusted_sellers=TrustedIdentitySet(identities=(SELLER.identity,)),
+    )
+    async_client, sync_client = _signed_clients(authority)
+
+    with pytest.raises(AuthorityError) as refused:
+        await async_client.cancel_grant("f-1", reason="payment_reversed", reference="r")
+    assert (refused.value.reason, refused.value.status_code) == ("grant_not_found", 404)
+    with pytest.raises(AuthorityError, match="grant_not_found"):
+        sync_client.cancel_grant("f-1", reason="payment_reversed", reference="r")
 
 
 async def test_an_untrusted_seller_is_refused_by_the_authority():

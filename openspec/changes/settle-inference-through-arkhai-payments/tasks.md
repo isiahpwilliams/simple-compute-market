@@ -89,13 +89,19 @@ allowance once". Touches `domains/api/contracts/src/arkhai_api_contracts/`
 `declarations.py`; package `arkhai-api-authority`). It also touches
 `domains/api/client/src/arkhai_api_client/client.py` (package `arkhai-api-client`).
 
-- [ ] 2.1 Declare `POST /api/v1/grants/{fulfillment_id}/cancel` as plain data, with
+- [x] 2.1 Declare `POST /api/v1/grants/{fulfillment_id}/cancel` as plain data, with
       the `seller` role, the body `{"reason": "payment_reversed", "reference": …}`,
       the answer `{"key_id", "fulfillment_id", "cancelled", "balance"}` in the
       pricing change's amount forms (its D9), and the refusal of an unknown grant
       (D4). Verify with `domains/api/authority/tests/unit/test_route_document.py`
       and `domains/api/authority/tests/unit/test_declarations.py` (unit).
-- [ ] 2.2 Append `grant_cancellations` to the authority's chain: one row per grant,
+      `test_declarations.py` (unit) pins the role and the retry; the body and the answer
+      are the contracts' models, whose refusals and recorded schemas the contracts'
+      `test_models.py` (unit) holds against
+      `domains/api/contracts/tests/fixtures/baseline/`, the recorded surface, extended
+      by this one route. `test_route_document.py` is about a provider route's
+      document, which this route does not touch, and is unchanged.
+- [x] 2.2 Append `grant_cancellations` to the authority's chain: one row per grant,
       with its reason, its reference, the cancelled amount stored as the pricing
       change's D10 stores a balance, and the time (D4, D13). Verify with
       `domains/api/authority/tests/integration/test_migrations.py` and
@@ -103,7 +109,13 @@ allowance once". Touches `domains/api/contracts/src/arkhai_api_contracts/`
       integration, migration chain). The second runs from the service's
       `tests/fixtures/v0_3_0_floor`, through the chain as `marketplace-v0.4.0`
       released it, to the new head, with every released row unchanged.
-- [ ] 2.3 Derive and cancel in `keys_service.py`, under the key's existing lock and
+      `20261215_001_grant_cancellations`, additive and empty. Both suites pass. The
+      service's seeds a key, its grants and a consumption, compares every row of every
+      released table over its released columns before and after, an integer by its
+      value, since the dependencies' rebuild stores amounts as text, then cancels two
+      released grants by the rule. `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Migrations at startup", named
+      the chain's end; it names this migration now, outside the plan.
+- [x] 2.3 Derive and cancel in `keys_service.py`, under the key's existing lock and
       in one transaction (D3, D4):
       - the lots are the key's positive grants in grant order, less any cancelled
         lot;
@@ -127,7 +139,14 @@ allowance once". Touches `domains/api/contracts/src/arkhai_api_contracts/`
       (concurrency) a cancellation racing a consume and a settle. Each order leaves
       the balance at or above the live holds, and leaves at most one cancellation
       row.
-- [ ] 2.4 Serve the route at the authority (`routes.py`, `route_services.py`), and
+      The purchases, the examples and the adjustments are in `test_keys_service.py`; the
+      cases with a live hold are in `test_metering.py`, beside the metering fixtures,
+      both library integration against the authority's SQLite database. The races are
+      in a new `test_cancellation_interleavings.py` (concurrency, over one
+      `KeysService`, whose lock serializes them), since `test_route_interleavings.py` is
+      about a route's registration. An expired hold lapses before the figure is
+      derived, as it does before a reserve.
+- [x] 2.4 Serve the route at the authority (`routes.py`, `route_services.py`), and
       give the typed client `cancel_grant(fulfillment_id, reason=…, reference=…)`
       (D4). Verify with `domains/api/authority/tests/integration/test_routes.py`
       (application integration through the typed client): a seller cancels and
@@ -135,11 +154,35 @@ allowance once". Touches `domains/api/contracts/src/arkhai_api_contracts/`
       refused; a buyer principal is refused. Also verify with
       `domains/api/client/tests/integration/test_scripted_authority.py` (library
       integration).
-- [ ] 2.5 Verification point: `make -C domains test-api`, which runs the
+      The authority's `test_routes.py` runs no application, so the application
+      integration is a new
+      `domains/apicredits/service/tests/integration/test_grant_cancellation.py`,
+      through the typed client against the API-credit service; it also refuses the
+      gated application and admits the operator. The retry after a later write is in
+      that service's `test_double_dispatch.py`. Each service binds the family's
+      declared routes itself, so both `keys_controller.py` bind this one, outside the
+      section's list of files; the inference service's binding is called in its
+      `test_metering_routes.py` (application integration), around a request in flight. `cancel_grant` answers the cancellation beside the
+      authority's signed answer (its signed values and exact body), which D5 has the
+      storefront keep; under the shared secret there is none.
+- [x] 2.5 Verification point: `make -C domains test-api`, which runs the
       contracts', client's and authority's suites; `make -C domains
       test-apicredits`, for the service's migration chain; and `make
       check-packaging`. End-to-end: none in this
       section. `e2e_credits_payment_deal` exercises the route from section 6.
+      All three pass, as does `make -C domains test-inference`. The new route's tests
+      cannot pass without the change, and fail before it as they are collected or at
+      the missing method. The pre-commit's `make test` stops on macOS at the bare-metal
+      IaC suite, which reads Linux's `/proc`, so the suites after it were not run by it. End-to-end: as planned.
+
+Handoff: `cancel_grant` raises `AuthorityError` with reason `grant_not_found` for a
+grant the authority has not issued, which includes one whose issuance is in flight.
+`CancelledGrant.answer` verifies again through
+`market_identity.verify_response_evidence(record, body=…, trusted=…)`; it must be kept
+as the record beside the exact bytes. A cancellation sent again answers the same
+`cancelled` beside the balance as it then is, so only `cancelled` is the record's. The packages this section changes were each
+raised one step since the landing branch by the dependencies, and `make
+check-version-bumps` admits one, so none is raised again.
 
 ## 3. `selling` records reversals and serializes them against delivery start
 
@@ -535,7 +578,7 @@ to implementation.
         - "Mechanism stages": the reversal pass, its paging, the whole-or-partial
           rule, the reversal record, the refund's cancellation, the once-only
           clause check and the `dispute` command (D1, D2, D5, D9, D10);
-        - the account of the key read's `ledger`: its `cancelled` amount (D6);
+        - "A buyer's key reads": the `cancelled` amount of the key read's `ledger` (D6);
         - "Current limits": a cancelled grant's quota stays committed (D4).
       - `openspec/specs/inference/architecture.md`:
         - "Role composition over the family kit": both mechanisms, the dispute

@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from arkhai_api.issuance import KeyDisposition, fulfillment_id, issuance_request
+from arkhai_api.issuance import KeyDisposition, accepted_terms_digest, fulfillment_id, issuance_request
 from arkhai_api_contracts.models import Route
 from market_identity import Identity
 from market_resource_pools import ResourcePool, ResourcePoolFacts
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from arkhai_api_authority import (
     KeysService,
+    Metering,
     RouteLedger,
     RouteRegistry,
     create_db_engine,
@@ -81,18 +82,22 @@ class Authority:
         result_versions: list[int] | None = None,
         capacity_reservation_id: str | None = None,
         owner: Identity = OWNER,
+        accepted_terms: dict | None = None,
     ) -> dict:
         key_mode = "new" if key_id is None else "existing"
+        terms = {} if accepted_terms is None else {
+            "accepted_terms": accepted_terms, "terms_digest": accepted_terms_digest(accepted_terms),
+        }
         request = issuance_request(
             LABEL, negotiation_id=negotiation_id, owner=owner, service=service,
-            resource_id=resource_id, quantity=quantity, key=KeyDisposition(mode=key_mode, key_id=key_id),
+            resource_id=resource_id, quantity=quantity, key=KeyDisposition(mode=key_mode, key_id=key_id), **terms,
         )
         return self.keys.issue(
             fulfillment_id=request.fulfillment_id, negotiation_id=negotiation_id,
             owner_scheme=owner.scheme.value, owner_id=owner.identifier, service=service,
             resource_id=resource_id, quantity=quantity, key_mode=key_mode, key_id=key_id,
             request_digest=request.request_digest, result_versions=result_versions,
-            capacity_reservation_id=capacity_reservation_id,
+            capacity_reservation_id=capacity_reservation_id, **terms,
         )
 
     def hold(self, negotiation_id: str, *, resource_id: str, units: int = 5) -> dict:
@@ -115,7 +120,9 @@ class Authority:
             )
 
 
-def compose(tmp_path: Path, ledger_class: type[CapacityLedgerService] = RouteLedger) -> Authority:
+def compose(
+    tmp_path: Path, ledger_class: type[CapacityLedgerService] = RouteLedger, *, metering: Metering | None = None
+) -> Authority:
     path = tmp_path / "authority.db"
     engine = create_db_engine(f"sqlite:///{path}", is_sqlite=True)
     migrate_database(engine, CHAIN)
@@ -133,7 +140,9 @@ def compose(tmp_path: Path, ledger_class: type[CapacityLedgerService] = RouteLed
         path=path,
         session_factory=session_factory,
         ledger=ledger,
-        keys=KeysService(session_factory=session_factory, capacity_ledger=ledger, config=CONFIG),
+        keys=KeysService(
+            session_factory=session_factory, capacity_ledger=ledger, config=replace(CONFIG, metering=metering)
+        ),
         routes=RouteRegistry(session_factory=session_factory, capacity_ledger=ledger, config=CONFIG),
     )
 

@@ -58,7 +58,7 @@ from arkhai_api_authority import (
 )
 from arkhai_api_authority import check_database as check_against
 from arkhai_api_authority import migrate_database as migrate_against
-from arkhai_api_authority.migrations import EXACT_AMOUNTS
+from arkhai_api_authority.migrations import EXACT_AMOUNTS, GRANT_CANCELLATIONS
 from arkhai_api_authority.models import ApiKey, Base, ConsumptionEvent, CreditGrant, GrantTerms
 
 from apicredits_service import migrate as migrate_command
@@ -88,7 +88,10 @@ _SERVICE_TABLES = (
     "usage_holds",
     "usage_reports",
     "usage_report_reads",
+    "grant_cancellations",
 )
+#: What the service marketplace-v0.4.0 released applied after its baselines.
+_V0_4_0_LATER = ("20261106_002_reservation_placement_key",)
 _UNKNOWN_ID = "20991231_001_from_a_newer_image"
 _FLOOR = Path(__file__).resolve().parents[1] / "fixtures" / "v0_3_0_floor"
 #: The index the site ledger's baseline names, which the v0.3.0 service's
@@ -548,6 +551,298 @@ class TestTheReleasedQuotaRows:
         assert (committed["state"], committed["dimensions"]) == ("leased", {"units": 50})
 
 
+class TestTheGrantCancellations:
+    """The grants' cancellations, created over a database marketplace-v0.4.0 ran on."""
+
+    def _released(self, path: Path) -> Path:
+        _floor_database(path)
+        engine = _engine(path)
+        try:
+            with engine.connect() as connection:
+                migrate(
+                    replace(
+                        CHAIN,
+                        migrations=CHAIN.migrations[: CHAIN.migrations.index(EXACT_AMOUNTS)],
+                    ),
+                    SqlAlchemyMigrationConnection(connection),
+                )
+        finally:
+            engine.dispose()
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            f"VALUES ('k1', 'hash', 'active', {self.BALANCE}, '2026-01-01 00:00:00', "
+            "'2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, fulfillment_id, request_digest, "
+            "result_balance, quantity, reason, granted_at) VALUES (1, 'k1', 'f1', 'digest', "
+            f"{self.BALANCE}, {self.QUANTITY}, 'purchase', '2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, quantity, reason, granted_at) "
+            f"VALUES (2, 'k1', {self.ADJUSTMENT}, 'admin_adjustment', '2026-01-01 00:00:00')",
+            "INSERT INTO grant_terms (grant_id, accepted_terms, terms_digest, request_charge) "
+            f"VALUES (1, '{{}}', 'sha256:{'a' * 64}', {self.QUANTITY})",
+            "INSERT INTO consumption_events (id, key_id, amount, idempotency_key, occurred_at) "
+            f"VALUES (1, 'k1', {self.QUANTITY}, 'i-1', '2026-01-01 00:00:00')",
+        )
+        return path
+
+    def test_every_value_reads_back_unchanged(self, tmp_path):
+        path = self._released(tmp_path / "credits.db")
+
+        engine = _engine(path)
+        try:
+            report = migrate_database(engine)
+            assert check_database(engine).compatible
+            with Session(engine) as db:
+                assert db.get(ApiKey, "k1").balance == self.BALANCE
+                grants = db.query(CreditGrant).order_by(CreditGrant.id).all()
+                assert [(g.result_balance, g.quantity) for g in grants] == [
+                    (self.BALANCE, self.QUANTITY),
+                    (None, self.ADJUSTMENT),
+                ]
+                assert db.get(GrantTerms, 1).request_charge == self.QUANTITY
+                assert db.get(ConsumptionEvent, 1).amount == self.QUANTITY
+        finally:
+            engine.dispose()
+
+        assert report.applied == tuple(m.id for m in CHAIN.migrations[CHAIN.migrations.index(EXACT_AMOUNTS) :])
+        connection = sqlite3.connect(path)
+        try:
+            assert connection.execute(
+                "SELECT typeof(balance) FROM api_keys"
+            ).fetchall() == [("text",)]
+            assert connection.execute(
+                "SELECT key_id, request_digest FROM credit_grants ORDER BY id"
+            ).fetchall() == [("k1", "digest"), ("k1", None)]
+        finally:
+            connection.close()
+        assert _snapshot(path) == _snapshot(_migrated(tmp_path / "fresh.db"))
+
+    def test_a_balance_beyond_2_63_is_stored_afterwards(self, tmp_path):
+        path = _migrated(self._released(tmp_path / "credits.db"))
+
+        engine = _engine(path)
+        try:
+            with Session(engine) as db:
+                db.get(ApiKey, "k1").balance = 10**20 + 1
+                db.commit()
+            with Session(engine) as db:
+                assert db.get(ApiKey, "k1").balance == 10**20 + 1
+        finally:
+            engine.dispose()
+
+
+def _released_quota(path: Path) -> Path:
+    """A v0.3.0 database brought through the chain, holding quota rows as the
+    release's service wrote them: its ledger composed with the site ledger's
+    default mirror, ``units``, its storefront declaring a resource's capacity as
+    ``{"units": n}``, and its key service claiming ``{"units": quantity}``, one
+    purchase committed and one held. The site ledger's writes of a bucket's
+    ``capacity`` and ``total_units`` and a reservation's ``dimensions`` and
+    ``units`` are the release's, unchanged since; the placement key today's
+    ledger requires is cleared, as no release's reserve recorded one."""
+    path = _migrated(_floor_database(path))
+    engine = _engine(path)
+    try:
+        initialise_database(engine)
+        released = CapacityLedgerService(create_session_factory(engine), pool_facts=ResourcePoolFacts())
+        released.register_resource(
+            resource_id="svc-quota",
+            capacity={"units": 1000},
+            resource_type="api_credits",
+            pool_id=DEFAULT_POOL_ID,
+        )
+        for fulfillment, quantity in (("f-committed", 300), ("f-held", 50)):
+            held = released.reserve(
+                placement_key=f"{fulfillment}:released",
+                claim={"offering_mode": "api_credits", "resource_id": "svc-quota", "units": quantity},
+                deal_ref={"escrow_uid": fulfillment, "negotiation_id": f"n-{fulfillment}"},
+            )
+            if fulfillment == "f-committed":
+                released.commit(
+                    capacity_reservation_id=held["capacity_reservation_id"],
+                    lease_end_utc=None,
+                    idempotency_ref=fulfillment,
+                )
+    finally:
+        engine.dispose()
+    _execute(path, "UPDATE capacity_reservations SET placement_key = NULL, placement_request = NULL")
+    return path
+
+
+class TestTheReleasedQuotaRows:
+    """Every quota bucket a released service holds carries its ``capacity`` and
+    every reservation its ``dimensions``, so a reader of those alone reads them."""
+
+    def test_each_bucket_carries_capacity_and_each_reservation_dimensions(self, tmp_path):
+        path = _released_quota(tmp_path / "credits.db")
+
+        connection = sqlite3.connect(path)
+        try:
+            buckets = connection.execute(
+                "SELECT backing_resource_id, capacity, total_units FROM capacity_buckets"
+            ).fetchall()
+            reservations = connection.execute(
+                "SELECT escrow_uid, state, dimensions, units FROM capacity_reservations ORDER BY escrow_uid"
+            ).fetchall()
+        finally:
+            connection.close()
+
+        assert [(r, json.loads(c), t) for r, c, t in buckets] == [("svc-quota", {"units": 1000}, 1000)]
+        assert [(e, s, json.loads(d), u) for e, s, d, u in reservations] == [
+            ("f-committed", "leased", {"units": 300}, 300),
+            ("f-held", "reserved", {"units": 50}, 50),
+        ]
+
+    def test_an_authority_reads_them_from_their_capacity_and_dimensions(self, tmp_path):
+        """The root's ledger, which mirrors no credits, reads the bucket's
+        capacity and each reservation's held credits unchanged, and its key
+        service commits the released hold by the credits it holds."""
+        path = _released_quota(tmp_path / "credits.db")
+        engine = _engine(path)
+        try:
+            initialise_database(engine)
+            session_factory = create_session_factory(engine)
+            ledger = build_capacity_ledger(session_factory)
+            keys = KeysService(session_factory=session_factory, capacity_ledger=ledger, config=authority_config)
+            [row] = ledger.snapshot()
+            held = {
+                escrow: ledger.get_reservation_by_escrow(escrow)
+                for escrow in ("f-committed", "f-held")
+            }
+            owner = Identity(scheme=IdentityScheme.EIP191, identifier="0xabcd000000000000000000000000000000000001")
+            request = issuance_request(
+                ISSUANCE_LABEL,
+                negotiation_id="n-f-held",
+                owner=owner,
+                service="svc",
+                resource_id="svc-quota",
+                quantity=50,
+                key=KeyDisposition(mode="new"),
+            )
+            issued = keys.issue(
+                fulfillment_id=request.fulfillment_id,
+                negotiation_id="n-f-held",
+                owner_scheme=owner.scheme.value,
+                owner_id=owner.identifier,
+                service="svc",
+                resource_id="svc-quota",
+                quantity=50,
+                key_mode="new",
+                request_digest=request.request_digest,
+                capacity_reservation_id=held["f-held"]["capacity_reservation_id"],
+            )
+            committed = ledger.get_reservation(held["f-held"]["capacity_reservation_id"])
+        finally:
+            engine.dispose()
+
+        assert (row["capacity"], row["available"]) == ({"units": 1000}, {"units": 650})
+        assert {escrow: r["dimensions"] for escrow, r in held.items()} == {
+            "f-committed": {"units": 300},
+            "f-held": {"units": 50},
+        }
+        assert issued["capacity_reservation_id"] == committed["capacity_reservation_id"]
+        assert (committed["state"], committed["dimensions"]) == ("leased", {"units": 50})
+
+
+class TestTheGrantCancellations:
+    """The grants' cancellations, created over a database marketplace-v0.4.0 ran on."""
+
+    _ROWS = {
+        "api_keys": "SELECT key_id, secret_hash, status, balance, created_at, updated_at FROM api_keys",
+        "credit_grants": "SELECT id, key_id, fulfillment_id, quantity, result_balance, reason, granted_at FROM credit_grants ORDER BY id",
+        "consumption_events": "SELECT key_id, amount, idempotency_key, occurred_at FROM consumption_events",
+    }
+
+    def _released(self, path: Path) -> Path:
+        """The floor's database as v0.4.0's service migrated it, holding a key bought, topped up, adjusted and spent."""
+        _floor_database(path)
+        through = tuple(m for m in CHAIN.migrations if m.id in _V0_4_0_LATER)
+        assert len(through) == len(_V0_4_0_LATER)
+        engine = _engine(path)
+        try:
+            with engine.connect() as connection:
+                migrate(replace(CHAIN, migrations=through), SqlAlchemyMigrationConnection(connection))
+        finally:
+            engine.dispose()
+        _execute(
+            path,
+            "INSERT INTO api_keys VALUES ('k1', 'hash', 'eip191', '0xbuyer', 'active', 11, "
+            "'2026-11-01 00:00:00', '2026-11-02 00:00:00')",
+            "INSERT INTO credit_grants VALUES "
+            "(1, 'k1', 'f1', 'n1', 'svc', 'svc-quota', 'new', NULL, 'eip191', '0xbuyer', 'sha256:1', 'r1', 10, 10, "
+            "'issuance', '2026-11-01 00:00:00'), "
+            "(2, 'k1', 'f2', 'n2', 'svc', 'svc-quota', 'existing', 'k1', 'eip191', '0xbuyer', 'sha256:2', 'r2', 12, 5, "
+            "'issuance', '2026-11-02 00:00:00'), "
+            "(3, 'k1', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1, "
+            "'admin_adjustment', '2026-11-02 00:00:00')",
+            "INSERT INTO consumption_events (key_id, amount, idempotency_key, occurred_at) "
+            "VALUES ('k1', 3, 'i-1', '2026-11-01 12:00:00')",
+        )
+        return path
+
+    def _rows(self, path: Path, columns: dict[str, list[str]]) -> dict[str, list[tuple]]:
+        """Every row of ``columns``' tables over those columns, each integer as its decimal text."""
+        connection = sqlite3.connect(path)
+        try:
+            return {
+                table: sorted(
+                    (
+                        tuple(str(value) if isinstance(value, int) else value for value in row)
+                        for row in connection.execute(f"SELECT {', '.join(names)} FROM {table}")
+                    ),
+                    key=repr,
+                )
+                for table, names in columns.items()
+            }
+        finally:
+            connection.close()
+
+    def _columns(self, path: Path) -> dict[str, list[str]]:
+        connection = sqlite3.connect(path)
+        try:
+            tables = [name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+            return {
+                table: [row[1] for row in connection.execute(f"PRAGMA table_info({table})")]
+                for table in tables
+                if table != "schema_migrations"
+            }
+        finally:
+            connection.close()
+
+    def test_a_released_database_keeps_every_row_and_its_grants_are_cancelled_first_in_first_out(self, tmp_path):
+        path = self._released(tmp_path / "credits.db")
+        columns = self._columns(path)
+        released = self._rows(path, columns)
+
+        engine = _engine(path)
+        try:
+            report = migrate_database(engine)
+            assert check_database(engine).compatible
+            migrated = self._rows(path, columns)
+            session_factory = create_session_factory(engine)
+            keys = KeysService(
+                session_factory=session_factory,
+                capacity_ledger=build_capacity_ledger(session_factory),
+                config=authority_config,
+            )
+            cancelled = {
+                grant: keys.cancel_grant(grant, reason="payment_reversed", reference="tx:events:1")["cancelled"]
+                for grant in ("f1", "f2")
+            }
+        finally:
+            engine.dispose()
+
+        assert GRANT_CANCELLATIONS.id in report.applied
+        assert not set(_V0_4_0_LATER) & set(report.applied)
+        # An amount the chain rebuilds as decimal text keeps its value, which is how both sides are read.
+        assert migrated == released
+        assert {table: len(released[table]) for table in ("api_keys", "credit_grants", "consumption_events")} == {
+            "api_keys": 1, "credit_grants": 3, "consumption_events": 1,
+        }
+        # 11 remain of 10 and 5: the top-up whole, and 6 of the first purchase.
+        assert cancelled == {"f1": 6, "f2": 5}
+
+
 class TestTheReleaseDatabase:
     """A database the v0.3.0 release's service built is adopted."""
 
@@ -631,8 +926,8 @@ class TestTheReleaseDatabase:
             assert connection.execute(
                 "SELECT key_id, request_digest FROM credit_grants"
             ).fetchall() == [("k1", "digest")]
-            # Metering's tables are created, and empty: API credits meters nothing.
-            for table in ("usage_holds", "usage_reports", "usage_report_reads"):
+            # Metering's tables are created, and empty: API credits meters nothing. Nor is any grant cancelled.
+            for table in ("usage_holds", "usage_reports", "usage_report_reads", "grant_cancellations"):
                 assert connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
         finally:
             connection.close()

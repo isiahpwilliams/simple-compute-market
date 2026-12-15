@@ -44,6 +44,8 @@ __all__ = [
     "ConsumeOutcome",
     "ConsumeRefusal",
     "ConsumeRequest",
+    "GrantCancelRequest",
+    "GrantCancellation",
     "GrantListResponse",
     "IssuanceLabel",
     "IssuanceRequest",
@@ -336,6 +338,34 @@ class UsageReportsResponse(BaseModel):
 class AdjustRequest(BaseModel):
     delta: SignedAmount
     reason: str | None = None
+
+
+class GrantCancelRequest(BaseModel):
+    """Why a grant's unused allowance is cancelled, and the record that says so.
+
+    ``reference`` names the caller's evidence for the reason: for
+    ``payment_reversed``, the payment authority's record of the reversal.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    reason: Literal["payment_reversed"]
+    reference: str = Field(min_length=1)
+
+
+class GrantCancellation(BaseModel):
+    """What a grant's cancellation removed from its key, and the key's balance now.
+
+    ``cancelled`` is the grant's unused allowance when it was cancelled. A
+    grant is cancelled once, so a repeat answers the same ``cancelled``.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    key_id: str
+    fulfillment_id: str
+    cancelled: Amount
+    balance: Amount
 
 
 class KeyListResponse(BaseModel):

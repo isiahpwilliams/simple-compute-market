@@ -47,6 +47,7 @@ from arkhai_api_authority import migrate as migrate_command
 from arkhai_api_authority.migrations import (
     EXACT_AMOUNTS,
     GRANT_ADDRESSES,
+    GRANT_CANCELLATIONS,
     GRANT_TERMS,
     METERING,
     OPTIONAL_REQUEST_CHARGE,
@@ -68,6 +69,7 @@ _AUTHORITY_TABLES = (
     "usage_holds",
     "usage_reports",
     "usage_report_reads",
+    "grant_cancellations",
 )
 _UNKNOWN_ID = "20991231_001_from_a_newer_image"
 
@@ -131,7 +133,7 @@ def _behind(path: Path) -> Path:
 
 
 class TestTheChain:
-    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_amounts_metering_the_optional_charge_and_the_report_reads(
+    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_amounts_metering_the_optional_charge_the_report_reads_and_the_cancellations(
         self,
     ):
         assert CHAIN.migrations == (
@@ -145,6 +147,7 @@ class TestTheChain:
             METERING,
             OPTIONAL_REQUEST_CHARGE,
             USAGE_REPORT_READS,
+            GRANT_CANCELLATIONS,
         )
 
     def test_each_root_names_its_own_service_and_command(self):
@@ -669,3 +672,31 @@ class TestTheUsageReportReads:
 
         assert USAGE_REPORT_READS.id in str(startup.value)
         assert path.read_bytes() == before
+
+
+class TestTheGrantCancellations:
+    """A grant's cancellation is a table of its own, empty beside every existing grant."""
+
+    def test_a_database_with_grants_gains_the_table_empty(self, tmp_path):
+        path = _before(tmp_path / "authority.db", GRANT_CANCELLATIONS)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            "VALUES ('k1', 'hash', 'active', '5', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, fulfillment_id, negotiation_id, quantity, reason, granted_at) "
+            "VALUES (1, 'k1', 'f1', 'n1', '5', 'issuance', '2026-01-01 00:00:00')",
+        )
+
+        _migrated(path)
+
+        connection = sqlite3.connect(path)
+        try:
+            cancelled = connection.execute("SELECT count(*) FROM grant_cancellations").fetchone()
+            grants = connection.execute("SELECT id, fulfillment_id, quantity FROM credit_grants").fetchall()
+            balances = connection.execute("SELECT key_id, balance FROM api_keys").fetchall()
+        finally:
+            connection.close()
+        assert cancelled == (0,)
+        assert (grants, balances) == ([(1, "f1", "5")], [("k1", "5")])
+        assert check_database(_engine(path), CHAIN).compatible
+        assert GRANT_CANCELLATIONS.id in _recorded(path)

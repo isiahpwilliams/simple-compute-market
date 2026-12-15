@@ -17,6 +17,8 @@ from arkhai_api_contracts.models import (
     ConsumeBatchRequest,
     ConsumeBatchResponse,
     ConsumeRequest,
+    GrantCancellation,
+    GrantCancelRequest,
     GrantListResponse,
     KeyListResponse,
     OwnerKeysResponse,
@@ -201,6 +203,23 @@ def make_keys_router(get_service: Callable[[], AuthorityRouteService]) -> APIRou
     ) -> dict:
         try:
             return service.adjust(key_id, delta=body.delta, reason=body.reason)
+        except RouteRefusal as refusal:
+            return _refused(refusal)
+
+    @router.post(
+        "/grants/{fulfillment_id}/cancel",
+        response_model=GrantCancellation,
+        summary="Cancel a grant's unused allowance, once",
+    )
+    def cancel_grant(
+        fulfillment_id: str,
+        body: GrantCancelRequest,
+        service: AuthorityRouteService = Depends(get_service),
+    ) -> GrantCancellation:
+        try:
+            return GrantCancellation(
+                **service.cancel_grant(fulfillment_id, reason=body.reason, reference=body.reference)
+            )
         except RouteRefusal as refusal:
             return _refused(refusal)
 

@@ -7,7 +7,8 @@ quota ledger. The site ledger's later migrations follow, then its repair of a
 bucket's host index, then the authority's own, then the admission core's
 replay table, then the rebuild that stores every amount as decimal text, then
 the metering tables, then the rebuild making a grant's request charge
-optional. The baselines reproduce the
+optional, then the usage reports' read position, then the grants'
+cancellations. The baselines reproduce the
 database the marketplace v0.3.0 release's API-credit service built at startup,
 but for that index, which the site ledger's baseline names and that release,
 building the ledger from its models, left out; the repair creates it on an
@@ -285,6 +286,20 @@ _USAGE_REPORT_READS_DDL = """
 """
 
 
+# One cancellation per grant, its amount decimal text as every other amount is.
+_GRANT_CANCELLATIONS_DDL = """
+    CREATE TABLE grant_cancellations (
+        grant_id INTEGER NOT NULL,
+        reason VARCHAR NOT NULL,
+        reference VARCHAR NOT NULL,
+        cancelled TEXT NOT NULL,
+        cancelled_at DATETIME NOT NULL,
+        PRIMARY KEY (grant_id),
+        FOREIGN KEY(grant_id) REFERENCES credit_grants (id)
+    )
+"""
+
+
 def _create_authority_baseline(connection: Connection) -> None:
     for statement in _AUTHORITY_BASELINE_DDL:
         connection.exec_driver_sql(statement)
@@ -327,6 +342,11 @@ def _make_request_charge_optional(connection: Connection) -> None:
 def _create_usage_report_reads(connection: Connection) -> None:
     """Create ``usage_report_reads``, empty; with no row, no report has been read."""
     connection.exec_driver_sql(_USAGE_REPORT_READS_DDL)
+
+
+def _create_grant_cancellations(connection: Connection) -> None:
+    """Create ``grant_cancellations``, empty; a grant without a row was never cancelled."""
+    connection.exec_driver_sql(_GRANT_CANCELLATIONS_DDL)
 
 
 def _store_amounts_exactly(connection: Connection) -> None:
@@ -386,6 +406,12 @@ USAGE_REPORT_READS: Migration[Connection] = Migration(
 """The position the usage reports' reader has read through, additive and empty."""
 
 
+GRANT_CANCELLATIONS: Migration[Connection] = Migration(
+    "20261215_001_grant_cancellations", _create_grant_cancellations
+)
+"""What each cancelled grant's unused allowance came to, additive and empty."""
+
+
 def authority_chain(*, service: str, command: str, floor: Floor) -> Chain[Connection]:
     """The chain for one service root; refusals name ``service`` and ``command``.
 
@@ -406,6 +432,7 @@ def authority_chain(*, service: str, command: str, floor: Floor) -> Chain[Connec
             METERING,
             OPTIONAL_REQUEST_CHARGE,
             USAGE_REPORT_READS,
+            GRANT_CANCELLATIONS,
         ),
         floor=floor,
     )

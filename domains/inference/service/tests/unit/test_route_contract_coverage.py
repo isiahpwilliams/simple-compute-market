@@ -135,5 +135,5 @@ def test_a_key_s_credits_are_spent_by_the_meter_s_role_only() -> None:
         "credits_key_consume", "credits_key_consume_batch", "credits_key_reserve", "credits_key_settle",
     ):
         assert by_operation[operation].roles == {"service", "admin"}, operation
-    for operation in ("credits_issue", "credits_key_revoke", "credits_key_adjust"):
+    for operation in ("credits_issue", "credits_grant_cancel", "credits_key_revoke", "credits_key_adjust"):
         assert by_operation[operation].roles == {"seller", "admin"}, operation

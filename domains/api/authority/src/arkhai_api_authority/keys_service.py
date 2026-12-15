@@ -11,6 +11,11 @@ request's bound is held, as a usage hold, before it is served and its measured u
 after, each priced here over the key's pinned terms, and every settle signs a
 usage report. Such a key is never consumed, so every debit is held, priced and
 reported.
+
+A grant's unused allowance may be cancelled, once. No debit is attributed to a
+grant as it is made: spending drains a key's oldest grants first, so what a
+grant has left follows from the key's balance and the grants after it, and is
+derived when it is cancelled.
 """
 
 from __future__ import annotations
@@ -56,6 +61,7 @@ from arkhai_api_authority.models import (
     ConsumptionEvent,
     CreditGrant,
     GrantAddress,
+    GrantCancellationRecord,
     GrantTerms,
     RouteEndpointRecord,
     UsageHold,
@@ -1423,6 +1429,74 @@ class KeysService:
             key.balance = balance + int(delta)
             db.commit()
             return self._key_payload(key)
+
+    def cancel_grant(
+        self, fulfillment_id: str, *, reason: str, reference: str
+    ) -> dict[str, Any] | None:
+        """Take the unused allowance of the grant ``fulfillment_id`` issued from its key, once.
+
+        None where no grant was issued under ``fulfillment_id``. A grant
+        already cancelled answers the amount its record states beside the
+        key's balance now, and changes nothing, whatever reason or reference
+        the repeat names.
+
+        The key's lots are its grants of positive quantity, purchases and
+        adjustments alike, oldest first, less those cancelled. A live usage
+        hold counts as spent, so a cancellation takes none of it and a request
+        in flight still settles from its hold. The key's status and the quota the grant committed are left as
+        they are: neither is the allowance's to change.
+
+        ``{"key_id": ..., "fulfillment_id": ..., "cancelled": C, "balance": B}``
+        """
+        with self._lock, self._session_factory() as db:
+            grant = (
+                db.query(CreditGrant).filter(CreditGrant.fulfillment_id == fulfillment_id).first()
+            )
+            if grant is None:
+                return None
+            key = db.get(ApiKey, grant.key_id)
+            if key is None:
+                raise RuntimeError("committed grant references a missing API key")
+            recorded = db.get(GrantCancellationRecord, grant.id)
+            if recorded is None:
+                self._lapse_usage_holds(db, key.key_id, injected_time.now())
+                recorded = GrantCancellationRecord(
+                    grant_id=grant.id,
+                    reason=reason,
+                    reference=reference,
+                    cancelled=self._unused_allowance(db, key, grant),
+                )
+                db.add(recorded)
+                key.balance = int(key.balance or 0) - int(recorded.cancelled)
+                db.commit()
+            return {
+                "key_id": key.key_id,
+                "fulfillment_id": fulfillment_id,
+                "cancelled": int(recorded.cancelled),
+                "balance": int(key.balance or 0),
+            }
+
+    @classmethod
+    def _unused_allowance(cls, db: Session, key: ApiKey, grant: CreditGrant) -> int:
+        """What of ``grant`` its key has not spent or held, spending draining the oldest lot first.
+
+        The key's free allowance belongs to its newest lots, so ``grant`` has
+        what remains of it after every uncancelled lot granted later, at most
+        its own quantity.
+        """
+        free = int(key.balance or 0) - cls._usage_held(db, key.key_id)
+        later = (
+            db.query(CreditGrant.quantity)
+            .outerjoin(GrantCancellationRecord, GrantCancellationRecord.grant_id == CreditGrant.id)
+            .filter(
+                CreditGrant.key_id == key.key_id,
+                CreditGrant.id > grant.id,
+                GrantCancellationRecord.grant_id.is_(None),
+            )
+        )
+        # Summed in Python: a quantity is stored as text, exact at any magnitude.
+        newer = sum(quantity for (quantity,) in later if quantity > 0)
+        return max(0, min(free - newer, int(grant.quantity)))
 
     def last_unaddressed_issuance_at(self) -> str | None:
         """When the latest grant made by issuance and recording no address was

@@ -1,0 +1,409 @@
+# Tasks
+
+The design's decisions are `design.md`'s D1–D17; the requirements are the delta in
+`specs/deployment-state/spec.md`, cited below by title. Three decisions need no task of
+their own beyond a document: D5 and D14 are what the tool leaves out, which 6.1 says to
+the seller; D16 names the documents section 6 and closeout write. D17 orders these
+sections.
+
+Paths under `domains/inference/seller/` are written from that directory. "The unit
+suite" is its `tests/unit/`; the static tests of the Compose file are in
+`scripts/tests/`.
+
+Two failures of `change-workflow run pre-commit package-inference-seller` are known and
+are not this change's to fix in sections 1–5: the skills check, an unowned row of
+`openspec/changes/README.md`; and, until 6.1 writes it, `make check-doc-citations` on
+the quickstart the proposal and design name. On a macOS host `make validate-local` also
+stops at the suites that need Linux. Any other failure is a defect.
+
+## 1. The distribution and its document
+
+Delivers the package, its place in the build and the release, and the reading of
+`seller.toml`: D1, D2's document, D10's conversion, D11's and D12's refusals that need
+the document alone. Implements, of "An inference seller's stack is generated from one
+document", the validation, the units and the refusals; scenarios "A price is converted",
+"A price is finer than a base unit", "A model states no price for cached prompt tokens",
+"A document names no model" and "A public address is plain HTTP", as results the later
+sections print.
+
+Touches `domains/inference/seller/` (`pyproject.toml`, `uv.lock`, `Makefile`,
+`src/arkhai_inference_seller/`, `tests/unit/`), `domains/inference/Makefile`,
+`domains/Makefile`, `manifests/release-components.json`,
+`docs/guidance/repository/published-packages.md`, and the tests under `scripts/tests/`
+that enumerate distributions.
+
+- [ ] 1.1 Create the distribution `arkhai-inference-seller`, version `0.1.0`, with the
+      one import package `arkhai_inference_seller` and the console script
+      `arkhai-inference` (D1; `project-layout.md`). Its runtime dependencies are
+      `arkhai-inference-domain`, `arkhai-kit-identity`, `arkhai-core-registry-client`,
+      `arkhai-core-storefront-client` and the third-party distributions it imports;
+      `arkhai-inference-service`, `arkhai-inference-storefront` and
+      `arkhai-inference-meter-service` are in its `dev` group alone, with the
+      storefront project's `[tool.uv] environments`. Its `Makefile` has `reinit` and
+      `test`, as `domains/inference/buyer/Makefile` does. A unit test holds that no
+      module of the package imports a service, a storefront package or
+      `market_alkahest`. Verify: `make check-architecture` passes with no new row in
+      `docs/development/ARCHITECTURE.toml`.
+- [ ] 1.2 Wire it into the build and the release (D1, D16; `published-packages.md`,
+      "Published packages"): `dist-inference-seller` and `test-inference-seller` in
+      `domains/Makefile`, the first in `dist-release`; `test-seller` in
+      `domains/inference/Makefile`, within its `test`, so `make test` and CI's
+      `test-inference` job run it; an entry in `manifests/release-components.json` after
+      the packages it depends on; and its row in the published-packages table, which
+      `test_publish_matrix.py` holds to the declaration. Verify: `make
+      check-release-components` and `make test-release-tooling`.
+- [ ] 1.3 Read `seller.toml` into a typed document holding exactly D2's keys, its
+      optional ones defaulted as D2's table gives them. Collect every problem before
+      reporting any, each naming its key: an unknown section or key; a missing or blank
+      required key, `images` and `release` among them (D11); a `project` Compose would
+      refuse as a name; a `listen` that is not an address and a port; a public URL that
+      is not `https` without `allow_insecure_http` (D12), or a meter URL not ending in
+      `/v1`; no model; two models sharing a served name or a route identity; and an
+      `artifact_ref` from which `model_id_from_artifact_ref` derives no `model_id`.
+      Where the inference domain package already validates a field of a route or a
+      listing, use its model rather than a second rule. Verify: unit, a case for each
+      problem and one document with several, all named.
+- [ ] 1.4 Derive each model's route identity from its `served_model_name` by one
+      deterministic function, whose result the authority's contract admits
+      (`RouteDefinition.route_id`, which refuses `/`) (D2). Verify: unit, a served name
+      holding `/`, and two names that derive the same identity refused by 1.3.
+- [ ] 1.5 Convert prices and sales limits from whole tokens to base units exactly, on
+      the text's digits and never through a float (D10): a sales limit finer than a base
+      unit is a problem; a usage price keeps its fraction as exact decimal text; an
+      absent `cached_prompt` is the `prompt` price, and `"0"` is free. Return both forms
+      for the commands to print. Verify: unit, the delta's two price scenarios with
+      their figures, the cached default, an 18-decimal token, and the domain package's
+      own price validation accepting every result.
+- [ ] 1.6 Verify the section: the unit suite through `make -C domains/inference/seller
+      test` after `make dist`; `make check-packaging`; then `change-workflow run
+      pre-commit package-inference-seller`.
+      End-to-end: none covers the tool, and none is owed (D15: a person runs the
+      running-stack target, section 5).
+
+## 2. Creating a seller
+
+Delivers `init`: D3's first command, D7, D8's overlay and D9. Implements "A generated
+seller holds its own keys" but for the wallet's refusal (3.5); scenarios "A seller is
+created", "The directory exists" and "The registry lists another schema".
+
+Touches `src/arkhai_inference_seller/` (the command module and the seller directory's
+layout) and `tests/unit/`.
+
+- [ ] 2.1 Write `init <directory> --registry <url>`, with `--allow-insecure-http` for a
+      registry read over plain HTTP, which permits that read and nothing in the document
+      (D12). Read the descriptor through
+      `SyncRegistryClient.bootstrap_registry_descriptor`, refuse a schema other than
+      `inference` naming both, and show the registry's name, operator and key, and
+      whether its writes need a token (D9). An existing directory, an unreadable or
+      unverified descriptor and another schema each create nothing. The command module's
+      factories are its one seam (`test-placement.md`, "Unit tests"). Verify: unit, with
+      a descriptor the test signs, each refusal leaving no directory.
+- [ ] 2.2 Generate the three Ed25519 keys with the identity kit's secret-file generator
+      into `secrets/` at `0700`, then give each file the mode D7 states: the authority's
+      and the meter's readable, the storefront's environment file, which states
+      `ARKHAI_IDENTITY_CREDENTIAL`, `0600`. Set modes explicitly, so the seller's umask
+      changes none. Write `secrets/storefront.secrets.toml` with a blank `private_key`
+      and a commented registry write token in the shape the storefront's `[registry]`
+      section reads (D8). Verify: unit, each mode under umasks `022` and `077`, three
+      distinct identities, and no key or secret in the command's output.
+- [ ] 2.3 Write the commented `seller.toml` (D2): the registry's section filled from the
+      descriptor, `project` from the directory's name and a random suffix in a form
+      Compose accepts (D4), and a comment saying what each other key is. Verify: unit,
+      1.3's reader finds in it only the values the seller has still to fill; a directory
+      name with capitals and spaces gives an accepted project; and two sellers of one
+      directory name get two projects.
+- [ ] 2.4 Verify the section: the unit suite, then `change-workflow run pre-commit
+      package-inference-seller`.
+      End-to-end: none. Section 5's target runs `init` against a real registry.
+
+## 3. Rendering the stack
+
+Delivers `render` and the stack: D2, D4, D6, D8's refusal, D10's and D11's reports, D13,
+and D15's loader and static checks. Implements the rest of "An inference seller's stack
+is generated from one document" and of "A generated seller holds its own keys", and "A
+generated seller stack runs the seller's three inference services" but for what only a
+running stack shows (section 5).
+
+The largest section: its tasks prove one command's output and cannot be verified apart.
+
+Touches `src/arkhai_inference_seller/` (the renderer, the command and the packaged
+`compose.yml`), `tests/unit/`, `tests/integration/`, and a new
+`test_inference_seller_compose.py` in `scripts/tests/`.
+
+- [ ] 3.1 Render the authority's `config-production.yml` and route-definitions document,
+      the meter's `config-production.yml` and the storefront's `storefront.json`, the
+      profiles in JSON syntax (D6), from one set of shared facts: the authority's
+      principal in all three places that pin it; the storefront's and the meter's
+      principals in the authority's trust; the storefront as its own one administrator
+      (D7); the registry's pin; each model's route, meter entry and offer under one
+      route identity, the route's address `[meter].public_url`; and the meter's two
+      market addresses (D2). No model server's address is in the storefront's file, and
+      no secret is in any file outside `secrets/`. Verify: unit, over the shared facts
+      and with a recognizable secret in each secret file appearing in no rendered file
+      or output.
+- [ ] 3.2 Write the packaged `compose.yml` (D4): services `inference-service`,
+      `inference-meter` and `inference-storefront`, named as
+      `domains/inference/compose.yml` names them, and nothing else; each value
+      particular to a seller a variable, with no fallback; the meter's `depends_on` the
+      authority with `condition: service_started` and `restart: true`, and no other
+      `depends_on`; the meter's stop period 660 seconds and its `host.docker.internal`;
+      a configuration-digest label on each service; the storefront's and the meter's
+      ports from the `listen` variables and none for the authority; named volumes for
+      the two databases; each container's environment only the variables selecting its
+      configuration, with the storefront's `env_file`; and only its own secrets mounted
+      into each.
+- [ ] 3.3 Write `.env` (D4, D11): `COMPOSE_PROJECT_NAME`, the three image names
+      `<images>:<name>-<release>`, the two `listen` addresses, and each service's digest
+      over every file mounted into it, the storefront's covering its environment file
+      too. Verify: unit, `.env` names exactly the variables the packaged file reads, the
+      image names are the declaration's, a changed sales limit changes the authority's
+      digest and no other, and a changed wallet key changes the storefront's alone.
+- [ ] 3.4 Write `render`, run in the seller's directory (D2, D3): offline; every problem
+      of the document and of the secret overlay reported together, and nothing written
+      where there is one; the files mounted into containers readable whatever the umask;
+      an unchanged document rewriting nothing; and `compose.override.yml` never touched.
+      It prints the tool's version beside the stated release (D11), each price and limit
+      in both forms with the cached rate (D10), and the account to fund (D8). Verify:
+      unit, the delta's "A document has several problems" leaving every file's bytes and
+      modification time as they were, and a second run doing the same.
+- [ ] 3.5 Refuse a blank or malformed `private_key`, naming the file and the setting and
+      never the value (D8; scenario "The wallet key is blank"). Refuse a document that
+      drops a model rendered before, known from the last route document or, where that is
+      missing, the meter's profile; warn where both are missing and another generated
+      file remains; and render a withdrawn model's route disabled, its meter entry and
+      offer kept, saying that keys already sold on it stop working (D13; scenarios "A
+      model is removed from the document" and "A model is withdrawn"). Verify: unit, a
+      case for each, the two missing-file cases among them.
+- [ ] 3.6 Load each rendered file with its service's own loader, each in a process of
+      its own given the variables the Compose file sets, and read the shared facts back
+      (D15; scenario "A seller generates a stack"): the authority's profile and route
+      document, the meter's profile with its two market addresses and credential path,
+      and the storefront's layered configuration, which `require_startable_storefront`
+      accepts. Paths a container would mount are put in place for the test. Verify:
+      library integration in `tests/integration/`, a document with an enabled and a
+      withdrawn model; break one pin while writing it and confirm it fails.
+- [ ] 3.7 Write `test_inference_seller_compose.py` in `scripts/tests/`: static
+      configuration tests (`static-configuration-tests.md`) rendering the packaged file
+      with `docker compose config` beside a stand-in `.env`, skipping without Compose
+      but failing under `COMPOSE_REQUIRED=1` (D15). Hold: images, container ports and
+      the mount paths the two files share agree with `domains/inference/compose.yml`;
+      the meter's one dependency and its two conditions, and no other service's; the
+      stop period above the default hold in
+      `domains/inference/service/src/inference_service/settings.toml`; the default ports
+      on `127.0.0.1` and the authority's none; a stated `listen` binding to it alone;
+      the environments of 3.2; a changed digest changing that service's `docker compose
+      config --hash` and no other's, which is what makes Compose replace a container;
+      and the volumes' names unchanged from a renamed directory and distinct for two
+      projects. These prove scenarios "A route changes" up to Compose's decision, "The
+      seller's directory is renamed", "The seller states a listen address" and "The host
+      is reached from another machine". Break the dependency and a port while writing
+      them and confirm each fails.
+- [ ] 3.8 Verify the section: the unit and integration suites; `COMPOSE_REQUIRED=1 make
+      test-release-tooling` over 3.7's file through `TESTS`, with no skip; then
+      `change-workflow run pre-commit package-inference-seller`.
+      End-to-end: none. Section 5's target brings the rendered stack up.
+
+## 4. Checking a seller
+
+Delivers `check`: D12 and D15's unit cases for it. Implements "A seller's check states
+what it observed", every scenario.
+
+Touches `src/arkhai_inference_seller/` (the check and its command) and `tests/unit/`.
+
+- [ ] 4.1 Write `check`, with `--allow-private-addresses`, run in the seller's directory
+      and changing nothing (D3, D12). Before anything is rendered it says so and fails.
+      Otherwise every read runs whatever another found: each public name's resolution; the
+      storefront's signed status through its public URL, verified against the
+      storefront's own identity, with each failing check and each mechanism that is not
+      ready; the pinned registry's open listings under the storefront's principal,
+      every page of them, sent the overlay's token where it holds one; and the meter's
+      `/v1/models`. The clients, the resolver and the HTTP read come from the command
+      module's factories.
+- [ ] 4.2 Match each enabled model to the registry's listings by the id of the
+      storefront's open listing, or by the model card's `served_model_name` where the
+      storefront cannot be read (D12). Where the storefront holds none, give the reason
+      its `publication_derivation` states for that model's route; where it holds one the
+      registry lacks, say the registry has not taken it and name the write token and the
+      pin.
+- [ ] 4.3 Report an address that does not answer as not confirmed from this host, with
+      the test from another network, apart from one that answers as another storefront.
+      End by saying the check ran on this host and naming one URL to open from another
+      network. Exit non-zero on any problem, an unconfirmed address included (D12).
+- [ ] 4.4 Verify: unit, a case for each scenario of the requirement and for a document
+      not rendered; an earlier listing left at the registry that does not stand in for
+      the current one; a listing on the registry's second page; several problems
+      reported together; a withdrawn model never reported; and no secret in any output.
+      The doubles answer at the factories, with the clients' own typed models.
+- [ ] 4.5 Verify the section: the unit suite; `make check-packaging`; then
+      `change-workflow run pre-commit package-inference-seller`.
+      End-to-end: none. Section 5's target runs `check` against real services.
+
+## 5. A generated stack runs
+
+Delivers D15's running-stack target. Implements "A stack's configuration lives in
+committed files", scenario "A generated seller stack is brought up", and "A generated
+seller stack runs the seller's three inference services", scenarios "A generated stack
+publishes its models" and, for the order of the stop, "A stack is stopped while it serves
+a request". The settle of a request in flight is `qualify-inference-market`'s (D15).
+
+Touches the root `Makefile`, a new `inference_seller_stack.py` in `scripts/` and its
+tests in `scripts/tests/`, a new `dev-env/inference-seller/` holding the committed
+`seller.toml`, `compose.override.yml` and secret overlay, a new overlay
+`compose.inference-seller.yml` and registry profile
+`dev-env/registry/config-inference-seller.env`, `dev-env/identities/README.md`,
+`.gitignore`, and `test_committed_stack_values.py` in `scripts/tests/`.
+
+- [ ] 5.1 Commit the inputs (D15), each labelled a public development value, never for a
+      public network, and holding no key, account or address the repository does not
+      already hold:
+      - `seller.toml`, with a fixed `project`, the development registry's pin, the chain
+        `anvil`, its token and the model stub's model, its addresses the services' names
+        on the Compose network, `allow_insecure_http = true`, and a `release` naming the
+        fixed tag 5.2 builds;
+      - the secret overlay, with a development account's key and the address book's path;
+      - `compose.override.yml`, joining the services to the network of the registry and
+        chain and mounting the address book;
+      - `compose.inference-seller.yml` and the registry profile it layers, stating the
+        registry's descriptor address as its name on that network, since the development
+        profile's is `localhost` and the registry client refuses a descriptor naming
+        another address than the one it was read from.
+      Add the stack to `dev-env/identities/README.md`, "What each stack binds".
+      Verify: static, in `test_committed_stack_values.py` beside the other stacks: the
+      overlay joins its tables, every bind names a committed file, and `seller.toml`'s
+      pin is the identity of the credential the registry mounts.
+- [ ] 5.2 Write the target `test-inference-seller-stack` in the root `Makefile`: it
+      builds the wheelhouse, the development chain's, registry's and model stub's images,
+      and the three seller images under one fixed `IMAGE_SUFFIX`, then runs the script.
+      It carries no configuration value (D15).
+- [ ] 5.3 Write `inference_seller_stack.py` (D15). It brings up the chain, the registry
+      and the model stub alone; installs the tool from the wheelhouse as a seller would,
+      with `uv tool install --find-links`, in a container on their network running as the
+      calling user; runs `init` into a directory `.gitignore` names, removed first; requires the
+      pin `init` wrote to equal the committed document's; puts the three committed files
+      in place; runs `render`; brings the stack up from the host with `docker compose up
+      -d --wait`; and repeats `check --allow-private-addresses` until it passes or a
+      stated deadline ends, since a listing is published after the services are healthy.
+      It then stops the stack with `docker compose stop` and requires, from Docker's own
+      events, that the meter exited before the authority was told to stop. It removes
+      both projects' containers and volumes however it ends, keeps the services' logs
+      when it fails, and names the failing step. Verify: unit, the event order judged
+      from recorded events in both orders, and the pin comparison.
+- [ ] 5.4 Run the target and record here its result, the Compose version, the tool's
+      printed `check`, and the two events' times (D15: the session that builds it records
+      its run). Run it twice, the second finding nothing left by the first. Then break it
+      once, with the meter's dependency removed from the rendered file, and confirm the
+      stop order fails.
+- [ ] 5.5 Verify the section: `make test-release-tooling` over this section's files with
+      `COMPOSE_REQUIRED=1`; `make check-public-content` and the secret scan through
+      `change-workflow run pre-commit package-inference-seller`.
+      End-to-end: none in the pipeline or under Helm, whose lanes run no generated
+      stack, and none is owed (D15). 5.4's recorded run is this section's evidence that
+      a generated stack runs.
+
+## 6. The quickstart and the documents
+
+Delivers D16's documents, D5's and D14's guidance to the seller, and the descriptive
+destinations of D1–D15, beside the behaviour sections 1–5 proved.
+
+Touches the files each task names.
+
+- [ ] 6.1 Write `docs/inference-seller-quickstart.md`, the seller's steps alone: what to
+      bring — a host, a model server, a funded wallet, two public names with an ingress,
+      a registry — and Compose 2.17 or later (D4, D5, D8); installing the tool, from PyPI
+      once a release carries it and from a checkout's wheelhouse before (proposal,
+      "Impact"); `init`, what it trusts and what it shows (D9); filling `seller.toml` and
+      the secret overlay, whole-token prices and the cached rate among them (D2, D10),
+      and that the image repository has no default (D11); `render`; `docker compose up -d
+      --wait`; `check`, what it cannot prove, and the test from another network (D12); a
+      working vLLM `compose.override.yml` (D5); applying a change, how long it can take
+      and that buyers are refused meanwhile (D13); withdrawing a model and what it does
+      to keys already sold (D13); upgrading the tool and the release together (D11);
+      keeping `project` and backing up the volumes and `secrets/`, whose files lose their
+      protection when copied out (D4, D7); and the umbrella chart for a Kubernetes seller
+      (D14). Verify: every command and the sample document run as written against the
+      tool, `render` accepting the sample once its blanks are filled, and `docker compose
+      config` accepting the override.
+- [ ] 6.2 Point to it from `README.md`, in its list of quickstarts and a "Sell inference"
+      entry under "Choose your path", and from
+      `docs/cookbooks/vllm-apicredits-seller.md`, "When to use this pattern", which sells
+      API credits (D16).
+- [ ] 6.3 `docs/development/DEPLOYMENT_AND_CONFIG.md`, a new "The generated inference
+      seller stack" under "Per-domain stack composition": the document and the files
+      rendered from it, the services, their order, ports, volumes and digests, the images
+      named, and what the stack leaves to the seller (D2, D3, D4, D6, D11).
+- [ ] 6.4 `docs/development/TESTING.md`, "3. Smoke Tests (Deployment Validation)": the
+      running-stack target, what it proves and what it does not.
+      `docs/development/VALIDATION_RUNBOOK.md`, "5. Optional Environment-Dependent Local
+      Tests": running it, and that it shares the development stacks' container name and
+      ports, so none of them may be up (D15).
+      `docs/guidance/repository/compose-stacks.md`, "A stack's configuration lives in
+      committed files": the generated stack's committed inputs, and the signing keys the
+      one exception (D15).
+- [ ] 6.5 `openspec/specs/deployment-state/architecture.md`, a new "Generated inference
+      seller stack" after "Bare-metal seller artifact": why one document, why the tool
+      imports no service, why the meter depends on the authority and waits for nothing,
+      why the keys' directory is closed rather than its files, why prices are whole
+      tokens, and what a check from the seller's host can and cannot show (D1, D2, D4,
+      D7, D10, D12).
+- [ ] 6.6 Verify: `make check-doc-citations CHANGE=package-inference-seller`, which
+      passes once 6.1 exists, and `make check-guidance`; then `change-workflow run
+      pre-commit package-inference-seller`, which fails only its skills check.
+      End-to-end: none; this section changes documentation only.
+
+## 7. Closeout
+
+Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
+`openspec/README.md#this-repositorys-closeout-parts`, in that guidance's order. Closeout
+changes documentation only; a part needing a code edit returns the change to
+implementation.
+
+- [ ] 7.1 **Comment hygiene.** `change-workflow check change-names
+      package-inference-seller`, `change-workflow check task-references
+      package-inference-seller`, and `make check-comment-hygiene`.
+- [ ] 7.2 **Import placement.** Every import sections 1–6 and their review rounds added
+      is module-level, or its note records why not: `make check-local-imports
+      CHANGE_BASE=<landing branch>`, the branch `change-workflow find --json
+      package-inference-seller` gives as `base`.
+- [ ] 7.3 **Documentation compliance.** Re-check D1–D17 against the placement rules and
+      the destinations 7.9 names; the delta and section 6's documents state current
+      behaviour and record no decision history.
+- [ ] 7.4 **Narrative compression.** Shorten the notes of sections 1–6 and their review
+      rounds to what a later reader needs, keeping 5.4's recorded run.
+- [ ] 7.5 **Roadmap currency.** In `docs/development/ROADMAP.md`, the inference goal,
+      remove the gap row "Becoming a seller requires a repository checkout, hand-written
+      configuration, and manual identity generation" and absorb the result into the
+      goal's current state. Name the update in the design-promotion record.
+- [ ] 7.6 **Campaign index currency.** This change's row in `openspec/changes/README.md`,
+      status `in closeout`, its notes current, and the dependency graph; confirm the
+      unowned row on the public image repository and its tag form (D11) still holds as
+      written, or correct it. Leave `qualify-inference-market`'s `Depends on` to archive
+      cleanup. Run `change-workflow check index`. Name the update in the
+      design-promotion record.
+- [ ] 7.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
+      CHANGE=package-inference-seller`; `make check-agent-skills` only if the change
+      touched `.agents/`, `.claude/` or `.codex/`.
+- [ ] 7.8 **End-to-end pipeline.** Record the latest passing validation's pipeline run
+      and its result. No scenario exercises this change: the inference lane's
+      `e2e_inference_deal` shows only that the services the tool configures still work.
+      Name 5.4's recorded run as the evidence that a generated stack starts, publishes
+      and stops in order, and say what has changed since in the code it ran.
+- [ ] 7.9 **Promotion.** Confirm section 6's documents and the row 1.2 wrote in
+      `docs/guidance/repository/published-packages.md`, and write the rest:
+      `docs/development/ARCHITECTURE.md`, "Deployment topology", the generated stack
+      among the deployment shapes (D4); the delta merged into
+      `openspec/specs/deployment-state/spec.md` by the archive (D2, D4, D5, D7–D13,
+      D15), whose "Evidence" section, which the delta does not reach, gains the tool's
+      suites, the static tests and the running-stack target. No capability is new, so
+      `openspec/specs/README.md` needs no row. Complete `design.md`'s "Design promotion
+      record" with each of D1–D17 and its location, D16 and D17 having none. `make
+      check-spec-index CHANGE=package-inference-seller`.
+- [ ] 7.10 **Guidance placement.** `make check-guidance`. The guidance this change writes
+      is `compose-stacks.md`'s amended rule and the published-packages row; confirm both
+      are this repository's, and that the rule needs no exception row in `AGENTS.md`
+      (D15).
+- [ ] 7.11 **Documentation citations.** `make check-doc-citations
+      CHANGE=package-inference-seller`, then `change-workflow openspec validate
+      package-inference-seller --strict`.
+- [ ] 7.12 **Archival.** `change-workflow openspec archive package-inference-seller -y`,
+      merging the `deployment-state` delta; then read the merged specification against
+      the shipped tool, stack and target.

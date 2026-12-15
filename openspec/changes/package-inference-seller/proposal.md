@@ -77,6 +77,8 @@ because until then they are guesses.
 - Touched: `domains/inference/Makefile`, `domains/Makefile`, the root `Makefile`,
   `manifests/release-components.json` and the published-packages table;
   `docs/cookbooks/vllm-apicredits-seller.md` and `README.md` (pointers).
+- For the running-stack target: `dev-env/inference-seller/`, a registry profile, the
+  overlay `compose.inference-seller.yml`, and a script with its tests under `scripts/`.
 - Wire: none. Database: none. Deployment: one new supported shape.
 - Compatibility: none owed. The latest release tag, `marketplace-v0.4.0`, carries no
   inference domain.
@@ -145,7 +147,10 @@ The paths this change creates:
 
 - `domains/inference/seller/`
 - `docs/inference-seller-quickstart.md`
+- `dev-env/inference-seller/`
+- `dev-env/registry/config-inference-seller.env`
+- `compose.inference-seller.yml`
 
 ## Status
 
-Design settled, and amended by its design review's triage; planning is next.
+Designed and planned; implementation is next.

@@ -397,6 +397,12 @@ seller's are. The delta amends "A stack's configuration lives in committed files
 such a stack. A person runs the target by hand, and the session that builds it records its
 run; no lane or scheduled run does.
 
+Two things follow from committed inputs. The document's `release` is fixed, so the target
+builds its images under one fixed tag rather than a revision's. And the development
+registry's descriptor names `localhost`, which the registry client refuses when it reads
+the registry by another address, so a committed registry profile of the target's own
+states the address its network uses.
+
 Rejected: an exception to the engineering rule in `AGENTS.md`, which would leave this
 stack's inputs unruled. Committed signing keys, which would leave `init`'s unproved.
 

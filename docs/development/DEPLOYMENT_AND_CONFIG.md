@@ -81,7 +81,7 @@ composition root installs from one setting, `"wall"` by default or `"injected"`
 | Inference service | `time.source` (`INFERENCE_TIME__SOURCE`) |
 | Registry | `TIME_SOURCE` in its profile env file |
 | API-credits sample app | `APICREDITS_SAMPLE_APP_TIME_SOURCE` |
-| Inference gateway | `INFERENCE_GATEWAY_TIME_SOURCE`, with `INFERENCE_GATEWAY_CONTROL_TOKEN` the bearer token of its time control under `"injected"` |
+| Inference metering service | `time.source` in its profile, with `time.control_token`, from a secret profile, the bearer token of its time control under `"injected"` |
 | Payments and mediation lane doubles | `PAYMENTS_LANE_DOUBLE_TIME_SOURCE`, `MEDIATION_LANE_DOUBLE_TIME_SOURCE` |
 | Buyer | `[time] source`, with `[time] file` naming its time file under `"injected"` |
 
@@ -448,11 +448,13 @@ authorities:
 - `compose.bare-metal.yml` composes the dedicated bare-metal storefront with a
   compute-family registry and the selected-site provisioning authority.
 - `compose.inference.yml` composes the inference registry, the inference
-  service, the gateway in front of a model server, the deterministic model
-  stub, and the inference storefront, from `domains/inference/compose.yml`. The
-  stub is a test image answering an OpenAI-style API with a digest of the prompt; the
-  `vllm` profile adds a CPU model server under the stub's model name, and the
-  gateway fronts it when `INFERENCE_MODEL_BASE_URL` names it.
+  service, the metering service in front of a model server, the deterministic
+  model stub, and the inference storefront, from `domains/inference/compose.yml`.
+  The stub is a test image answering an OpenAI-style API with a digest of the
+  prompt; the `vllm` Compose profile adds a CPU model server under the stub's
+  model name, and the meter forwards to it when the run sets
+  `INFERENCE_MODEL_PROFILE=model-server`. No ingress runs in the stack: buyers
+  call the meter itself, at the address its route registers.
 - `docker-compose.yml` is the full local stack: it includes `compose.vms.yml`,
   `domains/apicredits/compose.yml`, and `domains/inference/compose.yml`, so the
   dev chain enters once.
@@ -477,11 +479,11 @@ of whose headers gives the command it belongs to:
 | `compose.vms-local.yml` | the VM services' identities; Bob's and Alice's `storefront.toml` and secret overlays; both VM registries' profiles and credentials; both provisioning services' site profiles; the development Alkahest address book; the VM buyer service |
 | `compose.apicredits-local.yml` | the API-credit services' identities and admin key; the credits service's route-definitions document, `domains/apicredits/routes.credits.yaml`; the storefront's `storefront.toml` and secret overlay; the API-credit registry's profile; the credits buyer service |
 | `compose.bare-metal-local.yml` | the bare-metal registry's and site's profiles, identities and definition documents; the storefront's development `storefront.toml`, secret overlay, address book and lane CA; the buyer service and Mailpit |
-| `compose.inference-local.yml` | the inference services' identities; the inference service's route-definitions document, `domains/inference/routes.inference.yaml`, whose route is the gateway's address; the storefront's `storefront.toml` and secret overlay; the inference registry's profile; the gateway's signing credential; the inference buyer service |
+| `compose.inference-local.yml` | the inference services' identities; the inference service's route-definitions document, `domains/inference/routes.inference.yaml`, whose route is the meter's address; the storefront's `storefront.toml` and secret overlay; the inference registry's profile; the meter's signing credential and its profiles, `dev-env/inference-meter/`, of which it layers `inference-stack`, then the one naming the model server it forwards to; the inference buyer service |
 | `compose.payments-double.yml` | the payments lane double, run by every end-to-end lane and never by the full local stack; both lane doubles on injected time (`PAYMENTS_LANE_DOUBLE_TIME_SOURCE`, `MEDIATION_LANE_DOUBLE_TIME_SOURCE`) |
 | `compose.inference-lane.yml` | the inference lane's own bindings: its route-definitions document, `domains/inference/routes.inference.lane.yaml`, over the development stack's; a compute-schema and an API-credit-schema registry of the lane's own, which its schema-filter scenario routes discovery away from; the lane profile on all three registries; the model stub's streaming pace |
 | `compose.vms-lane.yml`, `compose.apicredits-lane.yml` | each lane's own bindings: its payment storefront's lane configuration and the lane CA, and the registry profile recommending the double's pinned dispute authority; the VM lane also runs the account lane double, `account-double`, on injected time (`ACCOUNT_LANE_DOUBLE_TIME_SOURCE`) with no host port, and layers the registry profile pinning it as an account issuer, `config-account-lane.env`, on both its registries; the API-credit lane also runs a compute-schema registry of its own, which the credits scenario routes discovery away from and the full local stack never runs, since VM's registry fills that role there |
-| the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, the inference service's `INFERENCE_TIME__SOURCE`, its lane `admin` principal, and the gateway's `INFERENCE_GATEWAY_TIME_SOURCE` and control token. The full local stack stays on wall time |
+| the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, the inference service's `INFERENCE_TIME__SOURCE`, its lane `admin` principal, and the meter's profiles `lane-time` and `lane-control`, its `time.source` and its control token. The full local stack stays on wall time |
 
 Each buyer service is a one-shot container in the `buyer` Compose profile, run by
 hand; no stack needs a long-running buyer.
@@ -498,9 +500,12 @@ registry, `config-introduction-custody.env`, the secret profile every stack laye
 next on each registry offering RFQs, every one but `inference-registry`, carrying introduction custody's public development keyset,
 `config-payments-lane.env`, which each lane layers last, and
 `config-account-lane.env`, which the VM lane layers on both its registries before it,
-pinning the account double's issuer key; and
+pinning the account double's issuer key;
 `dev-env/provisioning/` for each site's profile (`config-<site>.yml`), holding its
-service, storefront and administrator identities and its site id. Each
+service, storefront and administrator identities and its site id; and
+`dev-env/inference-meter/` for the metering service's profiles, which hold its
+authority, its routes, the storefront's and registry's addresses, and the lane's
+injected time and control token. Each
 provisioning service sets `CONFIG_DIRECTORY=/app/config` and binds single files
 into it, the packaged `config.yml` and `config-docker.yml` from their source and
 its site profile, the mount shape the provisioning chart uses. A lane's payment
@@ -522,7 +527,7 @@ The bare-metal stack also layers `compose.dev.yml` for its dev chain.
 The full local stack is
 
 ```console
-docker compose -f docker-compose.yml -f compose.vms-local.yml -f compose.apicredits-local.yml up -d
+docker compose -f docker-compose.yml -f compose.vms-local.yml -f compose.apicredits-local.yml -f compose.inference-local.yml up -d
 ```
 
 and each end-to-end lane's target in `e2e-tests/Makefile` names its own
@@ -530,15 +535,18 @@ and each end-to-end lane's target in `e2e-tests/Makefile` names its own
 
 Whether a compute stack provisions through its provisioning service's `mock`
 profile is chosen per run, not per stack file and never by a storefront.
-`PROVISIONING_MODE` (`mock` or `real`, default `mock`) is the one value a run
-supplies. Each overlay states a provisioning service's profiles with the mode
+`PROVISIONING_MODE` (`mock` or `real`, default `mock`) is the one value a compute
+run supplies. Each overlay states a provisioning service's profiles with the mode
 last, `docker,<site>,${PROVISIONING_MODE:-mock}`; `e2e-tests/Makefile` refuses any
 other value and exports it to Compose. No `real` profile file exists, and the
 loader skips a missing profile file; mock delivery is selected by the profile name
 `mock`, so under `real` the service is not mocked. The base files state
 `ACTIVE_PROFILES=docker`, real provisioning, as the provisioning Helm chart's
 `mockMode` defaults to false. The API-credit stack has no provisioning service
-and ignores the setting.
+and ignores the setting, as does the inference stack, whose run supplies
+`INFERENCE_MODEL_PROFILE` instead (`model-stub` or `model-server`, default
+`model-stub`), the meter profile naming the model server; the inference lane's
+overlay states `model-stub` and takes no value.
 
 The VM development stack runs Bob and Alice as separate storefronts with
 separate provisioning authorities. Each authority has its own service signer,

@@ -716,7 +716,8 @@ for, and one stating a served fact is refused.
   exchange two routes' pools. A route's service never changes under its
   `route_id`; register another route instead.
 - **The address is the one buyers call.** Register what checks their keys: for
-  inference, the metering service, at the address your ingress gives it; for API
+  inference, the metering service ([The inference meter](#the-inference-meter)),
+  at the address your ingress gives it; for API
   credits, the gated application. Never register what sits behind either.
   The address is kept as given and never probed. It is in no listing: a buyer is
   given it with their key, and keeps the address issued even after you change it
@@ -736,6 +737,90 @@ unchanged: use it to bring routes changed by request into the mounted document.
 It holds registered routes only. A quota resource that is not yet a route is not
 in it, so it cannot write the first document of an upgrade
 ([Upgrading an API-credit pair to routes](#upgrading-an-api-credit-pair-to-routes)).
+
+### The inference meter
+
+The metering service stands between your ingress and your model servers. It holds
+credits for each request at the inference service, forwards the request, and
+charges what the answer used. The ingress terminates TLS and forwards to it as to
+any HTTP upstream; the model servers stay private, reachable by the meter alone.
+The contract is the [`inference` specification](../openspec/specs/inference/spec.md).
+
+A registered route says what is sold and where buyers call it. The meter's own
+configuration says where each route's model server is, which the inference service
+and the buyers never learn. It is no definition document: nothing imports or
+validates it through an API, and the meter reads it whole at each start. State it
+in a `config-<profile>.yml` the meter's `ACTIVE_PROFILES` names:
+
+```yaml
+routes:
+  - route_id: llama-8b-quota      # as registered at the inference service
+    upstream_base_url: "http://vllm-llama-8b:8000/v1"
+    upstream_credential_file: /run/secrets/upstream-llama-8b   # optional
+    continuous_usage: true        # optional, default false
+```
+
+- **Every route whose registered address is the meter's needs an entry here.**
+  The meter reads the registered routes from the inference service and answers a
+  request by its `model`, the route's `served_model_name`. A model with no
+  enabled route among its entries is answered `404 model_not_found`, uncharged,
+  even on a key just sold for it. So add the meter's entry before you enable the
+  route. `GET /v1/models` at the meter lists what it serves.
+- **Withdrawing a route stops the keys already sold on it.** Once the meter has
+  read the route as not enabled, it answers every request for its model `404`,
+  uncharged: those keys keep their balances and cannot spend them until the route
+  is enabled again. Removing the route's entry does the same.
+- **A change at the inference service needs no restart; a change here does.**
+  The meter reads the registered routes again every
+  `authority.routes_refresh_seconds`, 30 by default, and its own configuration
+  only at startup.
+- **One entry per route, and one route per model.** An entry's `route_id` given
+  twice refuses the start. Two entries whose routes are registered under one
+  `served_model_name`, enabled or not, leave a starting meter unready:
+  `GET /health` answers `503` with a `reason` naming both, and the meter does not
+  try again. A running meter that meets them, the second route having been
+  registered since it started, stays healthy on the routes it last read, logs the
+  refusal at every read, and takes no change of any route, a withdrawal included.
+  Either way, remove one of the two entries and restart the meter: a route's
+  served name never changes, and withdrawing the route does not clear the clash.
+- **Set `continuous_usage` only for a server that counts each choice by itself.**
+  With it, the meter asks the model server for usage on every streamed chunk
+  (`stream_options.continuous_usage_stats`), as vLLM reports it: cumulative for
+  the choice that chunk belongs to. When a buyer leaves mid-stream, the meter
+  stops the generation and charges the last usage of each choice, added
+  together. On a server whose chunks count every choice together, a request for
+  several choices would be charged more than it produced. Leave it unset there,
+  and for a server that does not know the option: the meter then reads an
+  abandoned stream to its end, and charges the whole of it.
+
+Two settings of metered usage are the inference service's, not the meter's:
+
+- **`metering.hold_seconds` must exceed each route's longest generation.** It is
+  how long a request's credits are held, 600 seconds by default
+  (`INFERENCE_METERING__HOLD_SECONDS`). The meter stops a request still running
+  shortly before its hold lapses, keeping time to report the usage: 32 seconds
+  under the meter's default `authority` settings, the most its settle and its
+  retries can take (`settle_attempts` × `request_timeout_seconds`, and
+  `settle_retry_seconds` between attempts). What the route generated and the
+  buyer is not charged for is your loss: a request that is not streamed, or whose
+  stream has not begun, is answered `504` and charged nothing, and a stream ends
+  where it stands, charged for no more than it produced. So set the hold above
+  the longest generation a route allows plus that margin, the time a request
+  waits in the model server's queue included. A hold no longer than the margin
+  serves nothing: every request is answered `503`. A longer hold costs the
+  buyer where a request is never settled — the meter stopped, or the inference
+  service's answers did not reach it — since the request's credits stay held
+  until the hold lapses.
+- **`metering.report_retention_days` prunes only reports the storefront has
+  read.** The inference service signs a usage report for each settled request and
+  keeps every one unless this is set (`INFERENCE_METERING__REPORT_RETENTION_DAYS`).
+  Set, a report older than that many days is deleted once the storefront has
+  read it, as later requests are charged; one it has not read is kept whatever
+  its age, so a storefront that is down loses none. A storefront restored from a
+  backup reads again from the position the backup holds, and records each report
+  pruned since as a gap it cannot charge: set the retention longer than the age
+  of any backup you would restore, plus how far behind the storefront's reading
+  may have been when it was taken.
 
 ## Ansible configuration
 
@@ -1736,18 +1821,22 @@ production, so check instead:
 - **The status says which time a service runs on.** Each service's status carries a
   time section: `{"source": "wall"}`, or `{"source": "injected", "now": <Unix
   seconds>}`. Read it on the storefronts' and the provisioning service's signed
-  `GET /api/v1/system/status`, the API-credits service's
-  `GET /api/v1/system/status` as `admin`, and the registry's `GET /admin/status`
-  with its administrator key.
+  `GET /api/v1/system/status`, the API-credits and
+  inference services' `GET /api/v1/system/status` as `admin`, and the registry's
+  `GET /admin/status` with its administrator key. The metering service has a
+  status only under injected time, `GET /test/status` behind its
+  `time.control_token`: ask a healthy meter itself, not through your ingress,
+  and a `404` there says it runs on wall time.
 - **A service with injected time says so at startup.** It logs that its time is
   injected and the instant it starts at; beside an Arkhai payments section with
   `livemode = true` it also logs a warning. Either line in a production log means
   the configuration is wrong: unset the setting and restart.
 - **The setting routes exist only under injected time.** On an instance configured
   for it, an administrator moves its time forward with `POST /api/v1/admin/time`
-  on a storefront, `POST /api/v1/system/time` on the provisioning service and the
-  API-credits service, or `POST /admin/time` on the registry, each taking
-  `{"now": <Unix seconds>}` behind the service's administrator authentication. An
+  on a storefront, `POST /api/v1/system/time` on the provisioning, API-credits and
+  inference services, `POST /admin/time` on the registry, or `POST /test/time` on
+  the metering service, each taking `{"now": <Unix seconds>}` behind the service's
+  administrator authentication, or the metering service's control token. An
   earlier instant is refused `409 time_moves_forward` and an invalid body
   `422 invalid_time`, with nothing changed. A wall-time instance has no such route.
 

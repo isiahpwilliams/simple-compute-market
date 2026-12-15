@@ -2043,20 +2043,56 @@ places a configuration key's meaning beside the capability and an operator's
 procedure in the handbook. Touches `docs/development/DEPLOYMENT_AND_CONFIG.md` and
 `docs/operator-handbook.md`.
 
-- [ ] 12.1 In `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack
+- [x] 12.1 In `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack
       composition" places the meter in the inference stack in the gateway's place,
       and "The time source" names its `time.source` (D14). Verify with `make
       check-doc-citations CHANGE=meter-inference-usage`.
-- [ ] 12.2 In `docs/operator-handbook.md`, a new "The inference meter" after "Route
+      Beside the two rows the section names: the local and lane overlays' rows
+      give the meter's profiles, the committed sources list
+      `dev-env/inference-meter/`, and `INFERENCE_MODEL_PROFILE` stands beside
+      `PROVISIONING_MODE` as the value an inference run supplies. Outside the
+      plan: the full local stack's command gains `-f compose.inference-local.yml`,
+      which `docker-compose.yml`'s header gives and without which its inference
+      services refuse to start. `make check-doc-citations` passes.
+- [x] 12.2 In `docs/operator-handbook.md`, a new "The inference meter" after "Route
       definitions", under "Definition documents": the meter's `[[routes]]` against
       the registered routes, `continuous_usage` and the per-choice usage it names
       (35 F1), and setting `metering.hold_seconds` above each route's longest
       generation, with `metering.report_retention_days` pruning only reports the
       storefront has read (D2, D5, D7, 18 F2).
       Verify with `make check-doc-citations CHANGE=meter-inference-usage`.
-- [ ] 12.3 Verification point: `make check-doc-citations CHANGE=meter-inference-usage`
+      Past the task's words, each from the code: the hold must exceed the
+      longest generation by the meter's settle margin, 32 seconds by default,
+      since the meter stops that much before the hold lapses; the retention
+      should outlast any storefront backup restored, since reports read before
+      the restore may be pruned and are then gaps; two routes of one served
+      name leave a starting meter unready, but a running one healthy on the
+      routes it last read, taking no later change, and only removing an entry
+      and restarting clears either; and a withdrawn route's sold keys stop
+      being served. "Route definitions" links the section. Outside the plan:
+      "Injected time" names the inference service's and the meter's status and
+      time routes, which it lacked. `make check-doc-citations` passes.
+- [x] 12.3 Verification point: `make check-doc-citations CHANGE=meter-inference-usage`
       and `change-workflow run pre-commit meter-inference-usage`. End-to-end: none;
       documentation only.
+      The citation check passes; pre-commit fails only on the skills check and
+      the two api-family companion citations 13.9 rewrites, as earlier sections
+      record. No suite, since no code changed; no scenario exercises it, and
+      nothing is owed by validation.
+      Handoff: `ARCHITECTURE.md`, `TESTING.md` and the permanent
+      specifications and companions still describe the gateway; they are
+      13.9's. The inference capability has no `configuration.md`: its keys'
+      meanings are in the two services' `settings.toml`, and 13.9 gives the
+      companion the meter's settings, so closeout decides whether they merit a
+      file of their own.
+      For the round's triage: a running meter that reads two of its routes
+      under one served name keeps every route as last read, so one withdrawn
+      meanwhile is still served, with its log the only sign. The code and
+      `test_a_refresh_that_fails_keeps_the_routes_last_read` hold that, and
+      the handbook describes it; D2 and the delta "One meter serves the routes
+      its configuration names" state only a starting meter's clash, and
+      that a withdrawn route stops being served once the routes are read
+      again. Which of the two changes is a design question, not settled here.
 
 ## 13. Closeout
 

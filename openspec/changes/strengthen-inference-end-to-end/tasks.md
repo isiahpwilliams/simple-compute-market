@@ -29,16 +29,16 @@ Delivers this change's delta rebased onto the specifications its dependencies le
 (design, "Notes for planning", "Before implementation"; design review 03, F11).
 Touches `openspec/changes/strengthen-inference-end-to-end/specs/` only.
 
-- [ ] 1.1 Confirm both dependencies are in this branch (the orchestrator's merge, made
+- [x] 1.1 Confirm both dependencies are in this branch (the orchestrator's merge, made
       before the session starts): `git merge-base --is-ancestor` holds for each
       dependency branch's head; `openspec/specs/api-family/spec.md` carries the
       balance change's "A buyer reads its own keys through its storefront"; the meter's
-      executable is under `domains/inference` and `domains/api/gateway` is gone; and
+      executable is under `domains/inference` and the family's gateway library is gone; and
       `meter-inference-usage`'s specification states the reserve's and the relay's
       obligations. If a dependency is missing, stop: the section cannot start. If an
       obligation is missing, stop and report it, since D7 or D9 is then revisited at
       design.
-- [ ] 1.2 Rebase the delta (D13): re-copy each MODIFIED requirement of
+- [x] 1.2 Rebase the delta (D13): re-copy each MODIFIED requirement of
       `specs/test-compatibility/spec.md` — "Inference end-to-end deal path", "Scenarios
       hold shared services for the whole module", "Pipeline scenarios advance only by
       their own steps", "Lane double controls are typed deterministic steps" and "Each
@@ -49,9 +49,43 @@ Touches `openspec/changes/strengthen-inference-end-to-end/specs/` only.
       archived first, keep its API-credits lane in "Scenarios hold shared services for
       the whole module" (D11). Verify with `change-workflow openspec validate
       strengthen-inference-end-to-end --strict`.
-- [ ] 1.3 Verification point: the strict validation of 1.2 and `change-workflow run
+- [x] 1.3 Verification point: the strict validation of 1.2 and `change-workflow run
       pre-commit strengthen-inference-end-to-end`. End-to-end: none; the section
       changes no code.
+
+**Notes (section 1).**
+
+- 1.1: `fork/feat/meter-inference-usage` (`c55b2bcf3`) and
+  `fork/feat/report-api-family-balances-to-buyers` (`310f59a87`) are ancestors of the
+  branch. The meter is `domains/inference/meter-service`, and the family's gateway
+  library is gone (its path is written out of 1.1 and the design, where it no longer
+  resolves). The reserve's obligation is `openspec/specs/api-family/spec.md`, "The gate
+  reserves and settles metered requests": a refusal for credit "MUST NOT stop a later
+  reserve on the key from reaching the authority". The relay's is
+  `openspec/specs/inference/spec.md`, "The meter measures what each response consumed":
+  `failed` "for a non-2xx answer, which is relayed". That text does not say "status and
+  body"; `domains/inference/meter-service/tests/integration/test_streams.py`
+  (`test_a_model_server_failing_settles_failed_and_charges_nothing`) asserts both,
+  streamed and not, so D9's assertion stands unnarrowed.
+- 1.2: only "Inference end-to-end deal path" had changed beneath the delta: its opening
+  paragraph, as the dependencies rewrote it. The other four were compared word by word
+  with the permanent text and differ only by this change's edits.
+  `hold-the-api-credit-lane-timers` is not archived, so nothing of its lane is folded
+  in. Strict validation passes. "A top-up is seen by the next request" now says the
+  key's free allowance was exceeded by a bound, since a metered key is refused per
+  bound and never held exhausted.
+- Outside the plan's list, a sixth requirement is modified: "Every party in a lane
+  shares one lane time the scenario sets" obliged every lane double to keep injected
+  time, which the stub's joining the contract would contradict as it does the two D13
+  names. It takes the same exception and changes nothing else.
+- 1.3: the pre-commit passes but for its skills check, which fails at this branch's
+  base too: the `engineering-guidance-intake` skill has no `.codex/skills/` link, which
+  `openspec/changes/README.md` records as unowned work. The same failure is expected of
+  every later section's pre-commit.
+- For section 6: metering's rewrite of the scenario already tops up and sends the next
+  request with no poll, and already asserts balances beyond 2^53 to the unit
+  (`docs/development/TESTING.md`, the inference lane's bullet).
+- End-to-end scenarios: none.
 
 ## 2. The control contract gains the model stub
 

@@ -65,7 +65,7 @@ only.
     then visible to the next request at the deployed defaults (D7).
   - **A failed upstream answer is relayed.** A non-2xx answer of the model server
     reaches the client with its status and body, as the gateway the meter replaces
-    relays them (`domains/api/gateway/src/arkhai_api_gateway/proxy.py`, `forward`),
+    relayed them (the family's removed gateway library, its proxy's `forward`),
     while the request settles `failed` (D9).
 - **`price-api-family-options-in-shared-envelope`** (in implementation) states usage
   rates in each settlement option's `price.usage` and on the offer's settlement clause

@@ -6,10 +6,11 @@ The inference domain MUST have an end-to-end scenario, built on the shared
 domain-neutral helpers, that proves one complete deal against running services:
 discovery by model on the inference registry, negotiation of a new key,
 settlement on the development chain, delivery of a key and a materialization
-carrying the listing's rate card, a successful model request, refusal of an
-unlisted model without charge, exhaustion, a top-up of the existing key, and a
-streamed response. The scenario MUST run against a deterministic model server so
-its assertions are exact.
+carrying the selected option's price, a successful model request charged the
+usage the model server reports, refusal of an unlisted model without charge,
+refusal of a request whose bound exceeds the key's free allowance, a top-up of
+the existing key, and a streamed response. The scenario MUST run against a
+deterministic model server so its assertions are exact.
 
 Every balance the scenario asserts MUST be read through the storefront's key
 route, signed as the buyer: before the first purchase, after it, after each
@@ -78,8 +79,8 @@ ends.
 
 #### Scenario: A top-up is seen by the next request
 
-- **WHEN** the buyer tops up an exhausted key, with the lane's meter on its
-  deployed gate settings
+- **WHEN** the buyer tops up a key whose free allowance a request's bound just
+  exceeded, with the lane's meter on its deployed gate settings
 - **THEN** the key route reads the added quantity and the very next request is
   admitted, with no poll and no wait for a cache or a recheck window to expire
 
@@ -319,6 +320,30 @@ Every lane double — the payments, mediation and account doubles, and the infer
 
 - **WHEN** a module ends with a rule still installed
 - **THEN** the rule listing shows it with its matched and waiting counts
+
+### Requirement: Every party in a lane shares one lane time the scenario sets
+
+Each Compose lane MUST run every party on injected time: every storefront, provisioning service, registry, the API-credits service and the sample app, the inference service and the inference metering service, and each lane double but the inference lane's model stub, which signs nothing and reads no time a party checks, where the lane runs them, and the buyer, with the harness's own signing clients reading its process source. One harness fixture MUST set every party at the session's start to the wall instant at that moment, or to the latest instant a party already holds when that is later, so the start never sets a party back — a party whose instant the start cannot read holds none, and one that then refuses the instant set fails the setup naming it — and its set MUST move, in order, the harness's own source, each service, those lane doubles, the sample app and the inference metering service, the chain and the buyer's lane-time file to one instant, then read every party's status and fail naming any that does not report it, a party whose status has no time section among them. Lane time MUST only move forward and MUST never be reset; a stage MAY set any forward instant, and a backward set MUST fail naming the party and both instants. A party the run's profile names but cannot reach MUST fail the setup rather than skip.
+
+#### Scenario: Funds run out without waiting
+
+- **WHEN** a rate deal's funding reaches its boundary at 1794823200 and a stage sets lane time to 1794823200, then steps the storefront's servicing and the lease watchdog
+- **THEN** the storefront records the exhaustion stop, the site ends the lease at 1794823200, and teardown follows, with no wait on wall time
+
+#### Scenario: A party misses a set
+
+- **WHEN** a lane-time set leaves one registry at its previous instant
+- **THEN** the fixture fails naming that registry and the instant it reports
+
+#### Scenario: An older image ignores the setting
+
+- **WHEN** a lane configures injected time for a service image that predates the setting, which boots on wall time
+- **THEN** the session fixture fails naming that service, since its status has no time section
+
+#### Scenario: A module follows an advanced one
+
+- **WHEN** a module ends with lane time at 1794830000
+- **THEN** the next module starts at 1794830000 or later, with every party reporting the same instant
 
 ### Requirement: Each lane double reads injected time the scenario sets
 

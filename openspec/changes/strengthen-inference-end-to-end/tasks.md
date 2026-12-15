@@ -502,15 +502,15 @@ Delivers `test_inference_metering` (D9, D10, D12); implements test-compatibility
 `e2e-tests/tests/e2e/roles/scenarios/inference/test_inference_deal_buyer_cli.py` and
 `conftest.py`.
 
-- [ ] 7.1 Add `test_inference_metering`, taking the deal's key and the streamed
+- [x] 7.1 Add `test_inference_metering`, taking the deal's key and the streamed
       request's identity through `require_state`, each stage skipping naming the
       missing field when the deal did not produce it (D12).
-- [ ] 7.2 The upstream failure (D9): install a `500` refusal rule on the chat route,
+- [x] 7.2 The upstream failure (D9): install a `500` refusal rule on the chat route,
       deleted in a finaliser; send a request; assert the client receives the stub's
       status and OpenAI error body as the meter relays them, the journal shows the
       call, and the balance is unchanged; step the usage-ledger loop once and assert
       the ledger's `charged` is unchanged.
-- [ ] 7.3 The settle re-drive (D10): add the conftest's authority clients — the report
+- [x] 7.3 The settle re-drive (D10): add the conftest's authority clients — the report
       read as `seller` with the storefront's lane credential, the settle as the meter's
       `service` principal with section 4's credential — through
       `arkhai-api-client`'s typed client; find the streamed request's report by its
@@ -518,10 +518,44 @@ Delivers `test_inference_metering` (D9, D10, D12); implements test-compatibility
       re-send its settle with the same usage (the recorded outcome, the balance
       unchanged) and with other usage (`request_mismatch`, the balance unchanged); step
       the usage-ledger loop again and assert the ledger unchanged.
-- [ ] 7.4 Verification point: `make test-e2e-unit`, and the inference lane run locally
+- [x] 7.4 Verification point: `make test-e2e-unit`, and the inference lane run locally
       or a note that validation's pipeline evidence stands for it, as 6.6. End-to-end:
       `e2e_inference_deal` — "An upstream failure costs nothing", "A settle is
       re-driven", "The ledger charges what the authority debited".
+
+**Notes (section 7).**
+
+- System evidence: the inference lane run locally from a fresh stack, as section 6's
+  notes run it, both tests passed. After the fixes of this section's fresh-context check
+  both passed again, against that running stack, which was then taken down.
+- Two planted failures, each undone, against that stack. With the deal stopped before
+  its stream, `test_inference_metering` made the upstream failure and then skipped the
+  re-drive, naming `streamed_request_id`. With the test failed while its `500` rule was
+  installed, the next run passed, its chat requests answered, so the rule was gone.
+- The rest of `make test-e2e-unit`: section 5's command, so but for
+  `test_vm_guest_isolation.py`, 1734 passed and 1 skipped (unit); `make -C e2e-tests
+  test-integration`, 8 passed; the model stub's suite, 78 passed.
+- `arkhai-api-client` has no settle call, which 7.3 plans to send through it. The settle
+  goes through `TokensClient` of `arkhai-api-gate`, the typed client the meter itself
+  settles with, which `e2e-tests` now names; relocked. The report read stays
+  `arkhai-api-client`'s.
+- An unchanged `charged` alone would pass a ledger that had not read the failure's
+  report, or had refused it. Each ledger read therefore holds its step to having refused
+  no report, found no gap and left none unread, and the failure's report is read as
+  `failed` and debited 0.
+- The deal last reads the ledger before its hour of lane time, whose request adds a
+  charge, so the metering test steps the ledger once before the failure too: the step
+  after it is the one shown to change nothing.
+- The failure needs a key with room for its bound, which the deal's key has from its
+  top-up, so its stage requires `topped_up` beside the key; the re-drive requires
+  `streamed_request_id`.
+- The settle repeats the scope the key read states, since the authority judges a repeat
+  by its usage and scope together.
+- The pre-commit passed but for what section 2's notes record of the host: `make test`
+  stopped at `test-bare-metal-iac`, and the skills check.
+- End-to-end scenarios, as planned: `e2e_inference_deal`, "An upstream failure costs
+  nothing", "A settle is re-driven" and, with the second step, "The ledger charges what
+  the authority debited".
 
 ## 8. Closeout
 

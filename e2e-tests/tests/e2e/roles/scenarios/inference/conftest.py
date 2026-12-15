@@ -12,6 +12,8 @@ import pytest
 from arkhai_api_buying.keys import read_storefront_keys
 from arkhai_api_client import SyncAuthorityClient
 from arkhai_api_contracts.models import OwnerKey
+from arkhai_api_gate.client import SettleResult, TokensClient
+from arkhai_api_gate.signing import AuthoritySigning
 from arkhai_inference.label import INFERENCE_LABEL
 from lane_double_controls import ControlClient
 from market_identity import Identity, IdentityScheme, TrustedIdentitySet, create_signer
@@ -146,6 +148,16 @@ def model_stub():
     client.close()
 
 
+def _inference_authority() -> TrustedIdentitySet:
+    """The principal the inference service signs its answers as."""
+    return TrustedIdentitySet(identities=(
+        Identity(
+            scheme=IdentityScheme.ED25519,
+            identifier=lane_setting("INFERENCE.SERVICE_AUTHORITY_IDENTIFIER"),
+        ),
+    ))
+
+
 @pytest.fixture(scope="module")
 def inference_usage_seller():
     """The authority's usage reports, read as the storefront they are signed for."""
@@ -153,15 +165,31 @@ def inference_usage_seller():
         lane_setting("INFERENCE.SERVICE_URL"),
         label=INFERENCE_LABEL,
         signer=_storefront_signer(),
-        expected_authorities=TrustedIdentitySet(identities=(
-            Identity(
-                scheme=IdentityScheme.ED25519,
-                identifier=lane_setting("INFERENCE.SERVICE_AUTHORITY_IDENTIFIER"),
-            ),
-        )),
+        expected_authorities=_inference_authority(),
     )
     yield client
     client.close()
+
+
+@pytest.fixture(scope="module")
+def inference_meter_settle() -> Callable[..., SettleResult]:
+    """One settle at the authority, sent as the metering service sends its own:
+    by the gate's client, signed as the authority's ``service`` principal."""
+    client = TokensClient(
+        service_url=lane_setting("INFERENCE.SERVICE_URL"),
+        signing=AuthoritySigning(
+            signer=create_signer(
+                IdentityScheme.ED25519, lane_setting("INFERENCE.METER_MARKETPLACE_CREDENTIAL"),
+            ),
+            expected_authorities=_inference_authority(),
+            authority_label="inference-service",
+        ),
+    )
+
+    def settle(**settlement: Any) -> SettleResult:
+        return asyncio.run(client.settle(**settlement))
+
+    return settle
 
 
 # Module holds of the lane's shared services, each over one of

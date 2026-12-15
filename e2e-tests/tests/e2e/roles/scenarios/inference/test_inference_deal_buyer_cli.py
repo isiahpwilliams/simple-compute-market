@@ -8,6 +8,9 @@
     → the storefront's ledger charges what the authority debited
     → an hour of lane time later a request is charged once
 
+A second test takes the key the deal bought: a request the model server fails
+costs nothing, and the streamed request's settle sent again is debited once.
+
 Each request is admitted on the most it could use and charged what the model
 stub reports it used, at the token rates the key was sold at. Every balance is
 the buyer's own read of its keys through the storefront, and every charge a
@@ -22,7 +25,7 @@ listing from each of the lane's two routes, both at the meter's address), and
 the lane's own compute and API-credit registries, which the buyer pins but the
 schema filter leaves alone. The model is called through the meter with the
 delivered key, exactly as a client of the served model would. The stub's
-journal shows what reached it, and its rules hold a stream.
+journal shows what reached it, and its rules hold a stream and fail a request.
 """
 
 from __future__ import annotations
@@ -40,9 +43,11 @@ import httpx
 import pytest
 from arkhai_api_client import SyncAuthorityClient
 from arkhai_api_contracts.models import OwnerKey
+from arkhai_api_gate.client import SettleResult
 from arkhai_inference.listings import COMPLETION_RATE, PROMPT_RATE, usage_rates
 from arkhai_inference.schema import InferenceMaterialization
-from lane_double_controls import ControlClient, Rule
+from arkhai_inference.usage import MeasuredUsage
+from lane_double_controls import ControlClient, Refusal, Rule
 from storefront_client import SyncStorefrontClient
 
 from tests.e2e.roles.buyer_cli import BuyerCli
@@ -52,6 +57,7 @@ from tests.e2e.roles.helpers.domain_deal import (
     DomainDealState,
     assert_market_run_succeeded,
     ordered_events,
+    require_state,
 )
 from tests.e2e.roles.helpers.inference_lane import key_usage_reports, programmed
 from tests.e2e.roles.helpers.lane_time import poll_until
@@ -157,10 +163,12 @@ class _BoughtKey:
 
 @dataclass
 class InferenceDealState(DomainDealState):
-    """The deal's state, with the key it delivered and its streamed request's identity."""
+    """The deal's state, with the key it delivered, whether the top-up gave that
+    key room for further requests, and its streamed request's identity."""
 
     domain_identity: str = "inference.v1"
     key: _BoughtKey | None = None
+    topped_up: bool = False
     streamed_request_id: str | None = None
 
 
@@ -175,10 +183,12 @@ def _chat(base_url: str, secret: str, body: bytes) -> httpx.Response:
 
 @dataclass(frozen=True)
 class _Lane:
-    """What a stage reads each request's effects through: the buyer's keys and the stub's journal."""
+    """What a stage reads each request's effects through: the buyer's keys, the
+    stub's journal and the authority's usage reports."""
 
     keys: Callable[[], dict[str, OwnerKey]]
     stub: ControlClient
+    usage: SyncAuthorityClient
 
     @contextmanager
     def reaching_the_model(self, *bodies: dict[str, Any]) -> Iterator[None]:
@@ -217,8 +227,13 @@ class _Lane:
 
     def ledger(self, key: _BoughtKey, storefront_admin: SyncStorefrontClient) -> None:
         """The storefront's ledger, once its loop is stepped, charges what the
-        key was charged and keeps what the authority's balance does."""
-        advance_storefront(storefront_admin, "usage-ledger")
+        key was charged and keeps what the authority's balance does.
+
+        The step read every report there is and refused none: a report unread or
+        refused would leave the ledger as a report charged nothing does."""
+        step = advance_storefront(storefront_admin, "usage-ledger")
+        assert (step["refused"], step["gaps"]) == (0, 0), step
+        assert not self.usage.list_usage_reports(after=step["position"]).reports, step
         ledger = self.holds(key).ledger
         assert ledger is not None, "the storefront states no ledger for the key"
         assert (ledger.charged, ledger.remaining) == (key.charged, key.balance), ledger
@@ -242,8 +257,8 @@ def inference_deal_state() -> InferenceDealState:
 
 
 @pytest.fixture(scope="module")
-def lane(inference_buyer_keys, model_stub) -> _Lane:
-    return _Lane(keys=inference_buyer_keys, stub=model_stub)
+def lane(inference_buyer_keys, model_stub, inference_usage_seller) -> _Lane:
+    return _Lane(keys=inference_buyer_keys, stub=model_stub, usage=inference_usage_seller)
 
 
 def test_inference_full_deal(
@@ -388,6 +403,7 @@ def test_inference_full_deal(
     key.balance += TOPUP
     lane.holds(key)
     lane.answered(key, HELLO, charge=HELLO_CHARGE)
+    inference_deal_state.topped_up = True
 
     # --- h. A streamed completion is relayed as the model server sends it ----
     reported = len(key_usage_reports(inference_usage_seller, key_id))
@@ -441,3 +457,59 @@ def test_inference_full_deal(
         pytest.skip("blocked: an hour forward needs lane time, and the run has none")
     lane_time.reach(lane_time.now() + 3600, fixed_by_agreement=False)
     lane.answered(key, HELLO, charge=HELLO_CHARGE)
+
+
+def test_inference_metering(
+    inference_deal_state: InferenceDealState,
+    inference_storefront_admin: SyncStorefrontClient,
+    inference_usage_seller: SyncAuthorityClient,
+    inference_meter_settle: Callable[..., SettleResult],
+    lane: _Lane,
+) -> None:
+    """What the deal's key is not charged for: a failed answer, and a settle sent twice."""
+    # --- a. A request the model server fails is relayed and costs nothing ----
+    require_state(inference_deal_state, "key", "topped_up")
+    key = inference_deal_state.key
+    assert key is not None
+    # The ledger before the failure, every charge of the deal in it.
+    lane.ledger(key, inference_storefront_admin)
+    failure = Rule(
+        rule_id="metering-failure", match={"route": "chat"},
+        refusal=Refusal(status=500, code="programmed_failure"),
+    )
+    with lane.reaching_the_model(json.loads(HELLO)), programmed(lane.stub, failure):
+        failed = _chat(key.base_url, key.secret, HELLO)
+    assert (failed.status_code, failed.json()) == (500, {"error": {
+        "message": "refused as programmed", "type": "server_error", "code": "programmed_failure",
+    }})
+    lane.holds(key)
+    failure_report = key_usage_reports(inference_usage_seller, key.key_id)[-1]
+    assert (failure_report.record.outcome, int(failure_report.debited)) == ("failed", 0)
+    lane.ledger(key, inference_storefront_admin)
+
+    # --- b. The streamed request's settle, sent again, is debited once -------
+    require_state(inference_deal_state, "streamed_request_id")
+    (report,) = [
+        body for body in key_usage_reports(inference_usage_seller, key.key_id)
+        if body.record.request_id == inference_deal_state.streamed_request_id
+    ]
+    assert int(report.debited) == COUNT_CHARGE
+    scope = lane.holds(key).scope
+    assert scope is not None, "the key read states no scope"
+    recorded = report.record.model_dump(include=set(MeasuredUsage.model_fields))
+
+    def settle_again(measured: dict[str, Any]) -> SettleResult:
+        return inference_meter_settle(
+            key_id=key.key_id, metered_request_id=report.record.request_id, usage=measured,
+            service=scope.service, resource_id=scope.resource_id,
+        )
+
+    repeated = settle_again(recorded)
+    assert (repeated.ok, repeated.duplicate, repeated.charge, repeated.debited, repeated.balance) == (
+        True, True, COUNT_CHARGE, COUNT_CHARGE, key.balance,
+    ), repeated
+    lane.holds(key)
+    differing = settle_again({**recorded, "completion_tokens": recorded["completion_tokens"] + 1})
+    assert (differing.ok, differing.reason) == (False, "request_mismatch"), differing
+    lane.holds(key)
+    lane.ledger(key, inference_storefront_admin)

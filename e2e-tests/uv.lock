@@ -233,6 +233,23 @@ wheels = [
 ]
 
 [[package]]
+name = "arkhai-api-gate"
+version = "0.3.0"
+source = { registry = "../.dist" }
+dependencies = [
+    { name = "arkhai-injected-time" },
+    { name = "httpx" },
+]
+wheels = [
+    { path = "arkhai_api_gate-0.3.0-py3-none-any.whl" },
+]
+
+[package.optional-dependencies]
+signed = [
+    { name = "arkhai-kit-identity" },
+]
+
+[[package]]
 name = "arkhai-apicredits-buyer"
 version = "0.12.0"
 source = { registry = "../.dist" }
@@ -509,6 +526,7 @@ dependencies = [
     { name = "arkhai-api-buying" },
     { name = "arkhai-api-client" },
     { name = "arkhai-api-contracts" },
+    { name = "arkhai-api-gate", extra = ["signed"] },
     { name = "arkhai-apicredits-buyer" },
     { name = "arkhai-apicredits-domain" },
     { name = "arkhai-bare-metal" },
@@ -574,6 +592,7 @@ requires-dist = [
     { name = "arkhai-api-buying", specifier = ">=0.5.0" },
     { name = "arkhai-api-client", specifier = ">=0.3.0" },
     { name = "arkhai-api-contracts", specifier = ">=0.7.0" },
+    { name = "arkhai-api-gate", extras = ["signed"], specifier = ">=0.3.0" },
     { name = "arkhai-apicredits-buyer", specifier = ">=0.7.0" },
     { name = "arkhai-apicredits-domain", specifier = ">=0.11.0" },
     { name = "arkhai-bare-metal", specifier = ">=0.13.0" },

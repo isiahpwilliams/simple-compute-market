@@ -91,7 +91,7 @@ def make_keys_router(get_service: Callable[[], AuthorityRouteService]) -> APIRou
 
     @router.post(
         "/keys/{key_id}/consume",
-        summary="Decrement credits (402 when exhausted)",
+        summary="Decrement credits; refused on a metered key, which settle alone debits",
     )
     def consume(
         key_id: str,
@@ -177,7 +177,7 @@ def make_keys_router(get_service: Callable[[], AuthorityRouteService]) -> APIRou
     @router.post(
         "/keys/consume-batch",
         response_model=ConsumeBatchResponse,
-        summary="Apply a gateway flush of consume items",
+        summary="Apply a flush of consume items, each refused on a metered key",
     )
     def consume_batch(
         body: ConsumeBatchRequest,

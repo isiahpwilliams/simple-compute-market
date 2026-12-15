@@ -49,13 +49,13 @@ PARTIES = {
                   ("inference-registry", "registry"), ("compute-registry", "registry"),
                   ("api-credits-registry", "registry"),
                   ("payments-double", "control"), ("mediation-double", "control"),
-                  ("inference-gateway", "control"), ("anvil", "chain"), ("buyer-file", "buyer")],
+                  ("inference-meter", "control"), ("anvil", "chain"), ("buyer-file", "buyer")],
 }
 #: Where each lane configures each service party's time source, in the form that
 #: party takes its settings in: a storefront's lane configuration file, mounted
-#: by the lane's overlay; a provisioning service's lane profile, and a
-#: registry's, each layered through the service's ACTIVE_PROFILES; and the
-#: environment of a service configured by it.
+#: by the lane's overlay; a provisioning service's lane profile, a registry's and
+#: the inference meter's, each layered through the service's ACTIVE_PROFILES; and
+#: the environment of a service configured by it.
 CONFIGURED = {
     "vms": {
         "bob-storefront": ("storefront", "compose.vms-lane.yml", "bob-storefront"),
@@ -94,8 +94,7 @@ CONFIGURED = {
         "compute-registry": ("registry", "compose.inference-lane.yml", "compute-registry"),
         "api-credits-registry": ("registry", "compose.inference-lane.yml",
                                  "api-credits-registry"),
-        "inference-gateway": ("environment", "compose.inference-lane.yml", "inference-gateway",
-                              "INFERENCE_GATEWAY_TIME_SOURCE"),
+        "inference-meter": ("meter", "compose.inference-lane.yml", "inference-meter"),
     },
 }
 #: The doubles, which every lane layers from one overlay.
@@ -164,6 +163,17 @@ def _environment(compose: str, service: str) -> dict[str, str]:
     return dict(entry.split("=", 1) for entry in _service(compose, service).get("environment", []))
 
 
+def _meter_time(compose: str) -> dict[str, str]:
+    """The `time` settings the meter's profiles give it under one overlay, a later profile's over an earlier's."""
+    profiles = _environment(compose, "inference-meter")["ACTIVE_PROFILES"]
+    merged: dict[str, str] = {}
+    # A profile a run may select is written with the default it has unselected.
+    for name in re.sub(r"\$\{\w+:-([\w-]+)\}", r"\1", profiles).split(","):
+        profile = yaml.safe_load((REPO / f"dev-env/inference-meter/config-{name}.yml").read_text())
+        merged.update(profile.get("time", {}))
+    return merged
+
+
 def _source(form: str, compose: str, service: str, *variable: str) -> str | None:
     """The time source a lane's configuration gives one service, read the way
     that service takes its settings."""
@@ -173,6 +183,8 @@ def _source(form: str, compose: str, service: str, *variable: str) -> str | None
         [mounted] = [volume.split(":")[0] for volume in _service(compose, service)["volumes"]
                      if volume.split(":")[1] == "/etc/arkhai/storefront.toml"]
         return tomllib.loads((REPO / mounted).read_text())["Time"]["source"]
+    if form == "meter":
+        return _meter_time(compose).get("source")
     profiles = _environment(compose, service)["ACTIVE_PROFILES"].split(",")
     if form == "provisioning":
         assert "lane-time" in profiles, service
@@ -205,24 +217,20 @@ def test_alice_s_lane_configuration_is_her_full_stack_one_with_the_lane_s_time()
 
 
 def test_the_inference_lane_configuration_is_its_full_stack_one_with_the_lane_s_time() -> None:
-    """The lane's file adds its time, its first offer's request rate and its second route's offer alone."""
+    """The lane's file adds its time, its first offer's usage rates and its second route's offer alone."""
     storefront = REPO / "domains/inference/storefront"
     lane = tomllib.loads((storefront / "storefront.inference.lane.toml").read_text())
     full = tomllib.loads((storefront / "storefront.inference.toml").read_text())
 
     assert lane.pop("Time") == {"source": "injected"}
     offers = lane.pop("offers")
-    [(lane_rate, full_rate)] = [
-        (lane_usage, full_usage)
-        for lane_offer, full_offer in zip(offers, full["offers"])
-        for lane_clause, full_clause in zip(lane_offer["settlement_clauses"], full_offer["settlement_clauses"])
-        for lane_usage, full_usage in zip(lane_clause["usage"], full_clause["usage"])
-        if lane_usage != full_usage
-    ]
-    assert (lane_rate, full_rate) == (
-        {"per": "request", "value": "10000000000000000"}, {"per": "request", "value": "1"},
-    )
-    lane_rate["value"] = full_rate["value"]
+    [lane_clause], [full_clause] = (
+        offer["settlement_clauses"] for offer in (offers[0], full["offers"][0]))
+    # Priced by the token alone, so the lane's deal is charged what it used.
+    assert {rate["per"]: rate["value"] for rate in lane_clause["usage"]} == {
+        "million_prompt_tokens": str(10**20), "million_completion_tokens": str(2 * 10**21), "request": "0",
+    }
+    lane_clause["usage"] = full_clause["usage"]
     assert offers[: len(full["offers"])] == full.pop("offers")
     assert [offer["served_model_name"] for offer in offers[len(offers) - 1 :]] == ["other-instruct"]
     assert lane == full
@@ -230,9 +238,10 @@ def test_the_inference_lane_configuration_is_its_full_stack_one_with_the_lane_s_
 
 def test_the_inference_stack_s_own_files_choose_no_time_source() -> None:
     """The full local stack layers the inference domain's topology and its
-    development overlay, never the lane's: there the service, the gateway and
-    the storefront keep their default, wall time, and the gateway is given no
+    development overlay, never the lane's: there the service, the meter and
+    the storefront keep their default, wall time, and the meter is given no
     control token, so it serves no time control."""
+    assert _meter_time("compose.inference-local.yml") == {}
     for compose in ("domains/inference/compose.yml", "compose.inference-local.yml"):
         for name, service in yaml.safe_load((REPO / compose).read_text())["services"].items():
             environment = service.get("environment") or []
@@ -246,11 +255,9 @@ def test_the_inference_stack_s_own_files_choose_no_time_source() -> None:
     assert "Time" not in full
 
 
-def test_the_inference_gateway_s_control_token_is_the_one_the_lane_gives_it() -> None:
-    environment = _environment("compose.inference-lane.yml", "inference-gateway")
-
-    assert _parties("inference")["inference-gateway"]["token"] == (
-        environment["INFERENCE_GATEWAY_CONTROL_TOKEN"])
+def test_the_inference_meter_s_control_token_is_the_one_the_lane_gives_it() -> None:
+    assert _parties("inference")["inference-meter"]["token"] == (
+        _meter_time("compose.inference-lane.yml")["control_token"])
 
 
 def test_the_sample_app_s_control_token_is_the_one_the_lane_gives_it() -> None:
@@ -340,14 +347,15 @@ def test_the_inference_operator_is_the_principal_the_lane_trusts_as_admin() -> N
         return json.loads(re.sub(r"^INFERENCE_TRUSTED_PRINCIPALS=@json ", "", setting))
 
     lane, stack = principals("compose.inference-lane.yml"), principals("domains/inference/compose.yml")
-    [authority] = [entry for entry in
-                   _service("domains/inference/compose.yml", "inference-gateway")["environment"]
-                   if entry.startswith("INFERENCE_GATEWAY_AUTHORITY_PRINCIPALS=")]
+    meter = yaml.safe_load((REPO / "dev-env/inference-meter/config-inference-stack.yml").read_text())
+    signer = create_signer("ed25519", (REPO / "dev-env/identities/inference-meter.ed25519").read_text()).identity
     operator = _parties("inference")["inference-service"]
 
     assert lane.pop("admin") == [{"scheme": operator["admin_scheme"],
                                   "identifier": _address(operator["admin_credential"])}]
     # The lane adds the operator to the stack's principals and changes no other.
     assert lane == stack
-    assert json.loads(authority.split("=", 1)[1]) == [
+    # The meter signs as the stack's one `service`, and trusts the service alone.
+    assert stack["service"] == [{"scheme": "ed25519", "identifier": signer.identifier}]
+    assert meter["authority"]["principals"] == [
         {"scheme": operator["authority_scheme"], "identifier": operator["authority_identifier"]}]

@@ -1,6 +1,6 @@
 # Development overlay for the inference market: its services' identities,
-# configuration file, secret overlay and registry profile, and the inference
-# buyer service.
+# configuration file, secret overlay, registry profile and meter profiles, and
+# the inference buyer service.
 #
 # Layered over compose.inference.yml, which includes compose.dev.yml for the
 # dev chain. The inference end-to-end lane adds the lane doubles and
@@ -32,9 +32,14 @@ services:
     volumes:
       - ./dev-env/identities/inference-service.ed25519:/run/secrets/arkhai/inference-service/credential:ro
       - ./domains/inference/routes.inference.yaml:/etc/arkhai/routes.yaml:ro
-  inference-gateway:
+  # The meter's stack profile, then the one naming the model server it forwards
+  # to: the stub, unless the run selects `model-server`.
+  inference-meter:
+    environment:
+      - ACTIVE_PROFILES=inference-stack,${INFERENCE_MODEL_PROFILE:-model-stub}
     volumes:
-      - ./dev-env/identities/inference-gateway.ed25519:/run/secrets/arkhai/gateway-identity:ro
+      - ./dev-env/inference-meter:/app/config:ro
+      - ./dev-env/identities/inference-meter.ed25519:/run/secrets/arkhai/meter-identity:ro
   inference-storefront:
     env_file:
       - ./dev-env/identities/inference.identity.env

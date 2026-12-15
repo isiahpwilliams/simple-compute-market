@@ -84,7 +84,7 @@ api = FastAPI(
     title="Inference Service",
     version="0.1.0",
     description=(
-        "Keys, prepaid request-credit grants, and consumption accounting for "
+        "Keys, prepaid credit grants, and metered usage accounting for "
         "inference sold on the marketplace, plus this site's quota ledger.\n\n"
         "## Authentication\n\n"
         "Every request but health, the version probe and the OpenAPI pages "
@@ -92,7 +92,7 @@ api = FastAPI(
         "profile, and every answer naming a request is signed in return -- "
         "refusals included. Callers "
         "are authorised by role: `seller` for the inference storefront, "
-        "`service` for the inference gateway spending request credits, and "
+        "`service` for the meter reserving and settling usage, and "
         "`admin` for manual operation. A key's bearer secret authenticates "
         "no route. `/health`, `/api/v1/system/health`, "
         "`/api/v1/system/version` and the OpenAPI pages bypass authentication."
@@ -101,8 +101,8 @@ api = FastAPI(
         {
             "name": "keys",
             "description": (
-                "Issuance (market-facing), consume/verify "
-                "(gateway-facing), and key administration."
+                "Issuance (market-facing), verify/reserve/settle "
+                "(meter-facing), usage reports, and key administration."
             ),
         },
         {

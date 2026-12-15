@@ -10,8 +10,11 @@ from base64 import urlsafe_b64encode
 from pathlib import Path
 from typing import Any
 
+import httpx
 import injected_time
 from arkhai_api_authority import create_db_engine, migrate_database
+from arkhai_api_gate.client import TokensClient
+from arkhai_api_gate.signing import AuthoritySigning, build_trusted_authorities
 from market_identity import (
     Ed25519Signer,
     MarketRequest,
@@ -76,6 +79,21 @@ def migrate_service_database(path: Path) -> None:
 def unload_service_modules() -> None:
     for name in _MODULES:
         sys.modules.pop(name, None)
+
+
+def meter_client(
+    app: Any, *, base_url: str = "http://inference-service", transport: httpx.AsyncBaseTransport | None = None,
+) -> TokensClient:
+    """The gate's tokens client as the meter signs it, in the ``service`` role, over ``transport`` where one is given."""
+    return TokensClient(
+        service_url=base_url,
+        http=httpx.AsyncClient(transport=transport or httpx.ASGITransport(app=app), base_url=base_url),
+        signing=AuthoritySigning(
+            authority_label="inference-service",
+            signer=METER_SIGNER,
+            expected_authorities=build_trusted_authorities([AUTHORITY.identity.model_dump(mode="json")]),
+        ),
+    )
 
 
 def signed_request(

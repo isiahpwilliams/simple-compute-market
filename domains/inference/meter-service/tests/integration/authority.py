@@ -1,10 +1,8 @@
-"""The inference service in process, metering composed, with the routes and keys the meter is tested against.
+"""The inference service in process as it starts, with the routes and keys the meter is tested against.
 
-The service is composed with signed authentication from its own modules, which
-resolve configuration at import. Its startup composes no metering, so
-``load_authority`` composes it over the started service as a composition root
-does: the inference usage contribution, signing with the service's own
-credential, under a usage hold of ``hold_seconds``.
+The service is composed from its own modules, which resolve configuration at
+import, so ``load_authority`` states its environment first: signed
+authentication, and a usage hold of ``hold_seconds``.
 """
 
 from __future__ import annotations
@@ -13,13 +11,12 @@ import importlib
 import json
 import sys
 from base64 import urlsafe_b64encode
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import httpx
 from arkhai_api.issuance import KeyDisposition, accepted_terms_digest, issuance_request
-from arkhai_api_authority import AuthorityRouteService, KeysService, create_db_engine, migrate_database
+from arkhai_api_authority import create_db_engine, migrate_database
 from arkhai_api_client import AuthorityClient
 from arkhai_api_contracts.models import RouteDocument
 from arkhai_api_contracts.routes import ADMIN_ROLE
@@ -64,25 +61,11 @@ def load_authority(directory: Path, monkeypatch, *, hold_seconds: int = 600) -> 
             "admin": [OPERATOR_SIGNER.identity.model_dump(mode="json")],
         }),
     )
+    monkeypatch.setenv("INFERENCE_METERING__HOLD_SECONDS", str(hold_seconds))
     unload_authority()
     main = importlib.import_module("inference_service.main")
     _migrate(directory / "inference.db")
-    container = importlib.import_module("inference_service.container")
-    container.init()
-    config = importlib.import_module("inference_service.config")
-    identity = importlib.import_module("inference_service.identity")
-    keys = KeysService(
-        session_factory=container.resolved_session_factory,
-        capacity_ledger=container.resolved_capacity_ledger_service,
-        config=replace(
-            config.authority_config,
-            metering=container.build_metering(
-                identity.require_signer(), config.MeteringSettings(hold_seconds=hold_seconds),
-            ),
-        ),
-    )
-    container.resolved_keys_service = keys
-    container.resolved_route_service = AuthorityRouteService(keys)
+    importlib.import_module("inference_service.container").init()
     return main.app
 
 

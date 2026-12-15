@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from arkhai_api_authority import (
@@ -28,6 +28,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from inference_service.config import MeteringSettings, authority_config, settings
+from inference_service.identity import require_signer
 from inference_service.migrate import CHAIN
 
 if TYPE_CHECKING:
@@ -102,11 +103,7 @@ class InferenceUsage:
 
 
 def build_metering(signer: Signer, configured: MeteringSettings) -> Metering:
-    """The authority's metering: the inference contribution, signing with ``signer``, under ``configured``.
-
-    ``init`` does not compose it, so the service mounts no metered route and
-    its keys are consumed per request.
-    """
+    """The authority's metering: the inference contribution, signing with ``signer``, under ``configured``."""
     return Metering(
         usage=InferenceUsage(signer),
         hold_seconds=configured.hold_seconds,
@@ -150,10 +147,12 @@ def init() -> None:
     resolved_session_factory = create_session_factory(engine)
     resolved_replay_store = replay_store(engine)
     resolved_capacity_ledger_service = build_capacity_ledger(resolved_session_factory)
+    # Composing metering makes settle the only debit of an inference key: the
+    # authority refuses every consume on one.
     resolved_keys_service = KeysService(
         session_factory=resolved_session_factory,
         capacity_ledger=resolved_capacity_ledger_service,
-        config=authority_config,
+        config=replace(authority_config, metering=build_metering(require_signer(), settings.metering)),
     )
     resolved_route_service = AuthorityRouteService(resolved_keys_service)
     resolved_system_service = SystemRouteService(authority_config.distribution, resolved_keys_service)

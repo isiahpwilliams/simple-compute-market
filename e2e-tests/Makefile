@@ -392,7 +392,7 @@ e2e-apicredits-down:
 e2e-apicredits-logs:
 	@cd .. && docker compose $(E2E_APICREDITS_COMPOSE) logs --no-color
 
-# Inference lane: the inference registry, service, gateway, model stub, and
+# Inference lane: the inference registry, service, meter, model stub, and
 # storefront, the lane's own compute and API-credit registries, the lane doubles,
 # and the dev chain; see compose.inference-lane.yml. Inference settles through
 # Alkahest alone, so no scenario pays through the payments double; the lane runs

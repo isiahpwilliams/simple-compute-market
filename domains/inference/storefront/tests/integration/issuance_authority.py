@@ -29,7 +29,7 @@ ESCROW_UID = "0x" + "ab" * 32
 IssuanceRequest = issuance_request_model(INFERENCE_LABEL)
 IssuanceResult = issuance_result_model(INFERENCE_LABEL)
 # The route's address, as the authority resolves it at issuance.
-ROUTE_ADDRESS = "http://inference-gateway.test:8090/v1"
+ROUTE_ADDRESS = "http://inference-meter.test:8090/v1"
 
 _OWNER_KEYS = re.compile(r"/api/v1/owners/(?P<owner>[^/]+)/keys")
 

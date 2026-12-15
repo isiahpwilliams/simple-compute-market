@@ -178,7 +178,7 @@ def test_a_route_document_is_enabled_unless_it_says_otherwise_and_carries_its_bl
         "http://127.0.0.1:8000",
         "http://[::1]:8000/v1",
         "https://api.provider.example/a%20b",
-        "http://inference-gateway:8090/v1",
+        "http://inference-meter:8090/v1",
     ],
 )
 def test_an_absolute_http_or_https_address_is_admitted_and_kept_as_given(base_url):

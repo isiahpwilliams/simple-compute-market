@@ -1,12 +1,12 @@
 # The inference end-to-end lane's routes: the stack's route, and a second
-# model's at the same gateway address, which the gateway does not serve, so a
-# key sold under it is refused there. Applied by the inference service at
-# startup. Deterministic development values; DO NOT use them on any public
-# network.
+# model's at the same address, the metering service's, whose configuration names
+# only the first, so a key sold under the second is refused for the model it
+# serves. Applied by the inference service at startup. Deterministic development
+# values; DO NOT use them on any public network.
 #
 # A route is what the provider serves and where buyers call it: here the
-# deterministic model stub behind the gateway, which admits only paid
-# requests, so the registered address is the gateway's. The storefront sells it
+# deterministic model stub behind the metering service, which admits only paid
+# requests, so the registered address is the meter's. The storefront sells it
 # under the offers its configuration states for each served name.
 routes:
   - route_id: stub-instruct-quota
@@ -15,7 +15,7 @@ routes:
     # and the lane's deal buys and is charged beyond 2^53 against it.
     capacity: {units: 1000000000000000000}
     enabled: true
-    endpoint: {base_url: "http://inference-gateway:8090/v1"}
+    endpoint: {base_url: "http://inference-meter:8090/v1"}
     resource:
       kind: inference.route.v1
       model_id: arkhai/stub-instruct
@@ -31,7 +31,7 @@ routes:
     pool_id: default
     capacity: {units: 1000000}
     enabled: true
-    endpoint: {base_url: "http://inference-gateway:8090/v1"}
+    endpoint: {base_url: "http://inference-meter:8090/v1"}
     resource:
       kind: inference.route.v1
       model_id: arkhai/other-instruct

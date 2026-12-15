@@ -3,7 +3,7 @@
 ## Context
 
 An inference key is charged a flat amount per request today. The gateway
-(`domains/api/gateway/src/arkhai_api_gateway/app.py`) checks the request's
+(`arkhai_api_gateway/app.py`) checks the request's
 `model`, verifies the key through the bearer gate, runs the verification hook,
 and charges `gate.charge(verified)` — the key's pinned `request_charge` — before
 it forwards. The authority refuses any other amount on a pinned key as
@@ -12,7 +12,7 @@ it forwards. The authority refuses any other amount on a pinned key as
 ledger through `consume`; the roadmap's inference goal says so ("a charge
 measured from usage needs routes of its own") and states the consumption rule
 metering needs: reserve a worst-case charge, run the request, and settle from
-measured usage. The gateway executable (`domains/inference/gateway-service`)
+measured usage. The gateway executable (`inference_gateway_service`)
 reads one listing from the storefront and serves one model. Nothing fills an
 `InferenceUsageRecord` or signs `InferenceUsageEvidenceBodyV1`
 (`domains/inference/src/arkhai_inference/usage/`), as the inference companion's
@@ -345,7 +345,7 @@ the gate stays free of any domain. A settle the authority does not answer is
 retried a bounded number of times; one still unsettled is the provider's loss
 when its hold lapses. The admission core's answer that a repeat's first attempt
 is still in progress, or ended with no recorded outcome, answers nothing of the
-settle, so it is retried too (18 F1). `domains/api/gateway` and its distribution are removed,
+settle, so it is retried too (18 F1). The gateway library, `arkhai-api-gateway`, is removed,
 and the inference request and usage parsing moves under `domains/inference`
 (D14).
 
@@ -547,7 +547,7 @@ The OpenAI request, stream and usage parsing — the request's model, stream
 flag and bounds, the forced `include_usage`, the usage block in a body and in
 a server-sent-event stream — lives in `arkhai_inference.openai`, in the
 domain package. A new meter executable, its own distribution under
-`domains/inference`, replaces `domains/inference/gateway-service`. Its time
+`domains/inference`, replaces the gateway executable, `arkhai-inference-gateway-service`. Its time
 control follows the gateway's, but its settings do not: the meter loads every
 setting through the shared configuration loader, as the inference service and
 storefront do — its routes as the `[[routes]]` table of D2, each with its

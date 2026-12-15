@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "arkhai-inference-service"
 version = "0.3.0"
 license = "MIT"
-description = "Inference service: the api family authority under the inference label -- keys, request-credit grants, consumption, and the site quota ledger"
+description = "Inference service: the api family authority under the inference label -- keys, prepaid credit grants, metered usage, and the site quota ledger"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "arkhai-api-authority>=0.5.0",
@@ -41,6 +41,8 @@ dev = [
     "arkhai-api-client>=0.3.0",
     # Issuance needs declared capacity; tests register quota through the seller's client.
     "arkhai-kit-site-client",
+    # Test-only: the double-dispatch harness of the metered routes' exact retries.
+    "arkhai-request-replay>=0.1.0",
 ]
 
 [tool.pytest.ini_options]

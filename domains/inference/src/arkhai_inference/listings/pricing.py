@@ -31,9 +31,6 @@ USAGE_RATES = (PROMPT_RATE, CACHED_PROMPT_RATE, COMPLETION_RATE, IMAGE_RATE, REQ
 #: The usage rates every inference option states; any other it omits is zero.
 REQUIRED_USAGE_RATES = (PROMPT_RATE, COMPLETION_RATE)
 
-#: The usage rates that price metered consumption rather than a request.
-METERED_USAGE_RATES = (PROMPT_RATE, CACHED_PROMPT_RATE, COMPLETION_RATE, IMAGE_RATE)
-
 
 def usage_rates(price: SettlementPrice) -> dict[str, Fraction]:
     """Every inference usage rate of ``price`` as an exact fraction, an omitted one zero.
@@ -50,36 +47,6 @@ def usage_rates(price: SettlementPrice) -> dict[str, Fraction]:
             raise ValueError(f"an inference usage rate prices no unit {entry.per!r}")
         rates[entry.per] = Fraction(entry.value)
     return rates
-
-
-def non_request_priced_rate(price: SettlementPrice) -> str | None:
-    """The usage rate that keeps ``price`` from a fixed per-request charge, or ``None``.
-
-    Metered rates must be zero, since nothing meters consumption. The request
-    rate is the charge itself, so it is a whole number of base units of at
-    least one (``consume`` refuses less, and a balance holds no fraction) and
-    within the uint256 domain a settlement amount takes.
-    """
-    rates = usage_rates(price)
-    for per in METERED_USAGE_RATES:
-        if rates[per]:
-            return per
-    request = rates[REQUEST_RATE]
-    if request.denominator != 1 or not 1 <= request <= MAX_BASE_UNIT_AMOUNT:
-        return REQUEST_RATE
-    return None
-
-
-def request_charge(price: SettlementPrice) -> int:
-    """The whole base units ``price`` charges per request, refused unless request-priced.
-
-    This is the amount a grant pins and the gate consumes per admitted request,
-    so a price :func:`non_request_priced_rate` names a rate of is refused here.
-    """
-    per = non_request_priced_rate(price)
-    if per is not None:
-        raise ValueError(f"the price is not request-priced: its {per} usage rate")
-    return int(usage_rates(price)[REQUEST_RATE])
 
 
 def checked_credit_total(unit_rate: Any, quantity: Any) -> int:

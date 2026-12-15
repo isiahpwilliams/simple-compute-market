@@ -1530,7 +1530,7 @@ request-priced guard (`rate_card_guard.py` as the pricing change leaves it), pac
       such; the lane's expected failure until section 9, above.
       Handoff for section 9: the domain package's `non_request_priced_rate`
       and `request_charge` (`arkhai_inference/listings/pricing.py`) and
-      `domains/inference/tests/test_request_priced.py` have no production
+      the domain package's `test_request_priced.py` have no production
       caller left; `e2e-tests/tests/e2e/roles/scenarios/inference/test_inference_deal_buyer_cli.py`
       imports `request_charge` and asserts it, which 9.4 rewrites, and the
       helpers retire with it. The family's `request_charge` field (contracts,
@@ -1552,7 +1552,8 @@ direction (workflow log seq 29): composing metering refuses every consume on an
 inference key `metered_key`, so it lands with the gateway's removal. Touches
 `domains/inference/service/src/inference_service/` (`container.py`,
 `controllers/keys_controller.py`; package `arkhai-inference-service`) and its tests,
-`domains/api/gateway/` and `domains/inference/gateway-service/` (removed),
+the family's gateway library and the gateway executable (`arkhai-api-gateway`,
+`arkhai-inference-gateway-service`, removed),
 `Makefile`, `domains/Makefile`, `domains/inference/Makefile`,
 `domains/inference/compose.yml`, `compose.inference-local.yml`,
 `compose.inference-lane.yml`, `domains/inference/routes.inference.yaml`,
@@ -1562,7 +1563,7 @@ inference key `metered_key`, so it lands with the gateway's removal. Touches
 `manifests/release-components.json`, `docs/guidance/repository/published-packages.md`
 and the other files `git grep -i gateway` names outside `openspec/`.
 
-- [ ] 9.1 Remove `domains/api/gateway` and `domains/inference/gateway-service` with
+- [x] 9.1 Remove `arkhai-api-gateway` and `arkhai-inference-gateway-service` with
       their tests, workspace members, Make targets, image build and release
       components; add the meter's (`build-inference-meter`, its `dist` and `test`
       targets, its release component and its row in `published-packages.md`'s
@@ -1570,7 +1571,32 @@ and the other files `git grep -i gateway` names outside `openspec/`.
       `make check-release-components`, and that `git grep -i -E
       'arkhai[-_]api[-_]gateway|gateway[-_]service'` outside `openspec/` and the
       archive finds nothing.
-- [ ] 9.2 Compose section 4's contribution into the inference service's authority
+      `make check-packaging` passes (the wheelhouse rebuilt from clean inside
+      `change-workflow run pre-commit`), `make check-release-components`
+      passes, and the grep finds nothing. The task's and the section's text
+      name the two removed distributions rather than their directories, since
+      `make check-citations` refuses a path the tree no longer holds; the
+      design, the proposal and the change index's row for
+      `move-api-family-kit-into-domains` are worded the same way, and so is
+      8.3's handoff where it named the retired `test_request_priced.py`. The
+      check and `docs/guidance/engineering/documentation.md`, "Citations
+      resolve", disagree here: the guidance holds a change's own documents to
+      no later removal and says they are never reworded to follow one, and
+      the check refuses them. Only how a removed thing is named changed, not
+      what any document says; which of the two gives way is the owner's.
+      `openspec/specs/api-family/architecture.md` still cites the removed
+      directory twice, which 13.9 rewrites, so `make check-repository`
+      reports those two citations until then. `make check-version-bumps
+      CHANGE_BASE=workspace/feat/compose-inference-domain-stack` passes with
+      no further bump: the domain package, whose request-priced helpers retire
+      here, stands at 0.4.0 already. Outside the plan:
+      six rows of `published-packages.md`'s distribution table named internal
+      dependencies their projects no longer declare
+      (`arkhai-api-selling`, `arkhai-api-buying`, `arkhai-api-buying-alkahest`,
+      `arkhai-inference-storefront`, `arkhai-apicredits-storefront`,
+      `arkhai-apicredits-service`); `test-before` shows the table's test
+      failing on the same six at section 8's commit, and they are corrected.
+- [x] 9.2 Compose section 4's contribution into the inference service's authority
       and bind the reserve, settle and usage-report routes in
       `controllers/keys_controller.py` (D3, D7), with the service-level tests moved
       from section 4: `test_route_contract_coverage.py` requiring every contract
@@ -1599,7 +1625,37 @@ and the other files `git grep -i gateway` names outside `openspec/`.
       client landed in section 7; this task composes the contribution,
       replaces that refusal case with the metered cases above, and adds the
       rest.
-- [ ] 9.3 Put the meter in the stacks (D1, D2): the route documents' addresses are the
+      `container.init` composes `build_metering` with the service's own
+      signer. `make -C domains/inference/service test`: 97 passed.
+      `test_metering_routes.py` (application integration through the typed
+      clients): a request held, settled and reported, its report verified by
+      `verify_inference_usage_evidence` against the service's principal; a
+      bound past the free allowance refused with `balance`, `available` and
+      `required`; a missing or partial scope refused `scope_required`; a
+      request identity that is no safe opaque reference refused `422` to
+      both calls with nothing held, the status read at the typed client's
+      transport, since the client reports only a refusal; an
+      operator's read leaving a report the storefront has not read kept past
+      its retention, the storefront's letting it be pruned; the report read
+      refused to the meter's role. `test_canonical_client.py`: `consume` and
+      each batch item refused `metered_key`, the balance untouched.
+      `test_double_dispatch.py`: reserve retried after another hold and after
+      its own settle, settle retried after another settle and after a
+      revocation; each first request, and each metered later write, is
+      asserted applied. `test_route_contract_coverage.py` (unit) already
+      required every contract bound; it gains the reserve and settle roles.
+      `test_composition.py` is unchanged: it shows what `build_metering`
+      builds, and that `init` composes it is the integration tests' evidence.
+      Differs from the plan: the meter's suite no longer composes metering
+      itself. Its fixture starts the service through `container.init`, so
+      `test_meter_against_authority.py` runs against the composed service
+      alone; section 7's fixture composition is gone rather than run as well.
+      `test-before` at section 8's commit, the helper module given with each
+      file: the held-and-reported case, the free-allowance case, both
+      retention cases, the two `metered_key` cases and all four
+      double-dispatch cases fail; the scope, request-identity and
+      report-role cases pass there, so they show those refusals kept.
+- [x] 9.3 Put the meter in the stacks (D1, D2): the route documents' addresses are the
       meter's; the lane overlay runs it on injected time with its control token; the
       lane-time profile names it in the gateway's place; the model stub honours
       `include_usage` with a usage-only final chunk at fixed counts. Verify with
@@ -1607,16 +1663,104 @@ and the other files `git grep -i gateway` names outside `openspec/`.
       `e2e-tests/tests/unit/test_lane_time_profiles.py` and
       `scripts/tests/test_lane_compose.py` (unit): "The full stack is brought up"
       (configuration), "The lane's parties are set together".
-- [ ] 9.4 Update `e2e_inference_deal` so the deal's requests are charged the stub's
+      The meter takes only resolver variables from Compose; its settings are
+      the profiles in `dev-env/inference-meter/`, which the local overlay
+      mounts: `inference-stack`, then one of `model-stub` and `model-server`,
+      and in the lane `lane-time` and `lane-control`. The model server is a
+      profile of its own because the loader adds each layer's `routes` to the
+      ones before, so `INFERENCE_MODEL_PROFILE=model-server` with the Compose
+      profile `vllm` replaces `INFERENCE_MODEL_BASE_URL`. The meter's
+      development identity is `dev-env/identities/inference-meter.ed25519`, a
+      new deterministic value under the meter's label. The model stub reports
+      12 prompt and 5 completion tokens on every answer, and on a stream in a
+      last chunk of usage alone where `include_usage` asks. The lane's offer
+      is priced 10^20 credits a million prompt tokens and 2*10^21 a million
+      completion tokens, with no request rate.
+      Static configuration tests and unit tests:
+      `test_domain_stack_configuration.py` and `test_lane_time_profiles.py`
+      (in `make -C e2e-tests test-unit`), `test_lane_compose.py`,
+      `test_multi_storefront_compose.py` and `test_committed_time_sources.py`
+      (in `make test-release-tooling`). A static configuration test in the
+      meter's `test_config.py` validates three profile lists, written in the
+      test, through the meter's own loader; that the overlays select those
+      lists is `test_lane_compose.py`'s. `make -C e2e-tests/model-stub test`: 11 passed, 6 of them
+      failing at section 8's commit.
+- [x] 9.4 Update `e2e_inference_deal` so the deal's requests are charged the stub's
       fixed usage at the option's token rates, refused `402` when the bound exceeds
       the free allowance, and charged after a lane-time advance ("A request is
       charged after an advance"). Verify by running the inference lane locally as
       `docs/development/VALIDATION_RUNBOOK.md` runs a lane, or record that the
       pipeline evidence of validation stands for it.
-- [ ] 9.5 Verification point: `make check-packaging`, the unit suites of 9.3,
+      Ran locally (system): `e2e_inference_deal`, 1 passed, through
+      `test-buyer-machine`, on the lane's Compose files under a project name
+      and image suffix of this section's own, taken down afterwards. Three
+      things differed from `make test-e2e-inference`: a temporary overlay
+      named the suffixed images, since the stack names its service images by
+      bare tags other checkouts share; it dropped the storefront's `platform`
+      pin, which the arm64 host's image store refused for the amd64 image it
+      had built; and the dev-chain image was the one this change's last
+      validation built, since the host has no `anvil` to regenerate its
+      state. `e2e_credits_deal` was not run.
+      The scenario shows: each answer reporting 12 prompt and 5 completion
+      tokens, and four answered requests together charged that usage at the
+      option's rates, read from a balance exact past 2^53; an unlisted model refused `404` uncharged; a
+      bound past the free allowance refused `402` with `balance`, `available`
+      and `required`; the next request after a top-up admitted; a stream
+      relayed as it is produced without the usage the meter asked for; a key
+      of another listing refused `403`; and a request answered after an
+      hour's advance, the balance then showing the three requests since the
+      top-up, that one among them, charged three times and no more. No single
+      charge is read on its own.
+      Its first run failed on the scenario's own assertion, which read the
+      `402`'s counts as numbers: past 2^53 they are decimal text, as
+      `api-family`'s "Quantities and balances are exact beyond 2^53" has them.
+      `non_request_priced_rate`, the domain's `request_charge` helper and
+      their test are retired with the scenario's last use.
+- [x] 9.5 Verification point: `make check-packaging`, the unit suites of 9.3,
       `make -C domains test-inference` and `make -C domains test-inference-meter`. End-to-end: `e2e_inference_deal`, which buys
       a token-priced listing and is charged through the meter; `e2e_credits_deal`,
       unchanged.
+      `make check-packaging` passes. `make -C domains test-inference`: the
+      domain package 283, service 97, storefront 136, buyer 29, meter 88;
+      `make -C domains test-inference-meter`: 88. `make -C domains test-api`
+      and `make test-release-tooling` pass. `make -C e2e-tests test-unit`:
+      1718 passed, 1 skipped, 2 failed, `test_vm_guest_isolation.py` left out:
+      that module and the two `test_scenario_lane_holds.py` cases need
+      `socket.AF_PACKET`, which macOS lacks, and fail at section 8's commit
+      too. `change-workflow run pre-commit`: `make test` stops at the
+      bare-metal infrastructure-as-code suite, which needs Linux, so the
+      projects after it in that target did not run there and the suites above
+      were run directly; the skills check fails on the missing Codex link to the
+      skill `engineering-guidance-intake`, as before this change; the
+      citation check as 9.1 says.
+      End-to-end confirmed: `e2e_inference_deal`, token-priced and charged
+      through the meter, for the composed service's reserve and settle, the
+      stack and the lane's time. No scenario reads a usage report, consumes
+      on an inference key, repeats a metered call or runs the `model-server`
+      profile: the service's suite and the static configuration tests are
+      their evidence. `e2e_credits_deal` is unchanged and was not run here;
+      validation's pipeline runs it. The section has no line owed by
+      validation.
+      Fresh-context check, once. Fixed: the request-identity case, which
+      signed raw what the typed client can send; the claims above that said
+      more than their tests; the two gaps the handoff alone recorded, now rows
+      of the change index; the promotion 13.9 did not name; the service's
+      package description and a test docstring. Declined: restoring the
+      removed paths in the change's documents, for the reason 9.1 gives; and
+      moving the constants two integration modules repeat into
+      `signed_service.py`, a preference, each module reading whole as it is.
+      Handoff. Section 12: `docs/development/DEPLOYMENT_AND_CONFIG.md` still
+      names the gateway and `INFERENCE_GATEWAY_*` in its time-source and
+      lane-settings tables, and needs `INFERENCE_MODEL_PROFILE` and
+      `dev-env/inference-meter/`, and it calls `PROVISIONING_MODE` the one
+      value a run supplies, which `INFERENCE_MODEL_PROFILE` joins. 13.9 gains
+      the passages this section makes stale, in its correction. The lane's second model, `other-instruct`, is
+      registered at the meter's address and absent from the meter's
+      configuration, which is what its `404` shows. The meter rereads the
+      authority's routes on its own interval with no control to step it, and
+      the inference service and storefront images, like the API-credits ones,
+      carry no wheelhouse digest label: both are unowned rows of the change
+      index.
 
 ## 10. The storefront's commercial ledger
 
@@ -1773,6 +1917,16 @@ edit returns the change to implementation.
         gateway and no delta can rename.
       - D10, D12, D14, D15, D16 and D19 have no permanent destination beyond those
         named, as the proposal records.
+      Correction (section 9): the gateway's removal makes these stale too.
+      - `openspec/specs/injected-time/architecture.md`: the packages that read
+        the time of the world, the parties' table and the paragraphs after it,
+        which describe the gateway and its `INFERENCE_GATEWAY_*` settings where
+        the meter takes `time.source` and `time.control_token`.
+      - `openspec/specs/test-compatibility/architecture.md`, "Lane time and the
+        doubles' controls": the meter in the gateway's place.
+      - `docs/development/TESTING.md`: the inference lane's paragraph, which
+        describes a flat charge per request consumed to a `402`, and the
+        lane-time passages naming the gateway.
       None of the touched capabilities has an `index.md`; `make check-spec-index
       CHANGE=meter-inference-usage`.
 - [ ] 13.10 **Guidance placement.** The plan adds one guidance edit,

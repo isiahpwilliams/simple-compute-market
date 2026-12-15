@@ -25,6 +25,8 @@ from tests.market import (
     route_document,
 )
 
+_STACK_PROFILES = Path(__file__).resolve().parents[5] / "dev-env" / "inference-meter"
+
 CONFIG = f"""
 routes:
   - route_id: {STUB_ROUTE}
@@ -84,6 +86,30 @@ def test_a_profile_s_routes_are_added_to_the_configuration_s(configured: Path, m
     monkeypatch.setenv("ACTIVE_PROFILES", "third")
 
     assert [route.route_id for route in load_settings().routes] == [STUB_ROUTE, OTHER_ROUTE, "third-instruct-quota"]
+
+
+@pytest.mark.parametrize(
+    ("profiles", "upstream", "continuous_usage", "time"),
+    [
+        ("inference-stack,model-stub", "http://model-stub:8000/v1", False, ("wall", False)),
+        ("inference-stack,model-server", "http://model-server:8000/v1", True, ("wall", False)),
+        ("inference-stack,model-stub,lane-time,lane-control", "http://model-stub:8000/v1", False, ("injected", True)),
+    ],
+    ids=["stack", "stack-on-the-model-server", "lane"],
+)
+def test_the_local_stacks_committed_profiles_resolve(
+    monkeypatch: pytest.MonkeyPatch, profiles: str, upstream: str, continuous_usage: bool, time: tuple[str, bool],
+):
+    """Each profile list the Compose overlays select gives settings that validate."""
+    monkeypatch.setenv("CONFIG_DIRECTORY", str(_STACK_PROFILES))
+    monkeypatch.setenv("ACTIVE_PROFILES", profiles)
+
+    settings = load_settings()
+
+    assert [(route.upstream_base_url, route.continuous_usage) for route in settings.routes] == [
+        (upstream, continuous_usage),
+    ]
+    assert (settings.time.source, settings.time.control_token is not None) == time
 
 
 def test_an_environment_variable_overrides_a_file(configured: Path, monkeypatch: pytest.MonkeyPatch):

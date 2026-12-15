@@ -44,7 +44,7 @@ def test_details_carry_the_cards_fields():
 
 
 def test_details_show_no_address_even_where_an_earlier_card_states_one():
-    earlier = {**_CARD, "endpoint": {"base_url": "http://inference-gateway:8105/v1"}}
+    earlier = {**_CARD, "endpoint": {"base_url": "http://inference-meter:8105/v1"}}
     rows = CONTRIBUTIONS.rendering.details(earlier)
     assert "Base URL" not in dict(rows)
-    assert all("inference-gateway" not in value for _, value in rows)
+    assert all("inference-meter" not in value for _, value in rows)

@@ -43,7 +43,7 @@ keeps the commercial account, must price what the provider reports.
   off at its hold's deadline is charged from what the meter read, and the free
   service a cut-off leaves is bounded and stated.
 - **A thin meter, written here**, rather than an imported metering product.
-- **The gateway goes.** `domains/api/gateway` is removed; the OpenAI request
+- **The gateway goes.** `arkhai-api-gateway` is removed; the OpenAI request
   and usage parsing moves under `domains/inference`; the family's bearer gate
   gains reserve and settle, and a metered conformance trace.
 - **A buyer reads the ledger.** The storefront key read states each metered

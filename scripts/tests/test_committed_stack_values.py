@@ -304,6 +304,12 @@ def test_each_secret_overlay_holds_the_double_seller_token(overlay: str, settlem
     }
 
 
+def test_the_inference_buyer_pays_from_the_double_s_buyer_account() -> None:
+    buyer = _toml(DOUBLE_FIXTURES / "accounts.toml")["accounts"]["buyer"]
+    configured = _toml(IDENTITIES / "inference-buyer.config.toml")["inference"]
+    assert configured == {"payer_account": buyer["account"]}
+
+
 @pytest.mark.parametrize("stack", sorted(STACKS))
 def test_each_storefront_secret_overlay_fits_the_configuration_beside_it(stack: str) -> None:
     """A storefront loads its configuration and secret overlay merged, so the

@@ -343,6 +343,7 @@ tests hold each restatement to its fixture:
 | Restated value | Where | Role |
 |---|---|---|
 | the seller's bearer token | `[Settlement.arkhai_payments].api_key` in `bob.storefront.secrets.toml`, `bare-metal.storefront.secrets.toml`, `api-credits.storefront.secrets.toml` and `inference.storefront.secrets.toml` | each lane storefront's payments key at the payments double |
+| the buyer's account | `[inference].payer_account` in `inference-buyer.config.toml` | the account a card purchase is paid from, where that buyer's configuration enables payments |
 | the dispute authority | `dev-env/registry/config-payments-lane.env` | the lanes' registries' recommended dispute authorities, one JSON line, the mediation double's identity |
 | the account double's issuer and signing key | `dev-env/registry/config-account-lane.env` | the account issuer the VM lane's registries pin, one JSON line, from `tools/account-lane-double/fixtures/service.toml` |
 | the dispute authority's payments token | `[accounts.dispute_authority].token` in `tools/payments-lane-double/fixtures/accounts.toml` | the token the mediation double extends, stops, reverses and lifts with at the payments double |

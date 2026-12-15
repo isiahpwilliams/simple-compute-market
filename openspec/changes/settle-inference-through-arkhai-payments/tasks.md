@@ -571,7 +571,7 @@ either mechanism". Touches
 `domains/inference/buyer/pyproject.toml` and
 `dev-env/identities/inference-buyer.config.toml`.
 
-- [ ] 8.1 Add `VerifyingPaymentsStage`, which runs the purchase-time attestation
+- [x] 8.1 Add `VerifyingPaymentsStage`, which runs the purchase-time attestation
       hook before selection and proposal, over `PaymentBuyerStage` with
       `payer_section="inference"` and the mediation interface. Compose it beside
       `VerifyingAlkahestStage`, and read `[inference].payer_account` (D8). Add the
@@ -581,8 +581,25 @@ either mechanism". Touches
       `domains/inference/buyer/tests/test_verification_hook.py` (unit): the
       scenario "Verification refuses a payment purchase", with no proposal and no
       mandate approved.
-- [ ] 8.2 Verification point: `make -C domains test-inference-buyer` and `make
+      Done as planned, with the hook written once: both verifying stages and both buy
+      sessions take it from one mixin each. All unit. `test_verification_hook.py` runs
+      every hook case over both mechanisms, the library's methods recorded, and makes
+      two proposals through the library's own payment stage, in a payments-only
+      composition of the plugin's contributions: admitted, the proposal is paid from
+      `[inference].payer_account`; refused, there is none. That no mandate is approved follows from that: the
+      library opens a negotiation only for a proposal, and a mandate exists only in an
+      accepted one, so no test drives a buy past the refusal.
+      `inference-buyer.config.toml` also trusts its registry's dispute authorities, as
+      the API-credit buyer's does; with no `[Settlement.arkhai_payments]` there,
+      neither setting has an effect until payments is enabled.
+      `test_committed_stack_values.py` holds its payer account to the double's.
+- [x] 8.2 Verification point: `make -C domains test-inference-buyer` and `make
       check-packaging`. End-to-end: section 11's `e2e_inference_payment_deal`.
+      Both pass; the buyer's suite is 37 tests. The market binary's and the end-to-end
+      harness's locks move with the plugin's two dependencies.
+
+Handoff: `settlement-configuration`'s companion and `configuration.md` name the
+domains' payer settings without inference's, which the plan missed; 13.9 names them.
 
 ## 9. The ledger states the cancellation, and the storefront relays usage reports
 
@@ -786,6 +803,10 @@ to implementation.
         recovery": replace "Consequences of reversing already-issued credits are
         unspecified" and the sentence that API-credit roles compose no buyer
         case-filing path (D2, D10, D12).
+      - `openspec/specs/settlement-configuration/`: `[inference].payer_account` beside
+        `[vms]` and `[apicredits]` in `architecture.md`, "Registration and
+        ownership", and in `configuration.md` (D8). `spec.md` needs no change: the
+        inference specification states the setting.
       - `openspec/specs/deal-lifecycle/architecture.md`, "Current limits": replace
         "Reversal consequences for already-issued credits are unspecified" (D2,
         D12).

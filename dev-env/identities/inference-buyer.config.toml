@@ -8,6 +8,9 @@
 # The registry pinned below is the inference registry, which signs ed25519 as
 # the identity its profile, dev-env/registry/config-inference-registry.env, pins.
 
+# Explicitly trust this development registry's dispute recommendations.
+use_registry_dispute_authorities = true
+
 [BuyerProfile]
 store_path = "/var/lib/arkhai-buyer/arkhai/buyer/profiles.json"
 
@@ -17,6 +20,13 @@ urls = ["http://inference-registry:8080"]
 [registry.authorities."http://inference-registry:8080"]
 authority = "inference-registry"
 principals = [{ scheme = "ed25519", identifier = "QpkX0mKYYK2PMdhAweeYEpDGzdX_htGTGmZq-L0e9r8" }]
+
+# The buyer's account at the payments lane double
+# (tools/payments-lane-double/fixtures/accounts.toml), which a card purchase is
+# paid from. It is read only where [Settlement.arkhai_payments] enables payments,
+# which this file leaves off: the full local stack runs no payments service.
+[inference]
+payer_account = "00000000-0000-4000-8000-0000000000b1"
 
 [Chains.anvil]
 rpc_url = "ws://anvil:8545"

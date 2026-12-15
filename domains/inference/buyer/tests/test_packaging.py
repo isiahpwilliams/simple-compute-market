@@ -1,4 +1,4 @@
-"""A buyer environment installs the buying libraries and no selling, authority, or payments distribution."""
+"""A buyer environment installs the buying libraries and no selling or authority distribution."""
 
 from __future__ import annotations
 
@@ -8,15 +8,19 @@ from pathlib import Path
 LOCK = Path(__file__).resolve().parents[1] / "uv.lock"
 
 
-def test_a_buyer_environment_installs_no_selling_authority_or_payments_distribution():
+def test_a_buyer_environment_installs_no_selling_or_authority_distribution():
     packages = {package["name"] for package in tomllib.loads(LOCK.read_text())["package"]}
 
-    assert {"arkhai-api-buying", "arkhai-api-buying-alkahest", "arkhai-inference-domain"} <= packages
     assert {
+        "arkhai-api-buying",
+        "arkhai-api-buying-alkahest",
         "arkhai-api-buying-arkhai-payments",
-        "arkhai-kit-arkhai-payments",
+        "arkhai-inference-domain",
+    } <= packages
+    assert {
         "arkhai-api-selling",
         "arkhai-api-selling-alkahest",
+        "arkhai-api-selling-arkhai-payments",
         "arkhai-api-authority",
         "arkhai-core-storefront",
         "arkhai-kit-capacity-publication",

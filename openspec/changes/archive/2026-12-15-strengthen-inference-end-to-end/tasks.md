@@ -508,6 +508,9 @@ edit returns the change to implementation.
       - "Lane double controls are typed deterministic steps": the stub offers no
         transport fault.
       - "Scenarios hold shared services for the whole module": the rule covers the
-        compute lanes and the inference lane, since the API-credits lane holds nothing.
+        compute lanes and the inference lane, since the API-credits lane holds nothing;
+        its registries' scenario speaks of a module the rule covers (closeout review 22,
+        F1).
       - "Inference end-to-end deal path": the purchase pointer, the failed request's
-        report, the operator's read of the reports, and what each ledger step is held to.
+        report, the operator's read of the reports, and what each ledger step is held to;
+        the rounding is said of at least one charge, not of each (closeout review 22, F2).

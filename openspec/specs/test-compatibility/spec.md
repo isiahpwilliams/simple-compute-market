@@ -387,9 +387,8 @@ holds MUST use the same mechanism.
 
 #### Scenario: The lane's registries run their loops
 
-- **WHEN** a module a pipeline lane selects runs against a lane whose
-  registries run the RFQ deadline worker, the introduction retention sweep and
-  re-encryption
+- **WHEN** a module this rule covers runs against a lane whose registries run
+  the RFQ deadline worker, the introduction retention sweep and re-encryption
 - **THEN** each registry's loops report themselves paused at their gate for the
   whole module, and resumed when it ends
 
@@ -1683,8 +1682,9 @@ ends.
 - **WHEN** the buyer sends a request whose prompt the model server's token
   table holds
 - **THEN** the key's balance, read through the key route, falls by the literal
-  charge the scenario states for that prompt, a charge whose derivation rounds
-  a fractional sum up
+  charge the scenario states for that prompt
+- **AND** at least one charge the scenario states is a fractional sum rounded
+  up
 
 #### Scenario: Each refusal is told apart
 

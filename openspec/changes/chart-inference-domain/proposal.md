@@ -89,7 +89,10 @@ Every addition is off by default, so an existing release renders as before.
       them.
 - [x] `docs/operator-handbook.md` — "The inference meter": installing its chart,
       what an ingress owes it, its shutdown time beside the authority's hold, and
-      draining it before any authority restart.
+      draining it before any authority restart; "Route definitions": the authority
+      chart's route map for inference.
+- [x] `docs/release-handbook.md` — "Running the lanes on a release candidate's
+      images": the inference lane.
 - [x] `docs/guidance/repository/helm-charts.md`, `chart-render-tests.md`,
       `migrations-at-startup.md`, `published-packages.md` — the meter's chart and
       probes, its tests, the inference init containers, release images (ten).
@@ -101,7 +104,8 @@ Every addition is off by default, so an existing release renders as before.
 - D2: the inference storefront and authority as aliases —
   `openspec/specs/deployment-state/spec.md`;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Kubernetes: ConfigMap and
-  Secret mounting"; `docs/guidance/repository/migrations-at-startup.md`'s table.
+  Secret mounting"; `docs/guidance/repository/migrations-at-startup.md`'s table;
+  the operator handbook's "Route definitions".
 - D3: the inference registry alias, RFQs off —
   `openspec/specs/deployment-state/spec.md`;
   `docs/development/DEPLOYMENT_AND_CONFIG.md`.
@@ -138,7 +142,8 @@ Every addition is off by default, so an existing release renders as before.
   `docs/development/TESTING.md`; `docs/development/VALIDATION_RUNBOOK.md`.
 - D12: the inference images are release images —
   `docs/guidance/repository/published-packages.md`, "What a release
-  comprises".
+  comprises"; `docs/release-handbook.md`, "Running the lanes on a release
+  candidate's images".
 - D13: no permanent destination — what compatibility this change owed is change
   history.
 - D14: no permanent destination — it names where the other decisions go.
@@ -151,7 +156,9 @@ The paths this change creates:
 
 - `helm/charts/inference-meter/`
 - `helm/charts/inference-model-stub/`
+- `helm/tests/test_inference_aliases.py`
+- `domains/inference/meter-service/tests/integration/test_shutdown.py`
 
 ## Status
 
-Design reviewed; ready for planning.
+Planned; ready for implementation.

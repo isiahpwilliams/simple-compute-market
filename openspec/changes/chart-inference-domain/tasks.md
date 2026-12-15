@@ -1,0 +1,459 @@
+# Tasks
+
+The design's decisions are `design.md`'s D1–D15; the requirements are the delta in
+`specs/deployment-state/spec.md`. Four decisions need no implementation task: D1 adds
+no service or chart, so its task is its promotion (8.4); D13 owes no compatibility path,
+its chart versions being stated where the charts land (2.1, 2.5, 5.1); D14 names the
+documents sections 8 and 9 write; and D15 orders these sections. The delta's modified
+"Service-owned migration history", for the inference storefront and service, is
+implemented by the aliases' migrate commands (section 3).
+
+## 1. A stopped meter finishes and settles
+
+Delivers D11's shutdown test, the service half of D7; implements "The inference meter
+deploys as a stateless service", scenarios "A meter is replaced while it serves a
+stream" and "The meter is drained before its authority restarts" (its stream and
+settle).
+
+Touches `domains/inference/meter-service/tests/integration/`: a new
+`test_shutdown.py`, and `meter.py` or `authority.py` beside it where the test needs a
+helper. No file under `domains/inference/meter-service/src/` changes.
+
+- [ ] 1.1 Write
+      `domains/inference/meter-service/tests/integration/test_shutdown.py`: run the
+      meter under `uvicorn`, as its image's command does, against the suite's
+      in-process authority and a model server the test holds mid-stream; stop the
+      server as `SIGTERM` does while the stream is in flight; then release the rest
+      of the stream. Assert that the client receives every remaining event, that the
+      server has not stopped before the authority has the settle, that it then stops,
+      and that the key's balance shows the charge (D7, D11). The test waits on events
+      it controls, never on a duration (`test-determinism.md`). Break it once while
+      writing it, by stopping the server without waiting for its requests, and
+      confirm it fails.
+- [ ] 1.2 Verify: the meter's unit and integration suites (`make -C
+      domains/inference/meter-service test`, after `make dist`), 1.1 being this
+      section's application-integration case; then `change-workflow run pre-commit
+      chart-inference-domain`.
+      End-to-end: none covers a stop during a stream, and none is owed (D11 rejects
+      deleting the pod in Helm validation). `e2e_inference_deal` in the pipeline's
+      inference lane runs the same, unchanged, service.
+
+## 2. The meter's chart
+
+Delivers D4's chart, D5's route map, D6's probes, D7's drain, grace period and replica
+count, D8's Service, D11's render and loader checks for the meter, and D13's versions;
+implements "The inference meter deploys as a stateless service", and, of "A deployment
+does not wait on a service's dependencies", scenarios "The inference meter chart
+renders" and "The inference meter starts before its authority" (its probes).
+
+Touches `helm/charts/inference-meter/` (`Chart.yaml`, `values.yaml`,
+`values.schema.json`, `templates/`, `tests/test_render.py`), `helm/Chart.yaml`,
+`helm/values.yaml`, `helm/scripts/test-render.sh`, the root `Makefile`
+(`init-inference-meter`, `init`), `scripts/validate_slice.py` (`LOADER_ENVIRONMENTS`),
+`scripts/tests/test_init_targets.py`, `scripts/tests/test_validate_slice.py`.
+
+- [ ] 2.1 Write the chart, version `0.1.0` (D4, D6, D7, D8): a Deployment with the
+      default rolling update, `replicaCount` 1 by default and 0 accepted,
+      `enableServiceLinks: false`, no init container and no volume claim, running the
+      image's `uvicorn` command on `port` 8090; `tcpSocket` startup and liveness
+      probes and a readiness probe on `/health`; a `preStop` wait of `drainSeconds`,
+      10 by default, and `terminationGracePeriodSeconds`, 660 by default; a ClusterIP
+      Service and no Ingress; a ConfigMap holding `config`, its `null` keys removed,
+      as a profile file in JSON syntax mounted at `CONFIG_DIRECTORY`, with
+      `CONFIG_DIRECTORY` and `ACTIVE_PROFILES` the pod's whole environment; and a
+      checksum annotation over that ConfigMap. Mount the credential from
+      `identity.credentialSecret` and write `authority.identity_credential_file`
+      into the `authority` section under whatever spelling `config` gives it, as the
+      family charts' helpers fold keys
+      (`helm/charts/api-family-storefront/templates/_helpers.tpl`).
+- [ ] 2.2 Render `routes`, a map from each route's identity to the rest of its entry,
+      as the profile's `routes` list (D5): each entry carries its key as `route_id`,
+      every other key passes through, and an entry set to `null` is left out. Where
+      an entry names `credentialSecret`, mount that Secret key under
+      `/run/secrets/arkhai/inference-meter/upstream/`, the file named by a hash of the
+      route's identity, and set `upstream_credential_file` to it; where it names
+      none, render neither.
+- [ ] 2.3 Refuse, each naming the value (D4, D5): by the values schema, in any
+      spelling, `routes`, `authority.identity_credential_file` and
+      `time.control_token` under `config`, and `route_id` and
+      `upstream_credential_file` in a route; a `config` stating its authority section
+      in two spellings; an enabled meter with no credential Secret, or with no route
+      once `null` entries are removed; and a route's `credentialSecret` whose `name`
+      or `key` is missing or empty, naming the route. The schema types the chart's own
+      values and otherwise leaves `config` and a route's entry untyped.
+- [ ] 2.4 Write the Helm test pod (D4), labelled through the chart's own `testLabels`
+      helper with no `app.kubernetes.io/name` (`helm-charts.md`, "Helm test pods
+      carry no workload selector label"): it reads the Service's `/health`, and,
+      where `tests.servedModels` names models, reads `/v1/models` and fails naming
+      each one not listed.
+- [ ] 2.5 Add `inference-meter` to `helm/Chart.yaml`'s dependencies at its own
+      version with an `enabled` condition, off in `helm/values.yaml` with its image
+      `arkhai:inference-meter` and comments saying what each value is, and raise the
+      umbrella to `0.10.0` (D4, D13; `package-versions.md`, "A version changes when
+      its contents change"). It lands with the chart, since the umbrella renders
+      every chart under `helm/charts/`.
+- [ ] 2.6 Write `helm/charts/inference-meter/tests/test_render.py` (standard library
+      only, values passed as JSON, as `chart-render-tests.md`, "Writing one here",
+      requires), called from `helm/scripts/test-render.sh` (D11): no init container,
+      volume claim or Ingress; the probes, the drain and the environment; a replica
+      count of 0 rendered as 0; the default grace period above the hold
+      `domains/inference/service/src/inference_service/settings.toml` states by more
+      than the default drain; the signing credential's path with its mount; a route
+      with a credential, and one without, each path and mount both present or both
+      absent; an overlay changing one route and one removing a route, the others as
+      before; the `Authority` spelling rendering one section; every refusal of 2.3,
+      each key in another spelling too; a changed route changing the checksum; hex
+      identifiers kept strings; and the defaults rendering nothing of the chart. Run
+      the Helm test pod's rendered check against a local HTTP server answering as the
+      meter does: it passes with every named model listed and fails naming one that is
+      not (scenario "A meter's route is not registered"). Break the credential mount
+      and a route's mount once each while writing the test and confirm it fails.
+- [ ] 2.7 Load the rendered profile with the meter's own loader,
+      `inference_meter_service.config`, through the interpreter
+      `INFERENCE_METER_PYTHON` names, and read back the routes the values stated and
+      the credential paths (D11; scenario "The meter's rendered configuration is
+      loaded"); without the interpreter the check reports a skip.
+      `test-render.sh` sets the variable from `domains/inference/meter-service/.venv`;
+      the root `Makefile` gains `init-inference-meter`, which `init` runs and the
+      comment above `init` names; `LOADER_ENVIRONMENTS` gains the meter; and
+      `test_init_targets.py` and `test_validate_slice.py` cover both.
+- [ ] 2.8 Verify: `make init-inference-meter`, then `make -C helm test-render` running
+      the meter's render and loader checks with none of them skipped (static
+      configuration tests); `make test-release-tooling
+      TESTS="scripts/tests/test_init_targets.py scripts/tests/test_validate_slice.py"`
+      (unit); the meter's existing `tests/integration/test_readiness.py`, which holds
+      that the meter starts unready and recovers while its authority is away; then
+      `change-workflow run pre-commit chart-inference-domain`.
+      End-to-end: none in the pipeline, which deploys no chart. The helm kind's render
+      step runs these checks, and its `e2e_inference_deal` (section 7) buys through
+      the deployed chart.
+
+## 3. The inference registry, authority and storefront aliases
+
+Delivers D2, D3, D8's Services for the aliases, and D11's alias and loader checks;
+implements "An api-family domain deploys from the umbrella chart" (scenarios "An
+operator installs inference", "The defaults are rendered", "A storefront's rendered
+configuration is loaded"), "Schema-isolated registry composition" (scenario "The
+inference registry is enabled"), and "Service-owned migration history" (scenario "An
+inference service is deployed", by its chart alias).
+
+Touches `helm/Chart.yaml`, `helm/values.yaml`, a new
+`helm/tests/test_inference_aliases.py`, `helm/tests/test_default_images.py` and
+`test_subchart_pins.py` where they enumerate entries,
+`helm/charts/api-family-authority/tests/test_render.py`,
+`helm/charts/api-family-storefront/tests/test_render.py`,
+`helm/scripts/test-render.sh`, the root `Makefile` (`init-inference-service`,
+`init-inference-storefront`, `init`), `scripts/validate_slice.py`
+(`LOADER_ENVIRONMENTS`), `scripts/tests/test_init_targets.py`,
+`scripts/tests/test_validate_slice.py`. No template of a family chart or of the
+registry chart changes.
+
+- [ ] 3.1 Add to `helm/Chart.yaml`, each with an `enabled` condition and its subchart's
+      own version, and to `helm/values.yaml`, each off (D2, D3): `inference-authority`,
+      the authority chart with `arkhai:inference-service`, `inference-service-migrate`,
+      `uvicorn inference_service.main:app --host 0.0.0.0` and port 8086;
+      `inference-storefront`, the storefront chart with
+      `arkhai:inference-storefront`, `inference-storefront-migrate`,
+      `inference-storefront serve --host 0.0.0.0`, port 8000 and `databaseFile:
+      storefront.db`, leaving `commands.checkPayments` unset with a comment saying the
+      storefront composes no payments; and `inference-registry`, the registry chart
+      with `config.filterSpecPath: /app/filter-spec-inference.yaml` and
+      `config.rfqsEnabled: false`, its identity, descriptor, Service and persistence
+      its own, as `api-credits-registry` states them.
+- [ ] 3.2 Write `helm/tests/test_inference_aliases.py`, beside
+      `test_api_credit_aliases.py` and called from `test-render.sh`: the defaults
+      render nothing of the three aliases or the meter; each enabled alone renders its
+      own role and no other; the authority's and the storefront's one init container
+      runs its inference migrate command; the storefront renders no payments-check
+      pod; the registry renders its own workload, Service, PVC and signer Secret
+      reference, the inference filter specification, and RFQs off; and all four
+      enabled render ClusterIP Services and no Ingress (D2, D3, D8, D11).
+- [ ] 3.3 Load the aliases' rendered configuration with the inference services' own
+      loaders (D11), in the two family charts' `tests/test_render.py` beside their
+      API-credit loader checks: the authority's profile and route document, a route
+      stated with `served_model_name` among them, through the interpreter
+      `INFERENCE_SERVICE_PYTHON` names; the storefront's `storefront.json`, with its
+      startup refusal, through `INFERENCE_STOREFRONT_PYTHON`, where a render without
+      the capacity sites is refused. Without its interpreter each reports a skip.
+      `test-render.sh` sets each from `domains/inference/service/.venv` and
+      `domains/inference/storefront/.venv`; the root `Makefile` gains
+      `init-inference-service` and `init-inference-storefront`, which `init` runs; and
+      `LOADER_ENVIRONMENTS` gains both, its tests covering them.
+- [ ] 3.4 Verify: `make init-inference-service init-inference-storefront`, then `make -C
+      helm test-render` with no inference check skipped, and the API-credits aliases'
+      tests passing unchanged (static configuration tests); `make test-release-tooling
+      TESTS="scripts/tests/test_init_targets.py scripts/tests/test_validate_slice.py"`
+      (unit); then `change-workflow run pre-commit chart-inference-domain`.
+      End-to-end: none in the pipeline, which deploys no chart. The helm kind's
+      `e2e_inference_deal` (section 7) exercises the aliases deployed.
+
+## 4. The inference images are release images
+
+Delivers D12; implements the published-image clauses of "The inference meter deploys
+as a stateless service" and "An api-family domain deploys from the umbrella chart".
+
+Touches `manifests/release-components.json`, the root `Makefile`
+(`build-inference-service`, `build-inference-storefront`, `build-inference-meter`,
+`build-e2e-inference`, `build-candidate`), `domains/inference/service/Dockerfile`,
+`domains/inference/storefront/Dockerfile`, and under `scripts/tests/`
+`test_image_publication_contract.py`, `test_change_build_and_helm_targets.py`,
+`test_release_components.py`, `test_check_release_components.py` and
+`test_release_images.py` where they enumerate the images.
+
+- [ ] 4.1 Declare `inference-service`, `inference-storefront` and `inference-meter` in
+      the `images` of `manifests/release-components.json`, ten in all, and build them
+      in `build-candidate`. Each build target writes its revision tag
+      `arkhai:<name>-<rev9>` unless `IMAGE_SUFFIX` is set, and passes
+      `WHEELHOUSE_DIGEST`, as `build-apicredits-service` does.
+- [ ] 4.2 Give the service's and the storefront's Dockerfiles `ARG WHEELHOUSE_DIGEST`
+      before `.dist/` is copied in the builder stage, and the
+      `org.arkhai.wheelhouse-digest` label in the final stage before its cross-stage
+      copies, as `images.md`, "Images", requires and the meter's Dockerfile has.
+- [ ] 4.3 In `build-e2e-inference`, put the three builds inside `e2e_release_builds`,
+      so that with `RELEASE_IMAGES=1` the inference lane builds only the model stub
+      and the tools and runs the candidate's images, the model stub staying outside
+      the declaration (D12).
+- [ ] 4.4 Extend the publication contract's test to ten wheelhouse images, and the
+      build targets' to the three images' revision tags and to the lane's builds with
+      and without `RELEASE_IMAGES=1`.
+- [ ] 4.5 Verify: `make check-release-components`, `make check-packaging`, and `make
+      test-release-tooling` over the suites this section names (unit); the three images
+      built from one wheelhouse, each carrying its digest's label; then
+      `change-workflow run pre-commit chart-inference-domain`.
+      End-to-end: `e2e_inference_deal` in the pipeline's inference lane, which builds
+      and runs the three images.
+
+## 5. The model stub's local-only chart
+
+Delivers D10's chart.
+
+Touches `helm/charts/inference-model-stub/` (`Chart.yaml`, `values.yaml`,
+`values.schema.json`, `templates/`, `tests/test_render.py`), `helm/Chart.yaml`,
+`helm/values.yaml`, `helm/scripts/test-render.sh`.
+
+- [ ] 5.1 Write the chart, version `0.1.0`, on `api-credits-sample-app`'s pattern: one
+      Deployment of `arkhai:inference-model-stub` with `enableServiceLinks: false` and
+      probes on `/health`, behind its own ClusterIP Service on port 8000; its settings
+      `MODEL_STUB_MODEL` and `MODEL_STUB_CHUNK_DELAY_SECONDS` in a ConfigMap read
+      through `envFrom`, with a checksum annotation. The values file's comment says
+      the image is never published and that the stub reads only its environment. Add
+      it to `helm/Chart.yaml`, off in `helm/values.yaml`.
+- [ ] 5.2 Write its render test, called from `test-render.sh`: nothing renders by
+      default; enabled, the Service selects the pod, both settings are in the
+      ConfigMap, and a changed setting changes the checksum.
+- [ ] 5.3 Verify: `make -C helm test-render` (static configuration tests); then
+      `change-workflow run pre-commit chart-inference-domain`.
+      End-to-end: none in the pipeline, whose inference lane runs the stub under
+      Compose. The helm kind's `e2e_inference_deal` (section 7) calls it through the
+      meter.
+
+## 6. The local release runs inference
+
+Delivers D9 but for the scenario's own settings; implements "The local release rehearses
+a deployment's payments interface" (scenario "The local release runs a storefront without
+payments") and prepares "An operator installs inference" for a deployed release.
+
+Touches `helm/local-values.yaml`, `helm/bare-metal-release-values.yaml`,
+`helm/Makefile` (`LOCAL_SECRETS`, `TOPOLOGY_ROLLOUT_ORDER`, the development accounts and
+credential files), `helm/scripts/topology-secrets.sh`,
+`helm/tests/test_release_topology.py`, `helm/tests/test_image_overlay.py`,
+`scripts/tests/test_change_build_and_helm_targets.py`.
+
+- [ ] 6.1 In `helm/local-values.yaml` enable the five components, their volumes not
+      kept on uninstall, every host a Service of the release and every value a
+      committed development value, said so in a comment (D9): the registry with
+      `dev-env/identities/inference-registry.ed25519`'s principal; the authority with
+      the two routes of `domains/inference/routes.inference.lane.yaml`, each at the
+      meter's `/v1`, trusting the storefront and the meter; the storefront with the
+      configuration of
+      `domains/inference/storefront/storefront.inference.lane.toml`, its principal and
+      wallet development account 7, Alkahest alone on the release's chain and address
+      book, and no payments section, CA bundle or payments check; the meter serving
+      `stub-instruct-quota` alone, its upstream the stub, its market addresses the
+      storefront's and the registry's, and `tests.servedModels` naming the stub's
+      model; and the stub with the lane's model and chunk delay.
+- [ ] 6.2 Switch the five off in `helm/bare-metal-release-values.yaml` (D9).
+- [ ] 6.3 `helm/scripts/topology-secrets.sh` writes, idempotently, the registry's, the
+      authority's, the storefront's and the meter's credential Secrets and the
+      storefront's runtime overlay, which holds account 7's wallet key and no payments
+      token; `LOCAL_SECRETS` names each, so `check-local-secrets` reports one missing;
+      and `TOPOLOGY_ROLLOUT_ORDER` gains the five components, the meter after its
+      authority.
+- [ ] 6.4 Extend `helm/tests/test_release_topology.py` and `test_image_overlay.py`:
+      release 1 renders the five components and their expected test pods, none
+      carrying a workload selector's labels; release 2 renders nothing of inference;
+      each identity pinned equals what the other side states, the Ed25519 ones derived
+      from `dev-env/identities/`; the storefront renders no payments section, seller
+      token, CA bundle or payments check; its routes and offers equal the lane's files
+      but for addresses, the meter serving the first route only (D9); the storefront's
+      account is no other component's signer; and the change's image overlay reaches
+      each inference image. The families' loader checks and the meter's also load
+      release 1's rendered configuration.
+      `test_change_build_and_helm_targets.py` reads back each new Secret and that the
+      overlay holds the wallet key alone.
+- [ ] 6.5 Verify: `make -C helm test-render` with every loader environment present and no
+      check skipped (static configuration tests); `make test-release-tooling
+      TESTS=scripts/tests/test_change_build_and_helm_targets.py` (unit); then
+      `change-workflow run pre-commit chart-inference-domain`.
+      End-to-end: `e2e_inference_deal` against the Helm release (section 7). The helm
+      kind deploys release 1 and waits for every workload, the meter's readiness
+      proving its route registered; it does not run the health-test pods.
+
+## 7. The Helm release completes an inference deal
+
+Delivers D11's Helm deal and D9's lane-time parties; implements "An api-family domain
+deploys from the umbrella chart", scenario "The local release completes an inference
+deal".
+
+Touches `helm/local-values.yaml` (`e2e-tests.config`),
+`helm/scripts/topology-secrets.sh` (the scenario pod's secret profile),
+`helm/tests/test_release_topology.py`, `scripts/validate_slice.py`
+(`HELM_SCENARIOS`, `NOT_SERVED`, `PIPELINE_MARKER_VARIABLES`),
+`scripts/tests/test_validate_slice.py`,
+`scripts/tests/test_change_build_and_helm_targets.py`.
+
+- [ ] 7.1 State the scenario's settings in `e2e-tests.config.inference`: the meter's,
+      the storefront's and the registry's addresses, the served model, the stub's chunk
+      delay, and the URL and pins of the inference, compute and API-credits registries,
+      each a release Service or a committed development value. Write the seller's
+      marketplace credential into the scenario pod's secret profile, since the
+      e2e-tests chart refuses it as a value. Add the inference storefront and registry
+      to `lane_time.parties` as wall-time parties (D9).
+- [ ] 7.2 Hold them in `helm/tests/test_release_topology.py`, as the API-credit deal's
+      are held: each setting
+      `e2e-tests/tests/e2e/roles/scenarios/inference/` reads is stated and is the
+      release's own; the meter's market addresses equal the scenario's storefront and
+      registry addresses, which a refusal for credit names; and each lane-time party
+      resolves to its Service and pins.
+- [ ] 7.3 Add `e2e_inference_deal` to `HELM_SCENARIOS` and `E2E_INFERENCE_MODULE` to
+      `PIPELINE_MARKER_VARIABLES`, whose absence leaves the inference lane's scenario
+      out of validation's account of the pipeline's scenarios, and correct the comment
+      above `HELM_SCENARIOS`; `test_validate_slice.py`'s selection tests cover both
+      (D11).
+- [ ] 7.4 Verify: `make -C helm test-render` (static configuration tests); `make
+      test-release-tooling TESTS="scripts/tests/test_validate_slice.py
+      scripts/tests/test_change_build_and_helm_targets.py"` (unit); then
+      `change-workflow run pre-commit chart-inference-domain`. Where the session has a
+      local cluster and this commit's images, deploy release 1 and run the scenario pod
+      alone; the note says whether it ran.
+      End-to-end: `e2e_inference_deal` against the Helm release, run by the helm kind as
+      a served scenario: discovery, a key bought, calls through the meter, a request
+      past the allowance refused, a top-up and a call again pass, and the stage needing
+      injected time is a blocked skip, so the pod exits 0. In the pipeline's inference
+      lane the same scenario runs whole.
+
+## 8. The documents
+
+Delivers D14 and the descriptive, guidance and handbook destinations of D1–D12, beside
+the behaviour sections 1–7 proved; closeout's promotion confirms them.
+
+Touches the files each task names.
+
+- [ ] 8.1 `docs/development/DEPLOYMENT_AND_CONFIG.md`: under "Kubernetes: ConfigMap and
+      Secret mounting", the inference aliases beside API credits' and the meter's
+      chart — its profile, its derived credential path, its route map, its refusals,
+      its Helm test of served models (D2–D5); under "Storefront agents: pass-through
+      configuration", the family storefront chart's second alias, with no payments
+      check (D2); under "Release topology", release 1's five inference components, the
+      seller's account, no payments rehearsal, release 2 without them, and the stub's
+      local-only chart (D9, D10); under "Migrations at startup", how the inference
+      service and storefront migrate under Helm (D2); under "Current limits", the
+      inference domain no longer chartless and the stub beside the sample app (D10).
+- [ ] 8.2 `docs/development/TESTING.md`, "4. System Integration Tests (End-to-End)": the
+      Helm release serves `e2e_inference_deal`, and its lane-time parties gain the
+      inference storefront and registry (D9, D11).
+      `docs/development/VALIDATION_RUNBOOK.md`, "5. Optional Environment-Dependent
+      Local Tests": the three loader environments and their `init-*` targets; "20.
+      Kubernetes App Bootstrap In Mock Mode": inference in the local release (D9,
+      D11).
+- [ ] 8.3 Decision gate: the owner answers the open question in `design.md`, whether
+      the meter is an exception to declare against `deployment.md`, "A deployment does
+      not wait on a service's dependencies". Put it to them before 8.4 writes D6 into
+      the guidance, record the answer and its reason in `design.md`, and, where the
+      answer is an exception, declare it where `rules.md`, "When an exception is
+      expected", places one. The chart is the same under either answer.
+- [ ] 8.4 `docs/guidance/repository/helm-charts.md`: under "A deployment does not wait on
+      a service's dependencies", the meter's chart — no init container, startup and
+      liveness on its port, readiness on `/health` — as 8.3's answer leaves it (D6);
+      under "Configuration travels through mounted files", the model stub's chart
+      beside the sample app's as not yet meeting the rule (D10).
+      `docs/guidance/repository/chart-render-tests.md`, "Where they live and how they
+      run": the meter's, the stub's and the aliases' checks, and the three interpreters
+      (D11). `docs/guidance/repository/migrations-at-startup.md`, "The command and its
+      phase": the inference storefront's and service's rows as init containers in their
+      family charts too (D2). `docs/guidance/repository/published-packages.md`, "What a
+      release comprises": ten release images (D12).
+      `openspec/specs/deployment-state/architecture.md`, "Independently operated
+      topology": the inference domain over the family charts, its inventory within the
+      authority, and the meter a stateless service with a chart of its own (D1, D2,
+      D4).
+- [ ] 8.5 `docs/operator-handbook.md`, "The inference meter": installing its chart and
+      stating its routes as the `routes` map (D4, D5); what an ingress owes it, not
+      buffering a stream among it, naming no product, and the route's
+      `endpoint.base_url` as its public address (D8); the drain and the grace period,
+      and raising the grace period by as much as `metering.hold_seconds` is raised;
+      and draining it before any authority restart — its replica count set to 0 in a
+      release that changes nothing else, its pods finished, the change made, the count
+      restored — with what that costs buyers and what skipping it costs the seller
+      (D7). "Route definitions": the authority chart's `routes` map states an inference
+      provider's routes too (D2). `docs/release-handbook.md`, "Running the lanes on a
+      release candidate's images": the inference lane among them (D12).
+- [ ] 8.6 Verify: `make check-doc-citations CHANGE=chart-inference-domain` and `make
+      check-guidance`; then `change-workflow run pre-commit chart-inference-domain`.
+      End-to-end: none; this section changes documentation only.
+
+## 9. Closeout
+
+Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
+`openspec/README.md#this-repositorys-closeout-parts`, in that guidance's order. Closeout
+changes documentation only; a part needing a code edit returns the change to
+implementation.
+
+- [ ] 9.1 **Comment hygiene.** `change-workflow check change-names
+      chart-inference-domain`, `change-workflow check task-references
+      chart-inference-domain`, and `make check-comment-hygiene`.
+- [ ] 9.2 **Import placement.** Every import sections 1–8 and their review rounds added
+      is module-level, or its note records why not: `make check-local-imports
+      CHANGE_BASE=<landing branch>`, the branch `change-workflow find --json
+      chart-inference-domain` gives as `base`.
+- [ ] 9.3 **Documentation compliance.** Re-check D1–D15 against the placement rules and
+      the destinations 9.9 names; the delta and section 8's documents state current
+      behaviour and record no decision history.
+- [ ] 9.4 **Narrative compression.** Shorten the notes of sections 1–8 and their review
+      rounds to what a later reader needs.
+- [ ] 9.5 **Roadmap currency.** In `docs/development/ROADMAP.md`, Goal 10, remove the gap
+      row "The inference domain cannot be deployed with Helm" and absorb the result into
+      the goal's current state. Name the update in the design-promotion record.
+- [ ] 9.6 **Campaign index currency.** This change's row in
+      `openspec/changes/README.md`, status `in closeout`, its notes current; add the
+      unowned row D10 names, the model stub reading its settings only from its
+      environment; confirm the unowned rows on the meter's settle retry (D7) and on
+      images recording no wheelhouse digest (D12) still hold as written. Run
+      `change-workflow check index`. Name the update in the design-promotion record.
+- [ ] 9.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
+      CHANGE=chart-inference-domain`; `make check-agent-skills` only if the change
+      touched `.agents/`, `.claude/` or `.codex/`.
+- [ ] 9.8 **End-to-end pipeline.** Record the latest passing validation's pipeline run,
+      with `e2e_inference_deal` as the scenario exercising section 4's images, and the
+      helm kind's run against release 1 — every inference workload ready, and
+      `e2e_inference_deal` with its lane-time stage the one blocked skip it has — as the
+      evidence for sections 2–7. The meter's shutdown rests on section 1's test, and its
+      Helm test of served models on 2.6's.
+- [ ] 9.9 **Promotion.** Confirm section 8's documents and write the rest:
+      `docs/development/ARCHITECTURE.md`, "Deployment topology", the metering service
+      and the inference domain among the umbrella's selectable components (D2, D4); the
+      delta merged into `openspec/specs/deployment-state/spec.md` by the archive below
+      (D2–D9, D12); correct, where they say or imply that inference has no chart,
+      `openspec/specs/inference/architecture.md`,
+      `openspec/specs/marketplace-identity/configuration.md` and
+      `openspec/specs/storefront-publication/configuration.md`; complete `design.md`'s
+      "Design promotion record" with each of D1–D15 and its location, D13–D15 having
+      none. `make check-spec-index CHANGE=chart-inference-domain`.
+- [ ] 9.10 **Guidance placement.** `make check-guidance`; an exception 8.3 declared sits
+      where the layer rules place it.
+- [ ] 9.11 **Documentation citations.** `make check-doc-citations
+      CHANGE=chart-inference-domain`, then `change-workflow openspec validate
+      chart-inference-domain --strict`.
+- [ ] 9.12 **Archival.** `change-workflow openspec archive chart-inference-domain --yes`,
+      merging the `deployment-state` delta; then read the merged specification against
+      the shipped charts.

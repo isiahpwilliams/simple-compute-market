@@ -59,6 +59,7 @@ from arkhai_api_authority.models import (
     GrantTerms,
     RouteEndpointRecord,
     UsageHold,
+    SettledRequest,
     UsageReport,
     UsageReportRead,
 )
@@ -1046,7 +1047,7 @@ class KeysService:
                     "available": available,
                     "hold_seconds": int(held.deadline_unix) - now,
                 }
-            if self._settled(db, key_id, request_id) is not None or self._debited(db, key_id, request_id):
+            if self._settled_once(db, key_id, request_id):
                 db.commit()
                 return {"ok": False, "reason": REQUEST_SETTLED, "balance": balance, "available": available}
             if key.status != "active":
@@ -1096,9 +1097,9 @@ class KeysService:
         Judged in order: an unknown key; a scope its first grant does not
         match; a settled request, answered with what it recorded when its
         usage and scope are the ones sent and refused ``request_mismatch``
-        otherwise; a request whose report the retention pruned but whose debit
-        stands, ``request_settled``, since only the debit remains to answer
-        from; a live usage hold under another scope, ``request_mismatch``. A
+        otherwise; a request whose report the retention pruned,
+        ``request_settled``, since only its settled identity remains to answer
+        from, whatever it debited; a live usage hold under another scope, ``request_mismatch``. A
         settle is otherwise admitted whatever the key's status, so usage a
         revoked key's request consumed is still debited and reported.
 
@@ -1107,8 +1108,9 @@ class KeysService:
         is live, so the balance never falls below what the key's other live
         usage holds need; a charge beyond the cap is the provider's loss, and
         the report states both figures. The debit is recorded as the key's
-        consumption event, the usage hold deleted, and the report signed and
-        stored under the next position,
+        consumption event, the request's identity recorded as settled whatever
+        it debited, the usage hold deleted, and the report signed and stored
+        under the next position,
         in one transaction under the authority's lock, so no position commits
         behind one a reader has seen.
 
@@ -1144,7 +1146,7 @@ class KeysService:
                     "position": int(recorded.position),
                     "duplicate": True,
                 }
-            if self._debited(db, key_id, request_id):
+            if self._settled_once(db, key_id, request_id):
                 db.commit()
                 return {"ok": False, "reason": REQUEST_SETTLED, "balance": balance}
             hold = db.get(UsageHold, (key_id, request_id))
@@ -1175,6 +1177,7 @@ class KeysService:
             if debited:
                 db.add(ConsumptionEvent(key_id=key_id, amount=debited, idempotency_key=_settle_event(request_id)))
                 key.balance = balance - debited
+            db.add(SettledRequest(key_id=key_id, request_id=request_id))
             db.add(
                 UsageReport(
                     position=position,
@@ -1246,14 +1249,9 @@ class KeysService:
         )
 
     @staticmethod
-    def _debited(db: Session, key_id: str, request_id: str) -> bool:
-        """Whether a settle of ``request_id`` debited ``key_id``, which its consumption event outlives its report to show."""
-        return (
-            db.query(ConsumptionEvent.id)
-            .filter(ConsumptionEvent.key_id == key_id, ConsumptionEvent.idempotency_key == _settle_event(request_id))
-            .first()
-            is not None
-        )
+    def _settled_once(db: Session, key_id: str, request_id: str) -> bool:
+        """Whether a settle closed ``request_id`` on ``key_id``, which its record outlives its report to show."""
+        return db.get(SettledRequest, (key_id, request_id)) is not None
 
     @staticmethod
     def _last_position(db: Session) -> int:

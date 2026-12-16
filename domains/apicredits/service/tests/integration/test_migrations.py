@@ -88,6 +88,7 @@ _SERVICE_TABLES = (
     "usage_holds",
     "usage_reports",
     "usage_report_reads",
+    "settled_requests",
 )
 _UNKNOWN_ID = "20991231_001_from_a_newer_image"
 _FLOOR = Path(__file__).resolve().parents[1] / "fixtures" / "v0_3_0_floor"
@@ -632,7 +633,7 @@ class TestTheReleaseDatabase:
                 "SELECT key_id, request_digest FROM credit_grants"
             ).fetchall() == [("k1", "digest")]
             # Metering's tables are created, and empty: API credits meters nothing.
-            for table in ("usage_holds", "usage_reports", "usage_report_reads"):
+            for table in ("usage_holds", "usage_reports", "usage_report_reads", "settled_requests"):
                 assert connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
         finally:
             connection.close()

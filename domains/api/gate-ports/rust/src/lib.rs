@@ -20,7 +20,7 @@ pub mod tower_layer;
 
 pub use client::{
     ConsumeItem, ConsumeResult, TokensApi, TokensClient, VerifyResult, INSUFFICIENT_CREDITS,
-    KEY_NOT_FOUND, KEY_REVOKED,
+    KEY_NOT_FOUND, KEY_REVOKED, U256,
 };
 pub use config::{GateConfig, PurchasePointer};
 pub use gate::{

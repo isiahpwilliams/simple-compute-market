@@ -8,7 +8,7 @@
 mod common;
 
 use arkhai_apicredits_middleware::config::{GateConfig, PurchasePointer};
-use arkhai_apicredits_middleware::{TokenGate, TokensClient};
+use arkhai_apicredits_middleware::{TokenGate, TokensClient, U256};
 use serde_json::{json, Value};
 
 use common::spawn_scripted_service;
@@ -25,9 +25,9 @@ fn config_from(session: &Value, service_url: &str) -> GateConfig {
     GateConfig {
         service_url: service_url.to_string(),
         admin_key: "conformance-admin-key".to_string(),
-        amount_per_request: c["amount_per_request"].as_u64().map_or(1, u128::from),
+        amount_per_request: c["amount_per_request"].as_u64().map_or(U256::ONE, U256::from),
         verify_ttl_seconds: c["verify_ttl_seconds"].as_f64().unwrap_or(30.0),
-        low_balance_threshold: c["low_balance_threshold"].as_u64().map_or(0, u128::from),
+        low_balance_threshold: c["low_balance_threshold"].as_u64().map_or(U256::ZERO, U256::from),
         flush_interval_seconds: c["flush_interval_seconds"].as_f64().unwrap_or(0.0),
         purchase: PurchasePointer {
             service_name: opt("service_name"),

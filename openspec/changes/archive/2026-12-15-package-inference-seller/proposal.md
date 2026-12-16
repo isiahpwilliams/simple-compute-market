@@ -153,4 +153,7 @@ The paths this change creates:
 
 ## Status
 
-Designed and planned; implementation is next.
+Implemented, reviewed and validated. Validation 23 passed at `9387cb7f8`, and the
+running-stack target's recorded runs are in `tasks.md` 5.4 and after the first
+implementation review's fixes. `design.md`, "Design promotion record", says where each
+decision is kept.

@@ -457,6 +457,17 @@ of each domain's service and storefront, and of the meter, are release images, a
 local Helm release completes a deal in each domain, the inference one calling a model
 stub through the meter.
 
+A seller without Kubernetes runs a Compose stack that `arkhai-inference`, the command of
+the `arkhai-inference-seller` distribution, generates with no checkout. It creates the
+signing keys and pins the registry, writes the configuration of the authority, the
+metering service and the storefront from one document, and checks from the seller's host
+that the stack is selling. The seller brings the model server, the wallet and the
+ingress. A target a developer runs by hand generates one on locally built images beside
+the development registry and chain, and requires that it publishes its model, takes a
+change and stops in order. No purchase is made from a generated stack, and nothing
+proves the tool's install from PyPI or a stack on published images. The public
+repository of those images is recorded nowhere, so a seller has to be told it.
+
 What is reusable is real and specific. The settlement runtime, the negotiation
 runtime, the storefront composition seam (`kit/storefront`), the capacity/publication
 kit, and the registry are domain-neutral and need nothing. The family's authority
@@ -480,7 +491,6 @@ goal's changes and their readiness.
 | An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
 | Inference settles only through Alkahest, so a buyer cannot pay by card | [`settle-inference-through-arkhai-payments`](../../openspec/changes/settle-inference-through-arkhai-payments/) |
 | The lane checks an unlisted model's refusal by a status the model stub shares, judges a streamed answer by a timed measure, and reads no balance through the buyer's key read, no usage report and no storefront ledger | [`strengthen-inference-end-to-end`](../../openspec/changes/strengthen-inference-end-to-end/) |
-| Becoming a seller requires a repository checkout, hand-written configuration, and manual identity generation, and a hand-assembled stack drifts as soon as its pinned versions move | [`package-inference-seller`](../../openspec/changes/package-inference-seller/) |
 | No multi-seller, concurrency, cancellation, lifecycle, late-usage, buyer-profile, or cross-language evidence; the per-domain deal path is not release-qualified | [`qualify-inference-market`](../../openspec/changes/qualify-inference-market/) |
 
 Two shapes are anticipated and unowned, by a scope decision of 2026-09-16

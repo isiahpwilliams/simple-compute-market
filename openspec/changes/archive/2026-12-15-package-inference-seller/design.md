@@ -458,6 +458,47 @@ One round, two sessions, reviewed together:
 
 Rejected: one session, which puts the packaging and the running proof in one context.
 
+## What implementation settled
+
+- **A fifth internal dependency.** The tool also declares `arkhai-api-contracts`, since it
+  holds addresses and limits to the authority's route models. It imports no service: a test
+  walks its imports and, from its lock, every distribution an install reaches.
+- **Names a service would not read as written are refused.** The authority refuses its
+  whole route document for a served name with surrounding whitespace or a control
+  character. The meter's and the storefront's loader acts on a value starting with an `@`
+  word (`@none` becomes no value), and its own escape does not hold for every such word.
+- **No `[pricing].default_min_price` is written**, though the development document states
+  one: the storefront reads it only for an option that advertises no rate.
+- **`[registry].url` is held to `https` too**, since the meter gives that address to buyers
+  and the write token crosses it.
+- **Each service states `platform: linux/amd64`**, the one platform the three images are
+  built for. The running-stack target builds them with `DOCKER_DEFAULT_PLATFORM` set to it:
+  a build on an arm64 host otherwise records them as arm64, and Compose finds no image.
+- **`init` builds the directory beside its place and renames it**, so a creation that fails
+  leaves nothing in the way of the next attempt. It prints the registry's own text on one
+  line with no control character, since that text could otherwise draw a second key.
+- **What `check` adds to D12.** It refuses any address that is not globally reachable, a
+  carrier's shared range among them. A paused storefront or listing is a problem, since
+  neither sells. The storefront's listings are unsigned, so they are read only after its
+  signed status. A signed answer that states no check is not taken for a healthy status. A
+  name that does not resolve is reported beside the unconfirmed address it causes, since
+  every read runs whatever another found.
+- **The rule matching a write token to its registry is a copy** of the configuration kit's,
+  held to it by a test: the kit would bring a configuration loader to the seller's host (D1).
+- **The stop order is read on Docker's own clock**, which is not the host's where Docker
+  runs in a virtual machine.
+- **The development document's model is `arkhai/stub-instruct`**, not the stack's
+  `dev://arkhai/stub-instruct`: the domain's rule derives a model id from an `hf://` or a
+  bare `owner/Name` reference alone (D2).
+
+What it leaves unrecognized:
+
+- Where the rendered route document is missing, a model renamed from `org/model` to
+  `org-model` is not told apart, since the meter's profile names a route alone. The
+  authority then refuses the route document, naming the route.
+- `render` reads an `rpc_url` as an ordinary address where its password begins with digits
+  before an unescaped `/`, `?` or `#`, or where the whole address is percent-encoded (D6).
+
 ## Open Questions
 
 - **GPU detection, TLS automation and price suggestion** wait for three outside sellers'
@@ -470,3 +511,31 @@ Rejected: one session, which puts the packaging and the running proof in one con
 
 | Accepted decision | Permanent location |
 |---|---|
+| D1 | `docs/guidance/repository/published-packages.md#published-packages`; `openspec/specs/deployment-state/architecture.md#generated-inference-seller-stack` |
+| D2 | `openspec/specs/deployment-state/spec.md`, "An inference seller's stack is generated from one document" (archive); `openspec/specs/deployment-state/architecture.md#generated-inference-seller-stack`; `docs/development/DEPLOYMENT_AND_CONFIG.md#the-generated-inference-seller-stack`; `docs/inference-seller-quickstart.md#3-fill-in-the-document` |
+| D3 | `docs/development/DEPLOYMENT_AND_CONFIG.md#the-generated-inference-seller-stack`; `docs/inference-seller-quickstart.md` |
+| D4 | `openspec/specs/deployment-state/spec.md`, "A generated seller stack runs the seller's three inference services" and, for the project's name, "An inference seller's stack is generated from one document" (archive); `openspec/specs/deployment-state/architecture.md#generated-inference-seller-stack`; `docs/development/DEPLOYMENT_AND_CONFIG.md#the-generated-inference-seller-stack`; `docs/development/ARCHITECTURE.md#deployment-topology`; `docs/inference-seller-quickstart.md#stop-the-stack` |
+| D5 | `openspec/specs/deployment-state/spec.md`, "A generated seller stack runs the seller's three inference services" (archive); `docs/inference-seller-quickstart.md#a-vllm-server-in-the-stack` |
+| D6 | `docs/development/DEPLOYMENT_AND_CONFIG.md#the-generated-inference-seller-stack`; for the node's address, `openspec/specs/deployment-state/spec.md`, "A generated seller holds its own keys" (archive), and `docs/inference-seller-quickstart.md#3-fill-in-the-document` |
+| D7 | `openspec/specs/deployment-state/spec.md`, "A generated seller holds its own keys" (archive); `openspec/specs/deployment-state/architecture.md#generated-inference-seller-stack`; `docs/inference-seller-quickstart.md#back-it-up` |
+| D8 | `openspec/specs/deployment-state/spec.md`, "A generated seller holds its own keys" (archive); `docs/inference-seller-quickstart.md#3-fill-in-the-document` |
+| D9 | `openspec/specs/deployment-state/spec.md`, "A generated seller holds its own keys" (archive); `docs/inference-seller-quickstart.md#2-create-the-seller` |
+| D10 | `openspec/specs/deployment-state/spec.md`, "An inference seller's stack is generated from one document" (archive); `openspec/specs/deployment-state/architecture.md#generated-inference-seller-stack`; `docs/inference-seller-quickstart.md#3-fill-in-the-document` |
+| D11 | `openspec/specs/deployment-state/spec.md`, "An inference seller's stack is generated from one document" (archive); `docs/development/DEPLOYMENT_AND_CONFIG.md#the-generated-inference-seller-stack`; `docs/inference-seller-quickstart.md#upgrade`; the public image repository and its tag form, an unowned row of `openspec/changes/README.md` |
+| D12 | `openspec/specs/deployment-state/spec.md`, "A seller's check states what it observed" and, for plain HTTP, "An inference seller's stack is generated from one document" and "A generated seller holds its own keys" (archive); `openspec/specs/deployment-state/architecture.md#generated-inference-seller-stack`; `docs/inference-seller-quickstart.md#6-check-that-it-sells` |
+| D13 | `openspec/specs/deployment-state/spec.md`, "An inference seller's stack is generated from one document" (archive); `docs/inference-seller-quickstart.md#apply-a-change` and `#stop-selling-a-model` |
+| D14 | `docs/inference-seller-quickstart.md` |
+| D15 | `openspec/specs/deployment-state/spec.md`, "A stack's configuration lives in committed files" (archive) and `#evidence`; `docs/guidance/repository/compose-stacks.md#a-stacks-configuration-lives-in-committed-files`; `docs/development/TESTING.md#3-smoke-tests-deployment-validation`; `docs/development/VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests` |
+| D16 | None: it names where the other decisions are recorded, and what compatibility was owed is change history |
+| D17 | None: the implementation cadence is change history |
+| What implementation settled | `openspec/specs/deployment-state/spec.md`, corrected after the archive: the paused sales, the addresses that are not globally reachable, and `https` for the registry's address; the tool, its packaged Compose file and their tests, which hold the other choices |
+
+Roadmap: `docs/development/ROADMAP.md#goal-10--sell-metered-inference-as-its-own-market-domain`
+loses its gap row on becoming a seller, the result absorbed into the goal's current
+state.
+
+Change index: this change's row in Goal 10's campaign, `in closeout`, its notes current
+and its link the archived directory; the campaign's dependency graph unchanged, its
+dependent `qualify-inference-market` released at archive cleanup. The unowned rows on the
+public image repository (D11) and the registry descriptor's patterns, and the meter's
+settle retry as this change amended it (D4), stand as written.

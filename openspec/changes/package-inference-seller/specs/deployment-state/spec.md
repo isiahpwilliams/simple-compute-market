@@ -102,9 +102,9 @@ inference storefront from release images, and no registry, chain or model server
 server MUST be one the seller names by address, and the stack MUST NOT publish that
 address to buyers.
 
-A service in it MUST NOT wait for another to be ready. Whenever the authority is stopped
-or replaced by an operation on the whole stack, the metering service MUST be stopped
-first and MUST have exited. Containers MUST take from their environment only the
+A service in it MUST NOT wait for another to be ready. Where `docker compose stop` or
+`docker compose down` stops the whole stack, and where a `docker compose up` replaces the
+authority, the metering service MUST be stopped first and MUST have exited. Containers MUST take from their environment only the
 variables that select configuration, and the storefront its signing credential. The
 metering service's stop period MUST exceed the authority's default usage hold, so that a
 stopped meter finishes the requests it is serving and, while the authority answers,
@@ -131,7 +131,8 @@ port.
 
 #### Scenario: A stack is stopped while it serves a request
 
-- **WHEN** a seller stops the whole stack while the metering service is serving a request
+- **WHEN** a seller stops the whole stack with `docker compose stop` while the metering
+  service is serving a request
 - **THEN** the authority is stopped only after the metering service has finished the
   request, reported its usage and exited
 
@@ -158,7 +159,8 @@ service and the storefront, in a directory only the seller's own user can enter,
 refuse a directory that exists. A generated public configuration file MUST hold no secret,
 and each service MUST be given only its own secrets. A chain node's address that
 carries a key MUST have a place in the storefront's secret overlay, and the document a
-created seller holds MUST name that place.
+created seller holds MUST name that place. Generation MUST refuse a document whose node
+address states a user name or a password, and MUST NOT print them.
 
 The wallet key MUST be the seller's own: the tool MUST NOT generate one, and generation
 MUST refuse while it is blank or malformed and MUST report the address of the account it

@@ -293,6 +293,18 @@ docker compose stop
 It also waits for the meter to finish. `docker compose down` is as safe, but `docker compose
 down --volumes` deletes your databases, and with them every key you have sold.
 
+**Do not use `docker compose restart`.** It restarts the authority before the meter has
+finished, and a request that ends meanwhile may never be charged. To restart the stack, stop
+it as above, then start it:
+
+```bash
+docker compose up -d --wait
+```
+
+**Stop the stack before you reboot or shut down the host, or restart or upgrade Docker**, for
+the same reason: Docker then stops every service at once. A stack you stopped stays stopped,
+so start it again afterwards.
+
 ## Back it up
 
 Three things cannot be made again: `seller.toml`, whose `project` names your databases;

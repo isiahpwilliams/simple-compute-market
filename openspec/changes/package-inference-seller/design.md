@@ -60,7 +60,8 @@ The design was settled by the orchestrating session's answer under the owner's s
 delegation (workflow log seq 4), which accepted every decision as recommended. Design
 review 03's findings amended D2, D4, D10 to D13 and D15, under the same delegation
 (workflow log seq 9). Implementation review 10's amended D4, D6, D12, D13 and D15, under the
-same delegation (workflow log seq 26).
+same delegation (workflow log seq 26), and pre-closeout review 17's amended D4 and D6
+(workflow log seq 33).
 
 ## Decisions
 
@@ -187,7 +188,12 @@ addresses and the configuration digests.
   meter still starts, and retries, while the authority is not ready. Triage confirmed each
   order with stand-in containers under Compose 5.5.0. On `up`, the order needs Compose
   2.29.4, which the quickstart states as the minimum: 2.17 first accepts `restart`, and the
-  same trial on 2.17.0 and 2.29.3 stopped the authority first, on 2.29.4 the meter. Rejected:
+  same trial on 2.17.0 and 2.29.3 stopped the authority first, on 2.29.4 the meter. Not
+  every operation keeps the order: `docker compose restart` restarts the authority first, and
+  Docker stops every container at once when it or the host shuts down, so the quickstart warns
+  of both. Rejected: having the meter retry a settle until its hold lapses, which would cover a
+  short outage of the authority whatever its cause, but changes a service this change leaves
+  alone and is an unowned row of `openspec/changes/README.md`. Rejected too:
   keeping 2.17 and running `docker compose stop` before every `up`, which stops the storefront
   and the meter for changes that need neither.
 - The project name comes from the document, as `COMPOSE_PROJECT_NAME`. `init` writes it
@@ -240,8 +246,10 @@ changes.
 
 `storefront.json` is readable by every user of the host, so a chain node's address that
 carries a key is stated in the secret overlay, which the storefront reads over the public
-value, and without the key in `seller.toml`. Rejected: an optional `rpc_url` that `render`
-takes from the overlay, which adds a rule to the document for what the overlay already does.
+value, and without the key in `seller.toml`. `render` refuses a user name or password there,
+which is always a secret; a key in an address's path or query it cannot recognize. Rejected:
+an optional `rpc_url` that `render` takes from the overlay, which adds a rule to the document
+for what the overlay already does.
 
 Rejected: a variable per setting, which `service-configuration.md` rules out.
 

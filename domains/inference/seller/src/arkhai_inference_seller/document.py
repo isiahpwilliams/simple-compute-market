@@ -125,11 +125,20 @@ def _meter_address(value: str) -> str:
 def _rpc_address(value: str) -> str:
     try:
         parts = urlsplit(value)
+        # Reading the port refuses one that is no number, which is what a password
+        # holding an unescaped "/", "?" or "#" leaves there.
+        parts.port
         usable = parts.scheme in _RPC_SCHEMES and bool(parts.hostname)
     except ValueError:
         usable = False
     if not usable or any(character.isspace() for character in value):
         raise ValueError("must be an http, https, ws or wss URL")
+    # This address is written to a file every user of the host can read.
+    if "@" in parts.netloc:
+        raise ValueError(
+            "must hold no user name or password: state the address without them here, "
+            "and whole in secrets/storefront.secrets.toml"
+        )
     return value
 
 

@@ -732,6 +732,36 @@ Verified:
   does not reach on this host, passes: 1686 passed, 22 skipped.
 - End-to-end: none covers the tool, and none is owed (D15).
 
+### Pre-closeout review 17's fixes
+
+Made against `123a3b138`, after the triage of the whole change.
+
+- **17 F1** (3.2, 6.1, 6.3, 6.5): the delta, D4, the companion, `DEPLOYMENT_AND_CONFIG.md` and
+  the packaged `compose.yml`'s comment promise the stop order for `stop`, `down` and an `up`
+  that replaces the authority. The quickstart warns of `docker compose restart`, and of a
+  reboot or a restart of Docker. The triage ran `restart` and `stop` on stand-in containers
+  under Compose 5.5.0: `restart` ended the authority before the meter was told to stop. The
+  shutdown was read in Docker's source and not run. The unowned index row on the meter's
+  settle retry names both causes.
+- **17 F2** (1.3): `seller.toml`'s `rpc_url` is refused where it states a user name or
+  password, naming the secret overlay and not the value, and where its port is no number.
+- **17 F3** (6.5): the companion says the proof's inputs are committed documents.
+- **17 F4** (1.2): the help of `test-inference-seller` names its library integration tests.
+- The project's suites: 329 passed, unit and library integration. The three credential cases
+  failed against `123a3b138`; the case of a port that is no number was not run there. The
+  stack's static Compose, script and committed-value tests: 90 passed under
+  `COMPOSE_REQUIRED=1`, none skipped. `change-workflow run pre-commit` fails only as the
+  preamble says: `make validate-local` stops on macOS at the bare-metal IaC suite, its `make
+  check-packaging` passing, and the skills check. The whole scripts' suite, which it does not
+  reach on this host, passes: 1686 passed, 22 skipped.
+- Fresh-context check: fixed a password holding an unescaped `/`, `?` or `#` still accepted,
+  two statements that only three operations keep the order, and a warning that left out a
+  restart of Docker. Nothing was declined. An address whose password begins with digits before
+  such a character, or that is percent-encoded whole, still reads as an ordinary one.
+- End-to-end: none covers the tool, and none is owed (D15). `make test-inference-seller-stack`
+  was not run again: of what it runs, the packaged file changed in its comment alone, and the
+  tool in this refusal, which its committed `rpc_url` does not meet.
+
 ## 7. Closeout
 
 Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
@@ -748,7 +778,7 @@ implementation.
       package-inference-seller` gives as `base`.
 - [ ] 7.3 **Documentation compliance.** Re-check D1–D17 against the placement rules and
       the destinations 7.9 names; the delta and section 6's documents state current
-      behaviour and record no decision history.
+      behaviour and record no decision history. Bring the proposal's "Status" up to date.
 - [ ] 7.4 **Narrative compression.** Shorten the notes of sections 1–6 and their review
       rounds to what a later reader needs, keeping 5.4's recorded run.
 - [ ] 7.5 **Roadmap currency.** In `docs/development/ROADMAP.md`, the inference goal,

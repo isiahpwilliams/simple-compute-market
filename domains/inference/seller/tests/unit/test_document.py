@@ -102,6 +102,7 @@ def test_optional_keys_are_read_where_stated():
         ('"https://rpc.example"', '"rpc.example"', "[alkahest].rpc_url", "http, https, ws or wss"),
         ('"https://rpc.example"', '"https://"', "[alkahest].rpc_url", "http, https, ws or wss"),
         ('"https://rpc.example"', '"https://rpc example"', "[alkahest].rpc_url", "http, https, ws or wss"),
+        ('"https://rpc.example"', '"https://user:pass/word@rpc.example"', "[alkahest].rpc_url", "http, https, ws or wss"),
         (f'token    = "0x{"11" * 20}"', 'token = "0x11"', "[alkahest].token", "token contract's address"),
     ],
 )
@@ -110,6 +111,15 @@ def test_a_problem_outside_the_models_names_its_key(old, new, subject, message):
 
     assert list(problems) == [subject]
     assert message in problems[subject]
+
+
+@pytest.mark.parametrize("address", ["https://user:canary@rpc.example", "https://canary@rpc.example", "wss://:canary@rpc.example/v2"])
+def test_a_node_address_with_credentials_is_sent_to_the_secret_overlay(address):
+    problems = _problems(replaced(DOCUMENT, ('"https://rpc.example"', f'"{address}"')))
+
+    assert list(problems) == ["[alkahest].rpc_url"]
+    assert "secrets/storefront.secrets.toml" in problems["[alkahest].rpc_url"]
+    assert "canary" not in problems["[alkahest].rpc_url"]
 
 
 @pytest.mark.parametrize("listen", ["8103", "127.0.0.1", "localhost:8103", "127.0.0.1:0", "127.0.0.1:65536", "300.0.0.1:80", "::1:80"])

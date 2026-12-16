@@ -305,7 +305,7 @@ test-inference-buyer: ## Inference buyer plugin tests: unit
 test-inference-meter: ## Inference meter tests: unit and application integration against the in-process authority
 	cd inference && $(MAKE) test-meter-service
 
-test-inference-seller: ## Inference seller tool tests: unit
+test-inference-seller: ## Inference seller tool tests: unit, and library integration against each service's own loader
 	cd inference && $(MAKE) test-seller
 
 

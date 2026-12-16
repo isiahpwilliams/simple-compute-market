@@ -712,10 +712,10 @@ without its `.env`.
 | `inference-storefront` | `127.0.0.1:8103`, or `[storefront].listen` | `<project>_inference-storefront-data` | nothing |
 
 - **Order.** No service waits for another to be ready. Compose stops the meter before the
-  authority, when the whole stack is stopped and, from Compose 2.29.4, the oldest the stack
-  supports, when an `up` replaces the authority. The
-  meter's stop period is 660 seconds, as its chart's is, so that it finishes and reports
-  the requests it is serving.
+  authority on `docker compose stop` and `down` and, from Compose 2.29.4, the oldest the
+  stack supports, when an `up` replaces the authority. It does not on `docker compose
+  restart`, nor does Docker when it or the host shuts down. The meter's stop period is 660
+  seconds, as its chart's is, so that it finishes and reports the requests it is serving.
 - **Replacement.** Each service's digest, which `render` computes, covers every file the
   service is given, its secrets included, and is a label on its container. So once `render`
   has run, `up` replaces a service one of whose files changed, as it does one whose image

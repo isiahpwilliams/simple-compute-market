@@ -31,9 +31,11 @@ services:
     labels:
       org.arkhai.seller.configuration-digest: ${SELLER_METER_DIGEST:?run arkhai-inference render}
     # The order of stopping, not of readiness: the meter retries an authority that
-    # is not ready. Compose stops the meter before the authority it depends on, and
-    # `restart` has it do so when it replaces the authority too, from Compose 2.29.4,
-    # so a request being served is charged before the authority goes.
+    # is not ready. `docker compose stop` and `down` stop the meter before the
+    # authority it depends on, and the `restart` key below has an `up` that replaces
+    # the authority do so too, from Compose 2.29.4, so a request being served is
+    # charged before the authority goes. `docker compose restart`, and a
+    # shutdown of Docker or the host, do not keep this order: stop the stack instead.
     depends_on:
       inference-service:
         condition: service_started

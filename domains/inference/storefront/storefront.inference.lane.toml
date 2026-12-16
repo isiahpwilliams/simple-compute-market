@@ -95,12 +95,14 @@ display_name      = "Arkhai stub instruct"
 # Each settlement clause compiles one option, priced one base unit per credit
 # (the token's 18 decimals), with its own usage rates in that token's base
 # units, at which the authority charges each request what it used. The lane's
-# are token rates alone, 10^14 base units a prompt token and 2 * 10^15 a
-# completion token, so a request of the model stub's fixed usage is charged
-# beyond 2^53: each charge, the balance it leaves and the purchase that covers
-# it cross the range a JSON number holds exactly.
+# are token rates alone, a quarter of a base unit over 10^14 a prompt token and
+# 2 * 10^15 a completion token. A request of any usage the model stub reports is
+# charged beyond 2^53, so each charge, the balance it leaves and the purchase that
+# covers it cross the range a JSON number holds exactly; and the quarter makes a
+# charge a fractional sum, rounded up once, unless its prompt tokens are a multiple
+# of four.
 settlement_clauses = [
-  { mechanism = "alkahest.v1", asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", rate = "0.000000000000000001", per = "credit", usage = [{ per = "million_prompt_tokens", value = "100000000000000000000" }, { per = "million_completion_tokens", value = "2000000000000000000000" }, { per = "request", value = "0" }], mechanism_input = { chain = "anvil", escrow_kind = "erc20_escrow_obligation_default" } },
+  { mechanism = "alkahest.v1", asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", rate = "0.000000000000000001", per = "credit", usage = [{ per = "million_prompt_tokens", value = "100000000000000250000" }, { per = "million_completion_tokens", value = "2000000000000000000000" }, { per = "request", value = "0" }], mechanism_input = { chain = "anvil", escrow_kind = "erc20_escrow_obligation_default" } },
 ]
 
 # The lane's second route's model (domains/inference/routes.inference.lane.yaml),

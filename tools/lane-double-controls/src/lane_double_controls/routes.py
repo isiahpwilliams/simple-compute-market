@@ -7,7 +7,8 @@ The declarations are the one statement of each route: a party serving them
 registers its handlers from them and the typed client builds its requests from
 them, so the two cannot disagree on a path or a method. The time route is
 served only by a party whose time is injected, as a wall-time instance offers no
-way to change its time.
+way to change its time. The model stub reads no time a party checks, so it serves
+neither the time route nor the status, whose time section it could not state.
 """
 
 from __future__ import annotations
@@ -23,11 +24,15 @@ CONTROL_PREFIX = "/test"
 #: Each double's unauthenticated liveness route, which an orchestrator probes.
 HEALTH_PATH = "/health"
 
-_EVERY: frozenset[ControlParty] = frozenset({"payments", "mediation", "account", "sample-app"})
-_DOUBLES: frozenset[ControlParty] = frozenset({"payments", "mediation", "account"})
+#: The parties reading the time of the world.
+_TIMED: frozenset[ControlParty] = frozenset({"payments", "mediation", "account", "sample-app"})
+_DOUBLES: frozenset[ControlParty] = frozenset({"payments", "mediation", "account", "model-stub"})
+#: The doubles whose rules hold work a scenario releases.
+_HOLDING: frozenset[ControlParty] = frozenset({"mediation", "model-stub"})
 _PAYMENTS: frozenset[ControlParty] = frozenset({"payments"})
 _MEDIATION: frozenset[ControlParty] = frozenset({"mediation"})
 _ACCOUNT: frozenset[ControlParty] = frozenset({"account"})
+_MODEL_STUB: frozenset[ControlParty] = frozenset({"model-stub"})
 _PARAMETER = re.compile(r"\{([a-z_]+)\}")
 # The scheme name is case-insensitive (RFC 7235); a token holds no whitespace.
 _BEARER = re.compile(r"^bearer (\S+)$", re.IGNORECASE)
@@ -54,9 +59,9 @@ class ControlRoute:
 RULES = ControlRoute("POST", "/test/rules", _DOUBLES)
 RULE_LIST = ControlRoute("GET", "/test/rules", _DOUBLES)
 RULE_DELETE = ControlRoute("DELETE", "/test/rules/{rule_id}", _DOUBLES)
-RULE_RESUME = ControlRoute("POST", "/test/rules/{rule_id}/resume", _MEDIATION)
-TIME = ControlRoute("POST", "/test/time", _EVERY)
-STATUS = ControlRoute("GET", "/test/status", _EVERY)
+RULE_RESUME = ControlRoute("POST", "/test/rules/{rule_id}/resume", _HOLDING)
+TIME = ControlRoute("POST", "/test/time", _TIMED)
+STATUS = ControlRoute("GET", "/test/status", _TIMED)
 FUNDING = ControlRoute("POST", "/test/funding", _PAYMENTS)
 SIGNER_ROTATE = ControlRoute("POST", "/test/signer/rotate", _PAYMENTS)
 RESERVE = ControlRoute("POST", "/test/transactions/{transaction}/reserve", _PAYMENTS)
@@ -70,11 +75,12 @@ REFRESH_EXPIRE = ControlRoute("POST", "/test/accounts/{subject}/refresh-tokens/e
                               _ACCOUNT)
 REFRESH_REVOKE = ControlRoute("POST", "/test/accounts/{subject}/refresh-tokens/revoke",
                               _ACCOUNT)
+JOURNAL = ControlRoute("GET", "/test/journal", _MODEL_STUB)
 
 ROUTES: tuple[ControlRoute, ...] = (
     RULES, RULE_LIST, RULE_DELETE, RULE_RESUME, TIME, STATUS,
     FUNDING, SIGNER_ROTATE, RESERVE, CASE_LIST, CASE_DECIDE, CASE_CLOSE,
-    ACCOUNT_PROGRAM, DEVICE_APPROVE, REFRESH_EXPIRE, REFRESH_REVOKE,
+    ACCOUNT_PROGRAM, DEVICE_APPROVE, REFRESH_EXPIRE, REFRESH_REVOKE, JOURNAL,
 )
 
 
@@ -122,6 +128,7 @@ __all__ = [
     "DEVICE_APPROVE",
     "FUNDING",
     "HEALTH_PATH",
+    "JOURNAL",
     "REFRESH_EXPIRE",
     "REFRESH_REVOKE",
     "RESERVE",

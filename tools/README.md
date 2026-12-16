@@ -327,10 +327,11 @@ published contract.
 ### `lane-double-controls/`
 
 The doubles' control contract (import `lane_double_controls`), which the
-API-credit sample app serves too: the rule, fault, time, funding, rotation,
-ruling and account models, the control route declarations, the typed
-`ControlClient`, the transport-fault middleware, the time control over a party's
-injected time, and the lane CA generator and certificates for every double. Its
+inference lane's model stub and the API-credit sample app serve too: the rule,
+fault, time, funding, rotation, ruling, account and journal models, the control
+route declarations, the typed `ControlClient`, the transport-fault middleware, the
+time control over a party's injected time, and the lane CA generator and
+certificates of the doubles under `tools/`. Its
 [README](lane-double-controls/README.md) lists the controls and their refusals.
 
 - `make test` (in its directory) checks the committed certificates, type-checks

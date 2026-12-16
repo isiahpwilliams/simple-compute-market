@@ -426,6 +426,10 @@ charged to the unit. A storefront, an authority service, a metering service, and
 buyer plugin compose the `api` family kit; a local stack runs them with a
 deterministic model stub; and the inference end-to-end lane buys credits, calls the
 model through the meter, and is charged the stub's usage at the option's rates. The
+lane proves each charge by the buyer's own balance read, to the unit, and by the
+storefront's ledger; tells each refusal apart by its status, code and body, none of
+them reaching the model server; shows a stream relayed as it is produced, and a failed
+answer and a settle sent twice costing nothing more; and waits on no duration. The
 meter is the upstream a deployment's own ingress forwards to, one meter for every
 route the deployment serves, and it proxies nothing but the model's interface. Before
 a request reaches the model server the meter has the authority hold an upper bound of
@@ -471,7 +475,6 @@ goal's changes and their readiness.
 |---|---|
 | An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
 | Inference settles only through Alkahest, so a buyer cannot pay by card | [`settle-inference-through-arkhai-payments`](../../openspec/changes/settle-inference-through-arkhai-payments/) |
-| The lane checks an unlisted model's refusal by a status the model stub shares, judges a streamed answer by a timed measure, and reads no balance through the buyer's key read, no usage report and no storefront ledger | [`strengthen-inference-end-to-end`](../../openspec/changes/strengthen-inference-end-to-end/) |
 | Neither api-family domain can be deployed with Helm | [`chart-api-family-domains`](../../openspec/changes/chart-api-family-domains/) |
 | Becoming a seller requires a repository checkout, hand-written configuration, and manual identity generation, and a hand-assembled stack drifts as soon as its pinned versions move | [`package-inference-seller`](../../openspec/changes/package-inference-seller/) |
 | No multi-seller, concurrency, cancellation, lifecycle, late-usage, buyer-profile, or cross-language evidence; the per-domain deal path is not release-qualified | [`qualify-inference-market`](../../openspec/changes/qualify-inference-market/) |

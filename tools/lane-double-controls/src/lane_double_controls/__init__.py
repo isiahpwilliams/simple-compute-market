@@ -1,7 +1,7 @@
-"""The control contract of the lanes' payments, mediation and account doubles and the sample app.
+"""The control contract of the lanes' doubles, the model stub among them, and the sample app.
 
 The contract a party serves and a scenario calls: the rule, time, funding,
-rotation, ruling and account models, the control route declarations, the time control
+rotation, ruling, account and journal models, the control route declarations, the time control
 over a party's source, the typed client and the transport-fault middleware.
 Nothing here imports a double.
 """
@@ -20,6 +20,8 @@ from lane_double_controls.models import (
     FilingAnswer,
     Funded,
     Funding,
+    Journal,
+    JournalEntry,
     RefreshTokensEnded,
     Refusal,
     Rule,
@@ -47,6 +49,8 @@ __all__ = [
     "FilingAnswer",
     "Funded",
     "Funding",
+    "Journal",
+    "JournalEntry",
     "RefreshTokensEnded",
     "Refusal",
     "Rule",

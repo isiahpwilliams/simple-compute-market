@@ -1,16 +1,17 @@
-"""Every scenario module a compute pipeline lane selects holds its lane's timers.
+"""Every scenario module a holding pipeline lane selects holds its lane's timers.
 
 A lane is its marker expression in ``e2e-tests/Makefile``, the one place lane
 membership is written, collected as the lane collects it: over pytest's own
 test paths, not its lane's directory, so a module in any directory that joins a
 lane comes under the rule. Each module it selects holds, for the whole module,
-its lane's storefront loops, fulfillment convergence, lease watchdog, event
-delivery and capacity-reservation watchdog, and its registries' lifecycle loops,
-and a VM-lane module also Alice's storefront loops and Alice's provisioning
-timers: a timer left running is a participant no stage scripted. Two kinds of module are outside the rule: one no
-lane selects, such as one an operator runs against a real host, and one under
-``scenarios/core/``, which reaches only the dev chain and messages no storefront
-or provisioning service, so it meets none of the timers its lane holds.
+its lane's storefront loops and its registries' lifecycle loops; a compute-lane
+module also its site's fulfillment convergence, lease watchdog, event delivery and
+capacity-reservation watchdog; and a VM-lane module also Alice's storefront loops
+and Alice's provisioning timers: a timer left running is a participant no stage
+scripted. Two kinds of module are outside the rule: one no lane selects, such as
+one an operator runs against a real host, and one under ``scenarios/core/``, which
+reaches only the dev chain and messages no storefront or provisioning service, so
+it meets none of the timers its lane holds. The API-credits lane holds none.
 Which fixtures a module sets up is pytest's resolution, not its source's, so it
 is read from ``pytest --setup-plan`` over the real lane conftests and modules.
 See ``openspec/specs/test-compatibility/spec.md``, "Scenarios hold shared
@@ -44,11 +45,14 @@ BARE_METAL_HOLDS = (
     "registry_loops_held",
 )
 VM_HOLDS = (*BARE_METAL_HOLDS, "alice_loops_held", "alice_provisioning_held")
-#: Each compute pipeline lane's marker-expression variable, and the holds every
-#: module it selects takes.
+#: The inference lane runs no provisioning service, whose four timers the compute lanes hold.
+INFERENCE_HOLDS = ("storefront_loops_held", "registry_loops_held")
+#: The marker-expression variable of each pipeline lane that holds its timers,
+#: and the holds every module it selects takes.
 LANES = {
     "E2E_MODULE": VM_HOLDS,
     "E2E_BARE_METAL_MODULE": BARE_METAL_HOLDS,
+    "E2E_INFERENCE_MODULE": INFERENCE_HOLDS,
 }
 
 
@@ -175,6 +179,18 @@ def test_a_planted_vm_plan_missing_alice_s_provisioning_hold_names_it():
     assert missing_holds(module_plans(plan), VM_HOLDS) == [
         "tests/e2e/roles/scenarios/vms/test_m.py: alice_provisioning_held",
     ]
+
+
+@pytest.mark.parametrize("omitted", ("storefront_loops_held", "registry_loops_held"))
+def test_an_inference_module_omitting_a_hold_fails_naming_the_module_and_the_hold(omitted: str):
+    holds = LANES["E2E_INFERENCE_MODULE"]
+    held = "".join(f"    SETUP    M {hold}\n" for hold in holds if hold != omitted)
+    plan = held + "        tests/e2e/roles/scenarios/inference/test_m.py::test_a\n"
+
+    with pytest.raises(
+        AssertionError, match=rf"E2E_INFERENCE_MODULE .*\['tests/\S+/inference/test_m\.py: {omitted}'\]",
+    ):
+        check_lane("E2E_INFERENCE_MODULE", module_plans(plan), holds)
 
 
 def test_the_selection_is_the_expression_not_the_directory(tmp_path: Path):

@@ -1,6 +1,6 @@
 # The inference end-to-end lane's own services and bindings: a compute-schema
 # registry, an API-credit-schema registry, the lane profiles on every registry
-# and on the meter, and the model stub's streaming pace.
+# and on the meter, and the model stub's controls.
 #
 # The inference scenario's schema filter is shown routing discovery to the
 # inference registry and leaving the other two alone. In the full local stack
@@ -54,11 +54,13 @@ services:
     environment:
       - ACTIVE_PROFILES=inference-stack,model-stub,lane-time,lane-control
 
-  # A pause between streamed chunks long enough that the scenario can tell a
-  # relayed stream from a buffered one.
+  # The stub's controls, which it serves only where it is given the token they
+  # take. The full local stack gives it none.
   model-stub:
     environment:
-      - MODEL_STUB_CHUNK_DELAY_SECONDS=0.3
+      - MODEL_STUB_CONTROL_TOKEN_FILE=/run/secrets/arkhai/model-stub-control-token
+    volumes:
+      - ./dev-env/identities/model-stub-control-token:/run/secrets/arkhai/model-stub-control-token:ro
 
   compute-registry:
     # The registry image's default filter specification is the compute one.

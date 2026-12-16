@@ -4,10 +4,12 @@ A scenario programs a double through when→then rules and moves it through a fe
 direct controls: its injected time, funding, signer rotation and a rate part's
 further reservation at payments, an operator's decision or close at mediation,
 and at the account service the account that signs in, a device code's approval
-and the end of an account's refresh tokens. The API-credits lane's sample app
-serves the time control and the status alone. Every refusal a control gives has
-one body, ``{"code", "message"}``, and is raised and carried as one error,
-``ControlError``, on both sides of the wire.
+and the end of an account's refresh tokens. The inference lane's model stub is
+programmed through rules alone, and answers with a journal of the requests it
+received. The API-credits lane's sample app serves the time control and the
+status alone. Every refusal a control gives has one body, ``{"code",
+"message"}``, and is raised and carried as one error, ``ControlError``, on both
+sides of the wire.
 
 A rule always states its ``match``: ``{}`` is a stated scope, every call of its
 double, and an absent ``match`` is refused, so a rule never matches more than its
@@ -25,6 +27,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    JsonValue,
     StringConstraints,
     model_validator,
 )
@@ -32,10 +35,10 @@ from pydantic import (
 from injected_time import check_instant
 from market_arkhai_mediation import contract
 
-Double = Literal["payments", "mediation", "account"]
-#: Every party serving control routes: the three doubles, and the API-credits
-#: lane's sample app, which serves only the time control and the status.
-ControlParty = Literal["payments", "mediation", "account", "sample-app"]
+Double = Literal["payments", "mediation", "account", "model-stub"]
+#: Every party serving control routes: the doubles, and the API-credits lane's
+#: sample app, which serves only the time control and the status.
+ControlParty = Literal["payments", "mediation", "account", "model-stub", "sample-app"]
 
 #: The request properties each double's rules may match on. Payments matches its
 #: API route (``transactions``, ``snapshot``, ``mandate``, ``attachments``,
@@ -43,20 +46,26 @@ ControlParty = Literal["payments", "mediation", "account", "sample-app"]
 #: transaction; mediation matches the operation, the filing party, the claim's
 #: kind and cause, and the transaction; the account service matches its endpoint
 #: (``metadata``, ``authorize``, ``device_authorization``, ``token``,
-#: ``writeback``, ``revocation``).
+#: ``writeback``, ``revocation``); the model stub matches a completion request's
+#: route (``chat``, ``completions``), the model it names, and whether it asks for
+#: a stream (``true``, ``false``).
 MATCH_KEYS: dict[Double, frozenset[str]] = {
     "payments": frozenset({"route", "account", "event", "transaction"}),
     "mediation": frozenset({"operation", "filer", "kind", "cause", "transaction"}),
     "account": frozenset({"route"}),
+    "model-stub": frozenset({"route", "model", "stream"}),
 }
 
 #: The actions a rule of each double may take. Filing overrides and rulings are
-#: mediation's decisions; refusals and transport faults apply to every double.
+#: mediation's decisions, and holding a stream is the model stub's alone. Every
+#: double refuses; transport faults are the authorities' doubles', which serve
+#: the fault middleware, and not the model stub's.
 ACTIONS: dict[Double, frozenset[str]] = {
     "payments": frozenset({"refusal", "drop_response_after_commit", "unavailable"}),
     "mediation": frozenset({"refusal", "drop_response_after_commit", "unavailable",
                             "filing_answer", "ruling"}),
     "account": frozenset({"refusal", "drop_response_after_commit", "unavailable"}),
+    "model-stub": frozenset({"refusal", "hold_stream_after_chunks"}),
 }
 
 ControlCode = Literal[
@@ -199,7 +208,9 @@ class Rule(_Model):
     covers every contract API route, so its ``match`` is ``{}``: a scoped outage
     would only drop some requests before they commit, which no caller needs.
     ``pause_before_effects`` holds a matching case's ruling before its effects
-    until the rule is resumed.
+    until the rule is resumed. ``hold_stream_after_chunks`` holds each matching
+    stream once that many chunks of its reply are sent, until the rule is resumed
+    or deleted.
     """
 
     rule_id: RuleId
@@ -209,6 +220,7 @@ class Rule(_Model):
     unavailable: Literal[True] | None = None
     filing_answer: FilingAnswer | None = None
     ruling: Ruling | None = None
+    hold_stream_after_chunks: Annotated[int, Field(strict=True, ge=1)] | None = None
     pause_before_effects: bool = False
 
     @model_validator(mode="after")
@@ -216,7 +228,8 @@ class Rule(_Model):
         actions = self.actions()
         if len(actions) != 1:
             raise ValueError("a rule takes exactly one action: refusal, "
-                             "drop_response_after_commit, unavailable, filing_answer or ruling")
+                             "drop_response_after_commit, unavailable, filing_answer, "
+                             "ruling or hold_stream_after_chunks")
         if self.unavailable and self.match:
             raise ValueError("an unavailable rule covers every API route; its match is {}")
         if self.pause_before_effects and self.ruling is None:
@@ -225,7 +238,7 @@ class Rule(_Model):
 
     def actions(self) -> list[str]:
         return [name for name in ("refusal", "drop_response_after_commit", "unavailable",
-                                  "filing_answer", "ruling")
+                                  "filing_answer", "ruling", "hold_stream_after_chunks")
                 if getattr(self, name) is not None]
 
     def check_supported(self, double: Double) -> None:
@@ -239,6 +252,12 @@ class Rule(_Model):
         if unsupported:
             raise ControlError(422, "invalid_request",
                                f"the {double} double cannot take {', '.join(unsupported)}")
+        if self.hold_stream_after_chunks is not None and self.match.get("stream") != "true":
+            # An unstreamed answer has no chunks to hold after, so a hold its
+            # author did not scope to streams would count matches it never held.
+            raise ControlError(422, "invalid_request",
+                               'a hold_stream_after_chunks rule matches streams alone; '
+                               'its match states stream: "true"')
 
 
 class RuleView(_Model):
@@ -251,6 +270,33 @@ class RuleView(_Model):
 
 class RuleList(_Model):
     rules: list[RuleView]
+
+
+class JournalEntry(_Model):
+    """One request the model stub received.
+
+    ``seq`` is its place in the order received, from 1. ``body`` is the JSON body
+    as received, ``None`` for a body that is not JSON or is absent. Whether the
+    request carried an ``Authorization`` header is recorded and its value never,
+    so no credential is kept in a record a scenario reads.
+    """
+
+    seq: Annotated[int, Field(strict=True, ge=1)]
+    path: str
+    body: JsonValue
+    authorization: Annotated[bool, Field(strict=True)]
+
+
+class Journal(_Model):
+    """The requests received after a sequence number, in order.
+
+    ``last`` is the sequence number of the last request received, 0 before any,
+    whatever the read asked for: a scenario reads it before a request, then the
+    entries after it.
+    """
+
+    entries: list[JournalEntry]
+    last: Annotated[int, Field(strict=True, ge=0)]
 
 
 class TimeView(_Model):
@@ -433,6 +479,8 @@ __all__ = [
     "FilingAnswer",
     "Funded",
     "Funding",
+    "Journal",
+    "JournalEntry",
     "MATCH_KEYS",
     "Refusal",
     "RefreshTokensEnded",

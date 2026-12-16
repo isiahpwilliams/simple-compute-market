@@ -802,9 +802,11 @@ down.
 Reports are kept without limit unless `metering.report_retention_days` is set, and one
 the storefront has not read is kept whatever its age. The `seller`'s read after a
 position is its acknowledgement of everything up to it, which the authority records;
-the operator may read the same route and acknowledges nothing. The consumption event
-of a settle that debited anything outlives its pruned report, so a late repeat is
-refused `request_settled` rather than debited again.
+the operator may read the same route and acknowledges nothing. Every settle records
+its request's identity in `settled_requests`, whatever it debited, and that record
+outlives the pruned report, so a late repeat is refused `request_settled` rather than
+settled again: a request settled for nothing is recognised as surely as one that
+debited, which a consumption event, written only for a debit, could not show.
 
 **The ledger.** `selling`'s `UsageLedger` runs in a storefront whose bundle contributes
 `usage_reporting`, on the loop `usage-ledger`, at the interval the storefront polls its

@@ -32,6 +32,10 @@ This is different from the VM domain: there is no VM provisioning step.
 The seller's resource service is the credits service and the protected
 vLLM gateway.
 
+To price a model by the tokens each request uses instead, sell it in the inference
+domain: the [inference seller quickstart](../inference-seller-quickstart.md) generates
+that stack.
+
 ## Prerequisites
 
 - Docker with the Compose v2 plugin.

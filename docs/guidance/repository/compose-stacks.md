@@ -4,8 +4,8 @@ tags: [repository, configuration, deployment]
 
 # Compose stacks
 
-How this repository's Compose stacks — each end-to-end lane's and the full local
-stack — are configured, as instances of
+How this repository's Compose stacks — each end-to-end lane's, the full local
+stack, and the generated inference seller's — are configured, as instances of
 [`configuration.md`](../engineering/configuration.md). Which stacks there are, which
 overlay binds what, and how the provisioning mode is chosen is
 [`DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack composition"](../../development/DEPLOYMENT_AND_CONFIG.md#per-domain-stack-composition).
@@ -14,9 +14,16 @@ overlay binds what, and how the provisioning mode is chosen is
 
 **A stack's configuration lives in committed files**
 ([`configuration.md`](../engineering/configuration.md#a-stacks-configuration-lives-in-committed-files)):
-each end-to-end lane and the full local stack. Here the Makefiles choose the Compose
+each end-to-end lane, the full local stack, and the stack the inference seller's tool
+generates for its proof. In the first two the Makefiles choose the Compose
 files, a profile, and the provisioning mode, and the committed files are the overlays,
 profiles, and secret overlays `DEPLOYMENT_AND_CONFIG.md` lists.
+
+The stack `make test-inference-seller-stack` runs is generated, by the tool an inference
+seller installs, and only its inputs are committed: the document, Compose override and
+secret overlay in `dev-env/inference-seller/`. Every value it reads is in one of them or
+rendered by the tool from one. The signing keys the tool creates for each run are the one
+exception, since creating them is part of what the run proves.
 
 Each base file — the domain files and `compose.bare-metal.yml` — composes topology
 only: images, ports, volumes, health checks, the database paths, `REDIS_URL`, a
@@ -26,7 +33,9 @@ service brought up without an overlay refuses to start for want of its
 credential or document, rather than Compose refusing at parse time. Every
 development binding lives in a root-level overlay layered with `-f`, stated
 literally and relative to the repository root, the project directory of every
-`-f` file.
+`-f` file. The generated seller stack is layered with no `-f`: the tool renders its bindings,
+and what only the development chain needs is in its committed Compose override. Compose
+loads both from the generated directory, so their paths are relative to that directory.
 
 ## A lane target names only its files, its project, and its mode
 

@@ -18,6 +18,7 @@ If you're looking for a traditional, managed compute marketplace experience whil
 
 - [Buyer quickstart](./docs/buyer-quickstart.md)
 - [Seller quickstart](./docs/seller-quickstart.md)
+- [Inference seller quickstart](./docs/inference-seller-quickstart.md)
 - [Registry quickstart](./docs/indexer-quickstart.md)
 - [Architecture](./docs/development/ARCHITECTURE.md)
 - [Roadmap](./docs/development/ROADMAP.md)
@@ -212,6 +213,12 @@ Publish VM capacity and connect accepted agreements to seller-operated KVM provi
 Publish whole-host offers backed by site capacity, SSH access, teardown, and capacity restoration.
 
 [Read the bare-metal seller quickstart →](./docs/bare-metal-seller-quickstart.md)
+
+### Sell inference
+
+Sell access to a model you serve, priced by the token, from a stack generated from one file.
+
+[Read the inference seller quickstart →](./docs/inference-seller-quickstart.md)
 
 ### Sell API access
 

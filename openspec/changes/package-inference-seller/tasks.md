@@ -585,7 +585,7 @@ destinations of D1–D15, beside the behaviour sections 1–5 proved.
 
 Touches the files each task names.
 
-- [ ] 6.1 Write `docs/inference-seller-quickstart.md`, the seller's steps alone: what to
+- [x] 6.1 Write `docs/inference-seller-quickstart.md`, the seller's steps alone: what to
       bring — a host, a model server, a funded wallet, two public names with an ingress,
       a registry — and Compose 2.17 or later (D4, D5, D8); installing the tool, from PyPI
       once a release carries it and from a checkout's wheelhouse before (proposal,
@@ -601,15 +601,40 @@ Touches the files each task names.
       (D14). Verify: every command and the sample document run as written against the
       tool, `render` accepting the sample once its blanks are filled, and `docker compose
       config` accepting the override.
-- [ ] 6.2 Point to it from `README.md`, in its list of quickstarts and a "Sell inference"
+      Done. Run by hand on an arm64 macOS host with Docker Compose 5.5.0, the tool installed
+      on the host from the wheelhouse. `init` ran against the development registry, over
+      plain HTTP. The document's sample and override were then taken from the page itself:
+      `render` refused the blank wallet key and accepted the sample once its three blanks and
+      the key were filled, beside the `project` and `[registry]` that `init` wrote and the
+      `allow_insecure_http = true` a plain HTTP registry needs; and `docker compose config`
+      accepted the override. The commands
+      for starting, backing up, restoring into emptied volumes, withdrawing and stopping ran
+      on section 5's committed document and locally built images: the restored stack came up
+      with the listing it had, and the withdrawn model left the storefront's open listings
+      and the meter's. `check` as the page writes it has not passed anywhere, since no public
+      names were at hand: here it failed on names the host does not resolve, and 5.4's
+      passing runs gave it `--allow-private-addresses`. Not run: anything on the Linux amd64
+      host the page asks for, where the closed `secrets/`, the mounted keys and
+      `host.docker.internal` meet no virtual machine between; the install from PyPI, which
+      holds no release of the tool; `git clone`; `make dist`, whose wheels were those 5.4's
+      runs built; the image build, of which only the tags were
+      read, from a `make -n`; an upgrade between two versions, the commands alone having run;
+      and the vLLM server, which needs a GPU: its flag and its `vllm serve` form were read in
+      vLLM's source at the image's tag.
+      Beyond the plan: the commands that back up and restore the databases, since a copy of
+      a volume has to be made with the stack stopped and restored as the containers' user.
+- [x] 6.2 Point to it from `README.md`, in its list of quickstarts and a "Sell inference"
       entry under "Choose your path", and from
       `docs/cookbooks/vllm-apicredits-seller.md`, "When to use this pattern", which sells
       API credits (D16).
-- [ ] 6.3 `docs/development/DEPLOYMENT_AND_CONFIG.md`, a new "The generated inference
+      Done.
+- [x] 6.3 `docs/development/DEPLOYMENT_AND_CONFIG.md`, a new "The generated inference
       seller stack" under "Per-domain stack composition": the document and the files
       rendered from it, the services, their order, ports, volumes and digests, the images
       named, and what the stack leaves to the seller (D2, D3, D4, D6, D11).
-- [ ] 6.4 `docs/development/TESTING.md`, "3. Smoke Tests (Deployment Validation)": the
+      Done, with section 5's overlay, registry profile and inputs added to that section's
+      overlay table and list of committed sources.
+- [x] 6.4 `docs/development/TESTING.md`, "3. Smoke Tests (Deployment Validation)": the
       running-stack target, what it proves and what it does not.
       `docs/development/VALIDATION_RUNBOOK.md`, "5. Optional Environment-Dependent Local
       Tests": running it, and that it shares the development stacks' container name and
@@ -617,16 +642,37 @@ Touches the files each task names.
       `docs/guidance/repository/compose-stacks.md`, "A stack's configuration lives in
       committed files": the generated stack's committed inputs, and the signing keys the
       one exception (D15).
-- [ ] 6.5 `openspec/specs/deployment-state/architecture.md`, a new "Generated inference
+      Done. `compose-stacks.md` also says where the generated stack's bindings are, since it
+      put every development binding in an overlay at the repository's root.
+- [x] 6.5 `openspec/specs/deployment-state/architecture.md`, a new "Generated inference
       seller stack" after "Bare-metal seller artifact": why one document, why the tool
       imports no service, why the meter depends on the authority and waits for nothing,
       why the keys' directory is closed rather than its files, why prices are whole
       tokens, and what a check from the seller's host can and cannot show (D1, D2, D4,
       D7, D10, D12).
-- [ ] 6.6 Verify: `make check-doc-citations CHANGE=package-inference-seller`, which
+      Done.
+- [x] 6.6 Verify: `make check-doc-citations CHANGE=package-inference-seller`, which
       passes once 6.1 exists, and `make check-guidance`; then `change-workflow run
       pre-commit package-inference-seller`, which fails only its skills check.
       End-to-end: none; this section changes documentation only.
+      Done. Both checks pass, and `change-workflow run pre-commit` fails only its skills
+      check. Every path this section changes is inert, so it ran no suite and needed none.
+      End-to-end confirmed: none, and nothing is owed by validation.
+      Fresh-context check, run twice: fixed statements the code contradicts — what `check` asks the
+      registry, which page settles an unconfirmed address, that a signature shows whose the
+      meter is, where the generated stack's bindings are, what makes `up` replace a service,
+      which files in `secrets/` a copy exposes, what `render` writes from, that an edited
+      overlay too needs `render`, and that the running-stack target asks the meter nothing;
+      links that did not lead to the
+      storefront's chart or an inference buyer's steps; the sentences in `compose-stacks.md`
+      and the companion that left the generated stack out of those the repository runs; a
+      teardown step that named one stack's command for all; the running-stack target placed
+      among the smoke checks with no word that it is a system test; and 6.1's note, which
+      claimed more of `check` and left out `make dist`. Nothing was declined.
+      Handoff: `docs/buyer-quickstart.md` says nothing of buying inference, so the seller's
+      page links to no buyer's steps. The quickstart's `images` waits on the unowned row on
+      the public image repository; when that is settled, its "Images" item and the sample
+      change with the tool's default.
 
 ## 7. Closeout
 

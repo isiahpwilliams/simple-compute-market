@@ -10,10 +10,12 @@ the typed clients the storefront and the operator use.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from arkhai_api.issuance import accepted_terms_digest
 
@@ -364,6 +366,58 @@ async def test_more_requests_than_an_http_client_s_default_connections_reach_the
         server.close()
 
     assert {response.status_code for response in responses} == {200}
+
+
+async def test_requests_sent_at_once_are_admitted_only_while_the_allowance_covers_their_bounds(
+    authority, servers, tmp_path: Path,
+):
+    stub, _, by_host = servers
+    sent, covered = 8, 3
+    # A request stating no limit is bounded by the route's context, 8,192 tokens
+    # at 12.288 with its prompt's few, and 1 per request: held as 14. Three of
+    # them fit, and a fourth would lack one credit.
+    issued = await issue(authority, quantity=14 * covered + 13, **STUB)
+    arrivals: asyncio.Queue[None] = asyncio.Queue()
+    release = asyncio.Event()
+
+    async def held(_: httpx.Request) -> httpx.Response:
+        arrivals.put_nowait(None)
+        await release.wait()
+        return completion()
+
+    stub.answer = held
+
+    async with running(meter(tmp_path, WatchedAuthority(authority), by_host)) as client:
+        requests = [
+            asyncio.ensure_future(client.post("/v1/chat/completions", **asked(issued.secret, STUB_MODEL)))
+            for _ in range(sent)
+        ]
+        try:
+            for _ in range(covered):
+                await bounded(arrivals.get())
+            refused = [
+                await bounded(answer)
+                for answer in itertools.islice(asyncio.as_completed(requests), sent - covered)
+            ]
+            # Every request is accounted for, the admitted ones still unanswered.
+            reached = list(stub.bodies)
+            unanswered = [request for request in requests if not request.done()]
+        finally:
+            release.set()
+            answered = await bounded(asyncio.gather(*requests))
+
+    assert len(reached) == len(unanswered) == covered
+    assert [response.status_code for response in refused] == [402] * (sent - covered)
+    for refusal in (response.json() for response in refused):
+        assert refusal["error"] == "insufficient_credits"
+        assert (refusal["balance"], refusal["available"], refusal["required"]) == (55, 13, 14)
+        assert refusal["purchase"] == {
+            "service_name": STUB_MODEL, "storefront_url": STOREFRONT_URL, "registry_url": REGISTRY_URL,
+        }
+    assert sorted(response.status_code for response in answered) == [200] * covered + [402] * (sent - covered)
+    assert len(stub.bodies) == covered
+    # Three charges of 3.
+    assert await balance(authority, issued, **STUB) == 46
 
 
 async def test_a_completion_is_streamed_before_the_model_server_sends_its_last_event(

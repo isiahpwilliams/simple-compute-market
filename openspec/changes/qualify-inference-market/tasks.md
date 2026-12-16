@@ -423,28 +423,76 @@ Delivers three integration tests of the meter against the real authority
 reserve". Touches `domains/inference/meter-service/tests/integration/` alone; a failure
 that is a defect of the meter or the authority is fixed here when its fix is small.
 
-- [ ] 4.1 `authority.py`, beside `issue` and `balance`: a revocation and a top-up of an
+- [x] 4.1 `authority.py`, beside `issue` and `balance`: a revocation and a top-up of an
       issued key through the authority's own routes and typed client. Verified with 4.3.
       (D5)
-- [ ] 4.2 `test_meter_against_authority.py`: N requests at once on a key covering the bounds
+      `revoke`, as the storefront, and `top_up`, an issuance into the existing key under a
+      negotiation of its own, as a second purchase is made. `issue` takes the key's
+      disposition for it. Beyond the task, `usage_reports` reads the authority's signed
+      usage reports for one key, as the operator: 4.3's "by the authority's record". The
+      client each helper built is one context manager, `_calling`.
+- [x] 4.2 `test_meter_against_authority.py`: N requests at once on a key covering the bounds
       of k, the model server holding its answers. Wait for the k arrivals and the N−k
       answers; assert exactly k bodies at the server and N−k `402 insufficient_credits` with
       the purchase pointer while the k are held; release them, and assert k answers and a
       balance lower by exactly k charges. Nothing waits on a duration, and nothing stays
       held when the test ends. Verified with 4.4. (D4)
-- [ ] 4.3 `test_streams.py`: a key revoked after its stream's first chunk, whose stream
+      Application integration. Eight requests on 55 credits: a request stating no limit is
+      held as 14, so three fit and 13 stay free. The refusals state that balance,
+      allowance and bound, and the three charges leave 46.
+- [x] 4.3 `test_streams.py`: a key revoked after its stream's first chunk, whose stream
       completes and is charged its reported usage and whose next request is `403
       key_revoked` reaching no server; and a key whose second request is refused `402` while
       a held first one takes most of its allowance, topped up, its second request then
       admitted with the first still held, each settled once by the authority's record.
       Verified with 4.4. (D5)
-- [ ] 4.4 Verification point. Application integration: `make -C domains
+      Application integration. Revoked: the stream is relayed whole and the authority's
+      report states 1203 and 311 tokens, `completed`, 3 debited. Topped up: 17 credits, 14
+      held, the second request short until 11 more; it is sent unstreamed, so that its
+      settle is seen while the first is still held; two reports, two request ids, 3
+      debited each, 22 left.
+- [x] 4.4 Verification point. Application integration: `make -C domains
       test-inference-meter`, and the three tests repeated twenty times in one session with
       no failure. `change-workflow run pre-commit qualify-inference-market`. D6's cited
       tests pass unchanged in the same runs, the meter's here and the authority's with `make
       -C domains/api/authority test`; record them by name. (D4, D5, D6)
+      Application integration, the meter and the authority in one process: `make -C
+      domains test-inference-meter`, 105 passed; the three tests repeated twenty times in
+      one session through that target, 60 passed. `make -C domains/api/authority test`,
+      381 passed, unchanged. No source of the meter or the authority changed.
+      D6's cited tests passed unchanged. Meter:
+      `test_a_model_server_reporting_no_usage_settles_unmeasured_and_releases_the_hold`,
+      `test_a_stream_reporting_no_usage_settles_unmeasured`. Authority:
+      `test_a_hold_is_never_settled`, `test_a_settle_arrives_after_its_hold_lapsed`,
+      `test_a_settle_is_repeated`, and, in `test_keys_service.py`,
+      `test_issue_is_idempotent_on_negotiation_id`,
+      `test_concurrent_exact_retry_commits_one_grant` and
+      `test_expired_hold_replaced_and_replay_does_not_commit_twice`.
+      Each broken once, in the authority's or the meter's code. Usage holds counting
+      nothing: 4.2 fails at its bounded wait for five refusals, and the top-up test at its
+      first refusal. The refusal's storefront address left out: 4.2 fails at the pointer.
+      A revoked key admitted: the revocation test fails at `key_revoked`. A revoked key's
+      settle refused: it fails for want of a report. A top-up adding nothing: the second
+      request is 402 where 200 is expected. A stream settled unmeasured: both stream tests
+      fail on the record. One request id for every request: all three fail.
+      A failure raised while either stream is held fails its test and leaves nothing held.
+      Pre-commit: `change-workflow run pre-commit qualify-inference-market` exits 1 on the
+      two commands 1.7 names, for the same causes and with the same counts. Every other hook
+      command passed, and no lock changed. `make test` ran no suite after it; the two suites
+      above are those covering this section's files and the code they exercise.
       End-to-end: none exercises these cases, and none is owed; each needs one service and
       the authority it asks, which run in process (D1).
+
+`make test` in a project reinstalls its internal wheels first, so a break made in an
+installed dependency before the run is undone by it; these were made from a pytest plugin
+loaded with `PYTEST_ADDOPTS`, which edits the installed copy after the reinstall and
+restores it.
+
+A request that ought to be refused is sent with the model server answering at once, and
+bounded, and the held stream is released in a `finally`. Left on the stepped stream, a
+wrongly admitted request hung the test instead of failing it; and the meter's shutdown waits
+for a stream in progress, so a failure while one is held hangs unless the test releases it.
+Earlier tests in `test_streams.py` release without a `finally` and are unchanged.
 
 ## 5. One profile matrix for the four buyer plugins
 

@@ -13,7 +13,8 @@
     "20261213_001_exact_amounts",
     "20261214_001_metering",
     "20261214_002_optional_request_charge",
-    "20261214_003_usage_report_reads"
+    "20261214_003_usage_report_reads",
+    "20261214_004_settled_requests"
   ],
   "tables": {
     "api_keys": {
@@ -1165,6 +1166,45 @@
         }
       ],
       "sql": "CREATE TABLE schema_migrations (id VARCHAR(255) PRIMARY KEY, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+      "triggers": []
+    },
+    "settled_requests": {
+      "columns": [
+        {
+          "default": null,
+          "name": "key_id",
+          "not_null": true,
+          "primary_key": 1,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "request_id",
+          "not_null": true,
+          "primary_key": 2,
+          "type": "VARCHAR"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "key_id",
+          "table": "api_keys",
+          "to": "key_id"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "key_id",
+            "request_id"
+          ],
+          "name": "sqlite_autoindex_settled_requests_1",
+          "origin": "pk",
+          "sql": null,
+          "unique": true
+        }
+      ],
+      "sql": "CREATE TABLE settled_requests (\n        key_id VARCHAR NOT NULL,\n        request_id VARCHAR NOT NULL,\n        PRIMARY KEY (key_id, request_id),\n        FOREIGN KEY(key_id) REFERENCES api_keys (key_id)\n    )",
       "triggers": []
     },
     "site_lease_ended_events": {

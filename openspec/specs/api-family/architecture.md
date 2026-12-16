@@ -680,7 +680,7 @@ refuses a boolean, a fraction, a sign, an exponent or surrounding space. That is
 the family's permanent reading of the two forms its own rule writes, not a
 compatibility path, so no retirement is owed. The gates hold what they read
 exactly: the Python gate in integers, the TypeScript port as `bigint`, the Rust
-port as `u128` with no `i64` or `f64` path, each refusing a value it cannot
+port as a 256-bit unsigned integer (`ethnum::U256`) with no `i64` or `f64` path, each refusing a value it cannot
 carry rather than rounding it; the buying library and its Alkahest stage scale
 prices by the quantity in integer arithmetic, never through `float`.
 
@@ -802,9 +802,11 @@ down.
 Reports are kept without limit unless `metering.report_retention_days` is set, and one
 the storefront has not read is kept whatever its age. The `seller`'s read after a
 position is its acknowledgement of everything up to it, which the authority records;
-the operator may read the same route and acknowledges nothing. The consumption event
-of a settle that debited anything outlives its pruned report, so a late repeat is
-refused `request_settled` rather than debited again.
+the operator may read the same route and acknowledges nothing. Every settle records
+its request's identity in `settled_requests`, whatever it debited, and that record
+outlives the pruned report, so a late repeat is refused `request_settled` rather than
+settled again: a request settled for nothing is recognised as surely as one that
+debited, which a consumption event, written only for a debit, could not show.
 
 **The ledger.** `selling`'s `UsageLedger` runs in a storefront whose bundle contributes
 `usage_reporting`, on the loop `usage-ledger`, at the interval the storefront polls its

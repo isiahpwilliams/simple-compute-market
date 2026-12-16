@@ -1,0 +1,79 @@
+# An inference seller's stack: the authority that issues and charges keys, the
+# meter buyers send their requests to, and the storefront they buy from. The
+# registry, the chain and the model server are elsewhere.
+#
+# `arkhai-inference render` writes this file, and the `.env` beside it that gives
+# each variable here its value. It is the same for every seller. To change the
+# stack, put a compose.override.yml beside it: Compose reads that by itself, and
+# `render` never writes it.
+
+services:
+  inference-service:
+    image: ${SELLER_AUTHORITY_IMAGE:?run arkhai-inference render}
+    # The marketplace's images are built for this platform alone.
+    platform: linux/amd64
+    labels:
+      # Changes with any file mounted below, so `up` replaces the container.
+      org.arkhai.seller.configuration-digest: ${SELLER_AUTHORITY_DIGEST:?run arkhai-inference render}
+    environment:
+      CONFIG_DIRECTORY: /app/config
+      ACTIVE_PROFILES: production
+    volumes:
+      - ./config/inference-service/config-production.yml:/app/config/config-production.yml:ro
+      - ./config/inference-service/route-definitions.yaml:/etc/arkhai/routes.yaml:ro
+      - ./secrets/inference-service.ed25519:/run/secrets/arkhai/inference-service/credential:ro
+      - inference-service-data:/app/data
+    restart: unless-stopped
+
+  inference-meter:
+    image: ${SELLER_METER_IMAGE:?run arkhai-inference render}
+    platform: linux/amd64
+    labels:
+      org.arkhai.seller.configuration-digest: ${SELLER_METER_DIGEST:?run arkhai-inference render}
+    # The order of stopping, not of readiness: the meter retries an authority that
+    # is not ready. Compose stops the meter before the authority it depends on, and
+    # `restart` has it do so when it replaces the authority too, so a request being
+    # served is charged before the authority goes.
+    depends_on:
+      inference-service:
+        condition: service_started
+        restart: true
+    # A stopping meter finishes the requests it is serving. Each ends within the
+    # authority's usage hold, 600 seconds; the rest is for a request whose hold has
+    # yet to begin. A meter killed earlier loses those requests' charges.
+    stop_grace_period: 660s
+    # A model server on the host itself.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    environment:
+      CONFIG_DIRECTORY: /app/config
+      ACTIVE_PROFILES: production
+    ports:
+      - ${SELLER_METER_LISTEN:?run arkhai-inference render}:8090
+    volumes:
+      - ./config/inference-meter/config-production.yml:/app/config/config-production.yml:ro
+      - ./secrets/inference-meter.ed25519:/run/secrets/arkhai/meter-identity:ro
+    restart: unless-stopped
+
+  inference-storefront:
+    image: ${SELLER_STOREFRONT_IMAGE:?run arkhai-inference render}
+    platform: linux/amd64
+    labels:
+      org.arkhai.seller.configuration-digest: ${SELLER_STOREFRONT_DIGEST:?run arkhai-inference render}
+    environment:
+      XDG_CONFIG_HOME: /etc
+    # The storefront's signing credential, which it takes from its environment alone.
+    env_file:
+      - ./secrets/inference-storefront.env
+    ports:
+      - ${SELLER_STOREFRONT_LISTEN:?run arkhai-inference render}:8000
+    volumes:
+      - ./config/inference-storefront/storefront.json:/etc/arkhai/storefront.json:ro
+      - ./secrets/storefront.secrets.toml:/etc/arkhai/storefront.secrets.toml:ro
+      - inference-storefront-data:/app/data
+    restart: unless-stopped
+
+# Named after the project, which .env states, and not after this directory.
+volumes:
+  inference-service-data:
+  inference-storefront-data:

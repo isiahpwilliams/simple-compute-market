@@ -365,12 +365,16 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "arkhai-api-authority" },
+    { name = "arkhai-api-selling" },
     { name = "arkhai-core" },
     { name = "arkhai-inference-meter-service" },
     { name = "arkhai-inference-service" },
     { name = "arkhai-inference-storefront" },
     { name = "arkhai-injected-time" },
+    { name = "arkhai-kit-settlement-runtime" },
     { name = "pytest" },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
@@ -387,12 +391,16 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "arkhai-api-authority", specifier = ">=0.5.0" },
+    { name = "arkhai-api-selling", specifier = ">=0.9.0" },
     { name = "arkhai-core", specifier = ">=0.9.0" },
     { name = "arkhai-inference-meter-service", specifier = ">=0.1.0" },
     { name = "arkhai-inference-service", specifier = ">=0.3.0" },
     { name = "arkhai-inference-storefront", specifier = ">=0.3.0" },
     { name = "arkhai-injected-time", specifier = ">=0.1.0" },
+    { name = "arkhai-kit-settlement-runtime", specifier = ">=0.10.0" },
     { name = "pytest", specifier = ">=8.3.4,<9.0.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
 ]
 
 [[package]]

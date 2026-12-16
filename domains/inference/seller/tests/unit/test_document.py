@@ -133,6 +133,8 @@ def test_a_listen_is_an_address_and_a_port(listen):
         ('modality = "text->text"', 'modality = ""', "architecture.modality", "must not be blank"),
         ('"self-hosted"', '"borrowed"', "provenance", "'resold'"),
         ('display_name         = "Qwen2.5 7B Instruct"\n', "", "display_name", "must be stated"),
+        ('"Qwen2.5 7B Instruct"', '"@none"', "display_name", 'must not start with an "@" word'),
+        ('"Qwen2.5 7B Instruct"', '"@title qwen chat"', "display_name", 'must not start with an "@" word'),
         ('"http://vllm:8000/v1"', '"http://user:pw@vllm:8000/v1"', "upstream_base_url", "no credentials"),
         ("continuous_usage     = true", 'continuous_usage = "yes"', "continuous_usage", "valid boolean"),
         ('"5000"', '"5000.0000001"', "sales_limit", "finer than one base unit"),
@@ -154,6 +156,15 @@ def test_a_model_with_no_served_name_is_named_by_its_place():
     problems = _problems(SECTIONS + named("first") + named(""))
 
     assert problems == {"[[models]] entry 2.served_model_name": "must not be blank"}
+
+
+@pytest.mark.parametrize("name", ["@none", "@int 5", "@note hi"])
+def test_a_served_name_a_configuration_loader_would_act_on_is_refused(name):
+    assert 'must not start with an "@" word' in next(iter(_problems(SECTIONS + named(name)).values()))
+
+
+def test_a_served_name_under_an_at_signed_owner_is_accepted():
+    assert read_document(SECTIONS + named("@cf/meta/llama")).problems == ()
 
 
 @pytest.mark.parametrize("name", [" padded", "bell\\u0007"])

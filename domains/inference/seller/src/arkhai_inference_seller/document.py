@@ -58,6 +58,10 @@ _RELEASE = re.compile(r"[A-Za-z0-9_.-]+")
 _LISTEN = re.compile(r"(?:\[(?P<v6>[0-9A-Fa-f:.]+)\]|(?P<v4>[0-9.]+)):(?P<port>[0-9]{1,5})")
 _CHAIN = re.compile(r"[A-Za-z0-9_-]+")
 _TOKEN_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
+# A word the meter's and the storefront's configuration loader acts on rather than
+# reads, such as "@none" or "@int 5".
+_LOADER_WORD = re.compile(r"@\w+(?: |$)")
+_LOADER_WORD_REFUSAL = 'must not start with an "@" word, which the services would act on rather than read'
 _RPC_SCHEMES = frozenset({"http", "https", "ws", "wss"})
 
 
@@ -84,6 +88,8 @@ def _matching(pattern: re.Pattern[str], message: str) -> AfterValidator:
 def _stated(value: str) -> str:
     if not value or value != value.strip():
         raise ValueError("must have no surrounding whitespace")
+    if _LOADER_WORD.match(value):
+        raise ValueError(_LOADER_WORD_REFUSAL)
     return value
 
 
@@ -390,6 +396,8 @@ def _resource(
         problems.append(
             Problem(key("served_model_name"), "must have no surrounding whitespace and no control character")
         )
+    if name is not None and _LOADER_WORD.match(name):
+        problems.append(Problem(key("served_model_name"), _LOADER_WORD_REFUSAL))
     return resource.table
 
 

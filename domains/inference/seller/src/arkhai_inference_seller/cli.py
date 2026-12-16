@@ -17,9 +17,11 @@ import typer
 from market_identity import CredentialProviderError, Identity
 from registry_client import RegistryClientError, RegistryDescriptor, SyncRegistryClient
 
+from arkhai_inference_seller.amounts import TokenAmount
 from arkhai_inference_seller.creation import RegistryPin, create_seller
-from arkhai_inference_seller.document import http_address, registry_problems
+from arkhai_inference_seller.document import Model, http_address, registry_problems
 from arkhai_inference_seller.layout import SellerDirectory
+from arkhai_inference_seller.stack import Unrenderable, render_stack
 
 DISTRIBUTION = "arkhai-inference-seller"
 #: The schema of a registry that lists inference models.
@@ -111,6 +113,48 @@ def init(
         "those its operator publishes.\n"
         f"Next, fill in {SellerDirectory(directory).document} and {SellerDirectory(directory).overlay}."
     )
+
+
+@app.command()
+def render() -> None:
+    """Write the stack from seller.toml, in the directory `init` made.
+
+    Everything wrong with the document and the secrets beside it is reported
+    together, and nothing is written until all of it is right. No network is
+    read, and compose.override.yml is never written.
+    """
+    directory = SellerDirectory(Path())
+    try:
+        rendering = render_stack(directory)
+    except Unrenderable as exc:
+        _refuse(map(str, exc.problems))
+    except OSError as exc:
+        _refuse([f"{exc.filename} could not be written: {exc.strerror}"])
+    document = rendering.document
+    for warning in rendering.warnings:
+        typer.echo(f"Warning: {warning}", err=True)
+    typer.echo(f"Release    {document.header.release}, with arkhai-inference {version(DISTRIBUTION)}; upgrade them together")
+    typer.echo(f"Account    {rendering.account}; fund it with gas on {document.alkahest.chain}")
+    typer.echo(f"Token      {document.alkahest.token}, of {document.alkahest.decimals} decimals; each amount below is in whole tokens, then in base units")
+    for model in document.models:
+        _show_terms(model)
+    typer.echo("\nThe stack is written. Start it, or apply a change to it, with `docker compose up -d --wait`.")
+
+
+def _show_terms(model: Model) -> None:
+    """A model's price and limit in both forms, for the seller to confirm before either is on sale."""
+
+    def show(term: str, amount: TokenAmount, note: str = "") -> None:
+        typer.echo(f"  {term:<32}{amount.tokens} = {amount.base_units} base units{note}")
+
+    typer.echo(f"\n{model.served_model_name}")
+    show("a million prompt tokens", model.price.prompt)
+    unstated = model.sale.price.cached_prompt is None
+    show("a million cached prompt tokens", model.price.cached_prompt, ", the prompt price" if unstated else "")
+    show("a million completion tokens", model.price.completion)
+    show("on sale", model.sales_limit)
+    if not model.sale.enabled:
+        typer.echo("  Withdrawn: keys already sold on it stop working until it is enabled again.")
 
 
 def _read_descriptor(url: str, *, allow_insecure_http: bool) -> RegistryDescriptor:

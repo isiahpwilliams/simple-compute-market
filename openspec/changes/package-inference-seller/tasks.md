@@ -223,7 +223,7 @@ Touches `src/arkhai_inference_seller/` (the renderer, the command and the packag
 `compose.yml`), `tests/unit/`, `tests/integration/`, and a new
 `test_inference_seller_compose.py` in `scripts/tests/`.
 
-- [ ] 3.1 Render the authority's `config-production.yml` and route-definitions document,
+- [x] 3.1 Render the authority's `config-production.yml` and route-definitions document,
       the meter's `config-production.yml` and the storefront's `storefront.json`, the
       profiles in JSON syntax (D6), from one set of shared facts: the authority's
       principal in all three places that pin it; the storefront's and the meter's
@@ -234,7 +234,16 @@ Touches `src/arkhai_inference_seller/` (the renderer, the command and the packag
       no secret is in any file outside `secrets/`. Verify: unit, over the shared facts
       and with a recognizable secret in each secret file appearing in no rendered file
       or output.
-- [ ] 3.2 Write the packaged `compose.yml` (D4): services `inference-service`,
+      Done in `services.py` and `stack.py`. Unit (`tests/unit/test_render.py`): each shared
+      fact is read back from every file stating it, names outside ASCII survive the YAML
+      reader the authority and the meter use, the three signing seeds, the wallet key and a
+      registry token appear in no rendered file or output, and only the meter's profile names
+      the model server. Two things the plan does not say: no `[pricing].default_min_price` is
+      written, though the development document states one, since the storefront reads it only
+      for an option that advertises no rate; and a display or served name starting with an
+      `@` word is refused, since the meter's and the storefront's loader acts on one (`@none`
+      becomes no value at all) and its own escape does not hold for every such word.
+- [x] 3.2 Write the packaged `compose.yml` (D4): services `inference-service`,
       `inference-meter` and `inference-storefront`, named as
       `domains/inference/compose.yml` names them, and nothing else; each value
       particular to a seller a variable, with no fallback; the meter's `depends_on` the
@@ -245,13 +254,23 @@ Touches `src/arkhai_inference_seller/` (the renderer, the command and the packag
       the two databases; each container's environment only the variables selecting its
       configuration, with the storefront's `env_file`; and only its own secrets mounted
       into each.
-- [ ] 3.3 Write `.env` (D4, D11): `COMPOSE_PROJECT_NAME`, the three image names
+      Done. Static, by 3.7, but for `restart: unless-stopped`, which no test holds. Each
+      variable is required (`${NAME:?…}`), so Compose refuses a directory `render` has not
+      written, naming it. Each service states `platform: linux/amd64`, the one platform the
+      three Dockerfiles build.
+- [x] 3.3 Write `.env` (D4, D11): `COMPOSE_PROJECT_NAME`, the three image names
       `<images>:<name>-<release>`, the two `listen` addresses, and each service's digest
       over every file mounted into it, the storefront's covering its environment file
       too. Verify: unit, `.env` names exactly the variables the packaged file reads, the
       image names are the declaration's, a changed sales limit changes the authority's
       digest and no other, and a changed wallet key changes the storefront's alone.
-- [ ] 3.4 Write `render`, run in the seller's directory (D2, D3): offline; every problem
+      Done. Unit: `.env` states exactly the packaged file's variables and the project name;
+      each service's image is its own, by the names `manifests/release-components.json`
+      declares; a changed sales limit changes the authority's digest alone, a changed model
+      server the meter's, a changed price or wallet key the storefront's, and a replaced
+      signing key that of every service told of it. Each digest is over
+      `SellerDirectory.given`, and the Compose file's mounts are held to it.
+- [x] 3.4 Write `render`, run in the seller's directory (D2, D3): offline; every problem
       of the document and of the secret overlay reported together, and nothing written
       where there is one; the files mounted into containers readable whatever the umask;
       an unchanged document rewriting nothing; and `compose.override.yml` never touched.
@@ -259,7 +278,14 @@ Touches `src/arkhai_inference_seller/` (the renderer, the command and the packag
       in both forms with the cached rate (D10), and the account to fund (D8). Verify:
       unit, the delta's "A document has several problems" leaving every file's bytes and
       modification time as they were, and a second run doing the same.
-- [ ] 3.5 Refuse a blank or malformed `private_key`, naming the file and the setting and
+      Done. Unit, through the command in the seller's directory: five problems of the
+      document and its secrets named together, before a first render and after one, with
+      every file's bytes, mode and modification time unchanged; a second run the same, with
+      the same output; the modes under umasks `022` and `077`, with an overlay an editor left
+      `0600`; and an override file left as it was. Files are replaced whole, one at a time;
+      no test interrupts a run. `render` also closes `secrets/` again, since it is what makes
+      the files in it readable.
+- [x] 3.5 Refuse a blank or malformed `private_key`, naming the file and the setting and
       never the value (D8; scenario "The wallet key is blank"). Refuse a document that
       drops a model rendered before, known from the last route document or, where that is
       missing, the meter's profile; warn where both are missing and another generated
@@ -267,7 +293,12 @@ Touches `src/arkhai_inference_seller/` (the renderer, the command and the packag
       offer kept, saying that keys already sold on it stop working (D13; scenarios "A
       model is removed from the document" and "A model is withdrawn"). Verify: unit, a
       case for each, the two missing-file cases among them.
-- [ ] 3.6 Load each rendered file with its service's own loader, each in a process of
+      Done. Unit: the wallet key blank, short, naming no account and padded, and an overlay
+      that is not TOML, each refused with nothing of the value shown; a dropped model refused
+      from the route document and from the meter's profile, which names it by its route; a
+      model renamed onto its own route told to keep its name; the warning where both are
+      missing, and none on a first render; and a withdrawn model's three entries and message.
+- [x] 3.6 Load each rendered file with its service's own loader, each in a process of
       its own given the variables the Compose file sets, and read the shared facts back
       (D15; scenario "A seller generates a stack"): the authority's profile and route
       document, the meter's profile with its two market addresses and credential path,
@@ -275,7 +306,15 @@ Touches `src/arkhai_inference_seller/` (the renderer, the command and the packag
       accepts. Paths a container would mount are put in place for the test. Verify:
       library integration in `tests/integration/`, a document with an enabled and a
       withdrawn model; break one pin while writing it and confirm it fails.
-- [ ] 3.7 Write `test_inference_seller_compose.py` in `scripts/tests/`: static
+      Done. Library integration (`tests/integration/test_service_loaders.py`): three
+      processes, one for each service's loader, over a document with an enabled and a
+      withdrawn model. The authority resolves its own signer and trust; the meter its
+      credential; and the storefront passes `require_startable_storefront` and its mechanism
+      validation, reads the overlay's token and account, and compiles each offer's clause,
+      without reading a chain. Broken in turn and each failing its test: the meter's and the
+      storefront's pin of the authority, the authority's trust of the meter, and its own
+      principal.
+- [x] 3.7 Write `test_inference_seller_compose.py` in `scripts/tests/`: static
       configuration tests (`static-configuration-tests.md`) rendering the packaged file
       with `docker compose config` beside a stand-in `.env`, skipping without Compose
       but failing under `COMPOSE_REQUIRED=1` (D15). Hold: images, container ports and
@@ -291,10 +330,36 @@ Touches `src/arkhai_inference_seller/` (the renderer, the command and the packag
       seller's directory is renamed", "The seller states a listen address" and "The host
       is reached from another machine". Break the dependency and a port while writing
       them and confirm each fails.
-- [ ] 3.8 Verify the section: the unit and integration suites; `COMPOSE_REQUIRED=1 make
+      Done. Static configuration, 14 passed with Compose 5.5.0. Broken in turn and each
+      caught: the dependency's `restart`, its condition, a container port, a binding fixed to
+      a port, the stop period at 600 seconds, and a fixed digest. The domain's side is its
+      file with its development overlay, which is where the files its services read are
+      bound.
+- [x] 3.8 Verify the section: the unit and integration suites; `COMPOSE_REQUIRED=1 make
       test-release-tooling` over 3.7's file through `TESTS`, with no skip; then
       `change-workflow run pre-commit package-inference-seller`.
       End-to-end: none. Section 5's target brings the rendered stack up.
+      Done. The project's suites: 204 passed, 201 unit and 3 library integration. The static
+      file: 14 passed under `COMPOSE_REQUIRED=1`, none skipped. `change-workflow run
+      pre-commit` fails only as the preamble says; its `make check-packaging` passes. The
+      whole scripts' suite, which it does not reach on this host, passes: 1647 passed, 22
+      skipped.
+      End-to-end confirmed: none, and nothing is owed by validation; section 5's target first
+      brings a rendered stack up.
+      Fresh-context check: fixed three undeclared test libraries; names a configuration
+      loader would act on; a replaced storefront key read from the wrong one of two lines; a
+      TOML error that could quote a wallet key; advice a seller renaming a model onto its own
+      route could not follow; the wording of a refused wallet key; the facts and the Compose
+      values no test held; digests and mounts held only to a list in a test; and notes that
+      overstated them. Declined: where the route document is missing, a model renamed from
+      `org/model` to `org-model` is not told apart, since the meter's profile names a route
+      alone; the authority then refuses its route document, naming the route.
+      Handoff: `render_stack` (`stack.py`) does the command's work and raises `Unrenderable`
+      with every problem; `read_secrets` (`keys.py`) gives the three principals and the
+      account, and shows nothing it read. `SellerDirectory.rendered` is every file `render`
+      owns and `.given` each service's. `pytest` takes the shared helpers from `tests/`
+      through its `conftest.py`: `documents.py` states documents, and `sellers.py` makes a
+      directory with keys and a filled overlay, its registry token a canary.
 
 ## 4. Checking a seller
 

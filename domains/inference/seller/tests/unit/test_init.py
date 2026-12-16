@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import stat
 import tomllib
@@ -22,13 +21,6 @@ from registry_double import REGISTRY_URL, bootstrap, descriptor
 from typer.testing import CliRunner
 
 KEY_FILES = ("inference-service.ed25519", "inference-meter.ed25519")
-
-
-@pytest.fixture
-def umask():
-    previous = os.umask(0o022)
-    yield os.umask
-    os.umask(previous)
 
 
 def _init(monkeypatch, directory: Path, read=None, *options: str, url: str = REGISTRY_URL):

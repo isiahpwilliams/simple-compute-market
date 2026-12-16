@@ -1,0 +1,18 @@
+# What the generated inference seller needs of the development chain and registry
+# it runs beside: their network, and the chain's Alkahest contract addresses.
+#
+# `make test-inference-seller-stack` puts this file in the directory it generates,
+# .inference-seller/seller, where Compose layers it over the rendered compose.yml
+# by itself, so its path is relative to that directory. It is for the development
+# chain alone, never a public network.
+services:
+  inference-storefront:
+    volumes:
+      - ../../kit/alkahest/src/market_alkahest/data/alkahest_anvil_addresses.json:/app/alkahest_anvil_addresses.json:ro
+
+# Made by compose.inference-seller.yml, where the registry, the chain and the model
+# stub answer to their names.
+networks:
+  default:
+    name: inference-seller-market
+    external: true

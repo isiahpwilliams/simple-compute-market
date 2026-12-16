@@ -468,7 +468,7 @@ tests in `scripts/tests/`, a new `dev-env/inference-seller/` holding the committ
 `dev-env/registry/config-inference-seller.env`, `dev-env/identities/README.md`,
 `.gitignore`, and `test_committed_stack_values.py` in `scripts/tests/`.
 
-- [ ] 5.1 Commit the inputs (D15), each labelled a public development value, never for a
+- [x] 5.1 Commit the inputs (D15), each labelled a public development value, never for a
       public network, and holding no key, account or address the repository does not
       already hold:
       - `seller.toml`, with a fixed `project`, the development registry's pin, the chain
@@ -486,11 +486,28 @@ tests in `scripts/tests/`, a new `dev-env/inference-seller/` holding the committ
       Verify: static, in `test_committed_stack_values.py` beside the other stacks: the
       overlay joins its tables, every bind names a committed file, and `seller.toml`'s
       pin is the identity of the credential the registry mounts.
-- [ ] 5.2 Write the target `test-inference-seller-stack` in the root `Makefile`: it
+      Done. Static configuration (`test_committed_stack_values.py`), beyond the plan's three:
+      the pin's address is the one the registry's profiles describe it by; the chain, the
+      token and the model are the inference stack's; the address book the overlay names is
+      where the override mounts the committed one; the override joins the network the market
+      names; and Git ignores the generated directory. Each was broken in turn and failed.
+      The override's path is relative to the generated directory, `.inference-seller/seller`.
+      Of the model's served facts only `artifact_ref` differs from the development stack's
+      route: it is `arkhai/stub-instruct` and not `dev://arkhai/stub-instruct`, since the
+      domain's rule derives a model id from an `hf://` or a bare `owner/Name` reference
+      alone, and the tool uses that rule (D2).
+- [x] 5.2 Write the target `test-inference-seller-stack` in the root `Makefile`: it
       builds the wheelhouse, the development chain's, registry's and model stub's images,
       and the three seller images under one fixed `IMAGE_SUFFIX`, then runs the script.
       It carries no configuration value (D15).
-- [ ] 5.3 Write `inference_seller_stack.py` (D15). It brings up the chain, the registry
+      Done. The chain's, registry's and stub's images keep their bare tags, which
+      `compose.inference.yml` names. Static configuration, a `make -n` of the target
+      (`test_change_build_and_helm_targets.py`): the three suffixed images are the ones
+      `seller.toml`'s `images` and `release` name, whatever `IMAGE_SUFFIX` the caller gives.
+      Beyond the plan: the three are built with `DOCKER_DEFAULT_PLATFORM=linux/amd64`. A
+      build on an arm64 host otherwise records them as arm64, although every stage is amd64,
+      and Compose then finds no image for the platform the rendered stack asks for.
+- [x] 5.3 Write `inference_seller_stack.py` (D15). It brings up the chain, the registry
       and the model stub alone; installs the tool from the wheelhouse as a seller would,
       with `uv tool install --find-links`, in a container on their network running as the
       calling user; runs `init` into a directory `.gitignore` names, removed first; requires the
@@ -503,17 +520,63 @@ tests in `scripts/tests/`, a new `dev-env/inference-seller/` holding the committ
       both projects' containers and volumes however it ends, keeps the services' logs
       when it fails, and names the failing step. Verify: unit, the event order judged
       from recorded events in both orders, and the pin comparison.
-- [ ] 5.4 Run the target and record here its result, the Compose version, the tool's
+      Done (`test_inference_seller_stack.py`), 23 passed. Unit: the order in both directions
+      and where either event is missing, the pin, and the environment commands run with.
+      Integration of the script's steps, over a double of Docker at its one process
+      boundary: the poll of `check`, on a clock only the script's waits move; the window the
+      events are read in, on Docker's own clock, which is not the host's where Docker runs
+      in a virtual machine; a run that starts nothing over leftovers it cannot remove; and
+      for each later step that fails its name, the kept logs and the removal, which an
+      interruption and a removal that itself fails do not skip. `check` has 300
+      seconds. The logs are in `.inference-seller/logs`, which the next run replaces.
+- [x] 5.4 Run the target and record here its result, the Compose version, the tool's
       printed `check`, and the two events' times (D15: the session that builds it records
       its run). Run it twice, the second finding nothing left by the first. Then break it
       once, with the meter's dependency removed from the rendered file, and confirm the
       stop order fails.
-- [ ] 5.5 Verify the section: `make test-release-tooling` over this section's files with
+      Done, system level, by hand on an arm64 macOS host with Docker Compose 5.5.0: the full
+      target twice in a row, both passing, with no container, volume or network of either
+      project before, between or after. `check --allow-private-addresses` printed, in both:
+
+          Listed at http://inference-registry:8080 and served by the meter: stub-instruct
+
+          This check ran on this host, which cannot show that another network reaches the
+          stack. Open http://inference-storefront:8000/api/v1/listings?status=open from
+          another network, such as a phone's own: it lists what is on sale.
+
+      | Run | The meter exited | The authority was told to stop |
+      |---|---|---|
+      | 1 | `2026-12-16T00:46:54.586827930Z` | `2026-12-16T00:46:54.605076138Z` |
+      | 2 | `2026-12-16T00:48:04.075420378Z` | `2026-12-16T00:48:04.095267253Z` |
+
+      With the dependency cut from the rendered `compose.yml` the run failed at "stop the
+      stack in order": the authority was told at `2026-12-16T00:45:36.993180130Z`, before the
+      meter exited at `2026-12-16T00:45:37.634621797Z`. The meter was idle in each run, so
+      these show the order and not a settle (D15). They are also the first runs of `init`,
+      the real resolver and `check`'s HTTP reads against real services.
+- [x] 5.5 Verify the section: `make test-release-tooling` over this section's files with
       `COMPOSE_REQUIRED=1`; `make check-public-content` and the secret scan through
       `change-workflow run pre-commit package-inference-seller`.
       End-to-end: none in the pipeline or under Helm, whose lanes run no generated
       stack, and none is owed (D15). 5.4's recorded run is this section's evidence that
       a generated stack runs.
+      Done. This section's three test files pass under `COMPOSE_REQUIRED=1`, 138 passed, none
+      skipped. `change-workflow run pre-commit` fails only as the preamble says; its secret
+      scan and public-content check pass. The whole scripts' suite, which it does not reach
+      on this host, passes: 1679 passed, 22 skipped.
+      End-to-end confirmed: none, and nothing is owed by validation.
+      Fresh-context check: fixed a claim that the document differs from the development
+      stack in one value; a first step no test made fail; whole-run tests called unit; a
+      double that answered Docker's clock with nothing, so no test held the events' window;
+      the list of files pinning the registry's key; and two comments the new files made
+      untrue. Nothing was declined.
+      Handoff: the target needs Foundry's `anvil` on `PATH`, as every build of the chain's
+      image does, and it stops at that build without it. A failed run leaves
+      `.inference-seller/seller` and `.inference-seller/logs` to read. The generated
+      override is not at the repository's root, and its path is not relative to it, which
+      `compose-stacks.md` says of every development binding: 6.4 amends that sentence too,
+      and 6.3 the overlay table and the list of committed sources in
+      `DEPLOYMENT_AND_CONFIG.md`.
 
 ## 6. The quickstart and the documents
 

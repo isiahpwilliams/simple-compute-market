@@ -13,8 +13,10 @@ Committing the development values is what lets anyone — a contributor, a fork,
 or a CI job with no repository secrets — run `make -C e2e-tests test-e2e`.
 Beside it, `dev-env/registry/` holds the registries' profiles and
 `dev-env/provisioning/` the provisioning services' site profiles and
-`dev-env/inference-meter/` the inference metering service's, public development
-values of the same kind, each labelled inline.
+`dev-env/inference-meter/` the inference metering service's, and
+`dev-env/inference-seller/` a generated inference seller's document, Compose
+override and secret overlay, public development values of the same kind, each
+labelled inline.
 
 ## Why the credential files carry no comment
 
@@ -51,7 +53,13 @@ names the model server the metering service forwards to.
 | API-credit lane | `compose.apicredits.yml` (with `compose.dev.yml` and `domains/apicredits/compose.yml`), `compose.apicredits-local.yml`, `compose.payments-double.yml`, `compose.apicredits-lane.yml` | `api-credits-registry`, `compute-registry`, each with `payments-lane` | — | `api-credits.storefront.secrets.toml` |
 | Inference lane | `compose.inference.yml` (with `compose.dev.yml` and `domains/inference/compose.yml`), `compose.inference-local.yml`, `compose.inference-lane.yml` | `inference-registry`, `compute-registry`, `api-credits-registry` | — | `inference.storefront.secrets.toml` |
 | Bare-metal lane | `compose.bare-metal.yml`, `compose.dev.yml`, `compose.payments-double.yml`, `compose.bare-metal-local.yml` | `bare-metal-registry` with `payments-lane` | `bare-metal-site` | `bare-metal.storefront.secrets.toml` |
+| Generated inference seller | `compose.inference.yml`, `compose.inference-seller.yml`, of which only the chain, the registry and the model stub start; then the stack `arkhai-inference` renders from `dev-env/inference-seller/seller.toml`, with that directory's `compose.override.yml` | `inference-registry` with `inference-seller` | — | `dev-env/inference-seller/storefront.secrets.toml` |
 | Full local stack | `docker-compose.yml`, `compose.vms-local.yml`, `compose.apicredits-local.yml`, `compose.inference-local.yml` | `registry-a`, `registry-b`, `api-credits-registry`, `inference-registry` | `vms-bob-site`, `vms-alice-site` | `bob.storefront.secrets.toml`, `alice.storefront.secrets.toml`, `api-credits.storefront.secrets.toml`, `inference.storefront.secrets.toml` |
+
+The generated inference seller (`make test-inference-seller-stack`) is the one stack
+whose signing keys are not here: `arkhai-inference init` creates its authority's,
+meter's and storefront's for each run, in a directory Git ignores, as it creates a
+seller's.
 
 Not every value is a file. `registry-b` runs with read and write gates both on,
 and its admin and bootstrap bearer tokens are in its profile,
@@ -98,6 +106,7 @@ credential its stack binds:
 | `bare-metal.storefront.secrets.toml` | 2 (`0x3C44CdDd…`) | `[Wallet].address` in `domains/bare_metal/storefront/storefront.dev.toml` |
 | `inference.identity.env` | 0 (`0xf39fd6e5…`) | `[identity]` in `storefront.inference.toml` |
 | `inference.storefront.secrets.toml` | 0 (`0xf39Fd6e5…`) | `[wallet].address` in `storefront.inference.toml` |
+| `dev-env/inference-seller/storefront.secrets.toml` | 0 (`0xf39Fd6e5…`) | not pinned; the generated seller's wallet alone, since its storefront signs with the key `init` creates |
 
 The three administrator credentials are separate principals from the sellers
 and services they administer. A storefront's `Identity.principal` publishes
@@ -286,8 +295,9 @@ beginning with `-`:
 
 The registry's identifier is pinned in its profile,
 `dev-env/registry/config-inference-registry.env`,
-`storefront.inference.toml`'s registry authority, and
-`inference-buyer.config.toml`; the authority's in
+`storefront.inference.toml`'s registry authority,
+`dev-env/inference-seller/seller.toml`, and `inference-buyer.config.toml`; the
+authority's in
 `dev-env/inference-meter/config-inference-stack.yml` (the meter's trust set) and
 in `storefront.inference.toml`'s `[credits.expected_authorities]` and capacity
 site; the meter's in the authority's `service` trust set in

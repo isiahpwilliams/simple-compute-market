@@ -2242,11 +2242,13 @@ its prompt price for them.
 
 Generation MUST refuse a public address, or the registry's, that is not `https` unless the
 document states that plain HTTP is allowed. It MUST refuse a document that no longer names
-a model it generated before, naming withdrawal as the way to stop selling it, and MUST
-warn where the generated files that name those models are missing and others remain. It
-MUST refuse a document that names the stack another project than the one it was last
-generated under, naming both and what is lost. A withdrawn model MUST keep its route,
-disabled, and generation MUST report that keys already sold on it stop being served.
+a model it generated before, naming withdrawal as the way to stop selling it. Where the
+generated route-definitions document is missing, generation knows those models by the
+route identities in the metering service's profile alone, and it MUST warn where that
+profile is missing too and another generated file remains. It MUST refuse a document that
+names the stack another project than the one it was last generated under, naming both and
+what is lost. A withdrawn model MUST keep its route, disabled, and generation MUST report
+that keys already sold on it stop being served.
 
 #### Scenario: A seller generates a stack
 
@@ -2373,7 +2375,7 @@ refuse a directory that exists. A generated public configuration file MUST hold 
 and each service MUST be given only its own secrets. A chain node's address that
 carries a key MUST have a place in the storefront's secret overlay, and the document a
 created seller holds MUST name that place. Generation MUST refuse a document whose node
-address states a user name or a password, and MUST NOT print them.
+address, read as a URL, states a user name or a password, and MUST NOT print them.
 
 The wallet key MUST be the seller's own: the tool MUST NOT generate one, and generation
 MUST refuse while it is blank or malformed and MUST report the address of the account it

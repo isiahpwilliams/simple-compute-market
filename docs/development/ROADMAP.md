@@ -465,8 +465,9 @@ that the stack is selling. The seller brings the model server, the wallet and th
 ingress. A target a developer runs by hand generates one on locally built images beside
 the development registry and chain, and requires that it publishes its model, takes a
 change and stops in order. No purchase is made from a generated stack, and nothing
-proves the tool's install from PyPI or a stack on published images. The public
-repository of those images is recorded nowhere, so a seller has to be told it.
+proves the tool's install from PyPI, or a stack on published images or on the Linux host
+the seller's instructions ask for. The public repository of those images is recorded
+nowhere, so a seller has to be told it.
 
 What is reusable is real and specific. The settlement runtime, the negotiation
 runtime, the storefront composition seam (`kit/storefront`), the capacity/publication
@@ -491,7 +492,7 @@ goal's changes and their readiness.
 | An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
 | Inference settles only through Alkahest, so a buyer cannot pay by card | [`settle-inference-through-arkhai-payments`](../../openspec/changes/settle-inference-through-arkhai-payments/) |
 | The lane checks an unlisted model's refusal by a status the model stub shares, judges a streamed answer by a timed measure, and reads no balance through the buyer's key read, no usage report and no storefront ledger | [`strengthen-inference-end-to-end`](../../openspec/changes/strengthen-inference-end-to-end/) |
-| No multi-seller, concurrency, cancellation, lifecycle, late-usage, buyer-profile, or cross-language evidence; the per-domain deal path is not release-qualified | [`qualify-inference-market`](../../openspec/changes/qualify-inference-market/) |
+| No multi-seller, concurrency, cancellation, lifecycle, late-usage, buyer-profile, or cross-language evidence, and none of a purchase from a generated seller stack or of a request charged as that stack stops; the per-domain deal path is not release-qualified | [`qualify-inference-market`](../../openspec/changes/qualify-inference-market/) |
 
 Two shapes are anticipated and unowned, by a scope decision of 2026-09-16
 that confined this campaign to the marketplace repository: an Arkhai-hosted

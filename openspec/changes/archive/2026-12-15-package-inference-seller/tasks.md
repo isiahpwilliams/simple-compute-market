@@ -701,3 +701,16 @@ implementation.
       address that is not globally reachable. The "Evidence" section gains the tool's
       suites, the static tests and the running-stack target. The index links to the
       archived directory.
+
+### Closeout review 25's fixes
+
+Made against `e4f1e869d`, in documents alone, so no suite ran.
+
+- **25 F1** (7.5, 7.6): `qualify-inference-market`'s proposal, its index row and its roadmap
+  gap name the two proofs D15 leaves to it: a purchase from a generated stack, and the
+  charge of a request in flight as the stack stops.
+- **25 F2** (7.4–7.6): two unowned index rows: the quickstart not yet followed as written,
+  from 6.1, and the buyer's steps for inference, a handoff of 6.6 that 7.4 had dropped. The
+  roadmap names the Linux host among what nothing proves.
+- **25 F3** (7.9, 7.12): the specification limits two refusals to what `render` recognizes,
+  and the companion states both limits.

@@ -528,7 +528,7 @@ What it leaves unrecognized:
 | D15 | `openspec/specs/deployment-state/spec.md`, "A stack's configuration lives in committed files" (archive) and `#evidence`; `docs/guidance/repository/compose-stacks.md#a-stacks-configuration-lives-in-committed-files`; `docs/development/TESTING.md#3-smoke-tests-deployment-validation`; `docs/development/VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests` |
 | D16 | None: it names where the other decisions are recorded, and what compatibility was owed is change history |
 | D17 | None: the implementation cadence is change history |
-| What implementation settled | `openspec/specs/deployment-state/spec.md`, corrected after the archive: the paused sales, the addresses that are not globally reachable, and `https` for the registry's address; the tool, its packaged Compose file and their tests, which hold the other choices |
+| What implementation settled | `openspec/specs/deployment-state/spec.md`, corrected after the archive: the paused sales, the addresses that are not globally reachable, and `https` for the registry's address; the tool, its packaged Compose file and their tests, which hold the other choices; what it leaves unrecognized, `openspec/specs/deployment-state/architecture.md#generated-inference-seller-stack` and, in the specification, the two rules it limits |
 
 Roadmap: `docs/development/ROADMAP.md#goal-10--sell-metered-inference-as-its-own-market-domain`
 loses its gap row on becoming a seller, the result absorbed into the goal's current
@@ -538,4 +538,7 @@ Change index: this change's row in Goal 10's campaign, `in closeout`, its notes 
 and its link the archived directory; the campaign's dependency graph unchanged, its
 dependent `qualify-inference-market` released at archive cleanup. The unowned rows on the
 public image repository (D11) and the registry descriptor's patterns, and the meter's
-settle retry as this change amended it (D4), stand as written.
+settle retry as this change amended it (D4), stand as written. Two more are this
+change's: the quickstart not yet followed as written, and the buyer's steps for
+inference. The two proofs D15 leaves to `qualify-inference-market` are in its proposal
+and row.

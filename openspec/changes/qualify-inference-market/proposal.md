@@ -35,6 +35,11 @@ inference and broadens the evidence to the cases that break real markets.
 - **Retry safety.** Repeated `settle` with one idempotency key charges once;
   repeated issuance for one obligation issues once; a lost settle
   acknowledgement is recovered by identity.
+- **A generated seller stack.** A buyer purchases from a stack `arkhai-inference`
+  generates and spends the key at its meter. The stack is then stopped with
+  `docker compose stop` while the meter serves a request, and that request's usage is
+  found charged. `make test-inference-seller-stack` shows the order of that stop with
+  the meter idle, and makes no purchase.
 - **Buyer-profile matrix.** The inference plugin runs the same selected-primary
   and retained-recovery profile matrix VM and API credits run, with secret
   canaries absent from every artifact.
@@ -78,7 +83,8 @@ inference and broadens the evidence to the cases that break real markets.
 - Touched: the e2e scenario package, development identities for a second
   inference seller, the conformance fixture, `TESTING.md`.
 - Wire: none. Database: none. Deployment: a second inference storefront in the
-  development stack.
+  development stack, and a seller stack `arkhai-inference` generates, run beside it or
+  apart as the design decides.
 
 ## Permanent documentation impact
 

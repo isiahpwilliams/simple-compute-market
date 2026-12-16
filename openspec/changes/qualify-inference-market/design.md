@@ -30,7 +30,8 @@ request; the meter's reading of vLLM's usage against a running vLLM, which rests
 reading vLLM 0.10.2's source; a purchase from a stack `arkhai-inference` generates, or
 the charge of a request that stack was serving when it was stopped; and the buyer
 plugins against one profile matrix, which `test-compatibility` requires of VM and API
-credits and no test shares between them.
+credits and no test shares between them, though a bare-metal and an inference plugin ship
+beside those two.
 
 The maintainers' review of the inference fork (2026-11-11) asks that no test wait on the
 wall clock, that every charge be proven by a balance read through the buyer's route,
@@ -60,7 +61,8 @@ The release this change is measured against is `marketplace-v0.4.0`, which carri
 
 Every decision was answered by the orchestrating session under the owner's standing
 delegation, each as recommended, and each conforms to `docs/development/ARCHITECTURE.md`
-and the maintainers' review.
+and the maintainers' review. Design review 03's triage amended D2, D3, D7 to D12 and D14
+under the same delegation.
 
 ### D1 — Each case is proven once, at its lowest level
 
@@ -91,12 +93,27 @@ trial merge conflicts in `Makefile`, `docs/development/DEPLOYMENT_AND_CONFIG.md`
 `e2e-tests/tests/unit/test_lane_identity_settings.py`.
 
 The merge brings an obligation. The Helm run selects `e2e_inference_deal`
-(`scripts/validate_slice.py`, `HELM_SCENARIOS`), and the strengthened scenario fails
-where a setting is missing: the stub's address and control token, the administrator
-settings of the storefront's and registries' holds, and the meter and operator
-credentials of its repeated settle. That change leaves them to whichever of it and the
-inference chart lands second, and the chart is in this branch. They belong to the merge;
-where the merge arrives without them, they are this change's first piece of work.
+(`scripts/validate_slice.py`, `HELM_SCENARIOS`), and the strengthened scenario cannot
+pass against the release as this branch's charts render it. That change leaves the work to
+whichever of it and the inference chart lands second, and the chart is in this branch. It
+is more than settings:
+
+- **The model stub's chart.** The stub serves its controls only from a token file, and the
+  chart mounts no volume and its schema refuses an unknown key. The template and the
+  schema gain the token's Secret, and the release supplies it.
+- **The release's authority.** Its `trusted_principals` name a seller and a service. It
+  gains the operator, `admin`, as whom the scenario reads usage reports.
+- **The release's offers.** The lane's prompt rate is now `100000000000000250000` for a
+  million tokens, and the release's is `100000000000000000000`. The release takes the
+  lane's, which the render test holds it equal to, or every literal charge is wrong.
+- **The removed delay.** The stub no longer reads `MODEL_STUB_CHUNK_DELAY_SECONDS`, which
+  the release's values, the chart's values and the render tests still state.
+- **The scenario's settings.** The end-to-end profile and its secret profile gain the
+  stub's address and control token, the administrator settings of the storefront's and
+  registries' holds, and the meter's and operator's credentials.
+
+This is this change's first section, whether or not the merge commit carries part of it:
+the section holds the release to this list and to a passing Helm deal.
 
 Rejected: staying independent of it. The second seller would be written against a lane
 about to be replaced, and D8's stream would be timed rather than held.
@@ -115,10 +132,17 @@ It offers the same `model_id` as the first with another quantization and higher 
 rates, in the same asset, so the existing deal's rate-bounded query still matches the
 first seller's listing alone.
 
+Every module holds both storefronts' loops, so whether the second listing exists when a
+module starts depends on whether its storefront derived it before the hold. The new module
+steps `listing-derivation` at each storefront before it searches. The existing deal's
+module steps the first storefront alone and is not changed: its query matches one listing
+either way, so it proves nothing about the second.
+
 A module of its own, under its own marker, proves:
 
 - a search by `model_id` finds both listings, a rate bound leaves the first seller's, and
   a quantization filter leaves the second's;
+- with both listed, the existing deal's own query matches the first seller's alone;
 - a purchase from each delivers that seller's own address;
 - the first seller's key is refused `401` at the second's meter, reaching no model server
   and leaving the key's balance as it was;
@@ -179,33 +203,65 @@ Each is proven already, and is cited rather than repeated:
 ### D7 — The meter's reading of vLLM is verified against a running vLLM
 
 An external-process integration test in the meter's suite runs the meter and the real
-authority in process in front of vLLM's CPU server, in a container whose image is pinned
-by digest, serving a small public model pinned by revision, with no credential. It cuts
-two streams short on a `continuous_usage` route: one prompt with several choices, and
-several prompts. For each it requires that the request is settled `cancelled` with each
-choice's tokens and each prompt's once, and that the key's balance falls by that charge.
+authority in process in front of vLLM's CPU server, in a container, with no credential.
+A meter serves a model by one route, so the test composes a meter for each form of report,
+one whose route is `continuous_usage` and one whose route is not, both in front of the one
+server. It makes four requests:
 
-What it expects is derived apart from the meter: the test captures the bytes vLLM sent
-the meter, counts each choice's tokens from their per-token detail, and takes each
-prompt's tokens from what vLLM reports for that prompt alone, unstreamed. Reading the
+- **Two streams cut short** at the `continuous_usage` meter: one prompt with several
+  choices, and several prompts. Each is settled `cancelled` with each choice's tokens and
+  each prompt's once.
+- **An unstreamed answer, and a stream read to its end,** at the other meter. Each is
+  settled `completed` with what vLLM reported. These are the two forms the model stub
+  answers in, which every lane's, Helm's and generated stack's charge rests on, so the test
+  also requires vLLM's bytes to have the stub's form: usage in the body, and, streamed, in
+  one last chunk with no choices and in none before it.
+
+Each request's charge is read as the fall in the key's balance.
+
+**When the client leaves.** A running vLLM cannot be held, so the cut is an event: the
+client leaves once the first chunk of every choice has reached it. Every prompt and choice
+has then reported to the meter, which relays a chunk only after reading it. The request
+ignores the end-of-sequence token and asks for as many tokens as the model's context
+leaves, so its generation is far from its end at that point; were it to end first, the
+request would settle `completed` and the test would fail, never pass.
+
+**What a cut stream is expected to cost** is derived apart from the meter. The request asks
+for `logprobs`, which gives each chunk its tokens. The test captures the bytes the meter
+read from vLLM, counts each choice's tokens in the whole events among them, and takes each
+prompt's tokens from what vLLM reports for that prompt alone, unstreamed. What vLLM
+produced and the meter had not read when it closed the stream is not expected. Reading the
 expectation from the cumulative usage the meter reads would prove nothing.
 
-The default suite skips it, naming its target. Its own make target fails, never skips,
-where Docker, the image or the model cannot be had. It is run by hand and its run
-recorded: it downloads an image and a model, and vLLM's CPU build needs processor
+**The image and the model** are the development stack's own. The `vllm` profile in
+`domains/inference/compose.yml` states both, and the test reads them there, so the stack
+and the evidence cannot name different builds. The profile moves from a build of `v0.10.2`
+published for amd64 alone to vLLM's own CPU image at `v0.35.0`, published for amd64 and
+arm64, pinned by digest, and its model is pinned by revision. Its command is checked
+against that version by the test's run. The seller quickstart's example names the same
+version, and the `inference` companion states which version the reading was verified
+against.
+
+The default suite skips the test, naming its target. Its own make target fails, never
+skips, where Docker, the image or the model cannot be had. It is run by hand and its run
+recorded (D11): it downloads an image and a model, and vLLM's CPU build needs processor
 features a hosted runner does not promise.
 
 Where vLLM's answer differs from what the meter assumes, the meter's fix is this
 change's when it is small, and a change of its own otherwise.
 
 Rejected: a lane against vLLM, which re-proves the repository's own services and rests
-every charge on a model's output; and deferring it, which leaves the stub's behaviour an
-unverified claim (`docs/guidance/engineering/testing.md`).
+every charge on a model's output, so the stub-control stages
+`strengthen-inference-end-to-end` left to be split for such a lane stay whole; deferring
+it, which leaves the stub's behaviour an unverified claim
+(`docs/guidance/engineering/testing.md`); a relay holding the stream between the meter and
+vLLM, which could hide vLLM's real framing; and keeping `v0.10.2`, whose CPU image a
+developer's arm64 machine has no build of.
 
 ### D8 — The generated stack sells, and charges the request it was stopped while serving
 
 `make test-inference-seller-stack` (`scripts/inference_seller_stack.py`) gains two
-proofs, between the steps it has:
+proofs, a sale and a charge through the stop, in three steps among those it has:
 
 1. Once the stack sells, a buyer purchases a key from it through the buyer CLI, calls the
    model at the stack's meter, and the balance read through its storefront's key route
@@ -222,17 +278,28 @@ the stop begins in every run. The stub's controls are bound in
 `compose.inference-seller.yml`, with the lane's public development token. The run stays
 on wall time, and stays run by hand.
 
-Whether the buyer runs from the end-to-end runner's image or in the tool's container is
-planning's.
+The buyer runs in a container of its own beside the tool's, `arkhai-core-buyer` installed
+there from the wheelhouse with the inference buyer plugin, as a buyer of a generated stack
+installs it. Its configuration is committed with the seller's inputs in
+`dev-env/inference-seller/`. The container is amd64, as the seller's images are, since
+`alkahest-py` publishes no Linux arm64 wheel.
 
-Rejected: a second script and target, which would build and start the same stack twice.
+Rejected: a second script and target, which would build and start the same stack twice;
+and the end-to-end runner's image, which adds an image build to the target and proves
+nothing of the buyer's installation.
 
 ### D9 — The buyer plugins run one profile matrix
 
-`arkhai-core-buyer` ships one set of cases as a contract fixture, in
-`core_buyer/fixtures/`, as `docs/guidance/engineering/testing-python.md` places a fixture
-a higher package consumes. Each plugin's suite supplies how it begins a fresh effect and
-how it resumes a run, and runs every case:
+`arkhai-core-buyer` ships one set of cases in `core_buyer/profile_conformance.py`, in the
+form core's domain conformance has (`core/src/market_core/domain_conformance.py`): a case
+object a plugin's suite fills in, and functions that assert. It is not a contract fixture,
+which is a builder and a validator for a message's shape
+(`docs/guidance/engineering/contract-fixtures.md`).
+
+The case object holds two hooks. One begins a fresh effect through the plugin's own
+command, and the other resumes a recorded run through it. Each is given the profile store
+and run-log directory the case prepared, and returns the principals the plugin's requests
+were signed as and everything it wrote. One function per case drives them:
 
 - a fresh run signs as the selected profile, and follows a change of selection;
 - recovery signs as the profile the run recorded, whatever is selected since;
@@ -240,49 +307,78 @@ how it resumes a run, and runs every case:
   any authenticated effect;
 - a credential canary is absent from the run log, configuration, output, and errors.
 
-The VM, API-credits and inference buyers run it. The API-credits and inference plugins
-share the family's buying library, and each still runs the matrix through its own plugin,
-since the plugin is what a buyer installs. "Buyer profile compatibility is deterministic
-across domains" names inference with them. The matrix replaces no test of core's resolver
-or of a plugin refused for lacking the injection contract.
+A failed case raises `AssertionError`, and the module imports no test framework, which an
+installed buyer does not need. A suite that runs the cases requires the version of
+`arkhai-core-buyer` that ships them in its test dependencies; no plugin's runtime bound
+moves, since no plugin's code uses them.
+
+The four shipped plugins run it: VM, API credits, inference and bare metal. The API-credits
+and inference plugins share the family's buying library, and each still runs the matrix
+through its own plugin, since the plugin is what a buyer installs. Bare metal's is a test
+adapter over the two identity factories its commands have, `fresh_identity` and
+`recovery_identity`, left in place so that they resolve from the prepared store. A defect
+the matrix finds in the bare-metal buyer is recorded as an unowned row in the change index,
+and fixed here only where the fix is trivial; the case it fails is then named in that row
+and in the suite, never passed over silently.
+
+"Buyer profile compatibility is deterministic across domains" names all four. The matrix
+replaces no test of core's resolver or of a plugin refused for lacking the injection
+contract.
 
 `add-persistent-buyer-profiles` marks this matrix done in its tasks; its remaining work
 is unchanged, and closeout notes in its index row where the matrix is.
 
-Rejected: testing inference alone, which leaves the requirement's "same matrix" untrue,
-and leaving the matrix to that change.
+Rejected: testing inference alone, or leaving bare metal out, either of which leaves the
+requirement untrue of a plugin that ships; and leaving the matrix to that change.
 
-### D10 — The non-Python gates are recorded as blocked
+### D10 — The non-Python gates are recorded as unable to meter
 
 Neither the TypeScript nor the Rust gate offers reserve or settle, so neither can replay
-the metered trace, and offering them is `sign-multi-language-credits-middleware`'s.
-`docs/development/TESTING.md` states that only the Python gate replays it, and the
-closeout evidence records the other two as blocked, naming that change.
+the metered trace. No change owns offering them: `sign-multi-language-credits-middleware`
+signs the three operations those gates have, verify, consume and batch consume. The gap is
+an unowned row in `openspec/changes/README.md`, taken up when a gate in either language is
+wanted in front of a metered service. `docs/development/TESTING.md` states that only the
+Python gate replays the trace, and the closeout evidence records the other two as not run,
+naming that row.
 
-Rejected: adding the operations here.
+Rejected: adding the operations here; and widening the signing change to take them, which
+enlarges a change that has no design yet for a gate nobody has asked for.
 
 ### D11 — What is release-qualified, and by which run
 
 The second seller's scenario joins `E2E_INFERENCE_MODULE`, so the nightly run and a
 change's validation select it with the deal. The Helm release has no second inference
-seller, so the Helm run reports the scenario as not run. D7 and D8 are run by hand on the
-commit closeout carries, and their runs recorded; one that could not be made is recorded
-as unrun, naming its cause.
+seller, so the Helm run reports the scenario as not run.
 
-Rejected: running all of it nightly, for the reasons D7 gives.
+D7's and D8's targets are run by hand, and each must pass at least once before the
+pre-closeout review, its run recorded with the commit it ran on. A later commit that
+changes what a target exercises, the merge before closeout among them, is followed by
+another passing run. A proof that cannot be made to pass leaves the change: its test or
+steps and its requirement are withdrawn, and its gap stays in the roadmap, so Goal 10 is
+not recorded as complete on evidence nobody has seen.
+
+Rejected: running all of it nightly, for the reasons D7 gives; and recording a proof that
+could not be made as unrun while its requirement becomes permanent.
 
 ### D12 — Where the requirements and documents go
 
-`test-compatibility` gains requirements beside those the strengthened lane rewrites,
-so no delta restates one of them: the second seller in the lane, the generated stack's
-proofs, and the live vLLM. Its buyer-profile requirement is modified (D9).
+`test-compatibility` gains three requirements: the second seller in the lane, the generated
+stack's proofs, and the live vLLM. Three of its requirements are modified: the
+buyer-profile one (D9), and the two that enumerate the inference lane's parties and holds,
+"The inference lane runs every party on lane time" and "Scenarios hold shared services for
+the whole module", so that each rule is stated once and covers both sellers.
+
+The delta writes those two from the text `strengthen-inference-end-to-end` archived, which
+is this branch's permanent text once D2's merge is made; the session that implements D3
+compares the two again after the merge. `hold-the-api-credit-lane-timers` replaces the
+second of them whole, and its index row says what it must carry.
 
 `inference` states what the new meter tests prove, as one added requirement on
 allowance and standing under concurrent requests, and its "Inference state is isolated"
 covers two sellers.
 
-Rejected: editing the requirements the strengthened lane rewrites, which would have two
-changes restate one text.
+Rejected: stating the second seller's time and holds in the added requirement alone, which
+leaves two incomplete statements of one rule.
 
 ### D13 — No compatibility is owed
 
@@ -292,23 +388,28 @@ version for the fixture it ships.
 
 ### D14 — Implementation cadence
 
-One round of two sessions, reviewed once:
+One round of three sessions, reviewed once:
 
-1. The Helm settings where D2's merge leaves them owed; the second seller and its
-   scenario (D3); the meter's concurrency and lifecycle tests (D4, D5); the profile
-   matrix (D9).
-2. The live vLLM test and its target (D7); the generated stack's proofs (D8); the
-   documents (D10–D12).
+1. The Helm release made to pass the strengthened deal (D2), a section of its own.
+2. The second seller and its scenario (D3); the meter's concurrency and lifecycle tests
+   (D4, D5); the profile matrix (D9).
+3. The live vLLM test and its target (D7); the generated stack's proofs (D8); the
+   documents (D10–D12). It runs both targets, so that D11's passes exist when the round is
+   reviewed, or the round shows which could not be made.
 
-Rejected: two reviewed rounds, since the pieces are largely independent.
+Rejected: two reviewed rounds, since the pieces are largely independent; and two sessions,
+since the Helm work is larger than the settings it was first taken for.
 
 ## Risks
 
 - **The lane grows by three services.** A hosted runner that cannot hold them fails the
   lane's start, which the first pipeline run shows.
-- **The vLLM CPU image has not been run here.** Its images are published for amd64 and
-  arm64; whether one serves the pinned model on a developer's machine is the target's
-  first run to show.
+- **The vLLM CPU image has not been run here.** `v0.35.0` is published for amd64 and arm64;
+  whether it serves the pinned model on a developer's machine is the target's first run to
+  show. Where it does not, another machine is needed before the pre-closeout review, or the
+  proof and its requirement leave the change (D11).
+- **The meter was written from `v0.10.2`'s source.** A later version may report usage
+  otherwise. The live test shows it, and D7 says whose the fix is.
 
 ## Open Questions
 

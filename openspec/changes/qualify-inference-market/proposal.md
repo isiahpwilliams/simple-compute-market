@@ -9,7 +9,7 @@ of a running vLLM, and a purchase from the stack a seller generates, or the char
 request that stack was serving when it was stopped.
 
 `test-compatibility` also requires the buyer plugins to run one profile matrix, which no
-test shares between them.
+test shares between them. Four plugins ship, and it names two.
 
 ## What Changes
 
@@ -24,14 +24,22 @@ test shares between them.
   admitted again, each request settled once.
 - **Live vLLM.** The meter in front of a running vLLM charges a cut-short stream of
   several choices, and one of several prompts, each choice's tokens and each prompt's
-  once. A target run by hand, which fails rather than skips.
+  once; and charges an unstreamed answer and a stream read to its end what vLLM reported,
+  in the forms the model stub answers in. A target run by hand, which fails rather than
+  skips. The development stack's `vllm` profile and the test read one pinned image and
+  model.
 - **The generated seller stack.** `make test-inference-seller-stack` buys a key from the
   stack `arkhai-inference` generates and spends it at its meter, then stops the stack
   while its meter serves a request and finds that request charged.
 - **Buyer-profile matrix.** One set of cases in `arkhai-core-buyer`, run by the VM,
-  API-credits and inference buyer plugins.
-- **Release qualification.** The second seller's scenario runs nightly with the deal. The
-  TypeScript and Rust gates are recorded as blocked from the metered trace.
+  API-credits, inference and bare-metal buyer plugins.
+- **The Helm deal.** The release is made to pass the strengthened inference deal: the
+  stub's control token, an operator at its authority, the lane's rates, and the scenario's
+  settings.
+- **Release qualification.** The second seller's scenario runs nightly with the deal. Each
+  proof run by hand passes before the pre-closeout review, or leaves the change with its
+  requirement. The TypeScript and Rust gates are recorded as unable to replay the metered
+  trace.
 
 Missing and late usage, retry safety, and the rotation of an unused key are proven
 already; the design cites the tests and adds none (D6).
@@ -42,8 +50,9 @@ already; the design cites the tests and adds none (D6).
 
 - `inference`: a key's allowance and standing under concurrent requests, and two sellers'
   state kept apart.
-- `test-compatibility`: the second seller in the lane, the generated stack's proofs, the
-  live vLLM, and the buyer-profile matrix naming inference.
+- `test-compatibility`: the second seller in the lane, its time and its holds, the
+  generated stack's proofs, the live vLLM, and the buyer-profile matrix naming all four
+  buyer plugins.
 
 ## Non-Goals
 
@@ -52,28 +61,35 @@ already; the design cites the tests and adds none (D6).
 - No `arkhai.payments.v1` evidence, which is
   `settle-inference-through-arkhai-payments`'.
 - No performance or load qualification beyond correctness under concurrency.
-- No reserve or settle in the TypeScript or Rust gate, which is
-  `sign-multi-language-credits-middleware`'s.
+- No reserve or settle in the TypeScript or Rust gate, which no change owns; the change
+  index records the gap.
+- No repair of the bare-metal buyer beyond a trivial one: a defect the matrix finds there
+  is recorded in the change index.
 
 ## Dependencies and Related Changes
 
 - **Depends on** `strengthen-inference-end-to-end`, gating implementation: it rewrites
   the lane the second seller joins and adds the stub controls the generated stack's proof
-  holds a stream with. Merging it brings the Helm settings its scenario needs, which are
-  this change's where the merge arrives without them (D2).
+  holds a stream with. Merging it leaves the Helm release unable to pass its scenario, and
+  making the release pass is this change's first section (D2).
 - `settle-inference-through-arkhai-payments` edits the same lane; whichever lands second
   reconciles it.
 - `deliver-api-family-keys-without-storing` owns a key's re-delivery and rotation.
-- `sign-multi-language-credits-middleware` owns the non-Python gates' metered operations.
+- `sign-multi-language-credits-middleware` signs the operations the non-Python gates have;
+  the metered ones they lack are not its work.
+- `hold-the-api-credit-lane-timers` replaces "Scenarios hold shared services for the whole
+  module" whole, and must carry the second inference storefront's hold.
 - `add-persistent-buyer-profiles` states the profile matrix this change supplies.
 
 ## Impact
 
 - Touched: the inference lane's Compose overlay, configuration, development identities
   and scenarios; the metering service's integration tests and a target for the live one;
-  `scripts/inference_seller_stack.py` and its market overlay; a fixture in
-  `arkhai-core-buyer` and the three buyer suites that run it; the end-to-end chart values,
-  where D2's merge leaves them owed.
+  `scripts/inference_seller_stack.py`, its market overlay and a buyer's configuration
+  beside the seller's inputs; a conformance module in `arkhai-core-buyer` and the four
+  buyer suites that run it; the `vllm` profile in `domains/inference/compose.yml`; the model
+  stub's chart, and the release's authority principals, inference offers, end-to-end
+  settings and render tests.
 - Wire: none. Database: none. Deployment: none beyond the development lane.
 
 ## Permanent documentation impact
@@ -84,6 +100,9 @@ already; the design cites the tests and adds none (D6).
       stack's run, the live vLLM test, and the gates that cannot replay the metered trace.
 - [x] `docs/development/VALIDATION_RUNBOOK.md` — running the live vLLM test and the
       generated stack's proofs.
+- [x] `docs/guidance/repository/deterministic-tests.md` — the second storefront among the
+      holds an inference-lane module takes.
+- [x] `docs/inference-seller-quickstart.md` — the vLLM version its example names.
 - [x] `dev-env/identities/README.md` — the second seller's development identities.
 - [x] `docs/development/ROADMAP.md` — Goal 10's completion and its gap row.
 
@@ -91,12 +110,14 @@ already; the design cites the tests and adds none (D6).
 
 - D1: no permanent destination — `docs/guidance/engineering/test-levels.md` already
   states the rule.
-- D2: no permanent destination — it orders this change's work; the Helm deal's settings
-  are in the chart values and `docs/development/TESTING.md`, "System Integration Tests
-  (End-to-End)".
+- D2: no permanent destination — it orders this change's work; what the Helm deal needs is
+  in the charts, the release's values and `docs/development/TESTING.md`, "System
+  Integration Tests (End-to-End)".
 - D3: `openspec/specs/test-compatibility/spec.md`, "Two inference sellers of one model
-  run in the inference lane"; `openspec/specs/inference/spec.md`, "Inference state is
-  isolated"; `docs/development/TESTING.md`, the inference lane.
+  run in the inference lane", "The inference lane runs every party on lane time" and
+  "Scenarios hold shared services for the whole module"; `openspec/specs/inference/spec.md`,
+  "Inference state is isolated"; `docs/guidance/repository/deterministic-tests.md`, "Pause
+  the loop, then advance it explicitly"; `docs/development/TESTING.md`, the inference lane.
 - D4: `openspec/specs/inference/spec.md`, "A key's allowance and standing bind each
   request at its reserve".
 - D5: `openspec/specs/inference/spec.md`, "A key's allowance and standing bind each
@@ -105,14 +126,16 @@ already; the design cites the tests and adds none (D6).
 - D7: `openspec/specs/test-compatibility/spec.md`, "The meter's reading of usage is
   verified against a running vLLM"; `openspec/specs/inference/architecture.md`, "What a
   response is charged"; `docs/development/TESTING.md`, "Integration Tests";
-  `docs/development/VALIDATION_RUNBOOK.md`, "Optional Environment-Dependent Local Tests".
+  `docs/development/VALIDATION_RUNBOOK.md`, "Optional Environment-Dependent Local Tests";
+  `docs/inference-seller-quickstart.md`, "A vLLM server in the stack".
 - D8: `openspec/specs/test-compatibility/spec.md`, "A generated inference seller's stack
   is proven to sell and to charge through its stop"; `docs/development/TESTING.md`, the
   generated stack's run; `docs/development/VALIDATION_RUNBOOK.md`, "Optional
   Environment-Dependent Local Tests".
 - D9: `openspec/specs/test-compatibility/spec.md`, "Buyer profile compatibility is
   deterministic across domains".
-- D10: `docs/development/TESTING.md`, the inference lane;
+- D10: the unowned row in `openspec/changes/README.md`; `docs/development/TESTING.md`, the
+  inference lane;
   `docs/guidance/repository/contract-conformance.md` already states which gate replays
   the metered trace.
 - D11: `docs/development/TESTING.md`, "System Integration Tests (End-to-End)".
@@ -123,4 +146,4 @@ already; the design cites the tests and adds none (D6).
 
 ## Status
 
-Design settled.
+Design settled; design review 03 triaged.

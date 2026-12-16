@@ -1,99 +1,126 @@
 ## Why
 
-One deal on one model at one seller proves the plumbing. A market has several
-sellers serving overlapping models, buyers holding several keys, streams that
-are cancelled, requests that arrive concurrently against one balance, keys that
-are rotated or revoked mid-session, and usage that arrives late or not at all.
-`test-compatibility` requires a release-qualified per-domain deal path and a
-deterministic buyer-profile matrix across domains; this change delivers both for
-inference and broadens the evidence to the cases that break real markets.
+One deal on one model at one seller proves the plumbing. A market has several sellers
+serving one model, many requests arriving against one balance, and keys revoked or topped
+up while a stream runs. Most of those cases are proven already, in the metering service's
+and the authority's own suites. What nothing proves is two sellers of one model kept
+apart, several requests through the meter against a short allowance, the meter's reading
+of a running vLLM, and a purchase from the stack a seller generates, or the charge of a
+request that stack was serving when it was stopped.
+
+`test-compatibility` also requires the buyer plugins to run one profile matrix, which no
+test shares between them.
 
 ## What Changes
 
-- **Multi-seller discovery.** Two storefronts publishing the same `model_id` at
-  different rate cards; the buyer filters and ranks by rate and asset
-  client-side; each seller's listings, keys, and balances stay isolated.
-- **Concurrency.** Many concurrent requests against one key whose balance
-  covers only some of them: holds serialize admission, no overdraft, no
-  double-charge, and the refused requests receive `402` with the purchase
-  pointer.
-- **Streaming and cancellation.** Cancelled streams are charged for produced
-  tokens only. On a `continuous_usage` route the meter closes the upstream when
-  the client disconnects and charges the usage reported, so a client that leaves
-  before any usage is reported is charged the request rate only; on another
-  route the meter reads the upstream to its end and charges the whole response.
-  Against live vLLM, a stream of several choices and of several prompts cut short on a
-  `continuous_usage` route is charged every choice's tokens and each prompt's
-  once, which the metering service's own suite shows only over scripted chunks.
-- **Credential lifecycle.** Rotation of an unused newly issued key, revocation
-  mid-stream (the current request completes and settles; the next is `403`),
-  and top-up of an existing key while requests are in flight.
-- **Missing and late usage.** An upstream that returns no `usage` block is
-  settled `unmeasured`, charged nothing; a hold whose settle never arrives
-  lapses at its deadline and is charged nothing, and the free allowance the
-  key's next reserve states shows it released.
-- **Retry safety.** Repeated `settle` with one idempotency key charges once;
-  repeated issuance for one obligation issues once; a lost settle
-  acknowledgement is recovered by identity.
-- **A generated seller stack.** A buyer purchases from a stack `arkhai-inference`
-  generates and spends the key at its meter. The stack is then stopped with
-  `docker compose stop` while the meter serves a request, and that request's usage is
-  found charged. `make test-inference-seller-stack` shows the order of that stop with
-  the meter idle, and makes no purchase.
-- **Buyer-profile matrix.** The inference plugin runs the same selected-primary
-  and retained-recovery profile matrix VM and API credits run, with secret
-  canaries absent from every artifact.
-- **Cross-language conformance.** The metered conformance fixture is replayed
-  by whichever of the TypeScript and Rust gates
-  `sign-multi-language-credits-middleware` has brought forward; the others are
-  recorded as blocked, not skipped silently.
-- **Release qualification.** `e2e_inference_deal` and its extensions are
-  release-qualified on the nightly pipeline with the evidence the closeout
-  requirement names.
+- **A second seller in the inference lane.** A second authority, metering service and
+  storefront offer the same `model_id` at another quantization and higher rates. The
+  buyer finds both, tells them apart with the registry's filters, and buys from each;
+  each seller's address, keys and balances stay its own.
+- **Concurrency.** Through the meter, N requests at once on a key that covers k of them:
+  k are forwarded and charged, and the rest are refused `402` with the purchase pointer.
+- **Credential lifecycle.** Through the meter, a key revoked mid-stream finishes and is
+  charged for its request, and its next is `403`; a key topped up while a request runs is
+  admitted again, each request settled once.
+- **Live vLLM.** The meter in front of a running vLLM charges a cut-short stream of
+  several choices, and one of several prompts, each choice's tokens and each prompt's
+  once. A target run by hand, which fails rather than skips.
+- **The generated seller stack.** `make test-inference-seller-stack` buys a key from the
+  stack `arkhai-inference` generates and spends it at its meter, then stops the stack
+  while its meter serves a request and finds that request charged.
+- **Buyer-profile matrix.** One set of cases in `arkhai-core-buyer`, run by the VM,
+  API-credits and inference buyer plugins.
+- **Release qualification.** The second seller's scenario runs nightly with the deal. The
+  TypeScript and Rust gates are recorded as blocked from the metered trace.
+
+Missing and late usage, retry safety, and the rotation of an unused key are proven
+already; the design cites the tests and adds none (D6).
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `inference`: multi-seller, concurrency, cancellation, lifecycle, and
-  late-usage behavior is normative.
-- `test-compatibility`: the inference domain satisfies the per-domain deal
-  path and buyer-profile matrix requirements.
+- `inference`: a key's allowance and standing under concurrent requests, and two sellers'
+  state kept apart.
+- `test-compatibility`: the second seller in the lane, the generated stack's proofs, the
+  live vLLM, and the buyer-profile matrix naming inference.
 
 ## Non-Goals
 
-- No new features. Every case here exercises behavior a prior change in the
-  campaign defined.
-- No fiat (`arkhai.payments.v1`) evidence; Alkahest is the only mechanism this
-  campaign composes.
+- No new features. Every case exercises behaviour the domain has; ranking sellers by
+  token rate, which nothing does, is among the features not added.
+- No `arkhai.payments.v1` evidence, which is
+  `settle-inference-through-arkhai-payments`'.
 - No performance or load qualification beyond correctness under concurrency.
+- No reserve or settle in the TypeScript or Rust gate, which is
+  `sign-multi-language-credits-middleware`'s.
 
 ## Dependencies and Related Changes
 
-- **Depends on** `meter-inference-usage` and `package-inference-seller`.
-- `sign-multi-language-credits-middleware` governs which non-Python gates can
-  be qualified.
-- `repair-multi-storefront-scenario` owns the provisioning-side fix that lets
-  two storefronts share one development stack; inference's two-seller case
-  needs the registry and settlement halves of that, not the provisioning half,
-  and should not wait on it unless inspection shows otherwise.
+- **Depends on** `strengthen-inference-end-to-end`, gating implementation: it rewrites
+  the lane the second seller joins and adds the stub controls the generated stack's proof
+  holds a stream with. Merging it brings the Helm settings its scenario needs, which are
+  this change's where the merge arrives without them (D2).
+- `settle-inference-through-arkhai-payments` edits the same lane; whichever lands second
+  reconciles it.
+- `deliver-api-family-keys-without-storing` owns a key's re-delivery and rotation.
+- `sign-multi-language-credits-middleware` owns the non-Python gates' metered operations.
+- `add-persistent-buyer-profiles` states the profile matrix this change supplies.
 
 ## Impact
 
-- Touched: the e2e scenario package, development identities for a second
-  inference seller, the conformance fixture, `TESTING.md`.
-- Wire: none. Database: none. Deployment: a second inference storefront in the
-  development stack, and a seller stack `arkhai-inference` generates, run beside it or
-  apart as the design decides.
+- Touched: the inference lane's Compose overlay, configuration, development identities
+  and scenarios; the metering service's integration tests and a target for the live one;
+  `scripts/inference_seller_stack.py` and its market overlay; a fixture in
+  `arkhai-core-buyer` and the three buyer suites that run it; the end-to-end chart values,
+  where D2's merge leaves them owed.
+- Wire: none. Database: none. Deployment: none beyond the development lane.
 
 ## Permanent documentation impact
 
-- [x] Existing subsystem specification — `inference`, `test-compatibility`.
-- [x] `docs/development/TESTING.md` — the inference lane and its blocked
-      non-Python gates.
-- [x] `docs/development/ROADMAP.md` — Goal 10's completion test.
+- [x] Existing subsystem specification — `inference`, `test-compatibility`, and the
+      `inference` companion.
+- [x] `docs/development/TESTING.md` — the inference lane's second seller, the generated
+      stack's run, the live vLLM test, and the gates that cannot replay the metered trace.
+- [x] `docs/development/VALIDATION_RUNBOOK.md` — running the live vLLM test and the
+      generated stack's proofs.
+- [x] `dev-env/identities/README.md` — the second seller's development identities.
+- [x] `docs/development/ROADMAP.md` — Goal 10's completion and its gap row.
+
+### Knowledge to promote
+
+- D1: no permanent destination — `docs/guidance/engineering/test-levels.md` already
+  states the rule.
+- D2: no permanent destination — it orders this change's work; the Helm deal's settings
+  are in the chart values and `docs/development/TESTING.md`, "System Integration Tests
+  (End-to-End)".
+- D3: `openspec/specs/test-compatibility/spec.md`, "Two inference sellers of one model
+  run in the inference lane"; `openspec/specs/inference/spec.md`, "Inference state is
+  isolated"; `docs/development/TESTING.md`, the inference lane.
+- D4: `openspec/specs/inference/spec.md`, "A key's allowance and standing bind each
+  request at its reserve".
+- D5: `openspec/specs/inference/spec.md`, "A key's allowance and standing bind each
+  request at its reserve".
+- D6: no permanent destination — the tests it cites and their requirements exist.
+- D7: `openspec/specs/test-compatibility/spec.md`, "The meter's reading of usage is
+  verified against a running vLLM"; `openspec/specs/inference/architecture.md`, "What a
+  response is charged"; `docs/development/TESTING.md`, "Integration Tests";
+  `docs/development/VALIDATION_RUNBOOK.md`, "Optional Environment-Dependent Local Tests".
+- D8: `openspec/specs/test-compatibility/spec.md`, "A generated inference seller's stack
+  is proven to sell and to charge through its stop"; `docs/development/TESTING.md`, the
+  generated stack's run; `docs/development/VALIDATION_RUNBOOK.md`, "Optional
+  Environment-Dependent Local Tests".
+- D9: `openspec/specs/test-compatibility/spec.md`, "Buyer profile compatibility is
+  deterministic across domains".
+- D10: `docs/development/TESTING.md`, the inference lane;
+  `docs/guidance/repository/contract-conformance.md` already states which gate replays
+  the metered trace.
+- D11: `docs/development/TESTING.md`, "System Integration Tests (End-to-End)".
+- D12: no permanent destination — where requirements sit is the specifications' own
+  placement.
+- D13: no permanent destination — nothing released changes.
+- D14: no permanent destination — the implementation cadence.
 
 ## Status
 
-Design phase. `tasks.md` is authored when `meter-inference-usage` and
-`package-inference-seller` are accepted.
+Design settled.

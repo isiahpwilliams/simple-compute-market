@@ -368,7 +368,7 @@ what it observed", every scenario.
 
 Touches `src/arkhai_inference_seller/` (the check and its command) and `tests/unit/`.
 
-- [ ] 4.1 Write `check`, with `--allow-private-addresses`, run in the seller's directory
+- [x] 4.1 Write `check`, with `--allow-private-addresses`, run in the seller's directory
       and changing nothing (D3, D12). Before anything is rendered it says so and fails.
       Otherwise every read runs whatever another found: each public name's resolution; the
       storefront's signed status through its public URL, verified against the
@@ -377,24 +377,81 @@ Touches `src/arkhai_inference_seller/` (the check and its command) and `tests/un
       every page of them, sent the overlay's token where it holds one; and the meter's
       `/v1/models`. The clients, the resolver and the HTTP read come from the command
       module's factories.
-- [ ] 4.2 Match each enabled model to the registry's listings by the id of the
+      Done in `checking.py`, over clients it is given, and `cli.py`, whose factories
+      `storefront_client`, `registry_client`, `resolver` and `http_get` supply them. Unit:
+      each client is built with the storefront's own signer and role, the identity or pin it
+      must accept, and the token the overlay states for that registry, found wherever the
+      storefront's own lookup finds it over the spellings tried; nothing is read, and the
+      missing files are named, where any rendered file is missing; and no file's bytes, mode
+      or modification time change. The factories' own bodies, the real resolver and the HTTP
+      read, are run by no test here; section 5's target first runs them. Four things the plan
+      does not say. An address no other network reaches is refused whatever kind it is, a
+      carrier's shared range among them, not the private and loopback ranges alone. A
+      storefront or a listing its administrator paused is a problem, since neither sells, and
+      a paused listing the registry lacks would otherwise be blamed on the write token. The
+      storefront's listings are read only after its signed status, since they are unsigned.
+      And a signed answer stating no check is not taken for a healthy status, which the
+      client's defaults would make it.
+- [x] 4.2 Match each enabled model to the registry's listings by the id of the
       storefront's open listing, or by the model card's `served_model_name` where the
       storefront cannot be read (D12). Where the storefront holds none, give the reason
       its `publication_derivation` states for that model's route; where it holds one the
       registry lacks, say the registry has not taken it and name the write token and the
       pin.
-- [ ] 4.3 Report an address that does not answer as not confirmed from this host, with
+      Done. Unit: the reason is taken for the model's route, told apart from its served name,
+      its offer, or a hold or an unreadable offer that names no model, and never another's;
+      where the status states none the check says so and names what the status does not
+      report: a sold-out limit, a listing closed by hand, a route not read yet, and a
+      document not rendered since it changed.
+- [x] 4.3 Report an address that does not answer as not confirmed from this host, with
       the test from another network, apart from one that answers as another storefront.
       End by saying the check ran on this host and naming one URL to open from another
       network. Exit non-zero on any problem, an unconfirmed address included (D12).
-- [ ] 4.4 Verify: unit, a case for each scenario of the requirement and for a document
+      Done. Unit, as 4.4's cases. An ingress answering for a stopped service is reported with
+      another host, since neither signs as this storefront, and at the meter, which signs
+      nothing, since neither lists models. A meter that is up and has not read its routes
+      says so itself, and its reason is given.
+- [x] 4.4 Verify: unit, a case for each scenario of the requirement and for a document
       not rendered; an earlier listing left at the registry that does not stand in for
       the current one; a listing on the registry's second page; several problems
       reported together; a withdrawn model never reported; and no secret in any output.
       The doubles answer at the factories, with the clients' own typed models.
-- [ ] 4.5 Verify the section: the unit suite; `make check-packaging`; then
+      Done. Unit (`tests/unit/test_check.py`), through the command, its doubles
+      (`stack_double.py`) taking the clients' constructor arguments and answering with their
+      typed models, filtered and paged as the services do; the model card is the storefront's
+      own `route_model_card`, and a mechanism's readiness the settlement kit's. The real
+      clients run over a transport for one selling stack, and for an answer another
+      storefront, an ingress, or another registry key gives, so their own verification passes
+      the one and refuses the others.
+- [x] 4.5 Verify the section: the unit suite; `make check-packaging`; then
       `change-workflow run pre-commit package-inference-seller`.
       End-to-end: none. Section 5's target runs `check` against real services.
+      Done. The project's suites: 312 passed, 309 unit and 3 library integration.
+      `change-workflow run pre-commit` fails only as the preamble says; its `make
+      check-packaging` passes. The whole scripts' suite, which it does not reach on this
+      host, passes: 1647 passed, 22 skipped.
+      End-to-end confirmed: none, and nothing is owed by validation; section 5's target first
+      runs `check` against real services.
+      Fresh-context check, run twice: fixed a meter that has not read its routes reported as
+      another host; a token stated for no URL, and a listings page that is not one, each
+      ending in a traceback; a status the registry client invents shown as the registry's; a
+      wrong clock reported as another host; a reason the storefront stated dropped; a
+      registry address no request can carry blamed on the token alone; advice that left out
+      rendering; the doubles taking any argument and the parsing of a good answer resting on
+      them alone; and notes that overstated the cases. Declined: a name that does not resolve
+      is also reported as not confirmed, since every read runs whatever another found; a
+      certificate that does not verify gets the advice about routers beside its own error,
+      since a router answering for its public address is one cause of it; and the empty and
+      `unknown:` check values are kept, though no stage states one today, since the
+      storefront's own health rule counts each as failing. The rule matching a token to its
+      registry is a copy of the configuration kit's, held to it by a test, since the kit
+      would bring a configuration loader to the seller's host (D1).
+      Handoff: `check_stack` (`checking.py`) does the reads over the `Reads` it is given.
+      `check` reads `seller.toml` as it stands, not what was rendered from it. In section 5's
+      target, `--allow-private-addresses` drops the one refusal a private network causes;
+      just after `up`, expect `check` to fail until the meter has read its routes, the
+      storefront has derived its listings and the registry has taken them, so the target
+      waits on those before it requires a pass.
 
 ## 5. A generated stack runs
 

@@ -9,8 +9,10 @@ from __future__ import annotations
 import os
 import tomllib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from market_identity import (
     CredentialProviderKind,
@@ -18,6 +20,7 @@ from market_identity import (
     Identity,
     IdentityScheme,
     SecretFileCredentialProvider,
+    Signer,
     create_signer,
 )
 
@@ -47,6 +50,14 @@ class Secrets:
 
     principals: Principals
     account: str
+
+
+@dataclass(frozen=True)
+class StorefrontCredentials:
+    """What lets the seller read as their own storefront: its signer, and the token the registry gave it, if any."""
+
+    signer: Signer = field(repr=False)
+    registry_token: str | None = field(repr=False)
 
 
 def create_secrets_directory(directory: SellerDirectory) -> None:
@@ -95,6 +106,23 @@ def read_secrets(directory: SellerDirectory, problems: list[Problem]) -> Secrets
     return Secrets(Principals(authority, meter, storefront), account)
 
 
+def read_storefront_credentials(
+    directory: SellerDirectory, registry_url: str, problems: list[Problem]
+) -> StorefrontCredentials | None:
+    """The storefront's signer and its token for ``registry_url``, or None beside a problem for each file that holds none."""
+    signer = _signer(directory, directory.storefront_environment, _credential, problems)
+    overlay = _overlay(directory, problems)
+    if signer is None or overlay is None:
+        return None
+    try:
+        return StorefrontCredentials(signer, _registry_token(overlay, registry_url))
+    except ValueError:
+        problems.append(
+            Problem(f"{directory.named(directory.overlay)} [registry.auth]", "states a registry by something that is no URL")
+        )
+        return None
+
+
 def open_to_containers(directory: SellerDirectory) -> None:
     """Make the mounted secrets readable to the containers, whose user is not the seller, and to no one else.
 
@@ -112,11 +140,18 @@ def open_to_containers(directory: SellerDirectory) -> None:
 def _signs_as(
     directory: SellerDirectory, path: Path, credential: Callable[[str], str], problems: list[Problem]
 ) -> Identity | None:
+    signer = _signer(directory, path, credential, problems)
+    return None if signer is None else signer.identity
+
+
+def _signer(
+    directory: SellerDirectory, path: Path, credential: Callable[[str], str], problems: list[Problem]
+) -> Signer | None:
     text = _read(directory, path, problems)
     if text is None:
         return None
     try:
-        return create_signer(IdentityScheme.ED25519, credential(text)).identity
+        return create_signer(IdentityScheme.ED25519, credential(text))
     except ValueError:
         problems.append(
             Problem(directory.named(path), "holds no Ed25519 signing key; restore the file `init` wrote")
@@ -130,19 +165,43 @@ def _credential(environment: str) -> str:
     return stated.get(CREDENTIAL_VARIABLE, "")
 
 
-def _account(directory: SellerDirectory, problems: list[Problem]) -> str | None:
-    """The account the wallet key controls."""
+def _overlay(directory: SellerDirectory, problems: list[Problem]) -> Mapping[str, Any] | None:
     text = _read(directory, directory.overlay, problems)
     if text is None:
         return None
-    name = directory.named(directory.overlay)
     try:
-        overlay = tomllib.loads(text)
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         # The position alone: the parser's text can quote a name it read.
         position = str(exc).rpartition("(")[2].rstrip(")")
-        problems.append(Problem(name, f"is not a TOML document, {position}"))
+        problems.append(Problem(directory.named(directory.overlay), f"is not a TOML document, {position}"))
         return None
+
+
+def _registry_token(overlay: Mapping[str, Any], url: str) -> str | None:
+    """The token the overlay states for the registry at ``url``, matched as the storefront matches it."""
+    registry = overlay.get("registry")
+    stated = registry.get("auth") if isinstance(registry, Mapping) else None
+    if not isinstance(stated, Mapping):
+        return None
+    token = {_same_address(address): token for address, token in stated.items()}.get(_same_address(url))
+    return str(token) if token else None
+
+
+def _same_address(url: str) -> str:
+    """One form for each address the storefront takes as the same: in any case, with or without a bare final slash."""
+    parts = urlsplit(url.strip())
+    return urlunsplit(
+        (parts.scheme.lower(), parts.netloc.lower(), "" if parts.path == "/" else parts.path, parts.query, parts.fragment)
+    )
+
+
+def _account(directory: SellerDirectory, problems: list[Problem]) -> str | None:
+    """The account the wallet key controls."""
+    overlay = _overlay(directory, problems)
+    if overlay is None:
+        return None
+    name = directory.named(directory.overlay)
     wallet = overlay.get("wallet")
     key = wallet.get("private_key") if isinstance(wallet, Mapping) else None
     if key is None or key == "":

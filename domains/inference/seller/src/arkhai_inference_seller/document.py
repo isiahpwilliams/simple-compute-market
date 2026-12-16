@@ -67,7 +67,7 @@ _RPC_SCHEMES = frozenset({"http", "https", "ws", "wss"})
 
 @dataclass(frozen=True)
 class Problem:
-    """Why the document, or a file beside it, cannot be rendered: what it is about and what is wrong."""
+    """Something wrong with the document, a file beside it, or the running stack: what it is about, and what is wrong."""
 
     subject: str
     message: str

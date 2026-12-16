@@ -50,7 +50,7 @@ class Rendering:
 
 def render_stack(directory: SellerDirectory) -> Rendering:
     """Write the stack ``directory``'s document describes, or raise ``Unrenderable`` and write nothing."""
-    reading = _read(directory)
+    reading = read_stated(directory)
     problems = list(reading.problems)
     dropped, warnings = _dropped_models(directory, reading.served_model_names)
     problems += dropped
@@ -77,7 +77,8 @@ def packaged_compose() -> bytes:
     return files("arkhai_inference_seller").joinpath("compose.yml").read_bytes()
 
 
-def _read(directory: SellerDirectory) -> Reading:
+def read_stated(directory: SellerDirectory) -> Reading:
+    """The seller's document as ``directory`` holds it, or every problem in it."""
     try:
         text = directory.document.read_text(encoding="utf-8")
     except UnicodeDecodeError:

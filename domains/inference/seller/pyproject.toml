@@ -29,6 +29,9 @@ dev = [
     "arkhai-injected-time>=0.1.0",
     # Test-only: reads the packaged Compose file, and the profiles as a service does.
     "pyyaml>=6.0",
+    # Test-only: the storefront's own lookup of a registry's token, which the
+    # tool's is held to. It brings a configuration loader the tool does without.
+    "arkhai-kit-config>=0.6.5",
     # Test-only: the services whose own loaders read the files the tool writes.
     "arkhai-inference-service>=0.3.0",
     "arkhai-inference-storefront>=0.3.0",

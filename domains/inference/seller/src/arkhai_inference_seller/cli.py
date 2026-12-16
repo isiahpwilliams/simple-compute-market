@@ -6,7 +6,9 @@ factories below.
 
 from __future__ import annotations
 
+import functools
 import os
+import socket
 from collections.abc import Callable, Iterable
 from importlib.metadata import version
 from pathlib import Path
@@ -16,12 +18,16 @@ import httpx
 import typer
 from market_identity import CredentialProviderError, Identity
 from registry_client import RegistryClientError, RegistryDescriptor, SyncRegistryClient
+from storefront_client import SyncStorefrontClient
 
 from arkhai_inference_seller.amounts import TokenAmount
+from arkhai_inference_seller.checking import TIMEOUT_SECONDS, Reads, check_stack, listings_page
 from arkhai_inference_seller.creation import RegistryPin, create_seller
 from arkhai_inference_seller.document import Model, http_address, registry_problems
+from arkhai_inference_seller.keys import read_storefront_credentials
 from arkhai_inference_seller.layout import SellerDirectory
-from arkhai_inference_seller.stack import Unrenderable, render_stack
+from arkhai_inference_seller.shown import printable
+from arkhai_inference_seller.stack import Unrenderable, read_stated, render_stack
 
 DISTRIBUTION = "arkhai-inference-seller"
 #: The schema of a registry that lists inference models.
@@ -38,6 +44,26 @@ app = typer.Typer(
 def registry_bootstrap() -> Callable[..., RegistryDescriptor]:
     """How a registry no key is known for yet is read."""
     return SyncRegistryClient.bootstrap_registry_descriptor
+
+
+def storefront_client() -> Callable[..., SyncStorefrontClient]:
+    """How the seller's own storefront is read."""
+    return SyncStorefrontClient
+
+
+def registry_client() -> Callable[..., SyncRegistryClient]:
+    """How the pinned registry is read."""
+    return SyncRegistryClient
+
+
+def resolver() -> Callable[[str], Iterable[str]]:
+    """How a name's addresses are found, as any program on this host finds them."""
+    return lambda host: sorted({found[4][0] for found in socket.getaddrinfo(host, None)})
+
+
+def http_get() -> Callable[[str], httpx.Response]:
+    """How a page no service signs is read."""
+    return functools.partial(httpx.get, timeout=TIMEOUT_SECONDS)
 
 
 def _print_version(requested: bool) -> None:
@@ -79,7 +105,7 @@ def init(
     if descriptor.schema_identity.id != REGISTRY_SCHEMA:
         _refuse(
             [
-                f"{registry} lists the {_printable(descriptor.schema_identity.id)} schema, "
+                f"{registry} lists the {printable(descriptor.schema_identity.id)} schema, "
                 f"and a seller of models needs {REGISTRY_SCHEMA}"
             ]
         )
@@ -100,8 +126,8 @@ def init(
         _refuse([f"{directory} could not be created: {exc.strerror}"])
     except CredentialProviderError as exc:
         _refuse([f"{directory} could not be created: {exc}"])
-    typer.echo(f"Registry   {_printable(descriptor.display_name)}, {pin.url}")
-    typer.echo(f"Operator   {_printable(descriptor.operator_identity)}")
+    typer.echo(f"Registry   {printable(descriptor.display_name)}, {pin.url}")
+    typer.echo(f"Operator   {printable(descriptor.operator_identity)}")
     for principal in pin.principals:
         typer.echo(f"Key        {principal.scheme.value} {principal.identifier}")
     if descriptor.write_admission.gated:
@@ -141,6 +167,54 @@ def render() -> None:
     typer.echo("\nThe stack is written. Start it, or apply a change to it, with `docker compose up -d --wait`.")
 
 
+@app.command()
+def check(
+    allow_private_addresses: Annotated[
+        bool,
+        typer.Option(
+            "--allow-private-addresses",
+            help="Accept a public name that resolves to a private address, for a stack on a private network.",
+        ),
+    ] = False,
+) -> None:
+    """Say whether the running stack is selling, as this host sees it, in the directory `init` made.
+
+    It reads the stack through its public addresses and the registry, changes
+    nothing, and reports everything wrong together.
+    """
+    directory = SellerDirectory(Path())
+    missing = [directory.named(path) for path in directory.rendered if not path.is_file()]
+    if missing:
+        _refuse(
+            [
+                f"no stack is rendered here: {', '.join(missing)} missing; run `arkhai-inference render` first, in the "
+                "directory `init` made"
+            ]
+        )
+    reading = read_stated(directory)
+    document, problems = reading.document, list(reading.problems)
+    credentials = None if document is None else read_storefront_credentials(directory, document.registry.url, problems)
+    if document is None or credentials is None:
+        _refuse(map(str, problems))
+    reads = Reads(storefront=storefront_client(), registry=registry_client(), addresses=resolver(), get=http_get())
+    found = check_stack(document, credentials, reads, allow_private_addresses=allow_private_addresses)
+    for problem in found:
+        typer.echo(str(problem), err=True)
+    enabled = [model.served_model_name for model in document.models if model.sale.enabled]
+    if not found:
+        typer.echo(
+            f"Listed at {document.registry.url} and served by the meter: {', '.join(enabled)}"
+            if enabled
+            else "Every model is withdrawn, so nothing is on sale."
+        )
+    typer.echo(
+        "\nThis check ran on this host, which cannot show that another network reaches the stack. Open "
+        f"{listings_page(document)} from another network, such as a phone's own: it lists what is on sale."
+    )
+    if found:
+        raise typer.Exit(1)
+
+
 def _show_terms(model: Model) -> None:
     """A model's price and limit in both forms, for the seller to confirm before either is on sale."""
 
@@ -167,20 +241,10 @@ def _read_descriptor(url: str, *, allow_insecure_http: bool) -> RegistryDescript
     try:
         return registry_bootstrap()(url, allow_insecure_http=allow_insecure_http)
     except RegistryClientError as exc:
-        _refuse([f"{url} gave no registry description that can be trusted: {_printable(exc.body)}"])
+        _refuse([f"{url} gave no registry description that can be trusted: {printable(exc.body)}"])
     # The last two are an address that names no host a request can be sent to.
     except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
-        _refuse([f"{url} could not be read: {_printable(str(exc))}"])
-
-
-def _printable(text: str, limit: int = 300) -> str:
-    """Another party's text on one line, with nothing a terminal would act on.
-
-    A description is shown for the seller to judge, so it must not be able to
-    draw a line of its own, such as another key.
-    """
-    shown = "".join(character if character.isprintable() else " " for character in text)
-    return shown if len(shown) <= limit else shown[:limit] + "…"
+        _refuse([f"{url} could not be read: {printable(str(exc))}"])
 
 
 def _refuse(problems: Iterable[str]) -> NoReturn:

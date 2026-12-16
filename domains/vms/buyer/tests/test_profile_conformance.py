@@ -11,7 +11,6 @@ from __future__ import annotations
 import pytest
 from arkhai_vms_buyer.cli import app
 from core_buyer.fixtures.loopback_market import (
-    NEGOTIATION_ID,
     LoopbackMarket,
     configure,
     countering_storefront,
@@ -25,6 +24,7 @@ from core_buyer.profile_conformance import (
     assert_mismatched_profile_refused,
     assert_missing_profile_refused,
     assert_recovery_signs_as_recorded,
+    assert_recovery_signs_as_retained,
 )
 from market_core.schemas import derive_settlement_option_id
 from market_identity import Ed25519Signer
@@ -114,14 +114,10 @@ def buyer(tmp_path):
 @pytest.mark.parametrize("check", [
     assert_fresh_signs_as_selected,
     assert_recovery_signs_as_recorded,
+    assert_recovery_signs_as_retained,
     assert_missing_profile_refused,
     assert_mismatched_profile_refused,
     assert_credential_absent,
 ])
 def test_the_plugin_acts_as_the_profile_it_should(check, case, buyer):
     check(case, buyer)
-
-
-def test_a_resumed_run_sends_its_seller_the_next_round(case, market, buyer):
-    assert_recovery_signs_as_recorded(case, buyer)
-    assert market.requests[-1][:2] == ("POST", f"/api/v1/negotiate/{NEGOTIATION_ID}")

@@ -122,7 +122,11 @@ and a recorded retry older than the retention (a signed 410).
 - The VM, API-credit, inference and bare-metal plugins run the same
   selected-primary and retained-principal recovery cases, which
   `core_buyer.profile_conformance` ships and each plugin's
-  `tests/test_profile_conformance.py` runs through that plugin's commands.
+  `tests/test_profile_conformance.py` runs through that plugin's commands. A run is
+  resumed once with another profile selected and once with its own profile rotated, and
+  each resume must reach the run's seller. The inference plugin's does not: it refuses an
+  open Alkahest run after a registry read signed as the run's principal, so its suite holds
+  both recovery cases as strict expected failures at that check alone.
   Discovery rejects any plugin missing `core.resolved-buyer-identity.v1` before
   command registration.
 - Secret-canary scans

@@ -19,6 +19,7 @@ from core_buyer.profile_conformance import (
     assert_mismatched_profile_refused,
     assert_missing_profile_refused,
     assert_recovery_signs_as_recorded,
+    assert_recovery_signs_as_retained,
 )
 from core_buyer.profile_service import BuyerProfileService
 from core_buyer.run_log import RunLog, read_run_identity
@@ -26,6 +27,7 @@ from market_identity import Identity
 
 FRESH = (assert_fresh_signs_as_selected, "fresh signs as the selected profile")
 RECOVERY = (assert_recovery_signs_as_recorded, "recovery signs as the recorded profile")
+RETAINED = (assert_recovery_signs_as_retained, "recovery signs as the retained principal")
 MISSING = (assert_missing_profile_refused, "a missing profile is refused")
 MISMATCHED = (assert_mismatched_profile_refused, "a mismatched profile is refused")
 CREDENTIAL = (assert_credential_absent, "the credential is written nowhere")
@@ -53,7 +55,7 @@ class Buyer:
         return identity.profile_id, identity.principal
 
     def refused(self, exc: Exception) -> PluginRun:
-        return PluginRun(signed_as=(), exit_code=2, shown=str(exc))
+        return PluginRun(signed_as=(), reached_seller=False, exit_code=2, shown=str(exc))
 
     def _acting(self, resolve: Callable[[], ResolvedBuyerIdentity]) -> PluginRun:
         try:
@@ -62,7 +64,9 @@ class Buyer:
             return self.refused(exc)
         profile_id, principal = self.recorded_as(identity)
         RunLog.start(profile_id=profile_id, principal=principal).event("noted", text=self.noted(identity))
-        return PluginRun(signed_as=(identity.signer.identity,), exit_code=0, shown=self.printed(identity))
+        return PluginRun(
+            signed_as=(identity.signer.identity,), reached_seller=True, exit_code=0, shown=self.printed(identity),
+        )
 
     def begin(self) -> PluginRun:
         return self._acting(self.fresh)
@@ -128,7 +132,7 @@ class SignsAnywayWithNoProfile(Buyer):
 
 class RefusesAsThoughItSucceeded(Buyer):
     def refused(self, exc: Exception) -> PluginRun:
-        return PluginRun(signed_as=(), exit_code=0, shown=str(exc))
+        return PluginRun(signed_as=(), reached_seller=False, exit_code=0, shown=str(exc))
 
 
 class ResumesAsWhomeverTheProfileHoldsNow(Buyer):
@@ -139,6 +143,19 @@ class ResumesAsWhomeverTheProfileHoldsNow(Buyer):
         return ResolvedBuyerIdentity(
             profile_id=profile.profile_id, principal=now, signer=signer, source="recovery",
         )
+
+
+class RefusesARetainedPrincipal(Buyer):
+    def recovered(self, run_id: str) -> ResolvedBuyerIdentity:
+        identity = super().recovered(run_id)
+        if identity.principal != self.service.repository.load().profile(identity.profile_id).primary_principal:
+            raise LookupError("the recorded principal is not the profile's own")
+        return identity
+
+
+class RefusesAResumeBeforeItsSeller(Buyer):
+    def resume(self, run_id: str) -> PluginRun:
+        return replace(super().resume(run_id), reached_seller=False)
 
 
 class PrintsItsCredential(Buyer):
@@ -209,7 +226,7 @@ def _case(buyer: type[Buyer], monkeypatch: pytest.MonkeyPatch) -> ProfileConform
     )
 
 
-@pytest.mark.parametrize("check", [FRESH, RECOVERY, MISSING, MISMATCHED, CREDENTIAL], ids=lambda check: check[1])
+@pytest.mark.parametrize("check", [FRESH, RECOVERY, RETAINED, MISSING, MISMATCHED, CREDENTIAL], ids=lambda check: check[1])
 def test_a_buyer_that_behaves_passes(check, monkeypatch, tmp_path) -> None:
     check[0](_case(Buyer, monkeypatch), tmp_path)
 
@@ -219,6 +236,11 @@ def test_a_buyer_that_behaves_passes(check, monkeypatch, tmp_path) -> None:
     (RecordsAnotherPrincipal, FRESH, "not the selected profile"),
     (ResumesAsTheSelectedProfile, RECOVERY, "requests were signed as"),
     (RecordsAResumeAsTheSelectedProfile, RECOVERY, "not the selected profile"),
+    (RefusesAResumeBeforeItsSeller, RECOVERY, "no request reached the seller"),
+    (RefusesARetainedPrincipal, RETAINED, "no request was sent"),
+    (ResumesAsWhomeverTheProfileHoldsNow, RETAINED, "requests were signed as"),
+    (RecordsAResumeAsTheSelectedProfile, RETAINED, "not the selected profile"),
+    (RefusesAResumeBeforeItsSeller, RETAINED, "no request reached the seller"),
     (SendsBeforeItRefuses, MISSING, "a resumed run sent a request signed as nobody"),
     (SendsBeforeItRefuses, MISMATCHED, "a resumed run sent a request signed as nobody"),
     (SignsAnywayWithNoProfile, MISSING, "a fresh run sent a request signed as"),

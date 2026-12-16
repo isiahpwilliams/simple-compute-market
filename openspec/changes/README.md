@@ -721,7 +721,13 @@ No change owns this yet. It was found in `qualify-inference-market`'s section 5.
 
 | Item | Origin |
 |---|---|
-| A buyer of API credits or inference cannot resume an open Alkahest negotiation: `negotiate --from <run>` refuses any run that records no settlement selection (`domains/api/buying/src/arkhai_api_buying/negotiate.py`), while an Alkahest opening carries an escrow proposal and the storefront's counter answers it with `accepted_escrow_proposal` alone (`acceptance_artifacts`, `domains/api/selling/src/arkhai_api_selling/negotiation.py`), so every such run is refused after its publisher is read and before its next round is sent. An `arkhai.payments.v1` run, whose counter carries the selection, resumes. `buy --from` on such a run points its buyer at that command, so the purchase has to be started again. Repairing it means deciding what a run records of the stage that opened it. The inference buyer's `tests/test_profile_conformance.py` holds it as a strict expected failure, `test_a_resumed_run_sends_its_seller_the_next_round` | `qualify-inference-market` section 5 |
+| A buyer of API credits or inference cannot resume an open Alkahest negotiation: `negotiate --from <run>` refuses any run that records no settlement selection (`domains/api/buying/src/arkhai_api_buying/negotiate.py`), while an Alkahest opening carries an escrow proposal and the storefront's counter answers it with `accepted_escrow_proposal` alone (`acceptance_artifacts`, `domains/api/selling/src/arkhai_api_selling/negotiation.py`), so every such run is refused after its publisher is read and before its next round is sent. An `arkhai.payments.v1` run, whose counter carries the selection, resumes. `buy --from` on such a run points its buyer at that command, so the purchase has to be started again. Repairing it means deciding what a run records of the stage that opened it. The inference buyer's `tests/test_profile_conformance.py` holds both shared recovery cases as strict expected failures for it (`_STOPS_AT_THE_REGISTRY`) | `qualify-inference-market` section 5 |
+
+No change owns this yet. It was found in `qualify-inference-market`'s implementation review 13.
+
+| Item | Origin |
+|---|---|
+| No scheduled run exercises a generated inference seller's stack: `make test-inference-seller-stack` (`scripts/inference_seller_stack.py`) is run by hand, so a fault in a running generated stack — its sale, its stop order, the charge of a request in flight as it stops — is unseen until someone runs it. The tool's own tests and the static checks of its Compose file run in `make test`, and the inference lane runs the same services nightly. A job of its own on an amd64 runner needs no emulation, model or credential. Its trigger is the first release that carries the tool | `qualify-inference-market` implementation review 13, F1 |
 
 No change owns these yet. They were found in `qualify-inference-market`'s section 7.
 

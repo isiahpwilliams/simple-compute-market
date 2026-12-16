@@ -300,7 +300,7 @@ proofs, a sale and a charge through the stop, in three steps among those it has:
 The release follows Docker's event and never a delay, so the request is in flight when
 the stop begins in every run. The stub's controls are bound in
 `compose.inference-seller.yml`, with the lane's public development token. The run stays
-on wall time, and stays run by hand.
+on wall time, and stays run by hand, for the reason D11 gives.
 
 The buyer runs in a container of its own beside the tool's, `arkhai-core-buyer` installed
 there from the wheelhouse with the inference buyer plugin, as a buyer of a generated stack
@@ -323,13 +323,20 @@ which is a builder and a validator for a message's shape
 The case object holds two hooks. One begins a fresh effect through the plugin's own
 command, and the other resumes a recorded run through it. Each is given the profile store
 and run-log directory the case prepared, and returns the principals the plugin's requests
-were signed as and everything it wrote. One function per case drives them:
+were signed as, whether one reached the seller's storefront, and everything it wrote. One
+function per case drives them:
 
 - a fresh run signs as the selected profile, and follows a change of selection;
 - recovery signs as the profile the run recorded, whatever is selected since;
+- recovery signs as the principal the run recorded, though its profile has rotated since
+  and keeps that principal as a retained one;
 - a missing profile, and one whose principal differs from the run's, are refused before
   any authenticated effect;
 - a credential canary is absent from the run log, configuration, output, and errors.
+
+Both recovery cases also require that a request of the resumed run reached its seller, so
+that a plugin refusing the run after a registry read does not pass. They check it last, and
+a suite holding a known refusal there matches its expected failure to that check alone.
 
 A failed case raises `AssertionError`, and the module imports no test framework, which an
 installed buyer does not need. A suite that runs the cases requires the version of
@@ -381,8 +388,21 @@ another passing run. A proof that cannot be made to pass leaves the change: its 
 steps and its requirement are withdrawn, and its gap stays in the roadmap, so Goal 10 is
 not recorded as complete on evidence nobody has seen.
 
-Rejected: running all of it nightly, for the reasons D7 gives; and recording a proof that
-could not be made as unrun while its requirement becomes permanent.
+Each target is run by hand for a reason of its own. The live vLLM test's is D7's. The
+generated stack's needs no model and no processor feature, and could be scheduled. It is
+not yet, because no release carries the tool, so no seller runs a stack a regression would
+reach, and because most of what it rests on is held already: in `make test`, by the tool's
+tests, which load what it renders with each service's own loader, and by the static checks
+that the meter alone depends on the authority and has longer to stop than a usage hold
+lasts; and nightly by the lane, which runs the same three services. What stays
+unseen until a person runs the target is a fault in the generated stack as it runs, the
+order of its stop among them. That is an unowned row in `openspec/changes/README.md`, taken
+up when a release first carries the tool.
+
+Rejected: running the live vLLM test nightly, for the reasons D7 gives; a scheduled job for
+the generated stack now, which builds six images and a wheelhouse each night for a tool
+nobody can install yet; and recording a proof that could not be made as unrun while its
+requirement becomes permanent.
 
 ### D12 — Where the requirements and documents go
 

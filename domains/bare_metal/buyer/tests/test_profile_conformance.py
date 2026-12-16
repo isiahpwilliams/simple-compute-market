@@ -28,12 +28,12 @@ from core_buyer.profile_conformance import (
     assert_mismatched_profile_refused,
     assert_missing_profile_refused,
     assert_recovery_signs_as_recorded,
+    assert_recovery_signs_as_retained,
 )
 from market_arkhai_payments import PaymentApproval
 from market_arkhai_payments.fixtures.payments_client import FakePaymentsClient
 from test_run_log_recovery import (
     _LISTING_ID,
-    _NEGOTIATION_ID,
     _OPTION,
     _PAYMENTS_SERVICE,
     _REGISTRY,
@@ -104,14 +104,10 @@ def buyer(tmp_path):
 @pytest.mark.parametrize("check", [
     assert_fresh_signs_as_selected,
     assert_recovery_signs_as_recorded,
+    assert_recovery_signs_as_retained,
     assert_missing_profile_refused,
     assert_mismatched_profile_refused,
     assert_credential_absent,
 ])
 def test_the_plugin_acts_as_the_profile_it_should(check, case, buyer):
     check(case, buyer)
-
-
-def test_a_recovered_deal_asks_its_seller_for_access(case, market, buyer):
-    assert_recovery_signs_as_recorded(case, buyer)
-    assert market.requests[-1][:2] == ("GET", f"/api/v1/fulfillments/{_NEGOTIATION_ID}/access")

@@ -27,10 +27,8 @@ image:
 #   MODEL_STUB_MODEL  the one model it serves
 #
 # A name outside the stub's prefix is refused, since `envFrom` would otherwise
-# set any variable of the container's, such as PATH. So are two under it:
-# MODEL_STUB_CONTROL_TOKEN_FILE, which the chart derives from the Secret below, and
-# MODEL_STUB_CHUNK_DELAY_SECONDS, which the stub does not read, since a stream is
-# held through its controls.
+# set any variable of the container's, such as PATH. So is
+# MODEL_STUB_CONTROL_TOKEN_FILE, which the chart derives from the Secret below.
 settings: {}
 
 # An existing Secret holding the bearer token the stub's controls take, mounted

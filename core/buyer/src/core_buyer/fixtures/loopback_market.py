@@ -4,9 +4,9 @@ A buyer plugin's command reads its registry and storefront addresses from its
 configuration, so a test that serves both drives the command through its real
 clients, with nothing inside it replaced.
 
-One server is both: a ``/listings/`` path is the registry's, which serves one listing
-by its id, and every other the storefront's, which says what the test gives it as
-``storefront``; :func:`countering_storefront` gives the one most need.
+One server is both: an ``/api/v1/`` path is the storefront's, which says what the test
+gives it as ``storefront``, and every other the registry's, which serves one listing by
+its id; :func:`countering_storefront` gives the storefront most need.
 
 Each request is recorded, then admitted on what the services' shared admission checks:
 the signature, the operation and resource the route binds, the audience, the instant
@@ -118,6 +118,16 @@ class LoopbackMarket:
             f'identities = [{{ scheme = "{identity.scheme.value}", identifier = "{identity.identifier}" }}]\n'
         )
 
+    @staticmethod
+    def _is_storefronts(path: str) -> bool:
+        return path.startswith("/api/v1/")
+
+    @property
+    def reached_seller(self) -> bool:
+        """Whether any request recorded was for the storefront."""
+
+        return any(self._is_storefronts(path) for _, path, _ in self.requests)
+
     def answer(
         self, method: str, target: str, headers: Mapping[str, str], raw: bytes,
     ) -> tuple[int, dict[str, str], bytes]:
@@ -127,14 +137,14 @@ class LoopbackMarket:
         )
         verified = verification.request if verification.verified else None
         self.requests.append((method, path, None if verified is None else verified.principal))
-        listings = path.startswith("/listings/")
-        signer = self._registry if listings else self._seller
+        storefronts = self._is_storefronts(path)
+        signer = self._seller if storefronts else self._registry
         if verified is None:
             stated = stated_request_binding(method=method, headers=headers)
             return self._signed(signer, stated, 401, {"detail": "Invalid request proof"})
         binding = verified.binding
         route: StorefrontAnswer
-        if not listings:
+        if storefronts:
             route = self._storefront(method, path, json.loads(raw) if raw else None)
         elif (method, path) == ("GET", f"/listings/{self._listing['listing_id']}"):
             route = ("listing.get", str(self._listing["listing_id"]), self.listing)
@@ -237,6 +247,7 @@ def run_command(
     unhandled = None if isinstance(result.exception, SystemExit) else result.exception
     return PluginRun(
         signed_as=tuple(signer for _, _, signer in market.requests),
+        reached_seller=market.reached_seller,
         exit_code=result.exit_code,
         shown=result.output + logged.getvalue()
         + ("" if unhandled is None else "".join(traceback.format_exception(unhandled))),

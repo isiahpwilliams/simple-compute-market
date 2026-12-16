@@ -140,7 +140,7 @@ The VM, API-credit, inference and bare-metal plugins MUST run against the same s
 #### Scenario: Each plugin runs the shared matrix
 
 - **WHEN** the VM, API-credit, inference and bare-metal buyer suites run the shared cases
-- **THEN** through each plugin a fresh run signs as the selected profile, a resumed run signs as the profile it recorded though another is selected since, and a missing or mismatched profile is refused before any authenticated effect
+- **THEN** through each plugin a fresh run signs as the selected profile, a resumed run signs as the profile it recorded though another is selected since and as the principal it recorded though that profile has rotated since, and a missing or mismatched profile is refused before any authenticated effect
 - **AND** no case leaves the credential canary in the run log, the configuration, the output or an error
 
 ### Requirement: The inference lane runs every party on lane time

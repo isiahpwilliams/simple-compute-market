@@ -149,8 +149,8 @@ gives obtaining one).
   default; enabled, one pod behind its Service; its settings in a ConfigMap read through
   `envFrom`, a change to one rolling the pod and a `null` removing one; the control token's
   setting, mount and Secret volume, all present where a release names the Secret and all
-  absent where it names none; and a setting outside the stub's prefix, one the chart
-  derives or has retired, and a value the chart does not read each refused, naming it.
+  absent where it names none; and a setting outside the stub's prefix, the one the chart
+  derives, and a value the chart does not read each refused, naming it.
 - `helm/tests/test_release_topology.py` asserts, over both topology releases,
   that no Pod annotated `helm.sh/hook: test` carries all of any Deployment's
   `matchLabels` or any Service's selector — every test pod carries

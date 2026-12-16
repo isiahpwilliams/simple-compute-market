@@ -311,7 +311,7 @@ dev = [
     { name = "arkhai-kit-identity", specifier = "==0.8.0" },
     { name = "arkhai-kit-settlement-runtime", specifier = ">=0.4.0" },
     { name = "packaging" },
-    { name = "pytest", specifier = ">=8.0.0" },
+    { name = "pytest", specifier = ">=8.4.0" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "rich", specifier = ">=13.7.0" },
 ]

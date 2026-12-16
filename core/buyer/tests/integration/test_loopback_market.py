@@ -65,7 +65,7 @@ def _send(
     response = httpx.request(
         method, market.url + path, content=raw if sent is None else sent, headers=signed.headers, trust_env=False,
     )
-    answerer = _REGISTRY if path.startswith("/listings/") else _SELLER
+    answerer = _SELLER if path.startswith("/api/v1/") else _REGISTRY
     assert verify_market_response(
         status=response.status_code, headers=response.headers, body=response.content, request=request.binding,
         expected_principals=TrustedIdentitySet(identities=(answerer.identity,)),
@@ -141,4 +141,24 @@ def test_a_command_is_reported_by_all_it_showed(market, tmp_path):
         prepared=PreparedProfiles(profile_store=tmp_path, run_logs=tmp_path, environ={}),
     )
     assert all(text in run.shown for text in ("printed", "complained", "logged", "LookupError: unhandled"))
-    assert (run.signed_as, run.exit_code) == ((None,), 1)
+    assert (run.signed_as, run.reached_seller, run.exit_code) == ((None,), False, 1)
+
+
+@pytest.mark.parametrize("paths,reached", [
+    (["/listings/listing-1"], False),
+    (["/listings", "/publishers/1", "/filter-spec"], False),
+    (["/listings/listing-1", "/api/v1/negotiate/new"], True),
+])
+def test_a_command_reaches_the_seller_only_past_the_registry(paths, reached, market, tmp_path):
+    app = typer.Typer()
+
+    @app.command()
+    def example():
+        for path in paths:
+            httpx.get(market.url + path, trust_env=False)
+
+    run = run_command(
+        app, [], market=market,
+        prepared=PreparedProfiles(profile_store=tmp_path, run_logs=tmp_path, environ={}),
+    )
+    assert (len(run.signed_as), run.reached_seller) == (len(paths), reached)

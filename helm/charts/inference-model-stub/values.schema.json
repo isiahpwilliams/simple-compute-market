@@ -70,8 +70,7 @@
         ]
       },
       "properties": {
-        "MODEL_STUB_CONTROL_TOKEN_FILE": false,
-        "MODEL_STUB_CHUNK_DELAY_SECONDS": false
+        "MODEL_STUB_CONTROL_TOKEN_FILE": false
       }
     },
     "controlTokenSecret": {

@@ -4,10 +4,11 @@
 registry and storefront are core's loopback double, so nothing inside the plugin is
 replaced. The storefront counters the opening and answers nothing after, which
 leaves the run open for ``--from`` to resume. That resume signs a read of the run's
-publisher at the registry, then refuses the run. So the read is all the recovery case
-sees here, no run log continues the run for it to check, the resumed run the credential
-case reads is a refusal, and the round that should follow is an expected failure. No
-round of a negotiation reaches a chain, so the one the configuration names is never contacted.
+publisher at the registry, then refuses the run, so no request reaches its seller: both
+recovery cases are expected failures at that check alone, having required the read to be
+signed as the run's principal, and the resumed run the credential case reads is a
+refusal. No round of a negotiation reaches a chain, so the one the configuration names
+is never contacted.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ from __future__ import annotations
 import pytest
 from arkhai_inference_buyer.cli import app
 from core_buyer.fixtures.loopback_market import (
-    NEGOTIATION_ID,
     LoopbackMarket,
     configure,
     countering_storefront,
@@ -29,6 +29,7 @@ from core_buyer.profile_conformance import (
     assert_mismatched_profile_refused,
     assert_missing_profile_refused,
     assert_recovery_signs_as_recorded,
+    assert_recovery_signs_as_retained,
 )
 from market_core.schemas import derive_settlement_option_id
 from market_identity import Ed25519Signer
@@ -75,6 +76,16 @@ chain_id = 31337
 address = "0x1111111111111111111111111111111111111111"
 """
 
+# Matched to the cases' last check, so that a resume signed as anyone else still fails.
+_STOPS_AT_THE_REGISTRY = pytest.mark.xfail(
+    strict=True,
+    raises=pytest.RaisesExc(AssertionError, match="no request reached the seller"),
+    reason=(
+        "negotiate --from refuses an open Alkahest run, which records an escrow proposal and no "
+        "settlement selection, once it has read the run's publisher"
+    ),
+)
+
 
 @pytest.fixture
 def market():
@@ -106,19 +117,11 @@ def buyer(tmp_path):
 
 @pytest.mark.parametrize("check", [
     assert_fresh_signs_as_selected,
-    assert_recovery_signs_as_recorded,
+    pytest.param(assert_recovery_signs_as_recorded, marks=_STOPS_AT_THE_REGISTRY),
+    pytest.param(assert_recovery_signs_as_retained, marks=_STOPS_AT_THE_REGISTRY),
     assert_missing_profile_refused,
     assert_mismatched_profile_refused,
     assert_credential_absent,
 ])
 def test_the_plugin_acts_as_the_profile_it_should(check, case, buyer):
     check(case, buyer)
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "negotiate --from refuses an open Alkahest run, which records an escrow proposal and no "
-    "settlement selection, once it has read the run's publisher"
-))
-def test_a_resumed_run_sends_its_seller_the_next_round(case, market, buyer):
-    assert_recovery_signs_as_recorded(case, buyer)
-    assert market.requests[-1][:2] == ("POST", f"/api/v1/negotiate/{NEGOTIATION_ID}")

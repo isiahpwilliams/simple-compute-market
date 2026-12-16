@@ -40,6 +40,7 @@ from core_buyer.run_log import read_run_identity, runs_dir
 # in every wheel and image holding this module.
 _SELECTED_SEED = hashlib.sha256(b"profile conformance: selected").digest()
 _OTHER_SEED = hashlib.sha256(b"profile conformance: other").digest()
+_REPLACEMENT_SEED = hashlib.sha256(b"profile conformance: replacement").digest()
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,8 @@ class PluginRun:
     #: Whom each request it sent was signed as, in the order they were sent; ``None``
     #: for one unsigned, or whose signature is not that of the principal it states.
     signed_as: tuple[Identity | None, ...]
+    #: Whether any of them reached the seller's storefront, and not its registry alone.
+    reached_seller: bool
     exit_code: int
     #: Everything it showed: its output, its errors, and what it logged.
     shown: str
@@ -73,7 +76,7 @@ class ProfileConformanceCase:
     plugin: str
     #: Begins a purchase far enough to record one run that can be resumed.
     begin: Callable[[PreparedProfiles], PluginRun]
-    #: Resumes the run of the given id, far enough to send an authenticated request.
+    #: Resumes the run of the given id, far enough to send its seller an authenticated request.
     resume: Callable[[PreparedProfiles, str], PluginRun]
 
 
@@ -83,25 +86,35 @@ def assert_fresh_signs_as_selected(case: ProfileConformanceCase, directory: Path
     buyer = _Buyer(case, "fresh signs as the selected profile", directory)
     for name in ("selected", "other"):
         buyer.service.select(name)
+        profile = buyer.store.profile_named(name)
         run_id, run = buyer.begin()
-        buyer.require_signed_as(name, run)
-        buyer.require_recorded_as(name, run_id)
+        buyer.require_signed_as(profile, run)
+        buyer.require_recorded_as(profile, run_id)
 
 
 def assert_recovery_signs_as_recorded(case: ProfileConformanceCase, directory: Path) -> None:
-    """A resumed run signs as the profile it recorded, though another is selected since.
-
-    A run a resume goes on in is recorded under that profile too, or resuming that one
-    would sign as another.
-    """
+    """A resumed run signs as the profile it recorded, though another is selected since."""
 
     buyer = _Buyer(case, "recovery signs as the recorded profile", directory)
+    recorded = buyer.store.profile_named("selected")
     run_id, _ = buyer.begin()
     buyer.service.select("other")
-    before = buyer.runs()
-    buyer.require_signed_as("selected", buyer.resume(run_id))
-    for continued in sorted(buyer.runs() - before):
-        buyer.require_recorded_as("selected", continued)
+    buyer.require_recovered_as(recorded, run_id)
+
+
+def assert_recovery_signs_as_retained(case: ProfileConformanceCase, directory: Path) -> None:
+    """A resumed run signs as the principal it recorded, though its profile has rotated since."""
+
+    buyer = _Buyer(case, "recovery signs as the retained principal", directory)
+    recorded = buyer.store.profile_named("selected")
+    run_id, _ = buyer.begin()
+    buyer.service.rotate(
+        "selected",
+        replacement_reference=buyer.credential("replacement", _REPLACEMENT_SEED),
+        generate=False,
+        overlap_seconds=3600,
+    )
+    buyer.require_recovered_as(recorded, run_id)
 
 
 def assert_missing_profile_refused(case: ProfileConformanceCase, directory: Path) -> None:
@@ -182,14 +195,16 @@ class _Buyer:
         path.write_text(base64.urlsafe_b64encode(seed).rstrip(b"=").decode("ascii"))
         return path
 
+    def credential(self, name: str, seed: bytes) -> CredentialReference:
+        return CredentialReference(
+            provider=CredentialProviderKind.SECRET_FILE, locator=str(self.keep_credential(name, seed)),
+        )
+
     def profile(self, name: str, seed: bytes) -> BuyerProfile:
         return new_profile(
             name=name,
             principal=Ed25519Signer(seed).identity,
-            credential_reference=CredentialReference(
-                provider=CredentialProviderKind.SECRET_FILE,
-                locator=str(self.keep_credential(name, seed)),
-            ),
+            credential_reference=self.credential(name, seed),
         )
 
     def replace_store(self, *profiles: BuyerProfile) -> None:
@@ -229,20 +244,35 @@ class _Buyer:
         if not holds:
             raise AssertionError(f"{self._case.plugin}: {self._name}: {otherwise}")
 
-    def require_signed_as(self, name: str, run: PluginRun) -> None:
-        expected = self.store.profile_named(name).primary_principal
+    def require_recovered_as(self, profile: BuyerProfile, run_id: str) -> None:
+        """Resuming ``run_id`` reaches its seller, signing as ``profile`` as it stood then.
+
+        A run the resume goes on in is recorded under that principal too, or resuming
+        that one would sign as another.
+        """
+
+        before = self.runs()
+        resumed = self.resume(run_id)
+        self.require_signed_as(profile, resumed)
+        for continued in sorted(self.runs() - before):
+            self.require_recorded_as(profile, continued)
+        # Last, so that failing it alone says every request was signed as it should be.
+        self.require(resumed.reached_seller, f"no request reached the seller: {_outcome(resumed)}")
+
+    def require_signed_as(self, profile: BuyerProfile, run: PluginRun) -> None:
+        expected = profile.primary_principal
         self.require(bool(run.signed_as), f"no request was sent: {_outcome(run)}")
         self.require(
             set(run.signed_as) == {expected},
             f"requests were signed as {_signers(run)}, not {principal_text(expected)} alone",
         )
 
-    def require_recorded_as(self, name: str, run_id: str) -> None:
+    def require_recorded_as(self, profile: BuyerProfile, run_id: str) -> None:
         recorded = read_run_identity(run_id, directory=self.prepared.run_logs)
-        profile = self.store.profile_named(name)
         self.require(
             (recorded.profile_id, recorded.principal) == (profile.profile_id, profile.primary_principal),
-            f"run {run_id} recorded {principal_text(recorded.principal)}, not the {name} profile",
+            f"run {run_id} recorded {principal_text(recorded.principal)}, "
+            f"not the {profile.name} profile's {principal_text(profile.primary_principal)}",
         )
 
     def require_refused(self, run: PluginRun, what: str) -> None:

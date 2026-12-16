@@ -54,13 +54,8 @@ holds the release to the whole list either way.
       the pod rolls when it changes. The delay, the derived setting, a setting outside the
       stub's prefix and a value the chart does not read are each refused by name. Another
       `MODEL_STUB_` setting is not: which settings the stub reads is the stub's to say, as
-      `helm.md`, "A chart's values schema types the chart's own values", has it. The delay is
-      refused as this task says, and as `chart-render-tests.md` has the provisioning chart
-      refuse its retired keys, though `configuration.md`, "A setting that belongs to one
-      domain is named for it", has a service ignore a setting it stopped needing: the round's
-      triage may drop the refusal, its comment and its test case together. The chart is
-      0.2.0 and the umbrella 0.11.0: a values file stating the delay is refused where it was
-      accepted. Static configuration: the chart's `tests/test_render.py`, 10 passed. Broken
+      `helm.md`, "A chart's values schema types the chart's own values", has it. The chart is
+      0.2.0 and the umbrella 0.11.0. Static configuration: the chart's `tests/test_render.py`, 10 passed. Broken
       once each: without the mount, the volume or the setting, the named-Secret test fails;
       with the mount always present, the no-Secret test does; and with the
       prefix, the two named refusals, or either closed set of values dropped, the refusal
@@ -155,6 +150,14 @@ in `helm/tests/test_release_topology.py` reads every `"INFERENCE.…"` literal u
 release's `lane_time` section names two storefronts beside the inference one, Bob's and
 the API-credits one, so a storefront hold that takes every storefront the section names
 holds those there too.
+
+Round triage, review 13 F4: the chart no longer refuses `MODEL_STUB_CHUNK_DELAY_SECONDS`,
+which 1.2 had it do. The stub stopped needing the setting and it has no successor, so
+`configuration.md`, "A setting that belongs to one domain is named for it", has it ignored.
+The schema's entry, the comment, the test's case and the phrase in `chart-render-tests.md`
+went together; `MODEL_STUB_CONTROL_TOKEN_FILE`, which the chart derives, is still refused.
+Static configuration: the chart's `tests/test_render.py`, 10 passed, and `make -C helm
+test-render`, 313 checks passed and none printed `skip:`.
 
 ## 2. A second seller runs in the inference lane
 
@@ -627,6 +630,33 @@ repaired its expected failure fails as strict, and the marker is what to remove.
 edit in `core/buyer/src`, run `make dist-arkhai-core-buyer` first, or the suite runs the
 previous build of the same version.
 
+Round triage, review 13 F2 and F3. `assert_recovery_signs_as_retained` is a sixth shared
+case: the run's profile is rotated, with an overlap, before the resume, which must sign as
+the predecessor. Both recovery cases now also require that a request of the resume reached
+its seller, which `PluginRun.reached_seller` says and `run_command` reads from the loopback
+market. That replaces the assertion each suite added by hand, so a new plugin cannot omit
+it; what it no longer pins is which of the storefront's routes the resume asked. It is
+checked last, and inference's suite holds both recovery cases as strict expected failures
+matched to that check's message, so a resume signed as anyone else still fails there. The
+match needs `pytest.RaisesExc`, so that suite's lower bound on pytest is 8.4.0, and its lock
+follows.
+Unit: `core/buyer/tests/unit/test_profile_conformance.py`, with a buyer that refuses a
+retained principal, one that signs as whomever the profile holds now, one that records its
+resume as the selected profile, and one refused before its seller, each failing its case.
+Integration: `test_loopback_market.py`, commands that asked the registry alone, by each kind
+of path a buyer reads there, and one that went on to the storefront. `make -C core/buyer
+test`, 412 passed. Application integration:
+VM 355 passed; API credits 81 passed; bare metal 94 passed; inference 33 passed and 2
+expected failures. Broken twice through each plugin, with core's recovery resolver refusing
+a retained principal, and with it resolving the profile's current one: each time the new
+case failed in all four suites, inference's as a failure and not an expected one, and no
+other case did.
+The fresh-context check of the round's fixes found two places, both fixed: the loopback
+market took any path outside `/listings/` for the storefront's, so a resume that read its
+publisher at the registry and was then refused would have passed, and now takes `/api/v1/`
+alone for it; and `resume`'s comment asked only for an authenticated request. It was not run
+again: the suites above were, and cover both.
+
 ## 6. The meter's reading of usage is held to a running vLLM
 
 Delivers the live test, its target and the version the stack, the quickstart and the
@@ -748,6 +778,18 @@ transport, `issue()` the terms the key pins, and `Exchange` and `bounded()` the 
 wait. The live run takes about 80 seconds, 70 of them vLLM's start and the model's
 download. An image holding the model would shorten it, and would no longer be the stack's.
 
+Round triage, review 13 F5: the target was run again on a clean checkout of `78290c0fb`,
+tree `dcf5a4391417f11cccbf222ea1e8296db1e49f16`, on 2026-12-16, so that its record names a
+commit. `make test-inference-meter-vllm`: 4 passed, on the host, image digest and model
+revision 6.4 records.
+
+| Request | Prompt tokens | Completion tokens | Charged |
+|---|---|---|---|
+| One prompt, three choices, cut | 3 | 4, 3 and 3 | 10,004 |
+| Two prompts, two choices each, cut | 3 and 11 | 3 each | 12,015 |
+| Unstreamed | 31 | 5 | 5,032 |
+| Streamed to its end | 31 | 7 | 7,032 |
+
 ## 7. The generated stack sells, and charges through its stop
 
 Delivers the sale and the charge through the stop (D8, D11); implements
@@ -852,6 +894,14 @@ Notes for the next session:
 - The stream is not held against the meter's own limits: the release follows the signal
   by well under a second.
 
+Round triage, review 13 F5: the target was run again on a clean checkout of `78290c0fb`,
+tree `dcf5a4391417f11cccbf222ea1e8296db1e49f16`, on 2026-12-16, so that its record names a
+commit. `make test-inference-seller-stack` passed, on the host and versions 7.6 records. The
+call was charged 3,200,000,000,000 and the stream 3,900,000,000,000. At the stop the meter
+was told at 09:43:23.610, exited at 09:43:24.452, and the authority was told at 09:43:24.460
+(UTC). A first attempt stopped before any image was built, the shell having no `anvil` on
+its path.
+
 ## 8. What is release-qualified, and by which run
 
 Delivers the statements D10 and D11 owe, and the check that the documents agree with the
@@ -895,6 +945,24 @@ runs; implements no requirement of its own. Touches `docs/development/TESTING.md
       it says which run executes which scenario and target, which is `TESTING.md`'s, and
       the design and the plan put it there. It was not run again.
       End-to-end: none is owed; the section changes documents alone.
+
+Round triage, review 13 F1: the generated stack's target stays run by hand, and D8 and D11
+now say why for themselves rather than by D7's reasons, which are vLLM's alone. The absent
+scheduled run is an unowned row in `openspec/changes/README.md`, taken up when a release
+first carries the tool.
+
+Both targets' passes on `78290c0fb` (sections 6 and 7) stand for D11 after the round's fixes.
+Neither target exercises what those change: the buyer core package's conformance cases and
+loopback market, tests, the model stub's chart, and documents.
+
+The round triage's fixes, checked together beyond the suites their sections name: `make
+lock` moved no lock but the inference buyer's (section 5). `change-workflow run pre-commit
+qualify-inference-market` ends `failed, exit 1`, on the two commands 1.7 names and nothing
+else: the skills check, and `make validate-local` at `test-bare-metal-iac`, after which `make
+test` runs no suite. Run by themselves, `make check-packaging`, `make check-repository` and
+`make test-release-tooling`, 1719 passed and 22 skipped, pass. End-to-end: no scenario
+exercises what the fixes change but the stub's chart, which the Helm release renders; its
+render is unchanged, since the release does not state the retired setting.
 
 ## 9. Closeout
 

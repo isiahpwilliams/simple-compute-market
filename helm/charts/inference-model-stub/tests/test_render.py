@@ -145,11 +145,12 @@ def test_a_release_naming_no_secret_gives_the_stub_no_control_token() -> None:
     _assert_control_token(_documents(ENABLED), secret=None)
 
 
-def test_a_setting_the_chart_derives_or_has_retired_is_refused() -> None:
-    for name in ("MODEL_STUB_CONTROL_TOKEN_FILE", "MODEL_STUB_CHUNK_DELAY_SECONDS"):
-        refused = _template(ENABLED, {"inference-model-stub": {"settings": {name: "x"}}})
-        assert refused.returncode != 0, f"{name} was not refused"
-        assert f"/settings/{name}': false schema" in refused.stderr, refused.stderr
+def test_a_setting_the_chart_derives_is_refused() -> None:
+    name = "MODEL_STUB_CONTROL_TOKEN_FILE"
+    refused = _template(ENABLED, {"inference-model-stub": {"settings": {name: "x"}}})
+
+    assert refused.returncode != 0, f"{name} was not refused"
+    assert f"/settings/{name}': false schema" in refused.stderr, refused.stderr
 
 
 def test_a_setting_outside_the_stubs_prefix_is_refused() -> None:

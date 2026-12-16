@@ -79,6 +79,26 @@ def test_a_root_image_target_appends_the_suffix(target: str) -> None:
         tag + SUFFIX for tag in ROOT_IMAGE_TARGETS[target]]
 
 
+def test_the_generated_inference_sellers_images_are_the_ones_its_document_names() -> None:
+    """`arkhai-inference render` names a service's image `<images>:<name>-<release>`;
+    its own tests hold that form."""
+    document = tomllib.loads(
+        (REPO_ROOT / "dev-env/inference-seller/seller.toml").read_text(encoding="utf-8"))
+
+    commands = _make_n("test-inference-seller-stack", f"IMAGE_SUFFIX={SUFFIX}")
+    built = _tags(commands)
+
+    # The market's own images are the bare ones its Compose files name, whatever
+    # suffix the caller's build takes.
+    assert {tag for tag in built if tag.endswith(f"-{document['release']}")} == {
+        f"{document['images']}:{service}-{document['release']}"
+        for service in ("inference-service", "inference-storefront", "inference-meter")}
+    assert "arkhai:inference-model-stub" in built
+    for project in ("dev-env", "core/registry"):
+        assert f"cd {project} && make build IMAGE_SUFFIX=\n" in commands
+    assert SUFFIX not in commands
+
+
 @pytest.mark.parametrize("project", sorted(SUBPROJECT_IMAGE_TARGETS))
 def test_a_subproject_image_target_appends_the_suffix_to_every_tag(project: str) -> None:
     target, _, image = SUBPROJECT_IMAGE_TARGETS[project]

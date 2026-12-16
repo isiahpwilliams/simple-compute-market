@@ -578,6 +578,7 @@ of whose headers gives the command it belongs to:
 | `compose.inference-local.yml` | the inference services' identities; the inference service's route-definitions document, `domains/inference/routes.inference.yaml`, whose route is the meter's address; the storefront's `storefront.toml` and secret overlay; the inference registry's profile; the meter's signing credential and its profiles, `dev-env/inference-meter/`, of which it layers `inference-stack`, then the one naming the model server it forwards to; the inference buyer service |
 | `compose.payments-double.yml` | the payments lane double, run by every end-to-end lane and never by the full local stack; both lane doubles on injected time (`PAYMENTS_LANE_DOUBLE_TIME_SOURCE`, `MEDIATION_LANE_DOUBLE_TIME_SOURCE`) |
 | `compose.inference-lane.yml` | the inference lane's own bindings: its route-definitions document, `domains/inference/routes.inference.lane.yaml`, over the development stack's; a compute-schema and an API-credit-schema registry of the lane's own, which its schema-filter scenario routes discovery away from; the lane profile on all three registries; the model stub's streaming pace |
+| `compose.inference-seller.yml` | the inference registry's credential and its profiles, for the market a generated seller's stack is run against ([below](#the-generated-inference-seller-stack)), and that market's network name, which the generated stack joins |
 | `compose.vms-lane.yml`, `compose.apicredits-lane.yml` | each lane's own bindings: its payment storefront's lane configuration and the lane CA, and the registry profile recommending the double's pinned dispute authority; the VM lane also runs the account lane double, `account-double`, on injected time (`ACCOUNT_LANE_DOUBLE_TIME_SOURCE`) with no host port, and layers the registry profile pinning it as an account issuer, `config-account-lane.env`, on both its registries; the API-credit lane also runs a compute-schema registry of its own, which the credits scenario routes discovery away from and the full local stack never runs, since VM's registry fills that role there |
 | the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, the inference service's `INFERENCE_TIME__SOURCE`, its lane `admin` principal, and the meter's profiles `lane-time` and `lane-control`, its `time.source` and its control token. The full local stack stays on wall time |
 
@@ -594,14 +595,18 @@ configuration enabling payments uses);
 `dev-env/registry/` for the registry profiles, one `config-<registry>.env` per
 registry, `config-introduction-custody.env`, the secret profile every stack layers
 next on each registry offering RFQs, every one but `inference-registry`, carrying introduction custody's public development keyset,
-`config-payments-lane.env`, which each lane layers last, and
+`config-payments-lane.env`, which each lane layers last,
 `config-account-lane.env`, which the VM lane layers on both its registries before it,
-pinning the account double's issuer key;
+pinning the account double's issuer key, and `config-inference-seller.env`, which
+`compose.inference-seller.yml` layers last so that the registry describes itself by its
+name on that stack's network;
 `dev-env/provisioning/` for each site's profile (`config-<site>.yml`), holding its
-service, storefront and administrator identities and its site id; and
+service, storefront and administrator identities and its site id;
 `dev-env/inference-meter/` for the metering service's profiles, which hold its
 authority, its routes, the storefront's and registry's addresses, and the lane's
-injected time and control token. Each
+injected time and control token; and `dev-env/inference-seller/` for the two documents,
+Compose override and secret overlay a generated seller's stack is rendered from and run
+with. Each
 provisioning service sets `CONFIG_DIRECTORY=/app/config` and binds single files
 into it, the packaged `config.yml` and `config-docker.yml` from their source and
 its site profile, the mount shape the provisioning chart uses. A lane's payment
@@ -672,6 +677,62 @@ authority (see "Bare-metal role configuration"). Its end-to-end lane completes
 a discoverable deal with mock-provisioned delivery, which is not
 release-qualified evidence: that needs the installed buyer to complete real
 access and revocation on a real host.
+
+### The generated inference seller stack
+
+A seller of models runs a Compose stack generated outside any checkout by
+`arkhai-inference`, the command of the `arkhai-inference-seller` distribution
+(`domains/inference/seller`). `init` creates the seller's directory, its signing keys and
+a document to fill in; `render` writes the stack from that document; and `check` reads
+the running stack, compares the rendered files with the document, and changes nothing. The contract is the
+[`deployment-state` specification](../../openspec/specs/deployment-state/spec.md), and
+the seller's steps are the
+[inference seller quickstart](../inference-seller-quickstart.md).
+
+The seller edits two files: `seller.toml`, the document, and
+`secrets/storefront.secrets.toml`, the storefront's secret overlay. `render` writes the
+rest from the document, the overlay and the public halves of the keys `init` made, in the forms each service's chart renders:
+
+| File | Read by |
+|---|---|
+| `config/inference-service/config-production.yml`, `config/inference-service/route-definitions.yaml` | the authority: its profile, and its route-definitions document |
+| `config/inference-meter/config-production.yml` | the metering service: its profile, which alone names the model servers |
+| `config/inference-storefront/storefront.json` | the storefront: its public configuration |
+| `compose.yml` | Compose: the file the package ships, the same for every seller |
+| `.env` | Compose: every value `compose.yml` leaves to the seller, none of them secret |
+
+`.env` states the project name, the three images, the two listen addresses and a digest
+for each service. `compose.yml` gives no variable a fallback, so Compose refuses it
+without its `.env`.
+
+| Service | Host port | Volume | Depends on |
+|---|---|---|---|
+| `inference-service`, the authority | none | `<project>_inference-service-data` | nothing |
+| `inference-meter` | `127.0.0.1:8105`, or `[meter].listen` | none | the authority, for the order of stopping alone |
+| `inference-storefront` | `127.0.0.1:8103`, or `[storefront].listen` | `<project>_inference-storefront-data` | nothing |
+
+- **Order.** No service waits for another to be ready. Compose stops the meter before the
+  authority on `docker compose stop` and `down` and, from Compose 2.29.4, the oldest the
+  stack supports, when an `up` replaces the authority. It does not on `docker compose
+  restart`, nor does Docker when it or the host shuts down. The meter's stop period is 660
+  seconds, as its chart's is, so that it finishes and reports the requests it is serving.
+- **Replacement.** Each service's digest, which `render` computes, covers every file the
+  service is given, its secrets included, and is a label on its container. So once `render`
+  has run, `up` replaces a service one of whose files changed, as it does one whose image
+  or listen address changed, and restarts the meter where it replaces the authority.
+- **Databases.** The volumes are named after the document's `project`, not after the
+  directory, so renaming the directory keeps them, and `render` refuses another `project`
+  than the one it last rendered.
+- **The node's address.** `storefront.json` is public, so a chain node's address that
+  carries a key is stated in the storefront's overlay, as `[chains.<name>].rpc_url`, which
+  outranks the public one.
+- **Images.** A service runs `<images>:<name>-<release>`, the document naming the
+  repository and the release. Neither has a default.
+
+The stack leaves to the seller the ingress and TLS in front of the two ports, the model
+server, the wallet, the registry and a node of the chain. A model server may run beside
+the three services in a `compose.override.yml`, which Compose loads by itself and
+`render` never writes.
 
 ## Stateful service persistence
 

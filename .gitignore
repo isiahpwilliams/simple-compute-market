@@ -146,8 +146,14 @@ celerybeat.pid
 # one-shot buyer containers, created by whoever runs one. The committed
 # development identities beside them live in dev-env/identities and are tracked.
 .e2e-buyer/
-# No stack reads an environment file; a local one can hold paths from a
-# contributor's machine, which never enter the repository.
+
+# The seller directory `make test-inference-seller-stack` generates from
+# dev-env/inference-seller, with the signing keys created for that run, and the
+# logs a failed run leaves beside it.
+.inference-seller/
+
+# No stack reads one of these; a local one can hold paths from a contributor's
+# machine, which never enter the repository.
 .e2e-*.env
 .venv
 env/

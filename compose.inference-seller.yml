@@ -1,0 +1,26 @@
+# The market a generated inference seller is proved in: the development chain,
+# registry and model stub, without the inference domain's own seller services.
+#
+# Layered over compose.inference.yml by scripts/inference_seller_stack.py, which
+# starts these three services alone, generates a seller with the tool a seller
+# installs, and runs its stack on this network:
+#
+#     make test-inference-seller-stack
+#
+# This file binds the registry. The seller's own inputs are in
+# dev-env/inference-seller/. Every path is relative to the repository root, and
+# every value is a well-known development value that must never be used on a public
+# network; see dev-env/identities/README.md.
+services:
+  inference-registry:
+    environment:
+      - CONFIG_DIRECTORY=/etc/arkhai/registry
+      - ACTIVE_PROFILES=inference-registry,inference-seller
+    volumes:
+      - ./dev-env/registry:/etc/arkhai/registry:ro
+      - ./dev-env/identities/inference-registry.ed25519:/run/secrets/arkhai/registry-identity/credential:ro
+
+# Named, so the generated stack, a project of its own, can join it.
+networks:
+  default:
+    name: inference-seller-market

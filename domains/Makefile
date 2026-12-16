@@ -6,8 +6,8 @@ export UV_BUILD_CONSTRAINT := $(or $(wildcard $(abspath ../build-constraints.txt
 	dist-bare-metal-storefront dist-storefront dist-provisioning-operator-client dist-provisioning-adapters \
 	dist-apicredits-domain dist-apicredits-service dist-apicredits-storefront \
 	dist-apicredits-sample-app dist-apicredits-buyer \
-	dist-inference-domain dist-inference-service dist-inference-storefront dist-inference-buyer dist-inference-meter dist-buyer test-provisioning-iac test-provisioning-adapter test-storefront \
-	test-bare-metal test-compute test-compute-delivery test-vms-domain test-vms-buyer test-apicredits test-inference test-inference-service test-inference-storefront test-inference-buyer test-inference-meter \
+	dist-inference-domain dist-inference-service dist-inference-storefront dist-inference-buyer dist-inference-meter dist-inference-seller dist-buyer test-provisioning-iac test-provisioning-adapter test-storefront \
+	test-bare-metal test-compute test-compute-delivery test-vms-domain test-vms-buyer test-apicredits test-inference test-inference-service test-inference-storefront test-inference-buyer test-inference-meter test-inference-seller \
 	dist-api dist-api-contracts dist-api-client dist-api-authority dist-api-selling dist-api-selling-alkahest dist-api-selling-arkhai-payments dist-api-buying dist-api-buying-alkahest dist-api-buying-arkhai-payments dist-api-gate test-api test-api-client test-api-authority test-api-selling test-api-selling-alkahest test-api-selling-arkhai-payments test-api-buying test-api-buying-alkahest test-api-buying-arkhai-payments test-api-gate
 
 DIST_DIR ?= $(abspath ../.dist)
@@ -20,7 +20,7 @@ dist-release: dist-compute dist-compute-delivery dist-vms dist-vms-listings dist
 	dist-api dist-api-contracts dist-api-client dist-api-authority dist-api-selling dist-api-selling-alkahest dist-api-selling-arkhai-payments dist-api-buying dist-api-buying-alkahest dist-api-buying-arkhai-payments dist-api-gate \
 	dist-apicredits-domain dist-apicredits-service dist-apicredits-storefront \
 	dist-apicredits-buyer \
-	dist-inference-domain dist-inference-service dist-inference-storefront dist-inference-buyer dist-inference-meter \
+	dist-inference-domain dist-inference-service dist-inference-storefront dist-inference-buyer dist-inference-meter dist-inference-seller \
 	dist-buyer ## Build every domains-scoped wheel the release set carries
 
 dist: dist-release dist-apicredits-sample-app ## Build every domains-scoped wheel
@@ -174,6 +174,12 @@ dist-inference-meter: dist-inference-domain ## Build arkhai-inference-meter-serv
 	@ls $(DIST_DIR)/arkhai_inference_meter_service-*-none-any.whl > /dev/null 2>&1 || \
 		(echo "ERROR: arkhai-inference-meter-service produced a platform-specific wheel -- must build inside Docker" && exit 1)
 
+dist-inference-seller: dist-inference-domain ## Build arkhai-inference-seller wheel into .dist/
+	-mkdir -p $(DIST_DIR)
+	cd inference/seller && uv build --wheel --out-dir $(DIST_DIR)
+	@ls $(DIST_DIR)/arkhai_inference_seller-*-none-any.whl > /dev/null 2>&1 || \
+		(echo "ERROR: arkhai-inference-seller produced a platform-specific wheel -- must build inside Docker" && exit 1)
+
 dist-buyer: dist-vms-listings dist-vms-negotiation dist-vms-settlement ## Build arkhai-vms-buyer (the VM buyer domain of the `market` CLI) wheel into .dist/
 	-mkdir -p $(DIST_DIR)
 	cd vms/buyer && uv build --wheel --out-dir $(DIST_DIR)
@@ -298,6 +304,9 @@ test-inference-buyer: ## Inference buyer plugin tests: unit
 
 test-inference-meter: ## Inference meter tests: unit and application integration against the in-process authority
 	cd inference && $(MAKE) test-meter-service
+
+test-inference-seller: ## Inference seller tool tests: unit, and library integration against each service's own loader
+	cd inference && $(MAKE) test-seller
 
 
 test-provisioning-adapter: ## VM provisioning adapter tests against built wheels

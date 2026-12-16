@@ -69,6 +69,27 @@ administrator credential. The provisioning chart's test hook selects
 `provisioning_readonly or provisioning_security`, and its render test holds
 the hook to that expression.
 
+The inference seller's generated stack is validated by a run of its own outside that
+suite, `make test-inference-seller-stack` (`scripts/inference_seller_stack.py`). It is a
+system test and not a smoke check, since it creates a seller and publishes a listing. It installs the tool
+from the wheelhouse as a seller would, generates a seller from the committed inputs in
+`dev-env/inference-seller/`, and runs its stack on locally built images beside the
+development chain, registry and model stub. It proves that:
+
+- `init` pins the registry it read;
+- the three services start and report healthy;
+- `check` passes: the registry lists the model and the meter serves it;
+- a raised sales limit, rendered and brought up, replaces the authority's container, and the
+  new one holds that limit;
+- the meter has exited before the authority is told to stop, by Docker's own record, both
+  where the authority is replaced and where the stack is stopped.
+
+It makes no purchase and asks the meter for no completion, so it does not show that a buyer can
+buy from a generated stack, or that a request in flight is charged as the stack stops.
+Nor does it show that another network reaches one. A person runs it
+([validation runbook, section 5](VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests));
+no lane, suite or scheduled run does.
+
 ### 4. System Integration Tests (End-to-End)
 
 **Current location:** `e2e-tests/tests/e2e/`. How a scenario is written is

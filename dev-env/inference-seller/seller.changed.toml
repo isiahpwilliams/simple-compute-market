@@ -1,0 +1,48 @@
+# The document beside this one, seller.toml, with a higher `sales_limit` and nothing
+# else changed. `make test-inference-seller-stack` puts it in place of that one once the
+# stack sells, and applies it as a seller applies a change.
+#
+# Public development values, never for a public network; see
+# dev-env/identities/README.md.
+
+project = "inference-seller-stack"
+
+# The images the target builds: arkhai:<service>-seller-stack.
+images  = "arkhai"
+release = "seller-stack"
+
+# Every address below is a service's name on the target's own Docker network.
+allow_insecure_http = true
+
+[storefront]
+public_url = "http://inference-storefront:8000"
+
+[meter]
+public_url = "http://inference-meter:8090/v1"
+
+[registry]
+url        = "http://inference-registry:8080"
+authority  = "inference-registry"
+principals = [{ scheme = "ed25519", identifier = "QpkX0mKYYK2PMdhAweeYEpDGzdX_htGTGmZq-L0e9r8" }]
+
+[alkahest]
+chain    = "anvil"
+chain_id = 31337
+rpc_url  = "ws://anvil:8545"
+token    = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+decimals = 18
+
+# The model the deterministic model stub serves (domains/inference/compose.yml).
+[[models]]
+served_model_name    = "stub-instruct"
+display_name         = "Arkhai stub instruct"
+artifact_ref         = "arkhai/stub-instruct"
+context_length       = 8192
+quantization         = "none"
+architecture         = { modality = "text->text", instruct_type = "chat" }
+supported_parameters = ["max_tokens", "temperature", "stream"]
+provenance           = "self-hosted"
+upstream_base_url    = "http://model-stub:8000/v1"
+continuous_usage     = false
+sales_limit          = "6000"
+price                = { prompt = "0.10", cached_prompt = "0.05", completion = "0.40" }

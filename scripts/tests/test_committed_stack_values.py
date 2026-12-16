@@ -7,7 +7,8 @@ key that signs as it; a storefront's payments key, the payments double's
 fixtures; the lanes' recommended dispute authority and each compute lane
 storefront's credential toward it, the mediation double's fixture; the VM lane
 registries' account issuer, the account double's fixture; a CA bundle path, where its overlay binds
-the lane CA. Each test here fails naming both sides when one drifts. Every value
+the lane CA; the generated inference seller's document, the registry, chain, token
+and model the inference stack has. Each test here fails naming both sides when one drifts. Every value
 involved is a public development value, never for a public network.
 """
 
@@ -23,6 +24,8 @@ import tomllib
 from market_identity import create_signer
 import pytest
 import yaml
+
+import inference_seller_stack
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -58,12 +61,18 @@ STACKS = {
                   "compose.inference-lane.yml"),
     "full": ("docker-compose.yml", "compose.vms-local.yml", "compose.apicredits-local.yml",
              "compose.inference-local.yml"),
+    # The market a generated inference seller is proved in, of which the script
+    # starts the chain, the registry and the model stub alone.
+    "inference-seller": inference_seller_stack.MARKET_FILES,
 }
-# Every overlay, which alone may bind a committed development file.
+# The one stack whose storefront is not in its files: its tool renders it.
+GENERATED_SELLER = "inference-seller"
+# Every root-level overlay, which alone may bind a committed development file but
+# for the generated seller's override, held by its own tests below.
 OVERLAYS = (
     "compose.vms-local.yml", "compose.vms-lane.yml", "compose.apicredits-local.yml",
     "compose.apicredits-lane.yml", "compose.inference-local.yml", "compose.inference-lane.yml",
-    "compose.bare-metal-local.yml", "compose.payments-double.yml",
+    "compose.bare-metal-local.yml", "compose.payments-double.yml", "compose.inference-seller.yml",
 )
 # The Git-ignored buyer runtime directories, which a buyer service's operator
 # creates before running it; every other bind source is committed.
@@ -174,7 +183,8 @@ def test_each_registry_offers_rfqs_over_the_development_keyset_its_profiles_carr
         name: service for name, service in rendered.items()
         if service["image"] == "arkhai:registry" and name not in RFQ_LESS_REGISTRIES
     }
-    assert registries
+    # The generated seller's market runs the inference registry alone.
+    assert registries or stack == GENERATED_SELLER
     for name, service in registries.items():
         profiles = service["environment"]["ACTIVE_PROFILES"].split(",")
         assert CUSTODY_PROFILE in profiles, name
@@ -303,7 +313,7 @@ def test_each_secret_overlay_holds_the_double_seller_token(overlay: str, settlem
     }
 
 
-@pytest.mark.parametrize("stack", sorted(STACKS))
+@pytest.mark.parametrize("stack", sorted(set(STACKS) - {GENERATED_SELLER}))
 def test_each_storefront_secret_overlay_fits_the_configuration_beside_it(stack: str) -> None:
     """A storefront loads its configuration and secret overlay merged, so the
     overlay's wallet key must sign as the configuration's wallet address, and a
@@ -373,6 +383,82 @@ def test_each_lane_ca_bundle_path_is_where_its_overlay_binds_the_lane_ca(stack: 
     assert mounts.get(payments["ca_bundle_path"]) == str(LANE_CA), (name, payments["ca_bundle_path"])
     assert "api_key_env" not in payments
     assert "api_key" not in payments
+
+
+# --- the generated inference seller ----------------------------------------------
+
+SELLER_INPUTS = inference_seller_stack.INPUTS
+SELLER_OVERRIDE = yaml.safe_load((SELLER_INPUTS / "compose.override.yml").read_text(encoding="utf-8"))
+
+
+def test_the_generated_seller_pins_the_registry_its_market_runs() -> None:
+    registry = _render(GENERATED_SELLER)["inference-registry"]
+    settings: dict[str, str] = {}
+    for profile in registry["environment"]["ACTIVE_PROFILES"].split(","):
+        settings |= _dotenv(REGISTRY_PROFILES / f"config-{profile}.env")
+    credential = Path(_mounts(registry)[REGISTRY_CREDENTIAL]).read_text(encoding="utf-8")
+
+    pinned = _toml(SELLER_INPUTS / "seller.toml")["registry"]
+
+    (principal,) = pinned["principals"]
+    assert _same_identity(principal, _identity(principal["scheme"], credential))
+    assert pinned["authority"] == settings["REGISTRY_AUTHORITY_ID"]
+    assert pinned["url"] == settings["REGISTRY_DESCRIPTOR_BASE_URL"]
+
+
+def test_the_generated_seller_settles_on_the_inference_stacks_chain_and_sells_its_stubs_model() -> None:
+    document = _toml(SELLER_INPUTS / "seller.toml")
+    storefront = _toml(REPO_ROOT / "domains/inference/storefront/storefront.inference.toml")
+    (offer,) = storefront["offers"]
+    (clause,) = offer["settlement_clauses"]
+    stub = _render(GENERATED_SELLER)["model-stub"]["environment"]["MODEL_STUB_MODEL"]
+
+    stated = document["alkahest"]
+    assert {stated["chain"]: {key: stated[key] for key in ("rpc_url", "chain_id")}} == storefront["chains"]
+    assert stated["token"] == clause["asset"]
+    assert [model["served_model_name"] for model in document["models"]] == [stub]
+
+
+def test_the_generated_sellers_changed_document_raises_the_sales_limit_alone() -> None:
+    first, changed = (
+        _toml(SELLER_INPUTS / name) for name in ("seller.toml", inference_seller_stack.CHANGED)
+    )
+    before, after = (
+        [int(model.pop("sales_limit")) for model in document["models"]] for document in (first, changed)
+    )
+
+    assert changed == first
+    assert all(raised > limit for limit, raised in zip(before, after, strict=True))
+
+
+def test_the_generated_sellers_storefront_reads_the_address_book_its_override_mounts() -> None:
+    books = _toml(SELLER_INPUTS / "storefront.secrets.toml")["settlement"]["alkahest"]["address_books"]
+    (bind,) = SELLER_OVERRIDE["services"]["inference-storefront"]["volumes"]
+    source, target, mode = bind.split(":")
+
+    assert books == {_toml(SELLER_INPUTS / "seller.toml")["alkahest"]["chain"]: target}
+    assert mode == "ro"
+    # Compose reads the path from the directory the seller is generated in.
+    generated = inference_seller_stack.WORK / inference_seller_stack.SELLER
+    book = Path(os.path.normpath(generated / source))
+    assert book == REPO_ROOT / "kit/alkahest/src/market_alkahest/data/alkahest_anvil_addresses.json"
+    assert book.is_file()
+
+
+def test_the_generated_seller_joins_the_network_its_market_names() -> None:
+    market = yaml.safe_load((REPO_ROOT / "compose.inference-seller.yml").read_text(encoding="utf-8"))
+
+    assert market["networks"] == {"default": {"name": inference_seller_stack.MARKET}}
+    assert SELLER_OVERRIDE["networks"] == {
+        "default": {"name": inference_seller_stack.MARKET, "external": True}
+    }
+
+
+def test_git_ignores_the_directory_the_seller_is_generated_in() -> None:
+    """It holds signing keys `init` created."""
+    key = inference_seller_stack.WORK / inference_seller_stack.SELLER / "secrets/inference-service.ed25519"
+
+    assert subprocess.run(["git", "check-ignore", "--quiet", str(key)], cwd=REPO_ROOT).returncode == 0
 
 
 # --- overlay binds -------------------------------------------------------------

@@ -238,6 +238,25 @@ repository. The supported release is the one CI pins
 ([`chart-render-tests.md`, "The supported Helm"](../guidance/repository/chart-render-tests.md#the-supported-helm));
 the render log records whichever version actually ran.
 
+The generated inference seller's stack needs Docker with Compose 2.29.4 or later, the
+first whose `up` stops the meter before it replaces the authority, and Foundry's `anvil` on
+`PATH`, which the development chain's image build runs:
+
+```bash
+make test-inference-seller-stack
+```
+
+It builds the wheels and images it runs, then starts two Compose projects,
+`inference-seller-market` and `inference-seller-stack`. They use the development chain's
+container name, `anvil`, and the host ports 8545, 8100, 8103 and 8105, as the development
+stacks do, so none of those may be up. Take the full local stack down as section 14 does,
+an end-to-end lane's with its `-down` target in `e2e-tests/`, and any other with `docker
+compose down` and the files it was started with. However the run ends, it
+removes both projects' containers, networks and volumes. A failed run names its step and
+leaves the services' logs in `.inference-seller/logs` and the generated directory in
+`.inference-seller/seller`, until the next run replaces them. What it proves is
+[`TESTING.md`, "Smoke Tests"](TESTING.md#3-smoke-tests-deployment-validation).
+
 Policy training/RL dependencies are not part of the standard local validation:
 no suite exercises training or RL, and its validation is documented here once
 runnable tests exist.

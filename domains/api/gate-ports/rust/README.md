@@ -15,10 +15,11 @@ per-step service-call counts — is shared with the Python and TypeScript
 middlewares and pinned by `../conformance/session.json`.
 
 Amounts — `amount_per_request`, `low_balance_threshold`, and every balance
-and charge the client reads or sends — are `u128`, read exactly from a JSON
-integer or decimal-digit text. An amount beyond `u128::MAX` (2^128 − 1),
-which the Python reference carries up to 2^256 − 1, cannot be held, so an
-answer carrying one is treated as no answer and the gate fails closed.
+and charge the client reads or sends — are `U256` (`ethnum::U256`, re-exported
+by this crate), read exactly from a JSON integer or decimal-digit text, so the
+port carries every amount of the api family's uint256 domain, up to 2^256 − 1,
+as the Python reference does. An amount beyond it is refused, so an answer
+carrying one is treated as no answer and the gate fails closed.
 
 ## Layout
 

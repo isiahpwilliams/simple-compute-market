@@ -22,7 +22,9 @@
         {"valid": true, "status": "active", "balance": 5},
         {"valid": false, "status": null, "balance": 0}
       ],
-      "ak_large": [{"valid": true, "status": "active", "balance": "9007199254740993"}]
+      "ak_large": [{"valid": true, "status": "active", "balance": "9007199254740993"}],
+      "ak_beyond_u128": [{"valid": true, "status": "active", "balance": "340282366920938463463374607431768211456"}],
+      "ak_uint256_max": [{"valid": true, "status": "active", "balance": "115792089237316195423570985008687907853269984665640564039457584007913129639935"}]
     },
     "consume": {
       "ak_live": [
@@ -37,6 +39,12 @@
       ],
       "ak_large": [
         {"status": 200, "body": {"ok": true, "consumed": 1, "balance": "9007199254740992"}}
+      ],
+      "ak_beyond_u128": [
+        {"status": 200, "body": {"ok": true, "consumed": 1, "balance": "340282366920938463463374607431768211455"}}
+      ],
+      "ak_uint256_max": [
+        {"status": 200, "body": {"ok": true, "consumed": 1, "balance": "115792089237316195423570985008687907853269984665640564039457584007913129639934"}}
       ]
     }
   },
@@ -144,6 +152,22 @@
       "verify_calls": 1,
       "consume_calls": 1,
       "verified_secrets": ["ak_large.s3cr3t"]
+    },
+    {
+      "name": "a balance of 2^128, beyond what a 128-bit integer carries, is read and the request charged",
+      "authorization": "Bearer ak_beyond_u128.s3cr3t",
+      "expect": {"allowed": true, "status": 200},
+      "verify_calls": 1,
+      "consume_calls": 1,
+      "verified_secrets": ["ak_beyond_u128.s3cr3t"]
+    },
+    {
+      "name": "a balance of 2^256 - 1, the largest amount the family carries, is read and the request charged",
+      "authorization": "Bearer ak_uint256_max.s3cr3t",
+      "expect": {"allowed": true, "status": 200},
+      "verify_calls": 1,
+      "consume_calls": 1,
+      "verified_secrets": ["ak_uint256_max.s3cr3t"]
     }
   ]
 }

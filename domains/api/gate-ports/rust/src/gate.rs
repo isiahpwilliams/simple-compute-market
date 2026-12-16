@@ -21,7 +21,9 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 
-use crate::client::{ConsumeItem, TokensApi, VerifyResult, INSUFFICIENT_CREDITS, KEY_NOT_FOUND, KEY_REVOKED};
+use crate::client::{
+    ConsumeItem, TokensApi, VerifyResult, INSUFFICIENT_CREDITS, KEY_NOT_FOUND, KEY_REVOKED, U256,
+};
 use crate::config::GateConfig;
 
 // Error codes in the gate's own deny bodies — clients dispatch on these.
@@ -63,7 +65,7 @@ impl GateDecision {
 struct KeyState {
     verify: VerifyResult,
     verify_expires: Instant,
-    estimated_balance: u128,
+    estimated_balance: U256,
     secret_fingerprint: [u8; 32],
     verified_ticket: u64,
     pending: Vec<ConsumeItem>,
@@ -411,16 +413,16 @@ mod tests {
     /// Records calls and returns canned results — for batch-vs-sync
     /// asserts (mirrors the Python `FakeClient`).
     struct FakeClient {
-        balance: StdMutex<u128>,
+        balance: StdMutex<U256>,
         verify_calls: StdMutex<usize>,
-        consume_calls: StdMutex<Vec<(String, u128)>>,
+        consume_calls: StdMutex<Vec<(String, U256)>>,
         batch_calls: StdMutex<Vec<Vec<ConsumeItem>>>,
     }
 
     impl FakeClient {
         fn new(balance: u128) -> Self {
             Self {
-                balance: StdMutex::new(balance),
+                balance: StdMutex::new(U256::new(balance)),
                 verify_calls: StdMutex::new(0),
                 consume_calls: StdMutex::new(Vec::new()),
                 batch_calls: StdMutex::new(Vec::new()),
@@ -441,7 +443,7 @@ mod tests {
         async fn consume(
             &self,
             key_id: &str,
-            amount: u128,
+            amount: U256,
             _idempotency_key: Option<&str>,
         ) -> ConsumeResult {
             self.consume_calls
@@ -480,9 +482,9 @@ mod tests {
     fn cfg(flush_interval_seconds: f64, low_balance_threshold: u128) -> GateConfig {
         GateConfig {
             service_url: "http://svc".to_string(),
-            amount_per_request: 1,
+            amount_per_request: U256::ONE,
             flush_interval_seconds,
-            low_balance_threshold,
+            low_balance_threshold: U256::new(low_balance_threshold),
             purchase: PurchasePointer {
                 listing_id: Some("lst-1".to_string()),
                 ..Default::default()
@@ -549,7 +551,7 @@ mod tests {
         assert!(gate.client.consume_calls.lock().unwrap().is_empty());
         gate.flush().await;
         let batches = gate.client.batch_calls.lock().unwrap();
-        assert_eq!(batches[0].iter().map(|item| item.amount).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(batches[0].iter().map(|item| item.amount).collect::<Vec<_>>(), vec![U256::ONE]);
     }
 
     #[tokio::test]
@@ -565,7 +567,7 @@ mod tests {
             async fn verify(&self, key_id: &str, secret: &str) -> VerifyResult {
                 self.inner.verify(key_id, secret).await
             }
-            async fn consume(&self, key_id: &str, amount: u128, idem: Option<&str>) -> ConsumeResult {
+            async fn consume(&self, key_id: &str, amount: U256, idem: Option<&str>) -> ConsumeResult {
                 self.inner.consume(key_id, amount, idem).await
             }
             async fn consume_batch(&self, items: &[ConsumeItem]) -> Vec<ConsumeResult> {
@@ -577,8 +579,8 @@ mod tests {
                     .iter()
                     .map(|_| ConsumeResult {
                         ok: false,
-                        balance: 0,
-                        consumed: 0,
+                        balance: U256::ZERO,
+                        consumed: U256::ZERO,
                         duplicate: false,
                         reason: Some("batch_unavailable".to_string()),
                     })
@@ -610,7 +612,7 @@ mod tests {
             async fn verify(&self, key_id: &str, secret: &str) -> VerifyResult {
                 self.inner.verify(key_id, secret).await
             }
-            async fn consume(&self, key_id: &str, amount: u128, idem: Option<&str>) -> ConsumeResult {
+            async fn consume(&self, key_id: &str, amount: U256, idem: Option<&str>) -> ConsumeResult {
                 self.inner.consume(key_id, amount, idem).await
             }
             async fn consume_batch(&self, items: &[ConsumeItem]) -> Vec<ConsumeResult> {
@@ -660,14 +662,14 @@ mod tests {
             VerifyResult {
                 valid,
                 status: valid.then(|| "active".to_string()),
-                balance: if valid { 10 } else { 0 },
+                balance: U256::from(if valid { 10_u8 } else { 0 }),
             }
         }
 
-        async fn consume(&self, _key_id: &str, amount: u128, _idem: Option<&str>) -> ConsumeResult {
+        async fn consume(&self, _key_id: &str, amount: U256, _idem: Option<&str>) -> ConsumeResult {
             ConsumeResult {
                 ok: true,
-                balance: 9,
+                balance: U256::new(9),
                 consumed: amount,
                 duplicate: false,
                 reason: None,

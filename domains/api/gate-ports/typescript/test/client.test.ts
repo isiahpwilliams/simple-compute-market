@@ -30,6 +30,14 @@ test("a balance beyond 2^53 is read exactly from its text", async () => {
   assert.deepEqual(verify, { valid: true, status: "active", balance: 9007199254740993n });
 });
 
+for (const balance of [2n ** 128n, 2n ** 256n - 1n]) {
+  test(`a balance of ${balance}, within the uint256 domain, is read exactly`, async () => {
+    const { client } = clientAnswering(`{"valid":true,"status":"active","balance":"${balance}"}`);
+
+    assert.equal((await client.verify("ak_live", "ak_live.s")).balance, balance);
+  });
+}
+
 test("a JSON integer beyond 2^53 is read exactly from its digits", async () => {
   const { client } = clientAnswering('{"valid":true,"status":"active","balance":9007199254740993}');
 

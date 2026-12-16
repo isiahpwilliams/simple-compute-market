@@ -171,7 +171,11 @@ already; the design cites the tests and adds none (D6).
   is proven to sell and to charge through its stop"; `docs/development/TESTING.md`, "Smoke
   Tests (Deployment Validation)"; `docs/development/VALIDATION_RUNBOOK.md`, "Optional
   Environment-Dependent Local Tests"; `docs/guidance/repository/compose-stacks.md`, "A
-  stack's configuration lives in committed files".
+  stack's configuration lives in committed files";
+  `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack composition";
+  `dev-env/identities/README.md`, "What each stack binds" and "Where each value comes
+  from"; `openspec/specs/deployment-state/spec.md`, its evidence of a generated seller
+  stack running.
 - D9: `openspec/specs/test-compatibility/spec.md`, "Buyer profile compatibility is
   deterministic across domains"; `openspec/specs/marketplace-identity/testing.md`,
   "Marketplace Identity Verification"; `docs/guidance/repository/test-placement.md`,

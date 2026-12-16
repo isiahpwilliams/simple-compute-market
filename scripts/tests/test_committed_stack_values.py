@@ -538,6 +538,35 @@ def test_the_generated_sellers_storefront_reads_the_address_book_its_override_mo
     assert book.is_file()
 
 
+def test_the_generated_sellers_buyer_pins_its_registry_and_settles_on_its_chain() -> None:
+    seller = _toml(SELLER_INPUTS / "seller.toml")
+    buyer = _toml(SELLER_INPUTS / "buyer.config.toml")
+
+    assert buyer["registry"]["urls"] == [seller["registry"]["url"]]
+    assert buyer["registry"]["authorities"] == {
+        seller["registry"]["url"]: {
+            "authority": seller["registry"]["authority"], "identities": seller["registry"]["principals"],
+        }
+    }
+    assert buyer["chains"] == {
+        seller["alkahest"]["chain"]: {key: seller["alkahest"][key] for key in ("rpc_url", "chain_id")}
+    }
+
+
+def test_the_generated_sellers_buyer_pays_and_signs_as_one_account_from_the_files_it_is_given() -> None:
+    buyer = _toml(SELLER_INPUTS / "buyer.config.toml")
+    places = inference_seller_stack.BUYER_FILES
+    (book,) = buyer["Settlement"]["alkahest"]["address_books"].values()
+    credential = (IDENTITIES / "buyer.eip191").read_text(encoding="utf-8")
+
+    assert all(source.is_file() for source in places)
+    assert book == places[REPO_ROOT / "kit/alkahest/src/market_alkahest/data/alkahest_anvil_addresses.json"]
+    assert IDENTITIES / "buyer.eip191" in places
+    wallet = _identity("eip191", buyer["wallet"]["private_key"])
+    assert _same_identity(wallet, _identity("eip191", credential))
+    assert wallet["identifier"].lower() == buyer["wallet"]["address"].lower()
+
+
 def test_the_generated_seller_joins_the_network_its_market_names() -> None:
     market = yaml.safe_load((REPO_ROOT / "compose.inference-seller.yml").read_text(encoding="utf-8"))
 

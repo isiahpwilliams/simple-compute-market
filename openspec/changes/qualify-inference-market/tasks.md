@@ -755,16 +755,26 @@ Delivers the sale and the charge through the stop (D8, D11); implements
 charge through its stop". Touches `scripts/inference_seller_stack.py`, its tests,
 `compose.inference-seller.yml`, `dev-env/inference-seller/` and the documents 7.5 names.
 
-- [ ] 7.1 `compose.inference-seller.yml` binds the stub's controls to the committed
+- [x] 7.1 `compose.inference-seller.yml` binds the stub's controls to the committed
       `dev-env/identities/model-stub-control-token`. Verified by `make test-release-tooling
       TESTS=scripts/tests/test_inference_seller_compose.py`, extended to it. (D8)
-- [ ] 7.2 The buyer: `dev-env/inference-seller/buyer.config.toml`, pinning the development
+      Done: `test_the_market_gives_the_model_stub_the_committed_control_token` (static
+      configuration) renders the market's two files and passes; against `fc5c37f6d` it fails
+      on the stub's environment, which names no token file.
+- [x] 7.2 The buyer: `dev-env/inference-seller/buyer.config.toml`, pinning the development
       registry and the chain's address book, with a development account's wallet; and a step
       of the script that runs an amd64 container of its own on the market's network,
       installs `arkhai-core-buyer` with `arkhai-inference-buyer` there from the wheelhouse as
       a buyer does, and imports its profile from `dev-env/identities/buyer.eip191`. The
       container is removed with the tool's. Verified with 7.4. (D8)
-- [ ] 7.3 The steps, once the stack sells again after its changed limit: buy a key and call
+      Done. The step, "install the buyer", sits beside the tool's. It creates the profile
+      with `market profile create`, which imports a key by reference; `market profile
+      import` takes a legacy `[Identity]` file, which the account has none of. `market` reads
+      only a credential file its user alone may, so the container copies the mounted one for
+      itself. `scripts/tests/test_committed_stack_values.py` (static configuration, outside
+      the plan) holds the configuration's registry pin and chain to `seller.toml`'s, its
+      address book to the mount, and its wallet to the account it signs as.
+- [x] 7.3 The steps, once the stack sells again after its changed limit: buy a key and call
       the model at the delivered address, the balance read by the buyer's `keys` command
       falling by the literal charge; program the stub to hold a stream after its first
       chunk, begin one, start `docker compose stop`, follow Docker's events until the meter
@@ -774,13 +784,24 @@ charge through its stop". Touches `scripts/inference_seller_stack.py`, its tests
       event, bounded. Each literal is worked out in a comment from the stub's token table
       and `seller.toml`'s prices. The module's docstring and closing line say what it proves.
       Verified with 7.4. (D8)
-- [ ] 7.4 `scripts/tests/test_inference_seller_stack.py`, over its `Docker` and `Clock`
+      Done, as three steps: "buy a key and call the model", "stop the stack while it serves
+      a request", "start the stack again and read the stream's charge". The stub is
+      programmed from its own container, which holds the token, and the key is read and used
+      inside the buyer's, so neither is in a command the run states. A purchase that fails
+      after the key is delivered does print it, with the rest of what `market` said; the
+      stack it belongs to is then removed.
+- [x] 7.4 `scripts/tests/test_inference_seller_stack.py`, over its `Docker` and `Clock`
       doubles: the stream is released only after the meter's recorded signal; a stream cut
       short, a balance that did not fall by the literal, and a meter whose signal is never
       recorded each fail naming their step; the buyer's container is removed however the run
       ends. Verified by `make test-release-tooling
       TESTS=scripts/tests/test_inference_seller_stack.py`. (D8)
-- [ ] 7.5 `docs/development/TESTING.md`, "Smoke Tests (Deployment Validation)": what the run
+      Done: unit for `require_whole`, and integration of the script's steps over the doubles
+      for the rest, passing. The double's stream refuses to be read past its first chunk
+      before its rule is deleted, and the double notes when the script reads the meter's
+      signal, so the order is of what was read and not only of what was started. One test
+      runs a real silent process, to show the bound on the signal ends one.
+- [x] 7.5 `docs/development/TESTING.md`, "Smoke Tests (Deployment Validation)": what the run
       proves of a sale and of the stop, in place of what it did not show;
       `docs/development/VALIDATION_RUNBOOK.md`, "5. Optional Environment-Dependent Local
       Tests": its entry; `docs/guidance/repository/compose-stacks.md`, "A stack's
@@ -788,13 +809,48 @@ charge through its stop". Touches `scripts/inference_seller_stack.py`, its tests
       inputs; `dev-env/identities/README.md`: where the account is used. Verified by `make
       check-doc-citations CHANGE=qualify-inference-market` and `make check-guidance`. (D8,
       D12)
-- [ ] 7.6 Verification point. System: `make test-inference-seller-stack` run to a pass, its
+      Done; both checks pass. `docs/development/DEPLOYMENT_AND_CONFIG.md`, which the plan did
+      not name, lists what the overlay binds and the committed inputs, and has both. The
+      evidence of `openspec/specs/deployment-state/spec.md` still has the second stop made
+      "with the meter idle"; no delta carries that line, so 9.12 corrects it.
+- [x] 7.6 Verification point. System: `make test-inference-seller-stack` run to a pass, its
       commit, the host's architecture, the Compose version, both charges and the stop's two
       times recorded. Unit and static configuration: `make test-release-tooling` over 7.1's
       and 7.4's files. `change-workflow run pre-commit qualify-inference-market`. Where the
       target cannot be made to pass, as 6.4. (D8, D11)
+      Done. `make test-inference-seller-stack` passed on 2026-12-16 on the tree this section
+      commits, its parent `fc5c37f6d`: arm64 host, the seller's images and the buyer's
+      container emulated as amd64, Docker 29.8.0, Compose 5.5.0. The call was charged
+      3,200,000,000,000 and the stream 3,900,000,000,000, of a key's 10^18. At the stop the
+      meter was told at 08:53:13.346, exited at 08:53:14.271, and the authority was told at
+      08:53:14.288 (UTC). After it only documents, these notes, and the script's docstrings and one comment
+      changed. Over the section's three test files `make test-release-tooling` gave 114
+      passed, and over the whole scripts suite 1719 passed and 22 skipped, each for a tool or
+      version this host lacks. `change-workflow run pre-commit` failed on the two commands
+      1.7 names, and on nothing else: the skills check, and `make validate-local` at
+      `test-bare-metal-iac`, after which `make test` runs no suite.
       End-to-end: none runs a generated stack, and none is owed (D8); its run is this
       section's.
+
+A fresh-context check reported six places: the two claims corrected in 7.3 and 7.6, the
+specification's evidence edited before closeout (moved to 9.12), a stale list of the
+committed inputs in `dev-env/identities/README.md`, a docstring that had the clock bound
+every wait, and two wrapped lines. All are fixed. It was not run again, the fixes being to
+documents, comments and notes.
+
+Notes for the next session:
+
+- An earlier run of this section's passed too, with the same charges. The three before it
+  failed at the purchase, naming their step, removing everything and keeping the logs: the
+  buyer's configuration pinned the registry under `principals`, then named its tables
+  `[Wallet]` and `[Chains]`, and the script compared a balance, a decimal string in
+  `keys --json`, with a number.
+- `market` takes a registry's signers as `identities`, and reads `[wallet]` and
+  `[chains.<name>]` in lower case alone, where its own template writes them capitalized.
+  The development stacks' three one-shot buyers have a configuration nothing reads. Both
+  are unowned rows in `openspec/changes/README.md`.
+- The stream is not held against the meter's own limits: the release follows the signal
+  by well under a second.
 
 ## 8. What is release-qualified, and by which run
 
@@ -879,4 +935,6 @@ returns the change to implementation.
 - [ ] 9.12 **Archival.** `change-workflow openspec archive qualify-inference-market -y`,
       merging both deltas; then read each merged specification against the lane, the tests
       and the targets as shipped, correct text that says less than they do, and bring its
-      "Evidence" section up to date where it has one.
+      "Evidence" section up to date where it has one. Correct also the evidence of
+      `openspec/specs/deployment-state/spec.md` on a generated seller stack, whose second
+      stop is no longer made with the meter idle (7.5).

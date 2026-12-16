@@ -1,0 +1,37 @@
+# Configuration of the buyer that `make test-inference-seller-stack` runs beside the
+# generated inference seller (scripts/inference_seller_stack.py), in a container of its
+# own on the market's network, where this file is the buyer's `buyer.toml`.
+#
+# Well-known deterministic development values. Not secret, never were, and MUST NOT be
+# used on a public network. The buyer's signing credential,
+# dev-env/identities/buyer.eip191, is mounted separately and is not in this file. See
+# dev-env/identities/README.md.
+
+# The registry the market runs, pinned as seller.toml beside this file pins it.
+[registry]
+urls = ["http://inference-registry:8080"]
+
+[registry.authorities."http://inference-registry:8080"]
+authority = "inference-registry"
+identities = [{ scheme = "ed25519", identifier = "QpkX0mKYYK2PMdhAweeYEpDGzdX_htGTGmZq-L0e9r8" }]
+
+# Anvil account 1, which the development chain's state funds with the seller's token.
+[wallet]
+address = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+private_key = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+
+[chains.anvil]
+rpc_url = "ws://anvil:8545"
+chain_id = 31337
+
+[Settlement]
+schema_version = 1
+priority = ["alkahest.v1"]
+
+# Where the buyer's container mounts the development chain's Alkahest contract
+# addresses.
+[Settlement.alkahest]
+enabled = true
+address_books = { anvil = "/etc/arkhai/alkahest_anvil_addresses.json" }
+release_models = ["recipient"]
+trusted_oracle_addresses = []

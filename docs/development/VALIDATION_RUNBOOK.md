@@ -261,7 +261,8 @@ image, or the model with vLLM's last log lines. What it shows is
 
 The generated inference seller's stack needs Docker with Compose 2.29.4 or later, the
 first whose `up` stops the meter before it replaces the authority, and Foundry's `anvil` on
-`PATH`, which the development chain's image build runs:
+`PATH`, which the development chain's image build runs. Its buyer's container is amd64,
+which a host of another architecture emulates:
 
 ```bash
 make test-inference-seller-stack
@@ -272,8 +273,12 @@ It builds the wheels and images it runs, then starts two Compose projects,
 container name, `anvil`, and the host ports 8545, 8100, 8103 and 8105, as the development
 stacks do, so none of those may be up. Take the full local stack down as section 14 does,
 an end-to-end lane's with its `-down` target in `e2e-tests/`, and any other with `docker
-compose down` and the files it was started with. However the run ends, it
-removes both projects' containers, networks and volumes. A failed run names its step and
+compose down` and the files it was started with. The tool and the buyer each run in a
+container beside them, `inference-seller-tool` and `inference-seller-buyer`. However the run
+ends, it removes those two, and both projects' containers, networks and volumes.
+
+A run that passes prints the key's balance after each charge, and when the meter was told to
+stop, when it exited, and when the authority was told to stop. A failed run names its step and
 leaves the services' logs in `.inference-seller/logs` and the generated directory in
 `.inference-seller/seller`, until the next run replaces them. What it proves is
 [`TESTING.md`, "Smoke Tests"](TESTING.md#3-smoke-tests-deployment-validation).

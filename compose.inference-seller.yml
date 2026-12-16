@@ -7,10 +7,11 @@
 #
 #     make test-inference-seller-stack
 #
-# This file binds the registry. The seller's own inputs are in
-# dev-env/inference-seller/. Every path is relative to the repository root, and
-# every value is a well-known development value that must never be used on a public
-# network; see dev-env/identities/README.md.
+# This file binds the registry, and the model stub's controls, through which the run
+# holds a stream while the seller's stack is stopped. The seller's own inputs, and the
+# buyer's, are in dev-env/inference-seller/. Every path is relative to the repository
+# root, and every value is a well-known development value that must never be used on a
+# public network; see dev-env/identities/README.md.
 services:
   inference-registry:
     environment:
@@ -19,6 +20,12 @@ services:
     volumes:
       - ./dev-env/registry:/etc/arkhai/registry:ro
       - ./dev-env/identities/inference-registry.ed25519:/run/secrets/arkhai/registry-identity/credential:ro
+
+  model-stub:
+    environment:
+      - MODEL_STUB_CONTROL_TOKEN_FILE=/run/secrets/arkhai/model-stub-control-token
+    volumes:
+      - ./dev-env/identities/model-stub-control-token:/run/secrets/arkhai/model-stub-control-token:ro
 
 # Named, so the generated stack, a project of its own, can join it.
 networks:

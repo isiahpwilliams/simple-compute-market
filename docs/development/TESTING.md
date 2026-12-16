@@ -91,12 +91,17 @@ development chain, registry and model stub. It proves that:
 - `check` passes: the registry lists the model and the meter serves it;
 - a raised sales limit, rendered and brought up, replaces the authority's container, and the
   new one holds that limit;
+- a buyer, its `market` command installed from the wheelhouse in a container of its own, buys
+  a key and calls the model with it at the delivered address, and the key's balance, read
+  through the stack's storefront, falls by the call's literal charge;
+- a stream the model stub holds as `docker compose stop` begins, released once Docker records
+  that the meter was told to stop, reaches the buyer whole, and once the stack is started again
+  on its volumes the balance has fallen by the stream's literal charge;
 - the meter has exited before the authority is told to stop, by Docker's own record, both
   where the authority is replaced and where the stack is stopped.
 
-It makes no purchase and asks the meter for no completion, so it does not show that a buyer can
-buy from a generated stack, or that a request in flight is charged as the stack stops.
-Nor does it show that another network reaches one. A person runs it
+It does not show that another network reaches a generated stack, or that one runs on
+published images or from a published tool. A person runs it
 ([validation runbook, section 5](VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests));
 no lane, suite or scheduled run does.
 

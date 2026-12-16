@@ -136,20 +136,24 @@ deployment.
 
 Each change's Helm kind deploys into a namespace of its own, `validate-<change>`, so
 two changes' validations never uninstall each other's release (MCW-fnuh). A namespace
-alone does not isolate images: every image the chart deploys is pulled
-`IfNotPresent` from the one Docker daemon the development cluster reads, so the kind
+alone does not isolate images: every change's build writes to one Docker daemon, and
+every image the chart deploys is pulled `IfNotPresent` by its tag, so the kind
 builds every image under a tag fixed per change, the bare tag with `-<change>`
-appended, and deploys those tags. A tag per change, never per commit: a rebuilt image
-under a fixed tag rolls out by restarting pods, and two changes never write one tag,
-so no build lock is needed. A namespace per validated commit was rejected because
+appended, and deploys those tags. A tag per change, never per commit: two changes never
+write one tag, so no build lock is needed, and a rebuilt image under a fixed tag rolls
+out by restarting pods where the node reads that daemon's images. A Docker Desktop node
+running containerd keeps a store of its own and runs the build it already holds under
+the tag until that image is removed from it; the [Helm evidence
+guide](../../../.agents/evidence/helm.md) says how an attempt shows it. A namespace per validated commit was rejected because
 they accumulate; one per change is bounded by the active changes.
 
 The release is replaced by upgrading it from zero rather than uninstalling it
 (MCW-a0hu): the kind scales the release's workloads to zero if a crashed run left any
 up, deletes its volume claims and the out-of-band test volume, waits until they are
 gone, creates the namespace's Secrets from development values, and upgrades the
-release, which restores the replica counts, so every pod starts new on the images
-just built against empty volumes. Uninstalling every time is needless work, and
+release, which restores the replica counts, so every pod starts new against
+empty volumes, on the images just built wherever the node holds no earlier one under
+their tags. Uninstalling every time is needless work, and
 cycling pods over kept volumes would start the new code on databases the previous
 commit migrated. An upgrade the chart refuses falls back to uninstalling and
 installing, said in the step's detail.
@@ -212,8 +216,8 @@ The Helm targets carry the namespace and the tags:
   record-capacity` ("Memory is shared, and checked by estimate" below), then runs
   `make -C helm teardown CHANGE=<change>`, which deletes the change's namespace in
   `HELM_CONTEXT` (`docker-desktop` by default), with every release, volume, and
-  Secret in it, and removes each image the change's validation build tagged. It
-  takes `CHANGE=` only, so it never deletes `default`.
+  Secret in it, and removes from the Docker daemon each image the change's validation
+  build tagged. It takes `CHANGE=` only, so it never deletes `default`.
 
 ### Memory is shared, and checked by estimate
 

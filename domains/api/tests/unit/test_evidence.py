@@ -182,14 +182,27 @@ def test_an_unpinned_body_signs_no_terms_fields():
     assert not {"terms_digest", "request_charge"} & set(encoded["body"])
 
 
-def test_a_body_with_terms_signs_them_and_requires_both():
+def test_a_body_with_terms_and_a_charge_signs_both():
     body = _body(terms_digest=TERMS_DIGEST, request_charge=3)
     encoded = canonical_signed_issuance_evidence(sign_issuance_evidence(LABEL, body, ISSUER))
     assert json.loads(encoded)["body"]["terms_digest"] == TERMS_DIGEST
     assert decode_signed_issuance_evidence(LABEL, encoded).body == body
-    with pytest.raises(ValidationError):
-        _body(terms_digest=TERMS_DIGEST)
-    with pytest.raises(ValidationError):
+
+
+def test_a_body_with_terms_and_no_charge_signs_the_digest_alone():
+    body = _body(terms_digest=TERMS_DIGEST)
+    encoded = canonical_signed_issuance_evidence(sign_issuance_evidence(LABEL, body, ISSUER))
+    signed = json.loads(encoded)["body"]
+    assert (signed["terms_digest"], "request_charge" in signed) == (TERMS_DIGEST, False)
+    assert decode_signed_issuance_evidence(LABEL, encoded).body == body
+    assert verify_issuance_evidence(
+        LABEL, sign_issuance_evidence(LABEL, body, ISSUER), expected=_expected(body),
+        trusted_issuers=TRUSTED, now_unix=2_000_000_000,
+    ) == body
+
+
+def test_a_charge_without_terms_is_refused():
+    with pytest.raises(ValidationError, match="request_charge is signed only beside terms_digest"):
         _body(request_charge=3)
 
 

@@ -1,23 +1,33 @@
-"""Batched-flush behavior, the ASGI binding, and the verify cache's tie to the secret.
+"""Batched-flush behavior, the ASGI binding, the verify cache's tie to the secret, and metered requests.
 
-The synchronous decision table is pinned by the conformance session;
-these cover what is outside it: the optimistic batched charge path
-(timing-dependent, so impl-local), the ASGI adapter end to end, and a
-cached verification answering only for the secret that earned it.
+The synchronous decision table is pinned by the conformance session, and the
+metered exchanges by the metered trace; these cover what is outside them: the
+optimistic batched charge path (timing-dependent, so impl-local), the ASGI
+adapter end to end, a cached verification answering only for the secret that
+earned it, and a metered request's reserve, settle and release against an
+authority answering as each test programs it.
 """
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import time
 
 import httpx
 import pytest
 
-from arkhai_api_gate.client import ConsumeResult, TokensClient, VerifyResult, VerifyUnavailable
+from arkhai_api_gate.client import (
+    ConsumeResult,
+    ReserveResult,
+    SettleResult,
+    TokensClient,
+    VerifyResult,
+    VerifyUnavailable,
+)
 from arkhai_api_gate.config import GateConfig, PurchasePointer
-from arkhai_api_gate.gate import TokenGate, UnsettledCharges, VerifiedKey
+from arkhai_api_gate.gate import Reservation, TokenGate, UnsettledCharges, VerifiedKey
 from arkhai_api_gate.asgi import TokenGateMiddleware
 
 
@@ -1188,6 +1198,87 @@ class CreditClient(AuthorityStateClient):
         return super()._answer(amount)
 
 
+class SilentCreditClient(AuthorityStateClient):
+    """An authority whose refusal for credit states no balance."""
+
+    def _answer(self, amount: int) -> ConsumeResult:
+        if self.refusal:
+            return ConsumeResult(ok=False, balance=None, reason=self.refusal)
+        return super()._answer(amount)
+
+
+async def test_the_authority_s_refusal_of_the_charge_states_its_balance():
+    client = CreditClient(balance=2)
+    gate = TokenGate(_cfg(amount_per_request=3), client)
+
+    decision = await gate.authorize("Bearer ak_live.s")
+
+    assert (decision.status, decision.body) == (
+        402, {"error": "insufficient_credits", "balance": 2, "purchase": {"listing_id": "lst-1"}},
+    )
+
+
+async def test_a_refusal_beyond_2_53_states_its_balance_as_text():
+    client = CreditClient(balance=2**64)
+    gate = TokenGate(_cfg(amount_per_request=2**64 + 1), client)
+
+    decision = await gate.authorize("Bearer ak_live.s")
+
+    assert (decision.status, decision.body["balance"]) == (402, "18446744073709551616")
+
+
+async def test_a_refusal_stating_no_balance_is_a_402_with_none():
+    client = SilentCreditClient(balance=50)
+    gate = TokenGate(_cfg(), client)
+    assert (await gate.authorize("Bearer ak_live.s")).allowed
+    client.refusal = "insufficient_credits"
+
+    decision = await gate.authorize("Bearer ak_live.s")
+
+    assert (decision.status, decision.body) == (
+        402, {"error": "insufficient_credits", "purchase": {"listing_id": "lst-1"}},
+    )
+    # Nothing was stated, so the estimate keeps resting on the last balance answered.
+    assert gate._states["ak_live"].estimated_balance == 49
+
+
+async def test_a_refusal_inside_the_recheck_window_states_no_balance_and_asks_no_one():
+    now = [0.0]
+    client = CreditClient(balance=2)
+    gate = TokenGate(_cfg(amount_per_request=3, exhausted_recheck_seconds=5.0), client, clock=lambda: now[0])
+    assert (await gate.authorize("Bearer ak_live.s")).body["balance"] == 2
+
+    now[0] = 4.0
+    decision = await gate.authorize("Bearer ak_live.s")
+
+    assert (decision.status, decision.body) == (
+        402, {"error": "insufficient_credits", "purchase": {"listing_id": "lst-1"}},
+    )
+    assert len(client.consume_calls) == 1
+
+
+async def test_a_batched_charge_refused_after_it_was_served_states_no_balance_later():
+    now = [0.0]
+    client = CreditClient(balance=5)
+    gate = TokenGate(
+        _cfg(amount_per_request=3, flush_interval_seconds=60.0, exhausted_recheck_seconds=5.0),
+        client, clock=lambda: now[0],
+    )
+    # 5 - 3 stays above the threshold, so the charge is queued and served.
+    assert (await gate.authorize("Bearer ak_live.s")).allowed
+    client._balance = 1
+    await gate.flush()
+    assert gate._states["ak_live"].exhausted is True
+
+    decision = await gate.authorize("Bearer ak_live.s")
+
+    # The batch's refusal reached no request; the next is refused inside the window.
+    assert (decision.status, decision.body) == (
+        402, {"error": "insufficient_credits", "purchase": {"listing_id": "lst-1"}},
+    )
+    assert client.consume_calls == []
+
+
 async def test_a_synchronous_charge_settles_the_older_queued_charges_first():
     client = CreditClient(balance=10)
     gate = TokenGate(
@@ -1492,8 +1583,8 @@ def _verifying_authority(verify_answers):
     httpx.Response(200, text="upstream down"),
     httpx.Response(200, json={"valid": "false", "status": "revoked", "balance": 100}),
     httpx.Response(200, json={"status": "active", "balance": 100}),
-    httpx.Response(200, json={"valid": True, "status": "active", "balance": "100"}),
-], ids=["transport", "5xx", "text", "string-valid", "no-valid", "string-balance"])
+    httpx.Response(200, json={"valid": True, "status": "active", "balance": "100.0"}),
+], ids=["transport", "5xx", "text", "string-valid", "no-valid", "fractional-balance"])
 async def test_a_verification_without_a_readable_answer_is_unavailable(answer):
     client = _verifying_authority([answer])
 
@@ -1524,8 +1615,8 @@ async def test_an_unavailable_verification_is_503_and_records_nothing():
 
 @pytest.mark.parametrize("answer", [
     {"ok": "false", "balance": 10},
-    {"ok": True, "balance": 10, "consumed": "1"},
-], ids=["string-ok", "string-consumed"])
+    {"ok": True, "balance": 10, "consumed": "1e0"},
+], ids=["string-ok", "exponent-consumed"])
 async def test_a_consume_with_mistyped_fields_is_unavailable(answer):
     client, batch_answers = _scripted_authority([httpx.Response(200, json=answer)])
     batch_answers.append(httpx.Response(200, json={"results": [answer]}))
@@ -1535,3 +1626,308 @@ async def test_a_consume_with_mistyped_fields_is_unavailable(answer):
 
     assert (single.ok, single.reason) == (False, "credits_unavailable")
     assert [(r.ok, r.reason) for r in batched] == [(False, "batch_unavailable")]
+
+
+# Metered requests: reserve before serving, settle what was used
+
+HELD = {"ok": True, "held": 10, "balance": 100, "available": 90, "hold_seconds": 60}
+SETTLED = {"ok": True, "charge": 4, "debited": 4, "balance": 96, "position": 1}
+LOST = None
+
+
+class MeteredAuthority:
+    """An authority answering each reserve and settle as the test programs it, in order.
+
+    ``reserve`` and ``settle`` are lists of ``(status, body)`` answers, the
+    last repeated once the list runs out; ``LOST`` drops the answer, as a
+    connection lost after the authority applied the call. Every verify is
+    valid, and every consume is refused ``metered_key``, as an authority
+    metering the key refuses it. It records what each call sent.
+    """
+
+    def __init__(self, *, reserve=((200, HELD),), settle=((200, SETTLED),)) -> None:
+        self._answers = {"reserve": list(reserve), "settle": list(settle)}
+        self.sent: list[tuple[str, dict]] = []
+
+    def client(self) -> TokensClient:
+        return TokensClient(service_url="http://svc", http=httpx.AsyncClient(transport=httpx.MockTransport(self.handle)))
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        name = request.url.path.rsplit("/", 1)[-1]
+        body = json.loads(request.content)
+        self.sent.append((name, body))
+        if name == "verify":
+            return httpx.Response(200, json={"valid": True, "status": "active", "balance": 100})
+        if name == "consume":
+            return httpx.Response(409, json={"error": "metered_key", "balance": 100})
+        answers = self._answers[name]
+        answer = answers.pop(0) if len(answers) > 1 else answers[0]
+        if answer is LOST:
+            raise httpx.ReadTimeout("the answer was lost")
+        status, payload = answer
+        return httpx.Response(status, json=payload)
+
+    def calls(self, name: str) -> list[dict]:
+        return [body for sent, body in self.sent if sent == name]
+
+
+def _metered_cfg(**kw) -> GateConfig:
+    return _cfg(settle_retry_seconds=0.0, **kw)
+
+
+async def test_a_metered_request_is_reserved_then_settled_with_its_bound_and_usage_unchanged():
+    authority = MeteredAuthority()
+    gate = TokenGate(_metered_cfg(), authority.client())
+
+    verified = await gate.verify("Bearer ak_live.s")
+    reservation = await gate.reserve(verified, "req-1", {"units": 10, "model": "m"})
+    settled = await gate.settle("req-1", {"units": 4, "detail": [1, 2]})
+
+    assert reservation == Reservation(
+        key_id="ak_live", request_id="req-1", held=10, balance=100, available=90, hold_seconds=60,
+    )
+    assert settled == SettleResult(ok=True, balance=96, charge=4, debited=4, position=1)
+    # The bound and the usage reach the authority as the composition gave
+    # them, and nothing is consumed.
+    assert authority.sent[1:] == [
+        ("reserve", {"request_id": "req-1", "bound": {"units": 10, "model": "m"}}),
+        ("settle", {"request_id": "req-1", "usage": {"units": 4, "detail": [1, 2]}}),
+    ]
+
+
+async def test_a_lost_settle_answer_is_sent_again_unchanged_and_the_authority_s_repeat_answer_returned():
+    authority = MeteredAuthority(settle=[LOST, (200, {**SETTLED, "duplicate": True})])
+    gate = TokenGate(_metered_cfg(), authority.client())
+    assert isinstance(await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10}), Reservation)
+
+    settled = await gate.settle("req-1", {"units": 4})
+
+    assert settled == SettleResult(ok=True, balance=96, charge=4, debited=4, position=1, duplicate=True)
+    assert authority.calls("settle") == [{"request_id": "req-1", "usage": {"units": 4}}] * 2
+
+
+async def test_a_settle_answered_still_in_progress_is_sent_again_until_the_authority_answers_it():
+    # The first attempt's answer is lost while it is still running, so the
+    # admission core answers the repeat as in progress; that answers nothing
+    # of the settle, and a later repeat is answered from the recorded report.
+    in_progress = (409, {"code": "request_in_progress", "detail": "The authenticated request is still in progress"})
+    authority = MeteredAuthority(settle=[LOST, in_progress, (200, {**SETTLED, "duplicate": True})])
+    gate = TokenGate(_metered_cfg(), authority.client())
+    assert isinstance(await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10}), Reservation)
+
+    settled = await gate.settle("req-1", {"units": 4})
+
+    assert settled == SettleResult(ok=True, balance=96, charge=4, debited=4, position=1, duplicate=True)
+    assert authority.calls("settle") == [{"request_id": "req-1", "usage": {"units": 4}}] * 3
+
+
+async def test_a_settle_never_answered_is_sent_the_configured_number_of_times_pausing_between_them():
+    authority = MeteredAuthority(settle=[LOST])
+    paused: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        paused.append(seconds)
+
+    gate = TokenGate(_cfg(settle_attempts=4, settle_retry_seconds=2.5), authority.client(), sleep=sleep)
+    assert isinstance(await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10}), Reservation)
+
+    settled = await gate.settle("req-1", {"units": 4})
+
+    assert (settled.ok, settled.reason, settled.balance) == (False, "credits_unavailable", None)
+    assert len(authority.calls("settle")) == 4
+    assert paused == [2.5] * 3
+    with pytest.raises(KeyError):
+        await gate.settle("req-1", {"units": 4})
+
+
+async def test_a_settle_attempt_outlasting_the_request_timeout_is_abandoned_and_sent_again():
+    class SlowFirstSettle(RecordingMeteredClient):
+        async def settle(self, **kwargs) -> SettleResult:
+            if not any(name == "settle" for name, _ in self.calls):
+                self.calls.append(("settle", kwargs))
+                await asyncio.sleep(60)
+            return await super().settle(**kwargs)
+
+    client = SlowFirstSettle([SettleResult(ok=True, balance=96, charge=4, debited=4, position=1, duplicate=True)])
+    # A zero timeout expires at the attempt's first wait, so the first attempt,
+    # which waits, is abandoned at once and the second, which does not, answers.
+    gate = TokenGate(_metered_cfg(request_timeout_seconds=0.0), client)
+    assert isinstance(await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10}), Reservation)
+
+    settled = await gate.settle("req-1", {"units": 4})
+
+    assert settled.duplicate
+    assert [name for name, _ in client.calls].count("settle") == 2
+
+
+class RecordingMeteredClient(ScriptedClient):
+    """Answers reserve with a hold and settle with scripted results, recording each call's arguments."""
+
+    def __init__(self, settles: list[SettleResult]) -> None:
+        super().__init__(VerifyResult(valid=True, status="active", balance=100))
+        self._settles = settles
+
+    async def reserve(self, **kwargs) -> ReserveResult:
+        self.calls.append(("reserve", kwargs))
+        return ReserveResult(ok=True, balance=100, held=10, available=90, hold_seconds=60)
+
+    async def settle(self, **kwargs) -> SettleResult:
+        self.calls.append(("settle", kwargs))
+        return self._settles.pop(0)
+
+
+async def test_each_settle_attempt_repeats_one_request_id_and_the_scope():
+    unanswered = SettleResult(ok=False, balance=None, reason="unauthenticated_service")
+    client = RecordingMeteredClient([unanswered, SettleResult(ok=True, balance=96, charge=4, debited=4, position=1)])
+    gate = TokenGate(_metered_cfg(scope_service="svc", scope_resource_id="quota"), client)
+    assert isinstance(await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10}), Reservation)
+
+    assert (await gate.settle("req-1", {"units": 4})).ok
+
+    (_, reserved), *settles = [call for call in client.calls if call[0] in ("reserve", "settle")]
+    assert reserved == {
+        "key_id": "ak_live", "metered_request_id": "req-1", "bound": {"units": 10},
+        "service": "svc", "resource_id": "quota",
+    }
+    first, second = (kwargs for _, kwargs in settles)
+    assert first == second
+    assert first["request_id"] and first["metered_request_id"] == "req-1"
+    assert (first["service"], first["resource_id"]) == ("svc", "quota")
+
+
+@pytest.mark.parametrize("answer", [
+    (409, {"error": "request_mismatch", "balance": 90}),
+    (422, {"detail": "usage is not readable"}),
+], ids=["named-refusal", "refusal-naming-no-reason"])
+async def test_a_settle_the_authority_refuses_is_not_sent_again(answer):
+    authority = MeteredAuthority(settle=[answer])
+    gate = TokenGate(_metered_cfg(), authority.client())
+    assert isinstance(await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10}), Reservation)
+
+    settled = await gate.settle("req-1", {"units": 4})
+
+    assert not settled.ok and settled.reason == answer[1].get("error", "call_refused")
+    assert len(authority.calls("settle")) == 1
+
+
+async def test_a_bound_beyond_the_free_allowance_is_a_402_stating_balance_available_and_required():
+    refusal = {"error": "insufficient_credits", "balance": 100, "available": 30, "required": 40}
+    authority = MeteredAuthority(reserve=[(402, refusal), (200, HELD)])
+    gate = TokenGate(_metered_cfg(), authority.client())
+    verified = await gate.verify("Bearer ak_live.s")
+
+    decision = await gate.reserve(verified, "req-1", {"units": 40})
+
+    assert (decision.allowed, decision.status) == (False, 402)
+    assert decision.body == {**refusal, "purchase": {"listing_id": "lst-1"}}
+    # The refusal is of that bound, not of the key's credit: a charge is
+    # still put to the authority rather than refused as exhausted, another
+    # bound is reserved, and the refused request holds nothing to settle.
+    assert ((await gate.charge(verified)).status, len(authority.calls("consume"))) == (502, 1)
+    assert isinstance(await gate.reserve(verified, "req-2", {"units": 10}), Reservation)
+    with pytest.raises(KeyError):
+        await gate.settle("req-1", {"units": 1})
+
+
+async def test_a_reserve_refusing_the_key_denies_it_as_verify_would():
+    authority = MeteredAuthority(reserve=[(403, {"error": "key_revoked", "balance": 100, "available": 0})])
+    gate = TokenGate(_metered_cfg(), authority.client())
+    verified = await gate.verify("Bearer ak_live.s")
+
+    decision = await gate.reserve(verified, "req-1", {"units": 10})
+
+    assert (decision.status, decision.body) == (403, {"error": "key_revoked", "purchase": {"listing_id": "lst-1"}})
+    assert (await gate.charge(verified)).status == 403
+    assert authority.calls("consume") == []
+
+
+@pytest.mark.parametrize(("answer", "error"), [
+    ((409, {"error": "request_settled", "balance": 100, "available": 100}), "request_settled"),
+    ((404, {"detail": "this authority meters nothing"}), "call_refused"),
+], ids=["named-refusal", "refusal-naming-no-reason"])
+async def test_a_reserve_refused_for_the_call_itself_is_a_502_naming_it(answer, error):
+    gate = TokenGate(_metered_cfg(), MeteredAuthority(reserve=[answer]).client())
+
+    decision = await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10})
+
+    assert (decision.status, decision.body) == (502, {"error": error})
+
+
+async def test_a_request_identity_reserved_on_another_key_is_refused_without_asking():
+    authority = MeteredAuthority()
+    gate = TokenGate(_metered_cfg(), authority.client())
+    assert isinstance(await gate.reserve(await gate.verify("Bearer ak_a.s"), "req-1", {"units": 10}), Reservation)
+
+    decision = await gate.reserve(await gate.verify("Bearer ak_b.s"), "req-1", {"units": 10})
+
+    assert (decision.status, decision.body) == (502, {"error": "request_mismatch"})
+    assert len(authority.calls("reserve")) == 1
+    # The reservation stays the first key's.
+    assert (await gate.settle("req-1", {"units": 2})).ok
+    assert authority.sent[-1] == ("settle", {"request_id": "req-1", "usage": {"units": 2}})
+
+
+async def test_an_unanswered_reserve_is_503_and_holds_nothing_here():
+    gate = TokenGate(_metered_cfg(), MeteredAuthority(reserve=[LOST]).client())
+
+    decision = await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10})
+
+    assert (decision.status, decision.body) == (503, {"error": "credits_unavailable"})
+    with pytest.raises(KeyError):
+        await gate.settle("req-1", {"units": 1})
+
+
+async def test_a_closed_gate_holds_nothing_new_and_still_settles_what_it_served():
+    authority = MeteredAuthority()
+    gate = TokenGate(_metered_cfg(), authority.client())
+    verified = await gate.verify("Bearer ak_live.s")
+    assert isinstance(await gate.reserve(verified, "req-1", {"units": 10}), Reservation)
+
+    await gate.aclose()
+
+    assert (await gate.reserve(verified, "req-2", {"units": 10})).body == {"error": "gate_closed"}
+    assert (await gate.settle("req-1", {"units": 4})).ok
+    assert len(authority.calls("settle")) == 1
+
+
+async def test_a_released_request_is_forgotten_unsettled_with_nothing_sent():
+    authority = MeteredAuthority()
+    gate = TokenGate(_metered_cfg(), authority.client())
+    assert isinstance(await gate.reserve(await gate.verify("Bearer ak_live.s"), "req-1", {"units": 10}), Reservation)
+
+    gate.release("req-1")
+    gate.release("req-1")
+
+    assert [name for name, _ in authority.sent] == ["verify", "reserve"]
+    with pytest.raises(KeyError):
+        await gate.settle("req-1", {"units": 4})
+
+
+class ConcurrentReserveClient(RecordingMeteredClient):
+    """Holds each reserve until the test answers it."""
+
+    def __init__(self) -> None:
+        super().__init__([SettleResult(ok=True, balance=96, charge=4, debited=4, position=1)])
+        self.waiting: list[asyncio.Future] = []
+
+    async def reserve(self, **kwargs) -> ReserveResult:
+        self.calls.append(("reserve", kwargs))
+        answer = asyncio.get_running_loop().create_future()
+        self.waiting.append(answer)
+        return await answer
+
+
+async def test_a_repeat_reserve_refused_while_another_is_held_keeps_the_reservation():
+    client = ConcurrentReserveClient()
+    gate = TokenGate(_metered_cfg(), client)
+    verified = await gate.verify("Bearer ak_live.s")
+    first = asyncio.ensure_future(gate.reserve(verified, "req-1", {"units": 10}))
+    second = asyncio.ensure_future(gate.reserve(verified, "req-1", {"units": 10}))
+    await _until(lambda: len(client.waiting) == 2)
+
+    client.waiting[1].set_result(ReserveResult(ok=True, balance=100, held=10, available=90, hold_seconds=60))
+    assert isinstance(await second, Reservation)
+    client.waiting[0].set_result(ReserveResult(ok=False, balance=100, available=90, reason="request_mismatch"))
+    assert (await first).status == 502
+
+    assert (await gate.settle("req-1", {"units": 4})).ok

@@ -699,7 +699,8 @@ is served is the route's; a configured offer states only what the storefront sel
 for, and one stating a served fact is refused.
 
 Under Helm, state an API-credit provider's routes as the `api-credits-authority`
-alias's `routes` value, a map from each `route_id` to the rest of its route; the
+alias's `routes` value, and an inference provider's as `inference-authority`'s, a map
+from each `route_id` to the rest of its route; the
 chart renders the document from it, mounts it at
 `/etc/arkhai/routes/route-definitions.yaml`, and sets `route_definitions_path`:
 
@@ -716,7 +717,8 @@ api-credits-authority:
 Write `capacity.units` as a string of decimal digits: the chart writes it into
 the document as a bare integer, so the loader reads that exact integer however
 large. A changed route replaces the authority's pod, which applies the document
-at its start. Withdraw a route with `enabled: false`, never by removing it from
+at its start, so drain an inference provider's meter first
+([Stopping and draining the meter](#stopping-and-draining-the-meter)). Withdraw a route with `enabled: false`, never by removing it from
 the map: an overlay setting a route to `null`, or a `helm rollback` to values
 without it, drops it from the document, and the authority keeps serving it as it
 last applied it.
@@ -738,11 +740,14 @@ last applied it.
   document can withdraw a route and enable another with its service, or
   exchange two routes' pools. A route's service never changes under its
   `route_id`; register another route instead.
-- **The address is the one buyers call.** Register what answers buyers — the
-  gateway that checks their keys, never the model server behind it. It is kept
-  as given and never probed. It is in no listing: a buyer is given it with
-  their key, and keeps the address issued even after you change it in place,
-  which changes neither the listing nor the scope of a key sold on the route.
+- **The address is the one buyers call.** Register what checks their keys: for
+  inference, the metering service ([The inference meter](#the-inference-meter)),
+  at the address your ingress gives it; for API
+  credits, the gated application. Never register what sits behind either.
+  The address is kept as given and never probed. It is in no listing: a buyer is
+  given it with their key, and keeps the address issued even after you change it
+  in place, which changes neither the listing nor the scope of a key sold on the
+  route.
 - **Validation is strict and whole.** A quoted number is an error, and any
   problem applies nothing.
 
@@ -757,6 +762,230 @@ unchanged: use it to bring routes changed by request into the mounted document.
 It holds registered routes only. A quota resource that is not yet a route is not
 in it, so it cannot write the first document of an upgrade
 ([Upgrading an API-credit pair to routes](#upgrading-an-api-credit-pair-to-routes)).
+
+### The inference meter
+
+The metering service stands between your ingress and your model servers. It holds
+credits for each request at the inference service, forwards the request, and
+charges what the answer used. The ingress terminates TLS and forwards to it as to
+any HTTP upstream; the model servers stay private, reachable by the meter alone.
+The contract is the [`inference` specification](../openspec/specs/inference/spec.md).
+
+A registered route says what is sold and where buyers call it. The meter's own
+configuration says where each route's model server is, which the inference service
+and the buyers never learn. It is no definition document: nothing imports or
+validates it through an API, and the meter reads it whole at each start. State it
+in a `config-<profile>.yml` the meter's `ACTIVE_PROFILES` names:
+
+```yaml
+routes:
+  - route_id: llama-8b-quota      # as registered at the inference service
+    upstream_base_url: "http://vllm-llama-8b:8000/v1"
+    upstream_credential_file: /run/secrets/upstream-llama-8b   # optional
+    continuous_usage: true        # optional, default false
+```
+
+- **Every route whose registered address is the meter's needs an entry here.**
+  The meter reads the registered routes from the inference service and answers a
+  request by its `model`, the route's `served_model_name`. A model with no
+  enabled route among its entries is answered `404 model_not_found`, uncharged,
+  even on a key just sold for it. So add the meter's entry before you enable the
+  route. `GET /v1/models` at the meter lists what it serves.
+- **Withdrawing a route stops the keys already sold on it.** Once the meter has
+  read the route as not enabled, it answers every request for its model `404`,
+  uncharged: those keys keep their balances and cannot spend them until the route
+  is enabled again. Removing the route's entry does the same.
+- **A change at the inference service needs no restart; a change here does.**
+  The meter reads the registered routes again every
+  `authority.routes_refresh_seconds`, 30 by default, and its own configuration
+  only at startup.
+- **One entry per route, and one route per model.** An entry's `route_id` given
+  twice refuses the start. Two entries whose routes are registered under one
+  `served_model_name`, enabled or not, leave a starting meter unready:
+  `GET /health` answers `503` with a `reason` naming both, and the meter does not
+  try again. A running meter that meets them, the second route having been
+  registered since it started, stays healthy: the route already serving the model
+  keeps it while that route is enabled, the second is not served, every other
+  change is applied, and each read logs an error naming both. Either way, remove
+  one of the two entries and restart the meter: a route's served name never
+  changes, and withdrawing a route does not clear the clash. Until you do, the
+  running meter does not serve the model again once its route has been withdrawn,
+  even if you enable that route again, and a restart leaves the meter unready.
+- **Set `continuous_usage` only for a server that counts each choice by itself.**
+  With it, the meter asks the model server for usage on every streamed chunk
+  (`stream_options.continuous_usage_stats`), as vLLM reports it: cumulative for
+  the choice that chunk belongs to. When a buyer leaves mid-stream, the meter
+  stops the generation and charges the last usage of each choice, added
+  together. On a server whose chunks count every choice together, a request for
+  several choices would be charged more than it produced. Leave it unset there,
+  and for a server that does not know the option: the meter then reads an
+  abandoned stream to its end, and charges the whole of it.
+
+#### Install the meter under Helm
+
+Enable the umbrella chart's `inference-meter`, name the Secret holding its signing
+credential, and state its configuration as `config` and its routes as the `routes` map,
+from each `route_id` to the rest of its entry:
+
+```yaml
+inference-meter:
+  enabled: true
+  identity:
+    credentialSecret: {name: inference-meter-identity, key: credential}
+  config:
+    authority:
+      service_url: http://<release>-inference-authority:8086
+      principals:
+        - {scheme: ed25519, identifier: "<the inference service's public key>"}
+    market:
+      storefront_url: https://storefront.provider.example
+      registry_url: https://registry.example
+  routes:
+    llama-8b-quota:
+      upstream_base_url: http://vllm-llama-8b:8000/v1
+      continuous_usage: true
+      credentialSecret: {name: vllm-llama-8b-key, key: api-key}   # optional
+  tests:
+    servedModels: [llama-8b]
+```
+
+The chart mounts each credential and writes its path, so state neither
+`identity_credential_file` nor `upstream_credential_file`. A changed entry replaces the
+meter's pods, and an entry set to `null` is no longer served. A Secret whose content
+changes under the same name replaces none, and the meter reads its credentials only at
+startup, so restart it after changing one: `kubectl rollout restart
+deployment/<release>-inference-meter`. Name a model in
+`tests.servedModels` once its route is registered and enabled: `helm test` then fails
+naming one the meter does not list, as it does for a mistyped `route_id`, which the meter
+passes over while reporting itself healthy.
+
+The meter's Service is inside the cluster alone, and the chart renders no Ingress. What
+you put in front of it must:
+
+- **pass a streamed answer on as it arrives**, never buffering it, or the buyer sees
+  nothing until the generation ends;
+- **wait as long as `metering.hold_seconds`** for an answer, and between two parts of
+  one, since a request may run and a stream may stay silent that long;
+- **close its connection to the meter when the buyer closes theirs**, which is how the
+  meter learns to stop a generation;
+- **never repeat a request**: each one the meter receives is held and charged by itself;
+- **pass the path, the `Authorization` header and the body unchanged**, with a body limit
+  no smaller than the longest prompt you sell. Buyers need only the paths beneath `/v1`.
+
+Register the public address, with its `/v1`, as each route's `endpoint.base_url`: it is
+what a buyer is given with a key. The inference service needs no public address.
+
+#### Stopping and draining the meter
+
+A stopping pod waits `drainSeconds`, 10 by default, while the cluster takes it out of the
+Service, then finishes the requests it is serving and reports their usage. It is given
+`terminationGracePeriodSeconds` for all of it, 660 by default: the inference service's
+hold of 600 seconds, the drain, and 50 seconds to read a request and verify its key. A
+pod leaves as soon as it has finished. **Raise the grace period by as much as you raise
+`metering.hold_seconds`**: a pod killed sooner reports nothing for the requests it was
+serving, and you are not paid for them.
+
+**Drain the meter before anything that restarts the inference service**: an upgrade of
+its image, a change to its `config`, or a change to its `routes`. The inference service
+is down while its pod is replaced, and the meter gives up reporting a request's usage
+after about two seconds of refused connections. To drain it:
+
+1. Stop the meter, in a release of the chart and values already installed that changes
+   nothing else, and wait for its pods to finish, which takes up to the grace period:
+
+   ```bash
+   helm upgrade <release> <chart> --values <your values> \
+     --set inference-meter.replicaCount=0
+   kubectl wait --for=delete pod --timeout=15m \
+     --selector app.kubernetes.io/instance=<release>,app.kubernetes.io/name=inference-meter
+   ```
+
+   Give the wait a `--timeout` longer than `terminationGracePeriodSeconds`, and go on
+   only once it has succeeded.
+
+2. Make the change, keeping the meter at 0, and wait for the inference service:
+
+   ```bash
+   helm upgrade <release> <chart> --values <your changed values> \
+     --set inference-meter.replicaCount=0
+   kubectl rollout status deployment/<release>-inference-authority
+   ```
+
+3. Restore the meter:
+
+   ```bash
+   helm upgrade <release> <chart> --values <your changed values>
+   kubectl rollout status deployment/<release>-inference-meter
+   ```
+
+Draining costs buyers the service: every request is refused from the first step until the
+meter is ready again. Skipping it costs you: each request whose usage falls due while the
+inference service is down is served and never charged, and its credits stay held from the
+buyer until the hold lapses. `helm test` fails while the meter is at 0, having no pod to
+ask.
+
+#### Holds and usage reports
+
+Two settings of metered usage are the inference service's, not the meter's:
+
+- **`metering.hold_seconds` must exceed each route's longest generation.** It is
+  how long a request's credits are held, 600 seconds by default
+  (`INFERENCE_METERING__HOLD_SECONDS`, or under Helm the chart value
+  `inference-authority.config.metering.hold_seconds`). The meter stops a request still running
+  shortly before its hold lapses, keeping time to report the usage: 32 seconds
+  under the meter's default `authority` settings, the most its settle and its
+  retries can take (`settle_attempts` × `request_timeout_seconds`, and
+  `settle_retry_seconds` between attempts). What the route generated and the
+  buyer is not charged for is your loss: a request that is not streamed, or whose
+  stream has not begun, is answered `504` and charged nothing, and a stream ends
+  where it stands, charged for no more than it produced. So set the hold above
+  the longest generation a route allows plus that margin, the time a request
+  waits in the model server's queue included. A hold no longer than the margin
+  serves nothing: every request is answered `503`. A longer hold costs the
+  buyer where a request is never settled — the meter stopped, or the inference
+  service's answers did not reach it — since the request's credits stay held
+  until the hold lapses.
+- **`metering.report_retention_days` prunes only reports the storefront has
+  read.** The inference service signs a usage report for each settled request and
+  keeps every one unless this is set (`INFERENCE_METERING__REPORT_RETENTION_DAYS`).
+  Set, a report older than that many days is deleted once the storefront has
+  read it, as later requests are charged; one it has not read is kept whatever
+  its age, so a storefront that is down loses none. A storefront restored from a
+  backup reads again from the position the backup holds, and records each report
+  pruned since as a gap it cannot charge: set the retention longer than the age
+  of any backup you would restore, plus how far behind the storefront's reading
+  may have been when it was taken.
+
+The storefront reads those reports every few seconds into its ledger, the record
+of what each key was charged that a buyer's `keys` command shows beside the
+balance. A report it cannot accept charges nothing and is never read again, so
+the key's ledger stays above its balance by what the inference service debited.
+The storefront serves no list of them: it logs a warning as it records each, and
+`POST /api/v1/admin/lifecycle/usage-ledger/run-cycle` answers how many that cycle
+charged and refused, and how many gaps it found.
+
+```text
+[USAGE_LEDGER] refused at positions 42 to 42 charges nothing: usage evidence issuer is not trusted
+```
+
+| The reason | What it means |
+|---|---|
+| `usage evidence issuer is not trusted` | The report is signed by an identity the storefront's `[credits.expected_authorities]` does not name |
+| `this storefront issued no grant …` | The storefront's database holds no sale of that key under that grant: it was restored from before the sale, or another storefront sells from the same inference service, which is not supported |
+| `usage evidence price does not match the grant`, or another field in place of `price` | The inference service charged on other terms than the storefront sold |
+| `the request is already charged at position …` | The inference service reported one request twice |
+| `the authority holds no report at these positions`, logged as a `gap` | The reports were pruned before the storefront read them, as after restoring an older backup |
+| Any other | The report is malformed, altered, or states a charge its usage does not give |
+
+**Keep the inference service's old identity trusted until the ledger has read its
+last report.** Before you rotate that identity, add the new one beside it in the
+storefront's `[credits.expected_authorities]` and restart the storefront. Once the
+inference service signs with the new one, run the `usage-ledger` cycle above: a
+cycle that succeeds has read every earlier report, and the old identity can then
+be removed there. Reports still unread when it is removed are refused for good.
+The same identity is named in the storefront's
+`[capacity.sites.<site_id>.expected_authorities]` and in the meter's
+`authority.principals`, each of which takes both during a rotation too.
 
 ## Ansible configuration
 
@@ -1757,18 +1986,22 @@ production, so check instead:
 - **The status says which time a service runs on.** Each service's status carries a
   time section: `{"source": "wall"}`, or `{"source": "injected", "now": <Unix
   seconds>}`. Read it on the storefronts' and the provisioning service's signed
-  `GET /api/v1/system/status`, the API-credits service's
-  `GET /api/v1/system/status` as `admin`, and the registry's `GET /admin/status`
-  with its administrator key.
+  `GET /api/v1/system/status`, the API-credits and
+  inference services' `GET /api/v1/system/status` as `admin`, and the registry's
+  `GET /admin/status` with its administrator key. The metering service has a
+  status only under injected time, `GET /test/status` behind its
+  `time.control_token`: ask a healthy meter itself, not through your ingress,
+  and a `404` there says it runs on wall time.
 - **A service with injected time says so at startup.** It logs that its time is
   injected and the instant it starts at; beside an Arkhai payments section with
   `livemode = true` it also logs a warning. Either line in a production log means
   the configuration is wrong: unset the setting and restart.
 - **The setting routes exist only under injected time.** On an instance configured
   for it, an administrator moves its time forward with `POST /api/v1/admin/time`
-  on a storefront, `POST /api/v1/system/time` on the provisioning service and the
-  API-credits service, or `POST /admin/time` on the registry, each taking
-  `{"now": <Unix seconds>}` behind the service's administrator authentication. An
+  on a storefront, `POST /api/v1/system/time` on the provisioning, API-credits and
+  inference services, `POST /admin/time` on the registry, or `POST /test/time` on
+  the metering service, each taking `{"now": <Unix seconds>}` behind the service's
+  administrator authentication, or the metering service's control token. An
   earlier instant is refused `409 time_moves_forward` and an invalid body
   `422 invalid_time`, with nothing changed. A wall-time instance has no such route.
 
@@ -1839,7 +2072,9 @@ For each service, in its own deployment:
    earlier release wrote, are replaced by the baseline's without running the
    baselines, and the migrations after the baseline are applied. If the migration fails, the application does not start;
    the init container's or the container's log names the migration that failed,
-   and the migrations before it stay applied.
+   and the migrations before it stay applied. Drain the inference meter before
+   deploying the inference service
+   ([Stopping and draining the meter](#stopping-and-draining-the-meter)).
 4. **Verify** with `--check`, which now exits 0, and the service's health.
 5. **For compute provisioning, pin or adopt its hosts.** The upgrade marks every
    host it holds pending adoption; check system status's
@@ -2027,6 +2262,31 @@ or you refund it, with a seller-signed
 The export ([Route definitions](#route-definitions)) holds registered routes
 only, so it cannot write this first document; it can capture the routes once
 they are registered.
+
+#### The authority's exact-amount migration
+
+The upgrade's migrate command rebuilds the credits service's amount columns —
+each key's balance, each grant's quantity and result balance, each
+consumption's amount, and each grant's pinned request charge — from `INTEGER`
+to decimal text (`20261213_001_exact_amounts`), carrying every row's value
+unchanged, so a balance past 2^63 − 1 can be stored. Every api-family authority
+runs it, the inference service too, by its migrate command before the new image
+starts. The rebuild is not additive: an image without it refuses the migrated
+database as ahead, so the upgrade is rolled back only by restoring the backup
+step 1 takes, never by starting the earlier image on the migrated database. The
+service's quota rows are not rebuilt, and no compute site migrates.
+
+Amounts within 2^53 − 1 travel as JSON integers, as an earlier storefront and
+middleware read them; a larger one travels as decimal text.
+
+The site ledger each authority and compute site composes refuses a declared
+capacity or claimed amount beyond its bound — an integer part of more than 78
+digits, or more than 18 fractional digits — naming the bound. A resource an
+earlier version stored beyond it is offered, admitted against and assigned by
+nothing, and logged as `capacity declaration … stores a capacity or holds an
+amount beyond …`. The log names the resource, not the hold: re-declare its
+capacity within the bound, or, where a hold against it lies beyond the bound,
+release that hold, and it is offered again.
 
 ### What the upgrade from v0.3.0 changes
 

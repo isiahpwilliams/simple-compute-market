@@ -1,0 +1,18 @@
+{{/*
+The stub's settings, which its container reads through envFrom: the stub reads
+its configuration only from its environment. A values file's `null` removes what
+it names whether or not Helm's merge removed it, since the umbrella or an
+overlay supplies the entries.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "inference-model-stub.configMapName" . }}
+  labels:
+    {{- include "inference-model-stub.labels" . | nindent 4 }}
+data:
+  {{- range $name, $value := (.Values.settings | default dict) }}
+  {{- if not (kindIs "invalid" $value) }}
+  {{ $name }}: {{ $value | quote }}
+  {{- end }}
+  {{- end }}

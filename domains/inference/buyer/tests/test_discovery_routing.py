@@ -91,10 +91,25 @@ def test_a_model_id_filter_compiles_against_the_inference_specification():
     assert compiled.canonical_query
 
 
-def test_a_rate_bound_without_its_asset_is_refused_before_sending():
-    with pytest.raises(ValueError, match="rate_card_asset"):
-        compile_resource_query("prompt_credits<=600", filter_spec=_inference_spec(), registry_url=INFERENCE_URL)
+@pytest.mark.parametrize("bound", ["prompt_rate<=600", "completion_rate<=7.5"])
+def test_a_rate_bound_without_an_option_asset_is_refused_before_sending(bound):
+    with pytest.raises(ValueError, match="option_asset"):
+        compile_resource_query(bound, filter_spec=_inference_spec(), registry_url=INFERENCE_URL)
+
+
+def test_the_rate_bounds_compile_with_the_option_asset():
     compiled = compile_resource_query(
-        "prompt_credits<=600 rate_card_asset in [0xabc]", filter_spec=_inference_spec(), registry_url=INFERENCE_URL
+        "prompt_rate<=7.5 completion_rate<=600 option_asset in [USD/2]",
+        filter_spec=_inference_spec(),
+        registry_url=INFERENCE_URL,
     )
     assert compiled.canonical_query
+    for name in ("prompt_rate", "completion_rate", "option_asset"):
+        assert name in compiled.canonical_query
+
+
+@pytest.mark.parametrize("field", ["prompt_credits", "rate_card_asset", "settlement_asset", "token"])
+def test_a_filter_the_specification_does_not_declare_is_refused(field):
+    query = f"{field} in [1] option_asset in [0xabc]"
+    with pytest.raises(ValueError, match=f"unknown field '{field}'"):
+        compile_resource_query(query, filter_spec=_inference_spec(), registry_url=INFERENCE_URL)

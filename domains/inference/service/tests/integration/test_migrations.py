@@ -112,7 +112,7 @@ def test_a_migrated_database_holds_the_admission_cores_replay_table_empty(tmp_pa
 
     assert command(path) == 0
 
-    assert CHAIN.ids[-1] == REPLAY_TABLE_MIGRATION_ID
+    assert REPLAY_TABLE_MIGRATION_ID in CHAIN.ids
     connection = sqlite3.connect(path)
     try:
         assert connection.execute(f"SELECT COUNT(*) FROM {REPLAY_TABLE}").fetchone() == (0,)

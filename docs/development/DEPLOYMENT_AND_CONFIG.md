@@ -81,7 +81,7 @@ composition root installs from one setting, `"wall"` by default or `"injected"`
 | Inference service | `time.source` (`INFERENCE_TIME__SOURCE`) |
 | Registry | `TIME_SOURCE` in its profile env file |
 | API-credits sample app | `APICREDITS_SAMPLE_APP_TIME_SOURCE` |
-| Inference gateway | `INFERENCE_GATEWAY_TIME_SOURCE`, with `INFERENCE_GATEWAY_CONTROL_TOKEN` the bearer token of its time control under `"injected"` |
+| Inference metering service | `time.source` in its profile, with `time.control_token`, from a secret profile, the bearer token of its time control under `"injected"` |
 | Payments and mediation lane doubles | `PAYMENTS_LANE_DOUBLE_TIME_SOURCE`, `MEDIATION_LANE_DOUBLE_TIME_SOURCE` |
 | Buyer | `[time] source`, with `[time] file` naming its time file under `"injected"` |
 
@@ -156,10 +156,14 @@ Where the charts differ:
   quoted, so content and name reach the container exactly as given.
 - The api-family charts, `api-family-authority` and `api-family-storefront`, are
   each instantiated per domain under an alias in `helm/Chart.yaml`, as the registry
-  chart is as `api-credits-registry`; API credits, the one domain the umbrella
-  declares, runs `api-credits-authority` and `api-credits-storefront`. Each alias states its
+  chart is as `api-credits-registry` and `inference-registry`. API credits runs
+  `api-credits-authority` and `api-credits-storefront`, and inference
+  `inference-authority` and `inference-storefront`. Each alias states its
   image, its migrate and serve commands and its port, and each is off in
-  `helm/values.yaml` and switched on alone.
+  `helm/values.yaml` and switched on alone. `inference-registry` serves the registry
+  image's inference schema with RFQs off, since a registry refuses to start offering
+  them over a schema that derives none; a seller publishing to another party's
+  registry leaves it off.
 - The authority chart passes its `config` through as the service's profile,
   `config-production.yml`, in JSON syntax, at `CONFIG_DIRECTORY`; that and
   `ACTIVE_PROFILES` are the pod's whole environment. Its signing credential mounts
@@ -169,11 +173,11 @@ Where the charts differ:
   refused naming the value. Its values schema refuses under `config`, in any
   spelling, as the service's loader matches keys without regard to case, the two
   keys the chart derives, `site_signing_key_file` and `route_definitions_path`;
-  `database_url`, which the image's `APICREDITS_DATABASE_URL` outranks, so a stated
-  value would be silently ignored; and `storefront_admin_key` and its `_file` form,
+  `database_url`, which the image's own variable outranks (`APICREDITS_DATABASE_URL`,
+  `INFERENCE_DATABASE_URL`), so a stated value would be silently ignored; and `storefront_admin_key` and its `_file` form,
   the shared-secret gate a signing authority never uses. The credential alone does
-  not make the authority verify signed requests: the API-credit service refuses to
-  start, naming `trusted_principals`, when a signing credential is configured
+  not make the authority verify signed requests: the API-credit and inference services
+  refuse to start, naming `trusted_principals`, when a signing credential is configured
   without any trusted principal.
 - The authority chart's `routes` is a map from each route's `route_id` to the rest
   of its route, rendered as the route-definitions document's `routes` list, each
@@ -190,6 +194,31 @@ Where the charts differ:
   by `enabled: false`: an overlay setting a route to `null`, or a `helm rollback`
   to values without it, leaves the authority serving it as it last applied it, and
   an unchanged document is not applied again at a restart.
+- The inference metering service has a chart of its own, `inference-meter`, since it
+  keeps no state: no database, no migration and no volume claim, and a rolling
+  update over as many replicas as `replicaCount` states. The chart passes its `config`
+  through as the meter's profile, `config-production.yml`, in JSON syntax, at
+  `CONFIG_DIRECTORY`; that and `ACTIVE_PROFILES` are the pod's whole environment. The signing
+  credential mounts from the existing Secret `identity.credentialSecret` names, and the
+  chart derives `authority.identity_credential_file` from the mount.
+- The meter chart's `routes` is a map from each route's `route_id` to the rest of its
+  entry, rendered as the `routes` list the meter reads. An entry's `credentialSecret`
+  names the Secret key holding its model server's credential, which the chart mounts,
+  deriving the route's `upstream_credential_file`; an entry stating that or `route_id`,
+  in any spelling, is refused, and every other key passes through. It
+  is the meter's own configuration, not the authority's route document, so an overlay
+  setting a route to `null` stops the meter serving it and leaves the authority's
+  registration as it is. The chart refuses, naming the value, a release with no
+  credential Secret or no route, and a route's `credentialSecret` missing its `name` or
+  its `key`, which would otherwise call the model server with no credential; and, in any
+  spelling, what it derives itself and `time.control_token`, a secret, under `config`, and
+  a `config` stating its `authority` section in two spellings. The
+  meter validates the rest at startup.
+- The meter chart's Helm test reads the Service's `/health` and, where
+  `tests.servedModels` names models, requires each in the meter's `/v1/models`: the
+  meter skips a route the authority does not register and answers healthy without it,
+  so a mistyped `route_id` shows only there. A meter at `replicaCount: 0` fails the
+  test, having no pod to answer it.
 
 What a storefront takes outside its configuration files is
 [`service-configuration.md`, "A storefront's configuration"](../guidance/repository/service-configuration.md#a-storefronts-configuration).
@@ -211,8 +240,8 @@ the end-to-end pods mount, carries the topology the release's values state and
 those pods read: the
 registry pins `registry.authority_id` and `registry.identifier`, which are what the
 release's clients trust (`global.registryIdentity`), carried only for the internal
-registry and only for an EIP-191 identity, the one scheme the registry smoke test
-verifies; `buyer.wallet_address`, from the e2e-tests chart's development buyer
+registry and only for an EIP-191 identity, since the pins state no scheme;
+`buyer.wallet_address`, from the e2e-tests chart's development buyer
 identity; `seller.wallet_address`, from the target agent's `[Wallet].address` when its
 configuration states one, and absent when the agent derives its address from
 its key; `seller.publisher_scheme` and `seller.publisher_identifier`, the
@@ -227,12 +256,18 @@ release whose registry chart signs as an `identity` other than the one its clien
 trust. Signing material no values carry reaches a smoke pod
 as a profile file from a pre-existing Secret: the registry chart's
 `tests.credentialProfile` (`secretName`, `profile`) mounts `config-<profile>.yml`
-into the registry smoke pod alone and appends the profile, once, to its
-`ACTIVE_PROFILES`. `helm/local-values.yaml` points it at `arkhai-e2e-credentials`'
+into that registry's smoke pod alone and appends the profile, once, to its
+`ACTIVE_PROFILES`. `helm/local-values.yaml` points each registry's at `arkhai-e2e-credentials`'
 `e2e-secret` profile, which already carries the buyer's marketplace credential for
 the deal test, so one Secret holds one copy. A Secret's profile file quotes every
 hex value
 ([`helm.md`, "A hex value stays a string"](../guidance/engineering/helm.md#a-hex-value-stays-a-string)).
+
+**A registry's smoke profile.** The registry chart renders its smoke test a `registry`
+profile of its own, in the `<registry>-smoke-profile` ConfigMap, layered over the
+release's: the registry's Service address, and the authority, scheme and identifier its
+`identity` states. Each registry instance's smoke test therefore checks that instance,
+whatever its identity's scheme, and not the one the `helm` profile names.
 
 **The e2e-tests profile.** The e2e-tests chart's `config` passes through whole as
 the `e2e-tests` profile, `config-e2e-tests.yml` in the chart's own ConfigMap, which
@@ -243,13 +278,15 @@ so a setting there would reach them. The profile is a ConfigMap, so
 no credential goes there: the chart's schema refuses a key ending in `credential`,
 `_key`, `token` or `secret`, in any case, at any depth, and a setting that needs
 one names the `e2e-secret` key holding it. `helm/local-values.yaml` states the
-release's `lane_time` there: wall mode, and the storefront, provisioning service
-and registry the end-to-end session reads the time source of, keyed by name. A
-party states none of their topology or credentials: each field ending in
-`_setting` names the setting its value is read from, each URL and pin the `helm`
-profile's and each credential its `e2e-secret` key. The registry's `/admin/status` takes its
-administrator key, which the local release gives it through
-`registry.secretProfile` (`arkhai-registry-runtime`'s `config-admin.env`).
+release's `lane_time` there: wall mode, and the parties the end-to-end session reads
+the time source of, keyed by name ("Release topology" names them). A
+party states none of its topology or credentials: each field ending in
+`_setting` names the setting its value is read from, a compute party's URL and pin the
+`helm` profile's, an API-credits or inference party's the `e2e-tests` profile's own
+`api_credits` or `inference` section's, and each credential its `e2e-secret` key. A
+registry's `/admin/status` takes its
+administrator key, which the local release gives each of its registries through its
+`secretProfile` (`arkhai-registry-runtime`'s `config-admin.env`).
 
 ### Storefront agents: pass-through configuration
 
@@ -491,7 +528,10 @@ which the release's Service names make known. Its `alkahestAddressBook` and
 values schema types the chart's own values and leaves `config` untyped but for
 refusing, in any spelling and as `null`, `Settlement.arkhai_payments.api_key` and
 `api_key_env`, every `DisputeCredential` entry, `Wallet.private_key` and
-`credits.admin_key`, each a secret the overlay carries.
+`credits.admin_key`, each a secret the overlay carries. The `inference-storefront`
+alias states no `commands.checkPayments`, since the inference storefront settles through
+Alkahest alone and its CLI has no payments check: a release asking one of it, with a
+payments section and an account, is refused naming that value.
 
 ## Per-domain stack composition
 
@@ -504,11 +544,13 @@ authorities:
 - `compose.bare-metal.yml` composes the dedicated bare-metal storefront with a
   compute-family registry and the selected-site provisioning authority.
 - `compose.inference.yml` composes the inference registry, the inference
-  service, the gateway in front of a model server, the deterministic model
-  stub, and the inference storefront, from `domains/inference/compose.yml`. The
-  stub is a test image answering an OpenAI-style API with a digest of the prompt; the
-  `vllm` profile adds a CPU model server under the stub's model name, and the
-  gateway fronts it when `INFERENCE_MODEL_BASE_URL` names it.
+  service, the metering service in front of a model server, the deterministic
+  model stub, and the inference storefront, from `domains/inference/compose.yml`.
+  The stub is a test image answering an OpenAI-style API with a digest of the
+  prompt; the `vllm` Compose profile adds a CPU model server under the stub's
+  model name, and the meter forwards to it when the run sets
+  `INFERENCE_MODEL_PROFILE=model-server`. No ingress runs in the stack: buyers
+  call the meter itself, at the address its route registers.
 - `docker-compose.yml` is the full local stack: it includes `compose.vms.yml`,
   `domains/apicredits/compose.yml`, and `domains/inference/compose.yml`, so the
   dev chain enters once.
@@ -533,11 +575,11 @@ of whose headers gives the command it belongs to:
 | `compose.vms-local.yml` | the VM services' identities; Bob's and Alice's `storefront.toml` and secret overlays; both VM registries' profiles and credentials; both provisioning services' site profiles; the development Alkahest address book; the VM buyer service |
 | `compose.apicredits-local.yml` | the API-credit services' identities and admin key; the credits service's route-definitions document, `domains/apicredits/routes.credits.yaml`; the storefront's `storefront.toml` and secret overlay; the API-credit registry's profile; the credits buyer service |
 | `compose.bare-metal-local.yml` | the bare-metal registry's and site's profiles, identities and definition documents; the storefront's development `storefront.toml`, secret overlay, address book and lane CA; the buyer service and Mailpit |
-| `compose.inference-local.yml` | the inference services' identities; the inference service's route-definitions document, `domains/inference/routes.inference.yaml`, whose route is the gateway's address; the storefront's `storefront.toml` and secret overlay; the inference registry's profile; the gateway's signing credential; the inference buyer service |
+| `compose.inference-local.yml` | the inference services' identities; the inference service's route-definitions document, `domains/inference/routes.inference.yaml`, whose route is the meter's address; the storefront's `storefront.toml` and secret overlay; the inference registry's profile; the meter's signing credential and its profiles, `dev-env/inference-meter/`, of which it layers `inference-stack`, then the one naming the model server it forwards to; the inference buyer service |
 | `compose.payments-double.yml` | the payments lane double, run by every end-to-end lane and never by the full local stack; both lane doubles on injected time (`PAYMENTS_LANE_DOUBLE_TIME_SOURCE`, `MEDIATION_LANE_DOUBLE_TIME_SOURCE`) |
 | `compose.inference-lane.yml` | the inference lane's own bindings: its route-definitions document, `domains/inference/routes.inference.lane.yaml`, over the development stack's; a compute-schema and an API-credit-schema registry of the lane's own, which its schema-filter scenario routes discovery away from; the lane profile on all three registries; the model stub's streaming pace |
 | `compose.vms-lane.yml`, `compose.apicredits-lane.yml` | each lane's own bindings: its payment storefront's lane configuration and the lane CA, and the registry profile recommending the double's pinned dispute authority; the VM lane also runs the account lane double, `account-double`, on injected time (`ACCOUNT_LANE_DOUBLE_TIME_SOURCE`) with no host port, and layers the registry profile pinning it as an account issuer, `config-account-lane.env`, on both its registries; the API-credit lane also runs a compute-schema registry of its own, which the credits scenario routes discovery away from and the full local stack never runs, since VM's registry fills that role there |
-| the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, the inference service's `INFERENCE_TIME__SOURCE`, its lane `admin` principal, and the gateway's `INFERENCE_GATEWAY_TIME_SOURCE` and control token. The full local stack stays on wall time |
+| the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, the inference service's `INFERENCE_TIME__SOURCE`, its lane `admin` principal, and the meter's profiles `lane-time` and `lane-control`, its `time.source` and its control token. The full local stack stays on wall time |
 
 Each buyer service is a one-shot container in the `buyer` Compose profile, run by
 hand; no stack needs a long-running buyer.
@@ -554,9 +596,12 @@ registry, `config-introduction-custody.env`, the secret profile every stack laye
 next on each registry offering RFQs, every one but `inference-registry`, carrying introduction custody's public development keyset,
 `config-payments-lane.env`, which each lane layers last, and
 `config-account-lane.env`, which the VM lane layers on both its registries before it,
-pinning the account double's issuer key; and
+pinning the account double's issuer key;
 `dev-env/provisioning/` for each site's profile (`config-<site>.yml`), holding its
-service, storefront and administrator identities and its site id. Each
+service, storefront and administrator identities and its site id; and
+`dev-env/inference-meter/` for the metering service's profiles, which hold its
+authority, its routes, the storefront's and registry's addresses, and the lane's
+injected time and control token. Each
 provisioning service sets `CONFIG_DIRECTORY=/app/config` and binds single files
 into it, the packaged `config.yml` and `config-docker.yml` from their source and
 its site profile, the mount shape the provisioning chart uses. A lane's payment
@@ -578,7 +623,7 @@ The bare-metal stack also layers `compose.dev.yml` for its dev chain.
 The full local stack is
 
 ```console
-docker compose -f docker-compose.yml -f compose.vms-local.yml -f compose.apicredits-local.yml up -d
+docker compose -f docker-compose.yml -f compose.vms-local.yml -f compose.apicredits-local.yml -f compose.inference-local.yml up -d
 ```
 
 and each end-to-end lane's target in `e2e-tests/Makefile` names its own
@@ -586,15 +631,18 @@ and each end-to-end lane's target in `e2e-tests/Makefile` names its own
 
 Whether a compute stack provisions through its provisioning service's `mock`
 profile is chosen per run, not per stack file and never by a storefront.
-`PROVISIONING_MODE` (`mock` or `real`, default `mock`) is the one value a run
-supplies. Each overlay states a provisioning service's profiles with the mode
+`PROVISIONING_MODE` (`mock` or `real`, default `mock`) is the one value a compute
+run supplies. Each overlay states a provisioning service's profiles with the mode
 last, `docker,<site>,${PROVISIONING_MODE:-mock}`; `e2e-tests/Makefile` refuses any
 other value and exports it to Compose. No `real` profile file exists, and the
 loader skips a missing profile file; mock delivery is selected by the profile name
 `mock`, so under `real` the service is not mocked. The base files state
 `ACTIVE_PROFILES=docker`, real provisioning, as the provisioning Helm chart's
 `mockMode` defaults to false. The API-credit stack has no provisioning service
-and ignores the setting.
+and ignores the setting, as does the inference stack, whose run supplies
+`INFERENCE_MODEL_PROFILE` instead (`model-stub` or `model-server`, default
+`model-stub`), the meter profile naming the model server; the inference lane's
+overlay states `model-stub` and takes no value.
 
 The VM development stack runs Bob and Alice as separate storefronts with
 separate provisioning authorities. Each authority has its own service signer,
@@ -723,8 +771,23 @@ reads its configuration only from its environment, so the sample app's chart
 delivers its settings through `envFrom` from its ConfigMap and its credential as a
 mounted file its `_FILE` setting names, short of
 [`kubernetes.md`, "Configuration travels through mounted files"](../guidance/engineering/kubernetes.md#configuration-travels-through-mounted-files).
+
+It runs the inference domain beside it: the `inference-registry` alias, the inference
+authority, the inference storefront, the metering service, and the model server the
+meter calls, the `inference-model-stub` subchart, which `helm/local-values.yaml` alone
+enables. The routes and offers are the inference lane's
+(`domains/inference/routes.inference.lane.yaml` and
+`domains/inference/storefront/storefront.inference.lane.toml`), each route registered at
+the meter's Service address, and the meter serves the first route alone, as in the lane.
+The storefront settles through Alkahest alone on `dev-env`'s chain, so it has no payments
+section, CA bundle or payments check and takes no part in the payments rehearsal below.
+It signs and settles as Anvil account 7, not the account 0 its Compose stacks pin, which
+sends other transactions in this release, and two senders on one account race on its
+nonces. The stub reads its settings only from its environment, as the sample app does,
+so its chart too delivers them through `envFrom`.
+
 Release 2 layers the same local values, so `helm/bare-metal-release-values.yaml`
-switches all four off, as it does the lane doubles.
+switches both domains' components off, as it does the lane doubles.
 
 In the local release
 ([`local-clusters.md`](../guidance/repository/local-clusters.md#a-local-release-configures-a-service-through-the-values-a-deployment-uses)),
@@ -752,9 +815,9 @@ double's respondent listing. The release serves no payment or dispute scenario.
 The local release runs on wall time, every party in both releases with no time
 source set: it serves interactive use, where a frozen release would sit still, and
 pre-review validation, whose scenarios set no time. The end-to-end session reads
-the time section of release 1's storefront, provisioning service and registry, and
-of its API-credits storefront and registry, through the `lane_time` section of the
-e2e-tests profile, and fails naming any
+the time section of release 1's compute storefront, provisioning service and registry,
+and of its API-credits and inference storefronts and registries, through the `lane_time`
+section of the e2e-tests profile, and fails naming any
 that reports injected time before a scenario runs; a stage needing an instant the
 Agreement does not fix is a blocked skip there.
 
@@ -767,7 +830,8 @@ Agreement does not fix is a blocked skip there.
   provisioning mounts none. It takes the committed lane CA, from
   `tools/lane-double-controls/tls/`, for the ConfigMap, and from the payments lane
   double's committed fixtures the seller's token, which it
-  writes as the payments `api_key` into every storefront's runtime overlay, and it copies Bob's `[[DisputeCredential]]` from his Compose secret
+  writes as the payments `api_key` into the runtime overlay of every storefront that
+  composes Arkhai payments, and it copies Bob's `[[DisputeCredential]]` from his Compose secret
   overlay, `dev-env/identities/bob.storefront.secrets.toml`, so both stacks hold one
   value, but for each copied entry's `ca_bundle_path`, which names the Compose
   mount and so is rewritten to the storefront chart's CA file
@@ -791,15 +855,20 @@ Agreement does not fix is a blocked skip there.
   storefront's overlay with its wallet key and the payments key, and the
   authority's and the sample app's Ed25519 credentials, committed under
   `dev-env/identities/` for the Compose stacks, and it adds the storefront
-  administrator's credential to `arkhai-e2e-credentials` for the API-credit deal.
+  administrator's credential to `arkhai-e2e-credentials` for the API-credit deal. For
+  the inference domain it writes the storefront's signer (Anvil account 7) and its
+  overlay, which holds the wallet key alone, and the registry alias's, the authority's
+  and the meter's committed Ed25519 credentials, and it adds the storefront's credential
+  to `arkhai-e2e-credentials` for the inference deal.
   `helm/scripts/topology-secrets.sh` says what each Secret holds. It also
   creates, if absent, the deal test's buyer-profile volume, `arkhai-buyer-profiles`,
   which no chart creates, and leaves an existing claim as it is.
 - `make helm-topology-up` installs or upgrades release 1, then release 2, each with
   `--wait`, and then restarts both releases' Deployments — the registries, then the
-  provisioning services, then the storefronts, then the API-credits authority and
-  the sample app its route names, each restart waited on, so the API-credits
-  storefront is never ordered after its authority — because local
+  provisioning services, then the storefronts, then the API-credits and inference
+  authorities, then the sample app, the model stub and the meter, each restart waited
+  on, so neither api-family storefront is ordered after its authority, and the meter,
+  ready only once it has read its authority's routes, comes after its own — because local
   images keep bare tags, so an upgrade alone leaves every pod on its old image. It
   never restarts `dev-env`: its Anvil reloads its state file, so the contracts
   survive, but a restart loses every transaction since start-up that the other
@@ -856,7 +925,8 @@ compute provisioning, the VM, bare-metal and API-credit storefronts, the API-cre
 service, and the registry (at Alembic revision `018_listing_resource_column`,
 adopted as `v0_3_0_baseline`).
 The inference service and storefront, which no release has shipped, run the
-same family chains under the floor `0.0.0` and adopt no database.
+same family chains under the floor `0.0.0` and adopt no database; under Helm each
+migrates in its family chart's init container, as the API-credit pair does.
 
 A database recording part of the floor is refused, naming marketplace 0.3.0 and
 the migrations it lacks. So is a registry database at an earlier revision. Its
@@ -877,8 +947,10 @@ and the storefront migrates and serves without it. Each in-house migration commi
 failure leaves the migrations before it applied and recorded; under Alembic,
 SQLite DDL is not transactional, so a fresh registry database whose migration
 fails partway is unsupported and is replaced by a fresh one. The family authority's chain ends at
-`20261109_001_grant_terms`, which creates the table a grant's accepted terms
-are kept in. An image rolled back
+`20261214_004_settled_requests`, after `20261213_001_exact_amounts` rebuilds its amount
+columns as decimal text, `20261214_001_metering` adds metering's tables,
+`20261214_002_optional_request_charge` makes a grant's request charge nullable and
+`20261214_003_usage_report_reads` adds the reports' read position (below). An image rolled back
 over a migrated database is refused as ahead, so an upgrade is rolled back by
 restoring the backup taken before it. The operator handbook's
 ["Upgrading a deployment"](../operator-handbook.md#upgrading-a-deployment) is the
@@ -923,6 +995,32 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   exports the migration outside its `MIGRATIONS`, and only the `api` family
   authority's chain composes it, so the inference service runs it too. It drops the index first where present, so a fresh database ends
   unchanged.
+- The `api` family authority's chain then rebuilds its amount columns as
+  decimal-digit `TEXT` (`20261213_001_exact_amounts`): a key's balance, a grant's
+  quantity and result balance, a consumption's amount and a pinned request
+  charge, each row's value carried unchanged, so a balance past an `INTEGER`
+  column's 2^63 - 1 is stored.
+- The `api` family authority's chain then creates metering's tables
+  (`20261214_001_metering`): a request's hold and the signed usage reports, each
+  amount decimal-digit `TEXT`. Both are additive and stay empty on an authority
+  that meters nothing, as API credits does.
+- The `api` family authority's chain then rebuilds `grant_terms` with its
+  request charge nullable (`20261214_002_optional_request_charge`), so a grant
+  may pin its accepted terms and no per-request charge; every stored row, and
+  so every pinned charge, is carried unchanged.
+- The `api` family authority's chain then creates the usage reports' read
+  position (`20261214_003_usage_report_reads`), so the report retention prunes
+  only reports the storefront has read. It is additive and stays empty until the
+  storefront first reads the reports.
+- The `api` family authority's chain ends by creating the settled requests
+  (`20261214_004_settled_requests`), every settled request's identity, kept after
+  its report is pruned so the request stays settled whatever it debited. It is
+  additive, filled from the reports still held and from each settle's
+  consumption event, `settle:<request>`, which stood for a pruned report before it.
+- The `api` family storefronts' chain creates the ledger of reported usage under
+  the domain's table prefix (`20261214_001_usage_ledger`), and an index on the
+  key each recorded delivery names. Both are additive; the table stays empty on a
+  storefront whose domain meters nothing, as API credits' does.
 - Compute provisioning rewrites every host's `ssh` connection stored at version 1
   to version 2 with the same public fields and ciphertext
   (`20261108_001_ssh_connections_version_2`), failing, naming every refused host
@@ -1015,9 +1113,9 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   `authenticated_request_replay`, by the migration `kit/authenticated-requests`
   exports (`authenticated_requests_0001_replay_table`): each storefront chain
   after its own later migrations, compute provisioning's after its event store's
-  migrations, and the API-credit service's last; the registry creates it in the
-  Alembic revision `20261127_001_registry_replay_table`, from the same
-  statements.
+  migrations, and the API-credit service's just before the amounts' rebuild; the
+  registry creates it in the Alembic revision `20261127_001_registry_replay_table`,
+  from the same statements.
 - The migration chains drop the 0.4.0 replay tables with their rows:
   `auth_replay_reservations` in every storefront chain, right after the replay
   table (`20261129_001_drop_auth_replay_reservations`, which core exports),
@@ -1099,11 +1197,7 @@ The selected-site authority owns inventory, executor routing, provisioning crede
 ## Current limits
 
 This document describes the pattern as implemented for services with
-their own Deployment and profile-resolved settings. A service without a
-Kubernetes deployment topology, such as the inference storefront and service,
-for which the umbrella declares no alias of the api-family charts, runs only under
-Compose: it migrates through the same command before its
-application (see "Migrations at startup"), but has no equivalent of a chart's
-configuration delivery. The API-credits sample app, which the local release alone
-runs, takes its settings from its environment rather than a mounted file, since the
-family gate reads no other source.
+their own Deployment and profile-resolved settings. The API-credits sample app and the
+inference model stub, which the local release alone runs, take their settings from their
+environment rather than a mounted file, since the family gate and the stub read no other
+source.

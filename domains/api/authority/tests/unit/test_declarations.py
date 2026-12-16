@@ -66,7 +66,8 @@ def test_the_contracts_naming_no_role_admit_the_administrator_alone():
 #: repeat as applied. So is a route's registration, alone or by document, which
 #: would restore the route over a later one. Consume and consume-batch are keyed by their
 #: required idempotency key, issuance by its fulfillment and request digest,
-#: revoke and the time-set only move forward, and the rest are reads.
+#: reserve and settle by their request identity, revoke and the time-set only
+#: move forward, and the rest are reads.
 DESIGNED = {
     operations.KEY_ADJUST: (ExactRetry.RECORDED, True),
     operations.KEY_CONSUME: (ExactRetry.RERUN, True),
@@ -75,11 +76,15 @@ DESIGNED = {
     operations.KEY_REVOKE: (ExactRetry.RERUN, True),
     operations.SYSTEM_TIME: (ExactRetry.RERUN, False),
     operations.KEY_VERIFY: (ExactRetry.RERUN, True),
+    operations.KEY_RESERVE: (ExactRetry.RERUN, True),
+    operations.KEY_SETTLE: (ExactRetry.RERUN, True),
+    operations.USAGE_REPORTS_LIST: (ExactRetry.RERUN, False),
     operations.ISSUANCE_GET: (ExactRetry.RERUN, True),
     operations.KEY_GRANTS_LIST: (ExactRetry.RERUN, True),
     operations.KEY_USAGE_LIST: (ExactRetry.RERUN, True),
     operations.KEYS_LIST: (ExactRetry.RERUN, False),
     operations.KEY_GET: (ExactRetry.RERUN, True),
+    operations.OWNER_KEYS_LIST: (ExactRetry.RERUN, True),
     operations.SYSTEM_STATUS: (ExactRetry.RERUN, False),
     operations.ROUTE_PUT: (ExactRetry.RECORDED, True),
     operations.ROUTE_DEFINITIONS_IMPORT: (ExactRetry.RECORDED, False),

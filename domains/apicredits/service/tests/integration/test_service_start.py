@@ -64,10 +64,10 @@ async def test_an_exact_adjust_retry_across_a_restart_is_answered_with_its_recor
 
     assert retried == adjusted
     assert changed.status == 409 and changed.signed
-    assert service.rows("SELECT balance FROM api_keys WHERE key_id = ?", issued.key_id) == [(15,)]
+    assert service.rows("SELECT balance FROM api_keys WHERE key_id = ?", issued.key_id) == [("15",)]
     assert service.rows("SELECT quantity FROM credit_grants WHERE key_id = ? ORDER BY id", issued.key_id) == [
-        (5,),
-        (10,),
+        ("5",),
+        ("10",),
     ]
 
 
@@ -89,7 +89,7 @@ async def test_a_consume_replayed_with_changed_content_after_a_restart_is_refuse
     )
 
     assert replayed.status == 409 and replayed.signed
-    assert service.rows("SELECT balance FROM api_keys WHERE key_id = ?", issued.key_id) == [(4,)]
+    assert service.rows("SELECT balance FROM api_keys WHERE key_id = ?", issued.key_id) == [("4",)]
 
 
 @pytest.mark.parametrize("path", ["/health", "/api/v1/system/health", "/api/v1/system/version"])

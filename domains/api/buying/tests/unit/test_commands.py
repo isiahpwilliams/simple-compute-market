@@ -21,7 +21,7 @@ def test_the_group_carries_every_command_and_names_the_bundles_noun(monkeypatch,
 
     result = runner.invoke(group, ["--help"])
     assert result.exit_code == 0, result.output
-    for name in ("listing", "buy", "negotiate", "settle", "settlement"):
+    for name in ("listing", "buy", "negotiate", "settle", "credentials", "keys", "settlement"):
         assert name in result.output
 
     listing = runner.invoke(group, ["listing", "--help"])

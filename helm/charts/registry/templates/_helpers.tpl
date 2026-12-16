@@ -176,6 +176,13 @@ is the rendered profile's, which a Secret's file would replace at the same path.
 
 
 
+{{/*
+The ConfigMap holding the smoke test's own profile, config-registry.yml.
+*/}}
+{{- define "registry.smokeTestProfileName" -}}
+{{- printf "%s-smoke-profile" (include "registry.fullname" . | trunc 49 | trimSuffix "-") -}}
+{{- end }}
+
 {{/* Smoke-test profile helpers. Kept local to this subchart because Helm does
 not expose root helper templates reliably inside dependency charts. */}}
 {{- define "registry.smokeTestSecretName" -}}

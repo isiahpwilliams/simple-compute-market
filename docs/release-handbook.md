@@ -241,6 +241,7 @@ make -C e2e-tests pull-release-images DOCKER_REGISTRY=<registry> IMAGE_SUFFIX=-<
 make -C e2e-tests test-e2e-vm RELEASE_IMAGES=1 IMAGE_SUFFIX=-<rev9>
 make -C e2e-tests test-e2e-bare-metal RELEASE_IMAGES=1 IMAGE_SUFFIX=-<rev9>
 make -C e2e-tests test-e2e-apicredits RELEASE_IMAGES=1 IMAGE_SUFFIX=-<rev9>
+make -C e2e-tests test-e2e-inference RELEASE_IMAGES=1 IMAGE_SUFFIX=-<rev9>
 ```
 
 `pull-release-images` pulls each declared release image as

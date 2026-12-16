@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "inference-model-stub.fullname" . }}
+  labels:
+    {{- include "inference-model-stub.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "inference-model-stub.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ include "inference-model-stub.port" . }}
+      targetPort: http
+      protocol: TCP

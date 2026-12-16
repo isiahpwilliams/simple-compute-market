@@ -1,0 +1,45 @@
+{{/*
+The meter answers healthy once it has read its routes, and skips one the
+authority does not register, so health alone passes over a mistyped route
+identity. Where the values name served models, the check also requires each in
+the meter's model listing, which it answers without a key. It runs in the meter's
+own image, whose Python reads the listing.
+*/}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "inference-meter.fullname" . }}-health-test
+  labels:
+    {{- include "inference-meter.testLabels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  restartPolicy: Never
+  enableServiceLinks: false
+  containers:
+    - name: health
+      image: {{ include "inference-meter.image" . | quote }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      command:
+        - python
+        - -c
+        - |
+          import json, sys, urllib.request
+
+          meter, *required = sys.argv[1:]
+
+          def read(path):
+              try:
+                  with urllib.request.urlopen(meter + path, timeout=10) as answer:
+                      return answer.read()
+              except OSError as error:
+                  sys.exit(f"{meter}{path}: {error}")
+
+          read("/health")
+          if required:
+              served = {model["id"] for model in json.loads(read("/v1/models"))["data"]}
+              missing = [model for model in required if model not in served]
+              if missing:
+                  sys.exit(f"{meter}/v1/models does not list: {', '.join(missing)}")
+      args: {{ concat (list (printf "http://%s:%d" (include "inference-meter.fullname" .) (int .Values.port))) .Values.tests.servedModels | toJson }}

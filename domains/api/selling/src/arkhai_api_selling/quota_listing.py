@@ -24,6 +24,7 @@ from market_core import MarketDomainContract
 from market_policy.listing_source import ListingSourceVerdict
 from market_resource_pools_contracts import ResolvedPool, read_site_declarations
 
+from arkhai_api_selling.capacity import available_credits
 from arkhai_api_selling.contributions import RoutePublication, SellingContributions
 from arkhai_api_selling.issuance import (
     MissingQuotaResource,
@@ -572,15 +573,15 @@ def build_listing_source_check(
                     "unverifiable",
                     f"site {binding.site_id!r} capacity could not be read: {exc}",
                 )
-            units = next(
+            credits = next(
                 (
-                    row.get("available_units")
+                    available_credits(row)
                     for row in rows or ()
                     if row.get("resource_id") == binding.source_id
                 ),
                 None,
             )
-            if units is None or int(units) < 1:
+            if credits is None or credits < 1:
                 return ListingSourceVerdict(
                     "unavailable", "the quota resource has no available unit"
                 )

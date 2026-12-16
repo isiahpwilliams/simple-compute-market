@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Load the images a Helm validation built into a kind cluster's node.
 
-Docker Desktop's cluster runs on the daemon that builds the images, so a release
-finds them by tag; a kind node keeps its own containerd image store, which sees an
-image only once it is loaded. Each image is saved under its fully qualified name,
+Docker Desktop's cluster can fetch an image its node lacks from the daemon that built
+it; a kind node keeps its own containerd image store, which sees an image only once it
+is loaded. Each image is saved under its fully qualified name,
 `docker.io/library/arkhai:<tag>`, and loaded as an archive: the name a pod's
 `arkhai:<tag>` resolves to in containerd. `kind load docker-image` is not
 used because Podman stores an unqualified local build as `localhost/arkhai:<tag>`,

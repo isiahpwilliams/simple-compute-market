@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 from arkhai_api_selling.admission import StorefrontAdmission
 from arkhai_api_selling.capacity import QuotaCapacity
 from arkhai_api_selling.contributions import (
-    ConsumptionRule,
     IssuanceSubject,
     RoutePublication,
     RouteSource,
@@ -32,6 +31,7 @@ from arkhai_api_selling.offers import Offers, read_offers
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
 from arkhai_api_selling.publication import QuotaPublication, RegistryPublication
 from arkhai_api_selling.route_services import (
+    KeyRoutes,
     ListingRoutes,
     NegotiateRoutes,
     NegotiationRoutes,
@@ -51,6 +51,7 @@ from core_storefront.stage_log import stage_event
 from market_alkahest import RECIPIENT_RELEASE
 from market_capacity_publication import SiteDerivationLog, SiteProjectionState
 from market_core import SettlementStageTable
+from market_core.schemas import SettlementOption
 from market_identity import Identity
 from market_storefront_kit import TradingPause
 
@@ -74,8 +75,13 @@ if TYPE_CHECKING:
     from market_storefront_kit import StorefrontLoopController
 
 
-def _issuance_subject(listing_resource: Mapping[str, Any]) -> IssuanceSubject:
-    """A listing sells its named service, against the quota resource it was created over."""
+def _issuance_subject(
+    listing_resource: Mapping[str, Any], _settlement_option: SettlementOption | None = None, /,
+) -> IssuanceSubject:
+    """A listing sells its named service, against the quota resource it was created over.
+
+    Its subject pins no terms, so the selected option is not read.
+    """
     resource_id = listing_resource.get("resource_id")
     return IssuanceSubject(
         service=str(listing_resource.get("service_name") or ""),
@@ -126,7 +132,6 @@ SELLING_CONTRIBUTIONS = SellingContributions(
     table_prefix=TABLE_PREFIX,
     listing_schema=ApiCreditsListing,
     issuance_projection=_issuance_subject,
-    consumption_rule=ConsumptionRule.FIXED_PER_REQUEST,
     publication_guards=(_states_no_address,),
     refusal_noun="API-credit",
     route_publication=RoutePublication(
@@ -280,7 +285,7 @@ LISTING_DERIVATION = ListingDerivation(
             resolved_settlement_composition, escrows, readiness=readiness
         ),
     ),
-    availability=lambda: QUOTA_CAPACITY.runtime(lambda: resolved_sqlite_client).availability(),
+    availability=lambda: QUOTA_CAPACITY.availability(lambda: resolved_sqlite_client),
     seller_principal=lambda: config.resolve_identity_config().principal,
     storefront_url=lambda: config.BASE_URL_OVERRIDE,
     stage_event=stage_event,
@@ -352,6 +357,14 @@ SETTLE_ROUTES = SettleRoutes(
     composition=lambda: resolved_settlement_composition,
     coordinator=lambda: resolved_settlement_coordinator,
     signer=lambda: resolved_marketplace_signer,
+)
+# The buyer's key read relays the owner read through the authority client the
+# settlement composition issues keys with, so both speak to one authority as
+# one seller.
+KEY_ROUTES = KeyRoutes(
+    authority=lambda: None
+    if resolved_settlement_composition is None
+    else resolved_settlement_composition.credits_client,
 )
 
 resolved_market_domain: "MarketDomainContract | None" = None

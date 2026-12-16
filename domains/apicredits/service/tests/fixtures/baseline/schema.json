@@ -9,7 +9,12 @@
     "20261109_001_grant_terms",
     "20261206_001_routes",
     "20261206_002_grant_addresses",
-    "authenticated_requests_0001_replay_table"
+    "authenticated_requests_0001_replay_table",
+    "20261213_001_exact_amounts",
+    "20261214_001_metering",
+    "20261214_002_optional_request_charge",
+    "20261214_003_usage_report_reads",
+    "20261214_004_settled_requests"
   ],
   "tables": {
     "api_keys": {
@@ -54,7 +59,7 @@
           "name": "balance",
           "not_null": true,
           "primary_key": 0,
-          "type": "INTEGER"
+          "type": "TEXT"
         },
         {
           "default": null,
@@ -83,7 +88,7 @@
           "unique": true
         }
       ],
-      "sql": "CREATE TABLE api_keys (\n        key_id VARCHAR NOT NULL,\n        secret_hash VARCHAR NOT NULL,\n        owner_scheme VARCHAR,\n        owner_id VARCHAR,\n        status VARCHAR NOT NULL,\n        balance INTEGER NOT NULL,\n        created_at DATETIME NOT NULL,\n        updated_at DATETIME NOT NULL,\n        PRIMARY KEY (key_id)\n    )",
+      "sql": "CREATE TABLE \"api_keys\" (\n            key_id VARCHAR NOT NULL,\n            secret_hash VARCHAR NOT NULL,\n            owner_scheme VARCHAR,\n            owner_id VARCHAR,\n            status VARCHAR NOT NULL,\n            balance TEXT NOT NULL,\n            created_at DATETIME NOT NULL,\n            updated_at DATETIME NOT NULL,\n            PRIMARY KEY (key_id)\n        )",
       "triggers": []
     },
     "authenticated_request_replay": {
@@ -728,7 +733,7 @@
           "name": "amount",
           "not_null": true,
           "primary_key": 0,
-          "type": "INTEGER"
+          "type": "TEXT"
         },
         {
           "default": null,
@@ -773,7 +778,7 @@
           "unique": true
         }
       ],
-      "sql": "CREATE TABLE consumption_events (\n        id INTEGER NOT NULL,\n        key_id VARCHAR NOT NULL,\n        amount INTEGER NOT NULL,\n        idempotency_key VARCHAR,\n        occurred_at DATETIME NOT NULL,\n        PRIMARY KEY (id),\n        CONSTRAINT uq_consumption_idem UNIQUE (key_id, idempotency_key),\n        FOREIGN KEY(key_id) REFERENCES api_keys (key_id)\n    )",
+      "sql": "CREATE TABLE \"consumption_events\" (\n            id INTEGER NOT NULL,\n            key_id VARCHAR NOT NULL,\n            amount TEXT NOT NULL,\n            idempotency_key VARCHAR,\n            occurred_at DATETIME NOT NULL,\n            PRIMARY KEY (id),\n            CONSTRAINT uq_consumption_idem UNIQUE (key_id, idempotency_key),\n            FOREIGN KEY(key_id) REFERENCES api_keys (key_id)\n        )",
       "triggers": []
     },
     "credit_grants": {
@@ -867,14 +872,14 @@
           "name": "result_balance",
           "not_null": false,
           "primary_key": 0,
-          "type": "INTEGER"
+          "type": "TEXT"
         },
         {
           "default": null,
           "name": "quantity",
           "not_null": true,
           "primary_key": 0,
-          "type": "INTEGER"
+          "type": "TEXT"
         },
         {
           "default": null,
@@ -927,7 +932,7 @@
           "unique": true
         }
       ],
-      "sql": "CREATE TABLE credit_grants (\n        id INTEGER NOT NULL,\n        key_id VARCHAR NOT NULL,\n        fulfillment_id VARCHAR,\n        negotiation_id VARCHAR,\n        service VARCHAR,\n        resource_id VARCHAR,\n        key_mode VARCHAR,\n        key_target_id VARCHAR,\n        owner_scheme VARCHAR,\n        owner_id VARCHAR,\n        request_digest VARCHAR,\n        capacity_reservation_id VARCHAR,\n        result_balance INTEGER,\n        quantity INTEGER NOT NULL,\n        reason VARCHAR NOT NULL,\n        granted_at DATETIME NOT NULL,\n        PRIMARY KEY (id),\n        FOREIGN KEY(key_id) REFERENCES api_keys (key_id),\n        UNIQUE (fulfillment_id),\n        UNIQUE (negotiation_id)\n    )",
+      "sql": "CREATE TABLE \"credit_grants\" (\n            id INTEGER NOT NULL,\n            key_id VARCHAR NOT NULL,\n            fulfillment_id VARCHAR,\n            negotiation_id VARCHAR,\n            service VARCHAR,\n            resource_id VARCHAR,\n            key_mode VARCHAR,\n            key_target_id VARCHAR,\n            owner_scheme VARCHAR,\n            owner_id VARCHAR,\n            request_digest VARCHAR,\n            capacity_reservation_id VARCHAR,\n            result_balance TEXT,\n            quantity TEXT NOT NULL,\n            reason VARCHAR NOT NULL,\n            granted_at DATETIME NOT NULL,\n            PRIMARY KEY (id),\n            FOREIGN KEY(key_id) REFERENCES api_keys (key_id),\n            UNIQUE (fulfillment_id),\n            UNIQUE (negotiation_id)\n        )",
       "triggers": []
     },
     "definition_document_imports": {
@@ -1016,9 +1021,9 @@
         {
           "default": null,
           "name": "request_charge",
-          "not_null": true,
+          "not_null": false,
           "primary_key": 0,
-          "type": "INTEGER"
+          "type": "TEXT"
         }
       ],
       "foreign_keys": [
@@ -1029,7 +1034,7 @@
         }
       ],
       "indexes": [],
-      "sql": "CREATE TABLE grant_terms (\n        grant_id INTEGER NOT NULL,\n        accepted_terms TEXT NOT NULL,\n        terms_digest VARCHAR NOT NULL,\n        request_charge INTEGER NOT NULL,\n        PRIMARY KEY (grant_id),\n        FOREIGN KEY(grant_id) REFERENCES credit_grants (id)\n    )",
+      "sql": "CREATE TABLE \"grant_terms\" (\n        grant_id INTEGER NOT NULL,\n        accepted_terms TEXT NOT NULL,\n        terms_digest VARCHAR NOT NULL,\n        request_charge TEXT,\n        PRIMARY KEY (grant_id),\n        FOREIGN KEY(grant_id) REFERENCES credit_grants (id)\n    )",
       "triggers": []
     },
     "resource_pools": {
@@ -1163,6 +1168,45 @@
       "sql": "CREATE TABLE schema_migrations (id VARCHAR(255) PRIMARY KEY, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)",
       "triggers": []
     },
+    "settled_requests": {
+      "columns": [
+        {
+          "default": null,
+          "name": "key_id",
+          "not_null": true,
+          "primary_key": 1,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "request_id",
+          "not_null": true,
+          "primary_key": 2,
+          "type": "VARCHAR"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "key_id",
+          "table": "api_keys",
+          "to": "key_id"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "key_id",
+            "request_id"
+          ],
+          "name": "sqlite_autoindex_settled_requests_1",
+          "origin": "pk",
+          "sql": null,
+          "unique": true
+        }
+      ],
+      "sql": "CREATE TABLE settled_requests (\n        key_id VARCHAR NOT NULL,\n        request_id VARCHAR NOT NULL,\n        PRIMARY KEY (key_id, request_id),\n        FOREIGN KEY(key_id) REFERENCES api_keys (key_id)\n    )",
+      "triggers": []
+    },
     "site_lease_ended_events": {
       "columns": [
         {
@@ -1226,6 +1270,207 @@
         }
       ],
       "sql": "CREATE TABLE site_lease_ended_events (\n        event_id VARCHAR NOT NULL,\n        capacity_reservation_id VARCHAR NOT NULL,\n        transition_key VARCHAR NOT NULL,\n        payload JSON NOT NULL,\n        PRIMARY KEY (event_id),\n        UNIQUE (capacity_reservation_id, transition_key)\n    )",
+      "triggers": []
+    },
+    "usage_holds": {
+      "columns": [
+        {
+          "default": null,
+          "name": "key_id",
+          "not_null": true,
+          "primary_key": 1,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "request_id",
+          "not_null": true,
+          "primary_key": 2,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "service",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "resource_id",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "bound",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "amount",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "deadline_unix",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "key_id",
+          "table": "api_keys",
+          "to": "key_id"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "key_id",
+            "request_id"
+          ],
+          "name": "sqlite_autoindex_usage_holds_1",
+          "origin": "pk",
+          "sql": null,
+          "unique": true
+        }
+      ],
+      "sql": "CREATE TABLE usage_holds (\n        key_id VARCHAR NOT NULL,\n        request_id VARCHAR NOT NULL,\n        service VARCHAR,\n        resource_id VARCHAR,\n        bound TEXT NOT NULL,\n        amount TEXT NOT NULL,\n        deadline_unix INTEGER NOT NULL,\n        PRIMARY KEY (key_id, request_id),\n        FOREIGN KEY(key_id) REFERENCES api_keys (key_id)\n    )",
+      "triggers": []
+    },
+    "usage_report_reads": {
+      "columns": [
+        {
+          "default": null,
+          "name": "reader",
+          "not_null": true,
+          "primary_key": 1,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "read_through",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": [],
+      "indexes": [
+        {
+          "columns": [
+            "reader"
+          ],
+          "name": "sqlite_autoindex_usage_report_reads_1",
+          "origin": "pk",
+          "sql": null,
+          "unique": true
+        }
+      ],
+      "sql": "CREATE TABLE usage_report_reads (\n        reader VARCHAR NOT NULL,\n        read_through INTEGER NOT NULL,\n        PRIMARY KEY (reader)\n    )",
+      "triggers": []
+    },
+    "usage_reports": {
+      "columns": [
+        {
+          "default": null,
+          "name": "position",
+          "not_null": true,
+          "primary_key": 1,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "name": "key_id",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "request_id",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "service",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "resource_id",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "usage",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "charge",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "debited",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "evidence",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "recorded_at_unix",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "INTEGER"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "key_id",
+          "table": "api_keys",
+          "to": "key_id"
+        }
+      ],
+      "indexes": [
+        {
+          "columns": [
+            "key_id",
+            "request_id"
+          ],
+          "name": "sqlite_autoindex_usage_reports_1",
+          "origin": "u",
+          "sql": null,
+          "unique": true
+        }
+      ],
+      "sql": "CREATE TABLE usage_reports (\n        position INTEGER NOT NULL,\n        key_id VARCHAR NOT NULL,\n        request_id VARCHAR NOT NULL,\n        service VARCHAR,\n        resource_id VARCHAR,\n        usage TEXT NOT NULL,\n        charge TEXT NOT NULL,\n        debited TEXT NOT NULL,\n        evidence TEXT NOT NULL,\n        recorded_at_unix INTEGER NOT NULL,\n        PRIMARY KEY (position),\n        CONSTRAINT uq_usage_report_request UNIQUE (key_id, request_id),\n        FOREIGN KEY(key_id) REFERENCES api_keys (key_id)\n    )",
       "triggers": []
     }
   }

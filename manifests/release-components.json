@@ -256,11 +256,6 @@
       "dist": "arkhai-api-gate"
     },
     {
-      "key": "api-gateway",
-      "path": "domains/api/gateway",
-      "dist": "arkhai-api-gateway"
-    },
-    {
       "key": "compute",
       "path": "domains/compute",
       "dist": "arkhai-compute"
@@ -391,9 +386,9 @@
       "dist": "arkhai-inference-buyer"
     },
     {
-      "key": "inference-gateway-service",
-      "path": "domains/inference/gateway-service",
-      "dist": "arkhai-inference-gateway-service"
+      "key": "inference-meter-service",
+      "path": "domains/inference/meter-service",
+      "dist": "arkhai-inference-meter-service"
     },
     {
       "key": "apicredits-buyer",
@@ -444,6 +439,18 @@
     {
       "name": "apicredits-storefront",
       "local": "apicredits-storefront"
+    },
+    {
+      "name": "inference-service",
+      "local": "inference-service"
+    },
+    {
+      "name": "inference-storefront",
+      "local": "inference-storefront"
+    },
+    {
+      "name": "inference-meter",
+      "local": "inference-meter"
     }
   ],
   "chart": {

@@ -3,8 +3,10 @@
 #
 #   release 1  arkhai-node-operator      values.yaml + local-values.yaml
 #              (`make -C helm deploy-local`): the registry, Bob's VM storefront,
-#              its provisioning service, dev-env's Anvil, and the API-credits
-#              domain (its registry, authority, storefront and sample app).
+#              its provisioning service, dev-env's Anvil, the API-credits
+#              domain (its registry, authority, storefront and sample app), and
+#              the inference domain (its registry, authority, storefront, meter
+#              and model stub).
 #   release 2  arkhai-bare-metal-seller  values.yaml + local-values.yaml + this
 #              file: the dedicated bare-metal storefront and its own provisioning
 #              service, publishing to release 1's registry.
@@ -39,7 +41,7 @@
 # key, since mock provisioning opens no connection. `topology-check` also needs
 # release 1's e2e-tests Secrets: arkhai-buyer-profile-credential (`credential`,
 # Anvil account 1's key) and arkhai-e2e-credentials, whose
-# `config-e2e-secret.yml` the deal test and the registry smoke test layer as
+# `config-e2e-secret.yml` the deal test and each registry's smoke test layer as
 # their `e2e-secret` profile:
 #   buyer:        marketplace_credential, private_key: "<account 1's key>"
 #   seller:       private_key, admin_credential: "<account 2's key>" (Bob)
@@ -97,6 +99,18 @@ api-credits-authority:
 api-credits-storefront:
   enabled: false
 api-credits-sample-app:
+  enabled: false
+# The same of the inference domain: a second storefront here would sell the same
+# authority's routes.
+inference-registry:
+  enabled: false
+inference-authority:
+  enabled: false
+inference-storefront:
+  enabled: false
+inference-meter:
+  enabled: false
+inference-model-stub:
   enabled: false
 
 bare-metal-storefront:

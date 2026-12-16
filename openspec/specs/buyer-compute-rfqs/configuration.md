@@ -82,7 +82,8 @@ which holds `REGISTRY_INTRODUCTION_CUSTODY_KEYSET` and nothing else, after its o
 (`ACTIVE_PROFILES=<registry>,introduction-custody`). The inference schema's listing resource
 declares a property no RFQ declaration can read, which would refuse the registry's startup with
 RFQs on. `make -C helm topology-secrets` appends the
-same line to the local cluster's `arkhai-registry-runtime` secret profile, which both local
-registry instances read
+same line to the local cluster's `arkhai-registry-runtime` secret profile, which every local
+registry layers for its administrator key, the inference registry, offering no RFQs, leaving
+the keyset unread
 ([introduction custody's "The development keysets"](../introduction-custody/configuration.md#the-development-keysets)).
 The keyset is public, so a registry holding a real contact never runs with it.

@@ -103,6 +103,22 @@ class SettlementRepository:
         result["public_result"] = json.loads(result["public_result"])
         return result
 
+    def issued_to_key(self, key_id: str) -> list[SettlementEvidence]:
+        """The settlements whose issuance answered ``key_id``, in the order they were recorded.
+
+        A delivery still open counts, since its grant stands at the authority
+        and its buyer may hold the key; a failed one was rolled back.
+        """
+        with sqlite3.connect(self.db_path, timeout=30) as conn:
+            rows = conn.execute(
+                f"SELECT negotiation_id FROM {self._progress} "
+                "WHERE json_extract(public_result, '$.key_id') = ? AND status != 'failed' "
+                "ORDER BY created_at, negotiation_id",
+                (key_id,),
+            ).fetchall()
+        found = [self.get(row[0]) for row in rows]
+        return [evidence for evidence in found if evidence is not None]
+
     def checkpoint(self, negotiation_id: str, *, public_ref: str, status: str,
                    fulfillment_uid: str | None = None, public_result: dict[str, Any] | None = None,
                    credentials_ref: str | None = None, reason: str | None = None) -> dict[str, Any]:

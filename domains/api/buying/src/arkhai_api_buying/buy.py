@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Optional
 
 import injected_time
@@ -73,6 +73,7 @@ def select_settlement_for_matches(
     *,
     encode_escrow_proposal: Callable[[Any], dict[str, Any]],
     limit: int,
+    negotiation_listing: Callable[[dict[str, Any]], Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Choose each listing's settlement, in discovery order, until `limit` are usable.
 
@@ -80,6 +81,11 @@ def select_settlement_for_matches(
     nothing it advertises, is skipped without taking one of the `limit` tries.
     Selection stops at the limit because choosing can prompt the buyer or read
     its wallet, which no listing past the limit should cost.
+
+    An escrow proposal is resolved against ``negotiation_listing``'s answer for
+    the listing, the listing the escrow stage's path reads (the listing itself
+    when none is given), and that listing is the one kept, so what negotiation
+    and a resumed run read of it is what the proposal was resolved against.
 
     The opening and ceiling are priced from the selected settlement asset, not
     the first legacy escrow advertised beside it, so each kept listing carries
@@ -100,10 +106,13 @@ def select_settlement_for_matches(
             if is_selection
             else encode_escrow_proposal(proposal)
         )
-        artifact = selected_settlement_artifact(match, wire)
+        listing = (
+            match if is_selection or negotiation_listing is None else negotiation_listing(match)
+        )
+        artifact = selected_settlement_artifact(dict(listing), wire)
         if artifact is None:
             continue
-        normalized = dict(match)
+        normalized = dict(listing)
         normalized["_selected_buyer_proposal"] = proposal
         normalized["accepted_escrows"] = [] if is_selection else [artifact]
         if is_selection:
@@ -398,6 +407,7 @@ def register(
             build_proposal_for_match,
             encode_escrow_proposal=escrow.encode_proposal,
             limit=max_matches,
+            negotiation_listing=settlement.negotiation_listing,
         )
 
         if explicit_prices:
@@ -519,7 +529,7 @@ def register(
             config=config,
             constraints=constraints,
             provision=provision,
-            unit_count=float(quantity),
+            unit_count=int(quantity),
             build_escrow_proposal=build_proposal_for_match,
             encode_escrow_proposal=escrow.encode_proposal,
             max_negotiation_rounds=max_rounds,

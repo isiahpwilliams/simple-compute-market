@@ -65,6 +65,12 @@ class GateConfig:
     ``scope_service`` and ``scope_resource_id`` name the offering a key must
     have been issued for; the authority refuses any other key uncharged. Unset,
     the gate sends no scope and any key of the authority is admitted.
+
+    ``settle_attempts`` is how many times in all a metered request's settle is
+    sent while the authority does not answer it, each attempt given
+    ``request_timeout_seconds`` in all and the next sent
+    ``settle_retry_seconds`` after it; ``settle_budget_seconds`` is the
+    longest a settle can take.
     """
 
     service_url: str
@@ -84,6 +90,14 @@ class GateConfig:
     purchase: PurchasePointer = field(default_factory=PurchasePointer)
     scope_service: str | None = None
     scope_resource_id: str | None = None
+    settle_attempts: int = 3
+    settle_retry_seconds: float = 1.0
+
+    @property
+    def settle_budget_seconds(self) -> float:
+        """The longest a metered request's settle can take, every attempt unanswered."""
+        attempts = max(self.settle_attempts, 1)
+        return attempts * self.request_timeout_seconds + (attempts - 1) * max(self.settle_retry_seconds, 0.0)
 
     @property
     def signing_enabled(self) -> bool:
@@ -136,7 +150,7 @@ class GateConfig:
         ``AUTHORITY_PRINCIPALS``, ``MAX_RESPONSE_SKEW``,
         ``AMOUNT_PER_REQUEST``, ``VERIFY_TTL_SECONDS``,
         ``LOW_BALANCE_THRESHOLD``, ``FLUSH_INTERVAL_SECONDS``,
-        ``FLUSH_MAX_BATCH``, ``REQUEST_TIMEOUT_SECONDS``, the purchase
+        ``FLUSH_MAX_BATCH``, ``REQUEST_TIMEOUT_SECONDS``, ``SETTLE_ATTEMPTS``, ``SETTLE_RETRY_SECONDS``, the purchase
         pointer ``PURCHASE_SERVICE_NAME`` / ``PURCHASE_LISTING_ID`` /
         ``PURCHASE_STOREFRONT_URL`` / ``PURCHASE_REGISTRY_URL``, and the key
         scope ``SCOPE_SERVICE`` / ``SCOPE_RESOURCE_ID``.
@@ -210,6 +224,8 @@ class GateConfig:
             flush_interval_seconds=_float("FLUSH_INTERVAL_SECONDS", 0.0),
             flush_max_batch=_int("FLUSH_MAX_BATCH", 256),
             request_timeout_seconds=_float("REQUEST_TIMEOUT_SECONDS", 10.0),
+            settle_attempts=_int("SETTLE_ATTEMPTS", 3),
+            settle_retry_seconds=_float("SETTLE_RETRY_SECONDS", 1.0),
             purchase=PurchasePointer(
                 service_name=_get("PURCHASE_SERVICE_NAME") or None,
                 listing_id=_get("PURCHASE_LISTING_ID") or None,

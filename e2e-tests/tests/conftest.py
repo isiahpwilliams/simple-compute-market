@@ -45,6 +45,7 @@ def registry_settings() -> dict:
     return {
         "api_url": settings.REGISTRY.API_URL,
         "authority_id": settings.REGISTRY.get("authority_id", ""),
+        "authority_scheme": settings.REGISTRY.get("authority_scheme") or "eip191",
         "identifier": settings.REGISTRY.get("identifier", ""),
     }
 

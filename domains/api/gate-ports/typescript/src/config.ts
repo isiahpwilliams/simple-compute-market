@@ -45,9 +45,9 @@ export function purchaseAsBody(p: PurchasePointer): Record<string, unknown> {
 export interface GateConfig {
   serviceUrl: string;
   adminKey: string;
-  amountPerRequest: number;
+  amountPerRequest: bigint;
   verifyTtlSeconds: number;
-  lowBalanceThreshold: number;
+  lowBalanceThreshold: bigint;
   flushIntervalSeconds: number;
   flushMaxBatch: number;
   requestTimeoutSeconds: number;
@@ -56,9 +56,9 @@ export interface GateConfig {
 
 const DEFAULTS: Omit<GateConfig, "serviceUrl"> = {
   adminKey: "",
-  amountPerRequest: 1,
+  amountPerRequest: 1n,
   verifyTtlSeconds: 30,
-  lowBalanceThreshold: 0,
+  lowBalanceThreshold: 0n,
   flushIntervalSeconds: 0,
   flushMaxBatch: 256,
   requestTimeoutSeconds: 10,
@@ -94,6 +94,11 @@ export function gateConfigFromEnv(
     const n = Number.parseInt(raw, 10);
     return Number.isNaN(n) ? fallback : n;
   };
+  // An amount is read exactly, never through a float.
+  const amount = (name: string, fallback: bigint): bigint => {
+    const raw = get(name).trim();
+    return /^[0-9]+$/.test(raw) ? BigInt(raw) : fallback;
+  };
   const float = (name: string, fallback: number): number => {
     const raw = get(name);
     if (!raw) return fallback;
@@ -104,9 +109,9 @@ export function gateConfigFromEnv(
   return gateConfig({
     serviceUrl: get("SERVICE_URL", "http://localhost:8082"),
     adminKey: get("ADMIN_KEY"),
-    amountPerRequest: int("AMOUNT_PER_REQUEST", 1),
+    amountPerRequest: amount("AMOUNT_PER_REQUEST", 1n),
     verifyTtlSeconds: float("VERIFY_TTL_SECONDS", 30),
-    lowBalanceThreshold: int("LOW_BALANCE_THRESHOLD", 0),
+    lowBalanceThreshold: amount("LOW_BALANCE_THRESHOLD", 0n),
     flushIntervalSeconds: float("FLUSH_INTERVAL_SECONDS", 0),
     flushMaxBatch: int("FLUSH_MAX_BATCH", 256),
     requestTimeoutSeconds: float("REQUEST_TIMEOUT_SECONDS", 10),

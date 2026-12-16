@@ -34,6 +34,7 @@ from market_storefront_kit import (
 
 from arkhai_api_selling.capacity import QuotaCapacity
 from arkhai_api_selling.derivation import ListingDerivation
+from arkhai_api_selling.usage_ledger import UsageLedger
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,8 @@ SETTLEMENT_SERVICING = "settlement_servicing"
 CAPACITY_EVENTS_POLLER = "capacity_events_poller"
 LISTING_DERIVATION = "listing_derivation"
 LISTING_DERIVATION_ROUTE = "listing-derivation"
+USAGE_LEDGER = "usage_ledger"
+USAGE_LEDGER_ROUTE = "usage-ledger"
 
 #: The errors whose messages a recorded cycle outcome may carry: their text names
 #: only public configuration and identifiers. Any other error is reported by type.
@@ -92,7 +95,8 @@ class LoopSettings:
 
 @dataclass(frozen=True)
 class ContributedLoop:
-    """A timer loop a composed mechanism adds, registered and stepped like the storefront's own."""
+    """A timer loop a composed part adds, a mechanism or a usage ledger, registered
+    and stepped like the storefront's own."""
 
     name: str
     route: str
@@ -100,6 +104,21 @@ class ContributedLoop:
     interval_seconds: float
     # None delays the first cycle one interval, as the storefront's own sweeps.
     initial_delay_seconds: float | None = None
+
+
+def usage_ledger_loop(ledger: UsageLedger, *, interval_seconds: float) -> ContributedLoop:
+    """The loop of a storefront whose domain meters usage, reading its authority's reports as it starts."""
+
+    async def step() -> Mapping[str, Any]:
+        return {"loop": USAGE_LEDGER, **await ledger.step()}
+
+    return ContributedLoop(
+        USAGE_LEDGER,
+        route=USAGE_LEDGER_ROUTE,
+        step=step,
+        interval_seconds=interval_seconds,
+        initial_delay_seconds=0.0,
+    )
 
 
 class StorefrontLoops:

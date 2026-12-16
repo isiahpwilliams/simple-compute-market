@@ -1,0 +1,5 @@
+apiVersion: v2
+name: inference-meter
+description: The inference metering service, the OpenAI-compatible endpoint a buyer's key calls
+type: application
+version: 0.1.0

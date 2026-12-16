@@ -19,6 +19,8 @@ vm = importlib.import_module("tests.e2e.roles.scenarios.vms.conftest")
 bm = importlib.import_module("tests.e2e.roles.scenarios.bare_metal.conftest")
 real_bm = importlib.import_module("tests.e2e.roles.scenarios.bare_metal.test_real_provisioning_deal")
 multi = importlib.import_module("tests.e2e.roles.scenarios.vms.test_multi_registry")
+shared = importlib.import_module("tests.conftest")
+registry_smoke = importlib.import_module("tests.smoke.test_registry_smoke")
 CONFIG = Path(__file__).resolve().parents[2] / "config"
 # Deterministic offline fixture seeds only; never use on a public network.
 BUYER_SEED, SELLER_SEED, AUTHORITY_SEED = (
@@ -145,3 +147,37 @@ def test_existing_profiles_keep_eip191_and_existing_wallet_defaults(tmp_path, mo
         wallet = bm.buyer_config.__wrapped__()
         assert wallet["private_key"] == settings.BARE_METAL_LANE.BUYER_CREDENTIAL
         assert bm._signer("buyer").identity == create_signer("eip191", wallet["private_key"]).identity
+
+
+def _smoke_registry_trust(monkeypatch, settings):
+    """The registry identities the registry smoke test accepts answers from."""
+    monkeypatch.setattr(shared, "settings", settings)
+    clients = registry_smoke.registry_client.__wrapped__(
+        settings.REGISTRY.API_URL,
+        shared.registry_settings.__wrapped__(),
+        shared.buyer_settings.__wrapped__(),
+    )
+    try:
+        return next(clients)._expected_registries.identities
+    finally:
+        clients.close()
+
+
+@pytest.mark.parametrize("profile", ["local", "docker"])
+def test_registry_smoke_trusts_an_eip191_registry_where_no_scheme_is_stated(
+    tmp_path, monkeypatch, profile
+):
+    settings = _settings(tmp_path, profile)
+    assert not settings.REGISTRY.get("authority_scheme")
+    (identity,) = _smoke_registry_trust(monkeypatch, settings)
+    assert identity.scheme is IdentityScheme.EIP191
+    assert identity.identifier == settings.REGISTRY.IDENTIFIER
+
+
+def test_registry_smoke_keeps_the_scheme_a_profile_states(tmp_path, monkeypatch):
+    authority = create_signer("ed25519", AUTHORITY_SEED).identity
+    (tmp_path / "config-stated-scheme.yml").write_text(yaml.safe_dump(
+        {"registry": {"authority_scheme": "ed25519", "identifier": authority.identifier}}
+    ))
+    settings = _settings(tmp_path, "local,stated-scheme")
+    assert _smoke_registry_trust(monkeypatch, settings) == (authority,)

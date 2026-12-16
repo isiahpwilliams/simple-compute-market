@@ -8,7 +8,6 @@ a release without routes bound it.
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -28,7 +27,7 @@ from arkhai_api_selling.quota_listing import (
     build_listing_source_check,
 )
 from arkhai_api_selling.route_services import ListingRoutes, RouteRefusal
-from tests.routed import ROUTED, SITE, Authority, Storefront
+from tests.routed import ROUTED, SITE, Authority, Storefront, capacity_event
 
 ALPHA = {"product": "alpha", "label": "Alpha"}
 
@@ -47,7 +46,7 @@ def _storefront(tmp_path, authority: Authority, *offers: dict) -> Storefront:
 async def _capacity_event(store: Storefront) -> None:
     """The cycle a capacity event runs, on the availability it carries."""
     await store.derivation.reconciler(lambda: store.db)(
-        SimpleNamespace(availability={(SITE, "route-a"): 5})
+        capacity_event({(SITE, "route-a"): 5})
     )
 
 

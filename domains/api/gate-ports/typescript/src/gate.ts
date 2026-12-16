@@ -26,6 +26,7 @@ import {
   KEY_NOT_FOUND,
   KEY_REVOKED,
   randomIdempotencyKey,
+  wireAmount,
   type ConsumeItem,
   type TokensApi,
   type VerifyResult,
@@ -46,7 +47,7 @@ export interface GateDecision {
 interface KeyState {
   verify: VerifyResult;
   verifyExpires: number; // monotonic seconds
-  estimatedBalance: number;
+  estimatedBalance: bigint;
   secretFingerprint: Uint8Array;
   verifiedTicket: number;
   pending: ConsumeItem[];
@@ -193,9 +194,10 @@ export class TokenGate {
     if (existing) {
       // Keep the running estimate (it may be ahead of the verify-reported
       // balance because of un-flushed charges).
-      const estimated = existing.pending.length
-        ? Math.min(existing.estimatedBalance, verify.balance)
-        : verify.balance;
+      const estimated =
+        existing.pending.length && existing.estimatedBalance < verify.balance
+          ? existing.estimatedBalance
+          : verify.balance;
       existing.verify = verify;
       existing.verifyExpires = now + this.cfg.verifyTtlSeconds;
       existing.estimatedBalance = estimated;
@@ -224,6 +226,7 @@ export class TokenGate {
     // Synchronous critical section: decide sync vs batched.
     const state = this.states.get(keyId)!;
     if (state.exhausted) {
+      // Refused without asking the service, so no balance is stated.
       return this.deny(402, INSUFFICIENT_CREDITS, keyId);
     }
     const estimatedAfter = state.estimatedBalance - amount;
@@ -239,7 +242,7 @@ export class TokenGate {
     // Synchronous charge — the network call, outside any critical section.
     const result = await this.client.consume(keyId, amount, idem);
     const after = this.states.get(keyId);
-    if (after) after.estimatedBalance = result.balance;
+    if (after && result.balance !== null) after.estimatedBalance = result.balance;
     if (result.ok) {
       return { allowed: true, status: 200, keyId, body: null };
     }
@@ -251,7 +254,11 @@ export class TokenGate {
     }
     const drained = this.states.get(keyId);
     if (drained) drained.exhausted = true;
-    return this.deny(402, INSUFFICIENT_CREDITS, keyId);
+    // A refusal for credit of this request's own charge states the balance
+    // the service gave, if any, which is current. Any other refusal mapped
+    // here says nothing of the key's credit, so no balance is stated.
+    const balance = result.reason === INSUFFICIENT_CREDITS ? result.balance : null;
+    return this.deny(402, INSUFFICIENT_CREDITS, keyId, balance);
   }
 
   // -- batched flush ------------------------------------------------
@@ -274,18 +281,21 @@ export class TokenGate {
     for (let i = 0; i < owners.length; i++) {
       const state = this.states.get(owners[i]);
       const result = results[i];
-      if (!state || !result) continue;
+      if (!state) continue;
+      if (!result) {
+        // An item the answer left out is unanswered, and requeued as one.
+        state.pending.push(items[i]);
+        continue;
+      }
       if (result.ok) {
-        state.estimatedBalance = result.balance;
+        if (result.balance !== null) state.estimatedBalance = result.balance;
       } else if (result.reason === "batch_unavailable") {
-        // Transport hiccup — requeue so the charge isn't lost.
-        state.pending.push({
-          key_id: owners[i],
-          amount: this.cfg.amountPerRequest,
-          idempotency_key: randomIdempotencyKey(),
-        });
+        // The service may have applied a charge whose answer was lost or
+        // unreadable, so it is requeued unchanged: its idempotency key keeps
+        // the resend from debiting twice.
+        state.pending.push(items[i]);
       } else {
-        state.estimatedBalance = result.balance;
+        if (result.balance !== null) state.estimatedBalance = result.balance;
         state.exhausted = true;
       }
     }
@@ -293,8 +303,18 @@ export class TokenGate {
 
   // -- helpers ------------------------------------------------------
 
-  private deny(status: number, error: string, keyId: string): GateDecision {
+  /** A denial carrying the purchase pointer, and `balance` when one is
+   * given; an omitted balance states nothing about the key's credit. */
+  private deny(
+    status: number,
+    error: string,
+    keyId: string,
+    balance: bigint | null = null,
+  ): GateDecision {
     const body: Record<string, unknown> = { error };
+    // Written as the family writes an amount, so a balance beyond 2^53
+    // reaches a JSON reader exactly.
+    if (balance !== null) body.balance = wireAmount(balance);
     const pointer = purchaseAsBody(this.cfg.purchase);
     if (Object.keys(pointer).length > 0) body.purchase = pointer;
     return { allowed: false, status, keyId, body };

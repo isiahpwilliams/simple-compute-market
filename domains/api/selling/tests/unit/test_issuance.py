@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -144,6 +145,62 @@ def test_evidence_records_the_listing_the_agreement_names():
     assert accepted.evidence["kind"] == "example.settlement-evidence.v1"
 
 
+def test_the_delivery_carries_the_option_the_agreement_selected():
+    agreement, raw = accepted_agreement("L-accepted")
+    accepted = settlement_evidence(
+        EXAMPLE, agreement, raw, reference="ref-1", status="verified",
+        source={"verified_source": "fixture"},
+        order={"listing_resource": LISTING},
+    )
+
+    assert accepted.evidence["delivery"]["settlement_option"] == agreement.settlement.model_dump(mode="json")
+    assert delivery(EXAMPLE, accepted).settlement_option == agreement.settlement
+
+
+def test_stored_evidence_without_the_selected_option_still_issues():
+    # ``_evidence`` is the delivery as a released storefront stored it, with no option.
+    assert "settlement_option" not in _evidence().evidence["delivery"]
+    recorded = delivery(EXAMPLE, _evidence())
+    assert recorded.settlement_option is None
+    assert prepare_issuance_request(EXAMPLE, evidence=_evidence()).quantity == 3
+
+
+def test_a_bundle_pinning_the_selected_option_refuses_evidence_without_one():
+    pinning = replace(EXAMPLE, pins_selected_option=True)
+
+    with pytest.raises(ValueError, match="names no selected settlement option"):
+        delivery(pinning, _evidence())
+    with pytest.raises(ValueError, match="names no selected settlement option"):
+        prepare_issuance_request(pinning, evidence=_evidence())
+
+
+def test_the_projection_reads_the_selected_option_beside_the_listing():
+    agreement, raw = accepted_agreement("L-accepted")
+    seen = []
+
+    def projection(listing_resource, settlement_option=None, /):
+        seen.append(settlement_option)
+        return EXAMPLE.issuance_projection(listing_resource)
+
+    bundle = replace(EXAMPLE, issuance_projection=projection)
+    evidence = settlement_evidence(
+        bundle, agreement, raw, reference="ref-1", status="verified",
+        source={"verified_source": "fixture"}, order={"listing_resource": LISTING},
+    )
+    seen.clear()
+    prepare_issuance_request(bundle, evidence=evidence)
+    assert seen and all(option == agreement.settlement for option in seen)
+
+    seen.clear()
+    prepare_issuance_request(bundle, evidence=_evidence())
+    assert seen and all(option is None for option in seen)
+
+    # Publication-time readers of the subject pass no option.
+    seen.clear()
+    assert issuance_subject(bundle, LISTING) == EXAMPLE.issuance_projection(LISTING)
+    assert seen == [None]
+
+
 def _thread(agreement, raw, **changes):
     return {
         "negotiation_id": agreement.negotiation_id,
@@ -166,6 +223,26 @@ def test_an_agreement_for_another_listing_than_its_thread_is_refused(thread_list
     agreement, raw = accepted_agreement("L-accepted")
     with pytest.raises(ValueError, match="listing differs from negotiation"):
         read_accepted_agreement(_thread(agreement, raw, our_listing_id=thread_listing))
+
+
+async def test_fulfilment_projects_the_subject_with_the_selected_option():
+    agreement, raw = accepted_agreement("L-accepted")
+    seen = []
+
+    def projection(listing_resource, settlement_option=None, /):
+        seen.append(settlement_option)
+        return EXAMPLE.issuance_projection(listing_resource)
+
+    bundle = replace(EXAMPLE, issuance_projection=projection)
+    accepted = settlement_evidence(
+        bundle, agreement, raw, reference="ref-1", status="verified",
+        source={"verified_source": "fixture"}, order={"listing_resource": LISTING},
+    )
+    seen.clear()
+
+    await fulfill(bundle, evidence=accepted, credits_client=_Authority(), stage_event=_events()[1])
+
+    assert seen and all(option == agreement.settlement for option in seen)
 
 
 async def test_issuance_reads_the_listing_recorded_in_the_evidence():

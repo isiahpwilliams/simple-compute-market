@@ -1,0 +1,8 @@
+# The local inference stack's one metered route, served by the CPU model server
+# the Compose profile `vllm` runs, in place of config-model-stub.yml. Layered
+# after config-inference-stack.yml.
+routes:
+  - route_id: stub-instruct-quota
+    upstream_base_url: "http://model-server:8000/v1"
+    # vLLM reports usage on every streamed chunk when asked.
+    continuous_usage: true

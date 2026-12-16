@@ -19,19 +19,18 @@ from pydantic import (
     SerializerFunctionWrapHandler,
     TypeAdapter,
     create_model,
+    field_validator,
     model_serializer,
     model_validator,
 )
 
+from arkhai_api.amounts import Amount, PositiveAmount, canonical_amounts, write_amount
 from arkhai_api.labels import IssuanceLabel
 
 _SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,254}$")
 REQUEST_SCHEMA_PATTERN = r"^arkhai\.[a-z0-9-]+\.issuance-request\.v1$"
 RESULT_SCHEMA_PATTERN = r"^arkhai\.[a-z0-9-]+\.issuance-result\.v[12]$"
 DIGEST_PATTERN = r"^sha256:[0-9a-f]{64}$"
-# The canonical JSON integer domain (RFC 8785), which the request digest
-# carries the charge in; the authority's ledger admits it as well.
-MAX_REQUEST_CHARGE = 2**53 - 1
 # Optional terms fields are omitted when unset, never serialised as null, so an
 # unpinned request serialises and digests exactly its base fields.
 ACCEPTED_TERMS_FIELDS = ("accepted_terms", "terms_digest", "request_charge")
@@ -46,14 +45,16 @@ ADDRESSED_RESULT_VERSION = 2
 SUPPORTED_RESULT_VERSIONS = (RESULT_VERSION, ADDRESSED_RESULT_VERSION)
 RESULT_VERSIONS_FIELDS = ("result_versions",)
 ResultVersion = Annotated[int, Field(strict=True, ge=1)]
-RequestCharge = Annotated[int, Field(strict=True, ge=1, le=MAX_REQUEST_CHARGE)]
-_REQUEST_CHARGE = TypeAdapter(RequestCharge)
+# A pinned per-request charge: an amount of at least one base unit, in the
+# uint256 domain like every amount the family carries.
+RequestCharge = PositiveAmount
+_POSITIVE_AMOUNT = TypeAdapter(PositiveAmount)
 
 
 def accepted_terms_digest(accepted_terms: dict[str, Any]) -> str:
     """The digest that binds a grant to the canonical JSON of its accepted terms."""
 
-    return "sha256:" + hashlib.sha256(canonical_json(accepted_terms)).hexdigest()
+    return "sha256:" + hashlib.sha256(canonical_json(canonical_amounts(accepted_terms))).hexdigest()
 
 
 def omit_unset(data: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
@@ -97,7 +98,7 @@ class IssuanceRequest(_IssuanceContract):
     owner: Identity
     service: str = Field(min_length=1, max_length=255)
     resource_id: str = Field(min_length=1, max_length=255)
-    quantity: int = Field(ge=1)
+    quantity: PositiveAmount
     key: KeyDisposition
     request_digest: str = Field(pattern=DIGEST_PATTERN)
     capacity_reservation_id: str | None = Field(default=None, min_length=1, max_length=255)
@@ -106,11 +107,21 @@ class IssuanceRequest(_IssuanceContract):
     request_charge: RequestCharge | None = None
     result_versions: list[ResultVersion] | None = Field(default=None, min_length=1, max_length=16)
 
+    @field_validator("accepted_terms")
+    @classmethod
+    def _canonical_terms(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        # Carried as they are digested, so the request's body and the terms
+        # the authority records and returns digest to its terms_digest.
+        return None if value is None else canonical_amounts(value)
+
     @model_validator(mode="after")
     def validate_accepted_terms(self) -> Self:
-        present = [getattr(self, name) is not None for name in ACCEPTED_TERMS_FIELDS]
-        if any(present) and not all(present):
-            raise ValueError("accepted_terms, terms_digest, and request_charge are set together")
+        # A grant may pin its terms and no per-request charge, its charges then
+        # derived from the terms; a charge pinned without terms prices nothing.
+        if (self.accepted_terms is None) != (self.terms_digest is None):
+            raise ValueError("accepted_terms and terms_digest are set together")
+        if self.request_charge is not None and self.accepted_terms is None:
+            raise ValueError("request_charge is pinned only beside accepted_terms")
         if self.accepted_terms is not None and self.terms_digest != accepted_terms_digest(
             self.accepted_terms
         ):
@@ -138,10 +149,10 @@ class IssuanceResult(_IssuanceContract):
     owner: Identity
     service: str = Field(min_length=1, max_length=255)
     resource_id: str = Field(min_length=1, max_length=255)
-    quantity: int = Field(ge=1)
+    quantity: PositiveAmount
     key_mode: Literal["new", "existing"]
     key_id: str = Field(min_length=1, max_length=255)
-    balance: int = Field(ge=0)
+    balance: Amount
     request_digest: str = Field(pattern=DIGEST_PATTERN)
     committed_at_unix: int = Field(ge=0)
     capacity_reservation_id: str | None = Field(default=None, max_length=255)
@@ -185,7 +196,7 @@ def _request_digest(
         "key": key.model_dump(mode="json"),
         "negotiation_id": negotiation_id,
         "owner": owner.model_dump(mode="json"),
-        "quantity": quantity,
+        "quantity": write_amount(quantity),
         "resource_id": resource_id,
         "schema": label.issuance_request_schema,
         "service": service,
@@ -195,7 +206,7 @@ def _request_digest(
     if terms_digest is not None:
         payload["terms_digest"] = terms_digest
     if request_charge is not None:
-        payload["request_charge"] = request_charge
+        payload["request_charge"] = write_amount(request_charge)
     return "sha256:" + hashlib.sha256(canonical_json(payload)).hexdigest()
 
 
@@ -273,9 +284,11 @@ def issuance_request(
 ) -> IssuanceRequest:
     """One grant's command under ``label``, its identity and digest computed from the inputs."""
 
+    # Read the amounts before they are digested, so a value outside their
+    # domain is refused as the model refuses it and either form digests alike.
+    quantity = _POSITIVE_AMOUNT.validate_python(quantity)
     if request_charge is not None:
-        # Refuse an out-of-domain charge before it reaches canonical JSON.
-        _REQUEST_CHARGE.validate_python(request_charge)
+        request_charge = _POSITIVE_AMOUNT.validate_python(request_charge)
     identity = fulfillment_id(label, negotiation_id)
     return issuance_request_model(label)(
         fulfillment_id=identity,

@@ -4,20 +4,19 @@ A run is injected or wall time throughout, as its profile's ``lane_time`` sectio
 says (``mode``), and that section names the parties the run reaches, a list or a
 mapping keyed by name: in a Compose lane every party it runs — each service with
 its typed client and administrator credential, the lane doubles, the sample
-app and the inference gateway with their control tokens, the chain, and the
-buyer's lane-time file; in the
-local Helm release's validation its storefront, provisioning service and
-registry. A party the profile names but the run cannot reach fails the setup by
-name; nothing is skipped.
+app and the inference metering service with their control tokens, the chain,
+and the buyer's lane-time file; in the local Helm release's validation each
+storefront and registry it runs and its provisioning service. A party the
+profile names but the run cannot reach fails the setup by name; nothing is
+skipped.
 
 In an injected run the harness installs an injected source in its own process,
 so its signing clients sign at lane time, and ``LaneTime.set(T)`` moves, in
 order, the harness's own source, each service through its typed client, the
-doubles, the sample app and the inference gateway through their control, the
-chain (its next block
-stamped at T and mined), and the buyer's file; it then reads every party's
-status and fails naming any that does not report T, a status with no time
-section among them. Lane time only moves forward and is never reset: a set
+doubles, the sample app and the inference metering service through their
+control, the chain (its next block stamped at T and mined), and the buyer's
+file; it then reads every party's status and fails naming any that does not
+report T, a status with no time section among them. Lane time only moves forward and is never reset: a set
 earlier than the harness's instant fails naming the harness and both instants,
 and a party refusing a set fails naming that party. A party's field written
 ``<field>_setting`` is read from the setting it names, so a profile without
@@ -72,8 +71,8 @@ T = TypeVar("T")
 
 #: The order a set moves the parties in, by kind: the services first, so a
 #: double's due state never runs ahead of the service that acts on it, then the
-#: doubles, the sample app and the inference gateway, then the chain, then the
-#: buyer's file.
+#: doubles, the sample app and the inference metering service, then the chain,
+#: then the buyer's file.
 SET_ORDER: tuple[str, ...] = (
     "storefront", "provisioning", "registry", "credits", "inference", "control", "chain",
     "buyer",

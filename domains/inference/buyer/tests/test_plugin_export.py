@@ -31,8 +31,11 @@ def test_assembled_app_exposes_the_inference_group_and_its_commands():
     assert "inference" in result.output
     result = runner.invoke(app, ["inference", "--help"])
     assert result.exit_code == 0, result.output
-    for name in ("buy", "negotiate", "settle", "settlement", "listing"):
+    for name in ("buy", "negotiate", "settle", "settlement", "listing", "credentials", "keys"):
         assert name in result.output, f"missing inference command {name!r}"
+    result = runner.invoke(app, ["inference", "keys", "--help"])
+    assert result.exit_code == 0, result.output
+    assert "--seller-url" in result.output
     for group, sub in (("listing", "list"), ("listing", "show"), ("settlement", "status")):
         result = runner.invoke(app, ["inference", group, "--help"])
         assert result.exit_code == 0, result.output

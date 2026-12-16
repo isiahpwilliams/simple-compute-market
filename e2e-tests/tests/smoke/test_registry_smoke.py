@@ -52,7 +52,9 @@ def registry_client(
         signer=create_signer("eip191", credential),
         caller_role="buyer",
         expected_registries=TrustedIdentitySet(
-            identities=(Identity(scheme="eip191", identifier=identifier),)
+            identities=(
+                Identity(scheme=registry_settings["authority_scheme"], identifier=identifier),
+            )
         ),
         registry_authority=authority,
     )

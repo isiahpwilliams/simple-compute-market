@@ -82,6 +82,14 @@ def test_the_local_release_with_its_api_credit_aliases_deploys_only_the_changes_
                              "--set", "api-credits-storefront.enabled=true"))
 
 
+def test_the_overlay_reaches_every_inference_image() -> None:
+    """The local release runs the inference domain, so its render names each of the
+    domain's images, the model stub's among them, under the change's tag."""
+    tags = {tag for _, tag in _images(_render(LOCAL, overlay=True), built_here=True)}
+
+    assert {f"inference-{role}{SUFFIX}" for role in ("service", "storefront", "meter", "model-stub")} <= tags
+
+
 def test_the_bare_metal_release_deploys_only_the_changes_images() -> None:
     _assert_overlaid(BARE_METAL)
 

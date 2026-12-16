@@ -48,3 +48,4 @@ def test_the_bundle_is_frozen_and_its_optional_fields_default_absent():
     assert EXAMPLE.publication_guards == ()
     assert EXAMPLE.acceptance_hook is None
     assert EXAMPLE.public_result_extension is None
+    assert EXAMPLE.usage_reporting is None

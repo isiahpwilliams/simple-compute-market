@@ -161,8 +161,8 @@ class FakeCapacity:
             {
                 "resource_id": "svc-quota",
                 "resource_type": "api_credits",
-                "available_units": self.available,
-                "total_units": 1000,
+                "capacity": {"units": 1000},
+                "available": {"units": self.available},
                 "state": "available",
             }
         ]
@@ -179,7 +179,7 @@ class FakeCapacity:
         return {
             "capacity_reservation_id": f"alloc-{len(self.reserved)}",
             "resource_id": "svc-quota",
-            "allocated_units": (claim or {}).get("units"),
+            "dimensions": (claim or {}).get("dimensions"),
             "hold_expires_at": "2099-01-01 00:00",
         }
 
@@ -236,6 +236,6 @@ class QuotaHolds:
         return {
             "capacity_reservation_id": f"alloc-{len(self.claims)}",
             "resource_id": "svc-quota",
-            "allocated_units": claim["units"],
+            "dimensions": claim["dimensions"],
             "hold_expires_at": "2099-01-01 00:00",
         }

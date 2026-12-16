@@ -2,12 +2,13 @@
 #
 # The seller side of the inference market: a registry instance speaking the
 # inference schema, the inference service (keys, request credits, and the quota
-# ledger), the gateway in front of a model server, the deterministic model
-# stub, and the inference storefront (derives one model-card listing from each
-# registered route its configuration offers). The `vllm` profile adds a real
-# CPU model server; the gateway fronts it only when told to, since a profile
-# cannot change another service:
-#   INFERENCE_MODEL_BASE_URL=http://model-server:8000/v1 docker compose \
+# ledger), the metering service in front of a model server, the deterministic
+# model stub, and the inference storefront (derives one model-card listing from
+# each registered route its configuration offers). The `vllm` profile adds a
+# real CPU model server; the meter forwards to it only when its own
+# configuration profile names it, since a Compose profile cannot change another
+# service:
+#   INFERENCE_MODEL_PROFILE=model-server docker compose \
 #     --profile vllm -f compose.inference.yml -f compose.inference-local.yml up -d
 #
 # Chain-touching services gate on `anvil`, which compose.dev.yml supplies. Bring
@@ -18,10 +19,15 @@
 # Paths below are relative to this file's directory (domains/inference/).
 #
 # This file holds topology only. A deployment's identities, configuration file,
-# secret overlay and registry profile are bound by its overlay
-# (compose.inference-local.yml for development), and nothing here gives one a
-# fallback, so without an overlay the registry, service, gateway and storefront
-# refuse to start for want of them.
+# secret overlay and the registry's and the meter's profiles are bound by its
+# overlay (compose.inference-local.yml for development), and nothing here gives
+# one a fallback, so without an overlay the registry, service, meter and
+# storefront refuse to start for want of them.
+#
+# Each release image is named `arkhai:<local>${IMAGE_SUFFIX:-}`: with the suffix
+# unset, the bare tag a build writes; in a lane run with RELEASE_IMAGES=1, a
+# release candidate's pulled image (scripts/release_images.py). The model stub's
+# image is not a release image, so its name carries no suffix.
 
 services:
   # The registry for the inference schema: the shared registry image, selecting
@@ -53,7 +59,7 @@ services:
   # The inference authority: keys, request-credit grants, consumption, and the
   # quota ledger. Every caller signs, so it holds no admin key.
   inference-service:
-    image: arkhai:inference-service
+    image: arkhai:inference-service${IMAGE_SUFFIX:-}
     # The image's command migrates the database, then serves on the image's
     # INFERENCE_PORT; the application refuses a database it has not migrated.
     ports:
@@ -64,9 +70,9 @@ services:
       # it reports healthy; the deployment's overlay binds it here.
       - INFERENCE_ROUTE_DEFINITIONS_PATH=/etc/arkhai/routes.yaml
       # Who may call, by role: `seller` is the inference storefront (eip191,
-      # Anvil 0), `service` the gateway (ed25519). The public halves of the
+      # Anvil 0), `service` the meter (ed25519). The public halves of the
       # development identities in dev-env/identities/.
-      - INFERENCE_TRUSTED_PRINCIPALS=@json {"seller":[{"scheme":"eip191","identifier":"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"}],"service":[{"scheme":"ed25519","identifier":"iHX7NkwTJ0RDDsjwIpC_K4JRV3RKIxRDd-UY3Bgzmk4"}]}
+      - INFERENCE_TRUSTED_PRINCIPALS=@json {"seller":[{"scheme":"eip191","identifier":"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"}],"service":[{"scheme":"ed25519","identifier":"GcnG2XF1S1o-Pg8sUvaKY6tliGFrTjRMCQj1-Ew8-U8"}]}
     # The authority's own signing credential and its route-definitions
     # document, at the paths named above, are bound by the deployment's overlay.
     volumes:
@@ -95,8 +101,8 @@ services:
           memory: 128m
 
   # A real CPU model server, served under the stub's model name so the
-  # registered route still describes it. Point the gateway at it with
-  # INFERENCE_MODEL_BASE_URL=http://model-server:8000/v1.
+  # registered route still describes it. The meter forwards to it under its
+  # `model-server` profile, which INFERENCE_MODEL_PROFILE selects.
   model-server:
     image: ${VLLM_CPU_IMAGE:-public.ecr.aws/q9t5s3a7/vllm-cpu-release-repo:v0.10.2}
     profiles: [vllm]
@@ -116,30 +122,19 @@ services:
       - ${VLLM_MAX_MODEL_LEN:-1024}
     restart: unless-stopped
 
-  # The gateway in front of the model server, charging the inference service
-  # for each request. It reads its listing from the storefront and reports
-  # not ready until the storefront has published it.
-  inference-gateway:
-    image: arkhai:inference-gateway
+  # The metering service in front of the model server: it reserves each
+  # request's bound at the inference service, forwards it, and settles what its
+  # answer used. Its image's command serves on port 8090 and its image's health
+  # check reports it.
+  inference-meter:
+    image: arkhai:inference-meter${IMAGE_SUFFIX:-}
     depends_on:
       inference-service:
         condition: service_healthy
     ports:
       - "8105:8090"
-    environment:
-      - INFERENCE_GATEWAY_SERVICE_URL=http://inference-service:8086
-      # The inference service's public identity, whose signed answers alone
-      # the gate accepts.
-      - INFERENCE_GATEWAY_AUTHORITY_PRINCIPALS=[{"scheme":"ed25519","identifier":"nS5GC-Q7uZtXKg2sep2iHsmiDYQEx6KdmME6c4-ah6A"}]
-      # Short verify cache so a top-up is visible to the gate quickly.
-      - INFERENCE_GATEWAY_VERIFY_TTL_SECONDS=3
-      - INFERENCE_GATEWAY_STOREFRONT_URL=http://inference-storefront:8000
-      - INFERENCE_GATEWAY_REGISTRY_URL=http://inference-registry:8080
-      - INFERENCE_GATEWAY_RESOURCE_ID=stub-instruct-quota
-      - INFERENCE_GATEWAY_SERVED_MODEL_NAME=stub-instruct
-      - INFERENCE_GATEWAY_UPSTREAM_BASE_URL=${INFERENCE_MODEL_BASE_URL:-http://model-stub:8000/v1}
-    # The gateway's signing credential, at /run/secrets/arkhai/gateway-identity,
-    # is bound by the deployment's overlay.
+    # Its profiles, read from the image's CONFIG_DIRECTORY, /app/config, and the
+    # signing credential they name are bound by the deployment's overlay.
     restart: unless-stopped
     deploy:
       resources:
@@ -150,7 +145,7 @@ services:
   # configuration offers, settled through Alkahest. It starts once the service
   # reports healthy, which the service does only after applying its routes.
   inference-storefront:
-    image: arkhai:inference-storefront
+    image: arkhai:inference-storefront${IMAGE_SUFFIX:-}
     platform: linux/amd64
     # The image's command migrates the database, then serves on the image's
     # PORT; the storefront refuses a database it has not migrated.

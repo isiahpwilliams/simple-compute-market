@@ -14,6 +14,8 @@ WORKDIR /app
 # The project sits at the same depth below /repo as in the repository, so the
 # committed lock's relative wheelhouse resolves to /repo/.dist. uv_project.py
 # reinstalls the internal packages so a cached same-version wheel is never reused.
+# The wheelhouse's digest (scripts/wheelhouse_digest.py) keys the install's cache.
+ARG WHEELHOUSE_DIGEST
 COPY .dist/ /repo/.dist/
 COPY scripts/uv_project.py /repo/scripts/uv_project.py
 COPY domains/inference/service/pyproject.toml domains/inference/service/uv.lock /repo/domains/inference/service/
@@ -30,6 +32,13 @@ FROM --platform=linux/amd64 python:${PYTHON_VERSION}-slim AS runtime
 WORKDIR /app
 RUN useradd --create-home --uid 1000 --shell /bin/bash appuser && \
     mkdir -p /app/data && chown -R appuser:appuser /app
+
+# The digest of the wheelhouse this image installed, which loading a release
+# candidate requires to be the digest of the wheelhouse it stores. Set before
+# the cross-stage copy, which Podman could otherwise reuse from a build of
+# another wheelhouse.
+ARG WHEELHOUSE_DIGEST
+LABEL org.arkhai.wheelhouse-digest="${WHEELHOUSE_DIGEST}"
 
 COPY --from=builder --chown=appuser:appuser /app/.venv ./.venv
 ENV PATH="/app/.venv/bin:$PATH"

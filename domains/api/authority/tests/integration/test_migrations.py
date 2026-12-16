@@ -23,6 +23,7 @@ from market_resource_pools.db import Base as PoolsBase
 from market_schema_migrations import (
     Chain,
     CheckState,
+    Migration,
     MigrationRefused,
     migrate,
     schema_snapshot,
@@ -32,6 +33,7 @@ from market_site.db import Base as SiteBase
 from market_site.migrations import CAPACITY_BUCKET_HOST_INDEX
 from market_site.migrations import MIGRATIONS as SITE_MIGRATIONS
 from sqlalchemy import Engine, create_engine, inspect, text
+from sqlalchemy.orm import Session
 
 from arkhai_api_authority import (
     IncompatibleDatabase,
@@ -42,8 +44,17 @@ from arkhai_api_authority import (
     require_migrated,
 )
 from arkhai_api_authority import migrate as migrate_command
-from arkhai_api_authority.migrations import GRANT_ADDRESSES, GRANT_TERMS, ROUTES
-from arkhai_api_authority.models import Base
+from arkhai_api_authority.migrations import (
+    EXACT_AMOUNTS,
+    GRANT_ADDRESSES,
+    GRANT_TERMS,
+    METERING,
+    OPTIONAL_REQUEST_CHARGE,
+    ROUTES,
+    SETTLED_REQUESTS,
+    USAGE_REPORT_READS,
+)
+from arkhai_api_authority.models import ApiKey, Base, CreditGrant
 
 from tests.integration.profiles import CHAIN, COMMAND
 
@@ -55,6 +66,10 @@ _AUTHORITY_TABLES = (
     "route_endpoints",
     "definition_document_imports",
     "grant_addresses",
+    "usage_holds",
+    "usage_reports",
+    "usage_report_reads",
+    "settled_requests",
 )
 _UNKNOWN_ID = "20991231_001_from_a_newer_image"
 
@@ -118,7 +133,9 @@ def _behind(path: Path) -> Path:
 
 
 class TestTheChain:
-    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table(self):
+    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_amounts_metering_the_optional_charge_the_report_reads_and_the_settled_requests(
+        self,
+    ):
         assert CHAIN.migrations == (
             *SITE_MIGRATIONS,
             CAPACITY_BUCKET_HOST_INDEX,
@@ -126,6 +143,11 @@ class TestTheChain:
             ROUTES,
             GRANT_ADDRESSES,
             SQLALCHEMY_REPLAY_TABLE_MIGRATION,
+            EXACT_AMOUNTS,
+            METERING,
+            OPTIONAL_REQUEST_CHARGE,
+            USAGE_REPORT_READS,
+            SETTLED_REQUESTS,
         )
 
     def test_each_root_names_its_own_service_and_command(self):
@@ -377,3 +399,337 @@ class TestCreateDbEngineIsSqliteOnly:
     def test_accepts_a_sqlite_url(self):
         engine = create_db_engine("sqlite:///:memory:", is_sqlite=True)
         assert engine is not None
+
+
+def _before(path: Path, migration: Migration) -> Path:
+    """A database the chain built up to, and not including, ``migration``."""
+    engine = _engine(path)
+    try:
+        with engine.connect() as connection:
+            migrate(
+                Chain(
+                    service=CHAIN.service,
+                    command=CHAIN.command,
+                    baselines=CHAIN.baselines,
+                    migrations=CHAIN.migrations[: CHAIN.migrations.index(migration)],
+                    floor=CHAIN.floor,
+                ),
+                SqlAlchemyMigrationConnection(connection),
+            )
+    finally:
+        engine.dispose()
+    return path
+
+
+class TestTheExactAmountsRebuild:
+    """Every amount column becomes decimal text, each row's value unchanged."""
+
+    # Values an INTEGER column held: past 2^53, the largest it can, and an
+    # operator adjustment's negative quantity.
+    BALANCE = 2**63 - 1
+    QUANTITY = 2**53 + 1
+    ADJUSTMENT = -7
+
+    def _populated(self, path: Path) -> Path:
+        _before(path, EXACT_AMOUNTS)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            f"VALUES ('k1', 'hash', 'active', {self.BALANCE}, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, fulfillment_id, negotiation_id, result_balance, quantity, "
+            f"reason, granted_at) VALUES (1, 'k1', 'f1', 'n1', {self.BALANCE}, {self.QUANTITY}, 'issuance', "
+            "'2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, quantity, reason, granted_at) "
+            f"VALUES (2, 'k1', {self.ADJUSTMENT}, 'admin_adjustment', '2026-01-01 00:00:00')",
+            "INSERT INTO grant_terms (grant_id, accepted_terms, terms_digest, request_charge) "
+            f"VALUES (1, '{{}}', 'sha256:{'a' * 64}', {self.QUANTITY})",
+            "INSERT INTO grant_addresses (grant_id, base_url) VALUES (1, 'https://api.provider.example')",
+            "INSERT INTO consumption_events (id, key_id, amount, idempotency_key, occurred_at) "
+            f"VALUES (1, 'k1', {self.QUANTITY}, 'i1', '2026-01-01 00:00:00')",
+        )
+        return path
+
+    def test_every_value_reads_back_unchanged_as_decimal_text(self, tmp_path):
+        path = _migrated(self._populated(tmp_path / "authority.db"))
+
+        connection = sqlite3.connect(path)
+        try:
+            rows = {
+                "balance": connection.execute("SELECT balance, typeof(balance) FROM api_keys").fetchall(),
+                "grants": connection.execute(
+                    "SELECT id, result_balance, quantity, typeof(quantity) FROM credit_grants ORDER BY id"
+                ).fetchall(),
+                "charge": connection.execute("SELECT request_charge, typeof(request_charge) FROM grant_terms").fetchall(),
+                "amount": connection.execute("SELECT amount, typeof(amount) FROM consumption_events").fetchall(),
+                "address": connection.execute("SELECT grant_id FROM grant_addresses").fetchall(),
+                "indexes": sorted(
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'ix_%'"
+                    )
+                ),
+            }
+        finally:
+            connection.close()
+
+        assert rows["balance"] == [(str(self.BALANCE), "text")]
+        assert rows["grants"] == [
+            (1, str(self.BALANCE), str(self.QUANTITY), "text"),
+            (2, None, str(self.ADJUSTMENT), "text"),
+        ]
+        assert rows["charge"] == [(str(self.QUANTITY), "text")]
+        assert rows["amount"] == [(str(self.QUANTITY), "text")]
+        assert rows["address"] == [(1,)]
+        assert {"ix_credit_grants_key_id", "ix_consumption_events_key_id"} <= set(rows["indexes"])
+        assert check_database(_engine(path), CHAIN).compatible
+
+    def test_a_balance_beyond_2_63_is_stored_afterwards(self, tmp_path):
+        path = _migrated(self._populated(tmp_path / "authority.db"))
+        engine = _engine(path)
+        try:
+            with Session(engine) as db:
+                key = db.get(ApiKey, "k1")
+                assert key.balance == self.BALANCE
+                key.balance = 10**20 + 1
+                db.commit()
+            with Session(engine) as db:
+                assert db.get(ApiKey, "k1").balance == 10**20 + 1
+                assert [grant.quantity for grant in db.query(CreditGrant).order_by(CreditGrant.id)] == [
+                    self.QUANTITY,
+                    self.ADJUSTMENT,
+                ]
+        finally:
+            engine.dispose()
+
+
+class TestTheMeteringTables:
+    """Metering adds the hold and report tables, empty, beside every existing row."""
+
+    def test_a_database_with_keys_gains_both_tables_empty(self, tmp_path):
+        path = _before(tmp_path / "authority.db", METERING)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            "VALUES ('k1', 'hash', 'active', '5', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+        )
+
+        _migrated(path)
+
+        connection = sqlite3.connect(path)
+        try:
+            counts = {
+                table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                for table in ("usage_holds", "usage_reports")
+            }
+            balance = connection.execute("SELECT balance FROM api_keys").fetchall()
+        finally:
+            connection.close()
+        assert counts == {"usage_holds": 0, "usage_reports": 0}
+        assert balance == [("5",)]
+        assert check_database(_engine(path), CHAIN).compatible
+        assert METERING.id in _recorded(path)
+
+    def test_an_image_without_them_refuses_the_database_as_ahead(self, tmp_path):
+        path = _migrated(tmp_path / "authority.db")
+        before = path.read_bytes()
+        earlier = Chain(
+            service=CHAIN.service,
+            command=CHAIN.command,
+            baselines=CHAIN.baselines,
+            migrations=CHAIN.migrations[: CHAIN.migrations.index(METERING)],
+            floor=CHAIN.floor,
+        )
+
+        engine = _engine(path)
+        try:
+            assert check_database(engine, earlier).state is CheckState.AHEAD
+            with pytest.raises(IncompatibleDatabase) as startup:
+                require_migrated(engine, earlier)
+        finally:
+            engine.dispose()
+
+        assert METERING.id in str(startup.value)
+        assert path.read_bytes() == before
+
+
+class TestTheOptionalRequestCharge:
+    """A grant's request charge becomes optional, every stored charge unchanged."""
+
+    CHARGE = 2**63 - 1
+    DIGEST = "sha256:" + "a" * 64
+
+    def _with_pinned_terms(self, path: Path) -> Path:
+        _before(path, OPTIONAL_REQUEST_CHARGE)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            "VALUES ('k1', 'hash', 'active', '5', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, fulfillment_id, negotiation_id, quantity, reason, granted_at) "
+            "VALUES (1, 'k1', 'f1', 'n1', '5', 'issuance', '2026-01-01 00:00:00')",
+            "INSERT INTO grant_terms (grant_id, accepted_terms, terms_digest, request_charge) "
+            f"VALUES (1, '{{}}', '{self.DIGEST}', '{self.CHARGE}')",
+        )
+        return path
+
+    def test_a_database_holding_pinned_terms_keeps_their_charges(self, tmp_path):
+        path = _migrated(self._with_pinned_terms(tmp_path / "authority.db"))
+
+        connection = sqlite3.connect(path)
+        try:
+            rows = connection.execute(
+                "SELECT grant_id, accepted_terms, terms_digest, request_charge, typeof(request_charge) "
+                "FROM grant_terms"
+            ).fetchall()
+        finally:
+            connection.close()
+        assert rows == [(1, "{}", self.DIGEST, str(self.CHARGE), "text")]
+        assert check_database(_engine(path), CHAIN).compatible
+        assert OPTIONAL_REQUEST_CHARGE.id in _recorded(path)
+
+    def test_terms_with_no_charge_are_stored_afterwards(self, tmp_path):
+        path = _migrated(self._with_pinned_terms(tmp_path / "authority.db"))
+        _execute(
+            path,
+            "INSERT INTO credit_grants (id, key_id, fulfillment_id, negotiation_id, quantity, reason, granted_at) "
+            "VALUES (2, 'k1', 'f2', 'n2', '5', 'issuance', '2026-01-01 00:00:00')",
+            f"INSERT INTO grant_terms (grant_id, accepted_terms, terms_digest) VALUES (2, '{{}}', '{self.DIGEST}')",
+        )
+
+        connection = sqlite3.connect(path)
+        try:
+            charges = connection.execute("SELECT grant_id, request_charge FROM grant_terms ORDER BY grant_id").fetchall()
+        finally:
+            connection.close()
+        assert charges == [(1, str(self.CHARGE)), (2, None)]
+
+    def test_an_image_without_it_refuses_the_database_as_ahead(self, tmp_path):
+        path = _migrated(tmp_path / "authority.db")
+        before = path.read_bytes()
+        earlier = Chain(
+            service=CHAIN.service,
+            command=CHAIN.command,
+            baselines=CHAIN.baselines,
+            migrations=CHAIN.migrations[: CHAIN.migrations.index(OPTIONAL_REQUEST_CHARGE)],
+            floor=CHAIN.floor,
+        )
+
+        engine = _engine(path)
+        try:
+            assert check_database(engine, earlier).state is CheckState.AHEAD
+            with pytest.raises(IncompatibleDatabase) as startup:
+                require_migrated(engine, earlier)
+        finally:
+            engine.dispose()
+
+        assert OPTIONAL_REQUEST_CHARGE.id in str(startup.value)
+        assert path.read_bytes() == before
+
+
+class TestTheUsageReportReads:
+    """The usage reports' read position is a table of its own, empty beside every existing row."""
+
+    def test_a_database_with_reports_gains_the_table_empty(self, tmp_path):
+        path = _before(tmp_path / "authority.db", USAGE_REPORT_READS)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            "VALUES ('k1', 'hash', 'active', '5', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            "INSERT INTO usage_reports (position, key_id, request_id, usage, charge, debited, evidence, recorded_at_unix) "
+            "VALUES (1, 'k1', 'req-1', '{}', '1', '1', '{}', 0)",
+        )
+
+        _migrated(path)
+
+        connection = sqlite3.connect(path)
+        try:
+            reads = connection.execute("SELECT count(*) FROM usage_report_reads").fetchone()
+            reports = connection.execute("SELECT position, request_id FROM usage_reports").fetchall()
+        finally:
+            connection.close()
+        assert reads == (0,)
+        assert reports == [(1, "req-1")]
+        assert check_database(_engine(path), CHAIN).compatible
+        assert USAGE_REPORT_READS.id in _recorded(path)
+
+    def test_an_image_without_it_refuses_the_database_as_ahead(self, tmp_path):
+        path = _migrated(tmp_path / "authority.db")
+        before = path.read_bytes()
+        earlier = Chain(
+            service=CHAIN.service,
+            command=CHAIN.command,
+            baselines=CHAIN.baselines,
+            migrations=CHAIN.migrations[: CHAIN.migrations.index(USAGE_REPORT_READS)],
+            floor=CHAIN.floor,
+        )
+
+        engine = _engine(path)
+        try:
+            assert check_database(engine, earlier).state is CheckState.AHEAD
+            with pytest.raises(IncompatibleDatabase) as startup:
+                require_migrated(engine, earlier)
+        finally:
+            engine.dispose()
+
+        assert USAGE_REPORT_READS.id in str(startup.value)
+        assert path.read_bytes() == before
+
+
+class TestTheSettledRequests:
+    """Every settled request's identity is a table of its own, filled from what the database shows settled."""
+
+    def test_a_database_with_settles_records_each_reported_or_debited_request(self, tmp_path):
+        path = _before(tmp_path / "authority.db", SETTLED_REQUESTS)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            "VALUES ('k1', 'hash', 'active', '5', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            # A report still held, settled for nothing.
+            "INSERT INTO usage_reports (position, key_id, request_id, usage, charge, debited, evidence, recorded_at_unix) "
+            "VALUES (2, 'k1', 'req-free', '{}', '0', '0', '{}', 0)",
+            # A report still held whose settle debited.
+            "INSERT INTO usage_reports (position, key_id, request_id, usage, charge, debited, evidence, recorded_at_unix) "
+            "VALUES (3, 'k1', 'req-held', '{}', '1', '1', '{}', 0)",
+            "INSERT INTO consumption_events (key_id, amount, idempotency_key, occurred_at) "
+            "VALUES ('k1', '1', 'settle:req-held', '2026-01-01 00:00:00')",
+            # A debit whose report the retention pruned.
+            "INSERT INTO consumption_events (key_id, amount, idempotency_key, occurred_at) "
+            "VALUES ('k1', '2', 'settle:req-pruned', '2026-01-01 00:00:00')",
+            # A consume, no settle.
+            "INSERT INTO consumption_events (key_id, amount, idempotency_key, occurred_at) "
+            "VALUES ('k1', '1', 'consume-1', '2026-01-01 00:00:00')",
+        )
+
+        _migrated(path)
+
+        connection = sqlite3.connect(path)
+        try:
+            settled = connection.execute(
+                "SELECT key_id, request_id FROM settled_requests ORDER BY request_id"
+            ).fetchall()
+        finally:
+            connection.close()
+        assert settled == [("k1", "req-free"), ("k1", "req-held"), ("k1", "req-pruned")]
+        assert check_database(_engine(path), CHAIN).compatible
+        assert SETTLED_REQUESTS.id in _recorded(path)
+
+    def test_an_image_without_it_refuses_the_database_as_ahead(self, tmp_path):
+        path = _migrated(tmp_path / "authority.db")
+        before = path.read_bytes()
+        earlier = Chain(
+            service=CHAIN.service,
+            command=CHAIN.command,
+            baselines=CHAIN.baselines,
+            migrations=CHAIN.migrations[: CHAIN.migrations.index(SETTLED_REQUESTS)],
+            floor=CHAIN.floor,
+        )
+
+        engine = _engine(path)
+        try:
+            assert check_database(engine, earlier).state is CheckState.AHEAD
+            with pytest.raises(IncompatibleDatabase) as startup:
+                require_migrated(engine, earlier)
+        finally:
+            engine.dispose()
+
+        assert SETTLED_REQUESTS.id in str(startup.value)
+        assert path.read_bytes() == before

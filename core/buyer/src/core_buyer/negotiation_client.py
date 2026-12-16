@@ -8,6 +8,7 @@ principal without requiring a chain wallet.
 
 Public API:
     negotiate_with_seller(...) -> NegotiationOutcome
+    exact_amount(value) -> Fraction, the exact reading of a price or count
 
 Per-round decisions go through ``market_policy.negotiation_middleware``
 — same chain framework the seller uses. The buyer's default chain is
@@ -33,6 +34,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from typing import Any, Callable, Optional
 
 import injected_time
@@ -176,24 +178,39 @@ def display_to_base_units(price: Any, decimals: Any, *, field: str) -> int:
 
     `price * 10**decimals` through a float is lossy for any 18-decimal
     asset -- and the product is what gets signed, persisted, and escrowed, so
-    a dropped digit is a different deal. Decimal shifts the exponent exactly.
-    A price finer than the asset's smallest unit is refused rather than
-    rounded: nobody can pay a fraction of a base unit, and rounding it would
-    move money the caller did not name.
+    a dropped digit is a different deal. The price is read as the exact
+    rational its decimal text names and shifted by an integer power of ten,
+    exactly: a `Decimal` in its default context would round past 28
+    significant digits. A price finer than the asset's smallest unit
+    is refused rather than rounded: nobody can pay a fraction of a base unit,
+    and rounding it would move money the caller did not name.
     """
     try:
-        scaled = Decimal(str(price)).scaleb(int(decimals))
-    except (InvalidOperation, ValueError, TypeError) as exc:
+        scaled = exact_amount(price) * Fraction(10) ** int(decimals)
+    except (InvalidOperation, ValueError, OverflowError, TypeError) as exc:
         raise ValueError(f"{field} is not a numeric price: {price!r}") from exc
-    integral = scaled.to_integral_value()
-    if scaled != integral:
+    if scaled.denominator != 1:
         raise ValueError(
             f"{field} is finer than the asset's smallest unit: {price!r} at "
-            f"{int(decimals)} decimals is {scaled}"
+            f"{int(decimals)} decimals is not a whole number of base units"
         )
-    if integral < 0:
+    if scaled < 0:
         raise ValueError(f"{field} must be non-negative")
-    return int(integral)
+    return int(scaled)
+
+
+def exact_amount(value: Any) -> Fraction:
+    """``value`` as the exact rational its decimal text names.
+
+    A float is read through its shortest round-tripping text, so `0.1` is one
+    tenth, not the binary fraction nearest it, and an integer's text is the
+    integer: building a `Decimal` from text never rounds, and
+    only its arithmetic is bounded by a context's precision, so the value is
+    taken out of it as a `Fraction` before any. Text that is not a finite
+    decimal number -- `True`, `3/2`, `NaN`, `Infinity` -- is refused, with
+    `InvalidOperation`, `ValueError` or `OverflowError`.
+    """
+    return Fraction(Decimal(str(value)))
 
 
 def scaled_base_units(per_unit: Any, unit_count: Any, *, field: str) -> int:
@@ -201,24 +218,25 @@ def scaled_base_units(per_unit: Any, unit_count: Any, *, field: str) -> int:
 
     Amounts live in the uint256 domain, so this multiplication cannot go
     through a float: `7000 * 10**18` is already past the point where a double
-    keeps every digit, and the product is what both parties sign. Decimal
-    multiplies the two exactly and a non-integral product is refused rather
-    than rounded -- a price with more precision than the asset's base unit is
-    a caller error, not something to silently resolve.
+    keeps every digit, and the product is what both parties sign. Each factor
+    is read as an exact rational, so an integer count scales exactly and a fractional count, a lease of 1.5 hours, scales as its
+    decimal text says; a `Decimal` in its default context would round the
+    product past 28 significant digits. A non-integral product is refused
+    rather than rounded -- a price with more precision than the asset's base
+    unit is a caller error, not something to silently resolve.
     """
     try:
-        product = Decimal(str(per_unit)) * Decimal(str(unit_count))
-    except (InvalidOperation, ValueError) as exc:
+        product = exact_amount(per_unit) * exact_amount(unit_count)
+    except (InvalidOperation, ValueError, OverflowError) as exc:
         raise RuntimeError(f"{field} is not a numeric amount: {per_unit!r}") from exc
-    integral = product.to_integral_value()
-    if product != integral:
+    if product.denominator != 1:
         raise RuntimeError(
             f"{field} x unit count is not a whole number of base units "
-            f"({product}); the asset has no smaller unit to pay in"
+            f"({per_unit} x {unit_count}); the asset has no smaller unit to pay in"
         )
-    if integral < 0:
+    if product < 0:
         raise RuntimeError(f"{field} must be non-negative")
-    return int(integral)
+    return int(product)
 
 
 def _dump_payload(value: Any, *, mode: str | None = None) -> dict[str, Any]:

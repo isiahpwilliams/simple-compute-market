@@ -23,7 +23,7 @@ GIT_NAME   ?= simple-compute-market
 FOUNDRY_VERSION := v1.5.1
 DIST_DIR := ${CURDIR}/.dist
 
-.PHONY: helm-values-schema review-wheelhouse review-wheelhouse-scope build build-dev build-seller build-apicredits-service build-apicredits-storefront build-apicredits-sample-app build-inference-service build-inference-storefront build-inference-gateway build-inference-model-stub dist-inference-model-stub test test-core test-compute-provisioning-contracts test-compute-provisioning-client test-compute-provisioning test-compute-provisioning-ansible test-provisioning test-provisioning-iac test-registry test-kits dist dist-release dist-ci dist-ci-kits dist-storefront-client dist-policy dist-compute-provisioning-contracts dist-compute-provisioning-client dist-compute-provisioning dist-compute-provisioning-service dist-compute-provisioning-ansible dist-compute-provisioning-service dist-kits dist-registry-client dist-registry dist-identity dist-core dist-arkhai-core-buyer dist-arkhai-core-storefront dist-alkahest dist-config dist-clean init init-prerequisites init-submodules init-zero-tier init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront push-runtime-artifacts push-images push-dev-image check-packaging check-release-components check-workflow-credentials check-market-binary check-release-versions check-release-record check-uv-setup check-locks check-uv-version check-python-version check-build-requirements check-project-layout lock
+.PHONY: helm-values-schema review-wheelhouse review-wheelhouse-scope build build-dev build-seller build-apicredits-service build-apicredits-storefront build-apicredits-sample-app build-inference-service build-inference-storefront build-inference-meter build-inference-model-stub dist-inference-model-stub test test-core test-compute-provisioning-contracts test-compute-provisioning-client test-compute-provisioning test-compute-provisioning-ansible test-provisioning test-provisioning-iac test-registry test-kits dist dist-release dist-ci dist-ci-kits dist-storefront-client dist-policy dist-compute-provisioning-contracts dist-compute-provisioning-client dist-compute-provisioning dist-compute-provisioning-service dist-compute-provisioning-ansible dist-compute-provisioning-service dist-kits dist-registry-client dist-registry dist-identity dist-core dist-arkhai-core-buyer dist-arkhai-core-storefront dist-alkahest dist-config dist-clean init init-prerequisites init-submodules init-zero-tier init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront init-inference-service init-inference-storefront init-inference-meter push-runtime-artifacts push-images push-dev-image check-packaging check-release-components check-workflow-credentials check-market-binary check-release-versions check-release-record check-uv-setup check-locks check-uv-version check-python-version check-build-requirements check-project-layout lock
 .PHONY: check-architecture check-architecture-layers check-architecture-scope check-architecture-dependencies check-architecture-kinds check-architecture-change architecture-report
 .PHONY: test-release-tooling test-deployment-packaging test-registry-client test-registry-postgres test-e2e-unit
 .PHONY: test-frp-grant-admission test-frp-grant-admission-frp test-frp-grant-admission-floor build-frp-grant-admission
@@ -371,7 +371,7 @@ build: ## Build the wheels, the release's market binary, and every runtime image
 	$(MAKE) build-market-binary
 	$(MAKE) -j4 build-registry build-storefront build-bare-metal-storefront build-provisioning
 	$(MAKE) -j4 build-apicredits-service build-apicredits-storefront build-apicredits-sample-app build-frp-grant-admission
-	$(MAKE) -j4 build-inference-service build-inference-storefront build-inference-gateway build-inference-model-stub
+	$(MAKE) -j4 build-inference-service build-inference-storefront build-inference-meter build-inference-model-stub
 
 build-dev: ## Build everything `build` does, the dev chain image, the test image, and the lane doubles
 	$(MAKE) build
@@ -422,8 +422,8 @@ build-e2e-native-gate: ## Build the provisioning image the native Ansible gate r
 	$(MAKE) build-provisioning
 
 build-e2e-inference: build-e2e-base ## Build the inference end-to-end lane's images
-	$(MAKE) -j5 $(call e2e_release_builds,build-registry) build-inference-service build-inference-storefront \
-		build-inference-gateway build-inference-model-stub build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
+	$(MAKE) -j5 $(call e2e_release_builds,build-registry build-inference-service build-inference-storefront build-inference-meter) \
+		build-inference-model-stub build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
 
 # Seller-only build: the runtime images a seller actually needs (the two
 # storefronts and `arkhai:compute-provisioning`) and the release's wheel set,
@@ -555,15 +555,30 @@ build-frp-grant-admission: ## Build the frps admission plugin's image
 		-t arkhai:frp-grant-admission$(IMAGE_SUFFIX) $(FRP_GRANT_ADMISSION_DIR)
 	$(if $(IMAGE_SUFFIX),,docker tag arkhai:frp-grant-admission arkhai:frp-grant-admission-$(GIT_SUFFIX))
 
-# Inference domain images, built from the repo root like the API-credits ones.
+# Inference domain images, built from the repo root. The service's, the
+# storefront's and the meter's are release images, built as the API-credits
+# domain's are: each records the wheelhouse's digest, which a missing declared
+# wheel refuses, and a build with no suffix writes the revision tag a push reads.
 build-inference-service:
-	docker build --ulimit nofile=65536:65536 -f domains/inference/service/Dockerfile -t arkhai:inference-service$(IMAGE_SUFFIX) .
+	digest=$$(python3 scripts/wheelhouse_digest.py) && \
+	docker build --ulimit nofile=65536:65536 -f domains/inference/service/Dockerfile \
+		--build-arg WHEELHOUSE_DIGEST=$$digest \
+		-t arkhai:inference-service$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:inference-service arkhai:inference-service-$(GIT_SUFFIX))
 
 build-inference-storefront:
-	docker build --ulimit nofile=65536 -f domains/inference/storefront/Dockerfile -t arkhai:inference-storefront$(IMAGE_SUFFIX) .
+	digest=$$(python3 scripts/wheelhouse_digest.py) && \
+	docker build --ulimit nofile=65536 -f domains/inference/storefront/Dockerfile \
+		--build-arg WHEELHOUSE_DIGEST=$$digest \
+		-t arkhai:inference-storefront$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:inference-storefront arkhai:inference-storefront-$(GIT_SUFFIX))
 
-build-inference-gateway:
-	docker build -f domains/inference/gateway-service/Dockerfile -t arkhai:inference-gateway$(IMAGE_SUFFIX) .
+build-inference-meter:
+	digest=$$(python3 scripts/wheelhouse_digest.py) && \
+	docker build -f domains/inference/meter-service/Dockerfile \
+		--build-arg WHEELHOUSE_DIGEST=$$digest \
+		-t arkhai:inference-meter$(IMAGE_SUFFIX) .
+	$(if $(IMAGE_SUFFIX),,docker tag arkhai:inference-meter arkhai:inference-meter-$(GIT_SUFFIX))
 
 # The inference lane's deterministic model server: test tooling, built into the
 # wheelhouse only for its image and never published.
@@ -585,10 +600,11 @@ build-tools: ## Build the lane doubles' images
 #Init should complete all deployment times set up steps required prior to your standalone run statements
 #The less of these the better but sometimes you get things like helm repo add or terraform init that can't be avoided.
 # `make init` builds the internal wheels and resolves dependencies for the buyer,
-# both storefronts, the registry, and the API-credit service and storefront. Each project's
-# Makefile owns its own venv; we just delegate so a fresh clone has one entry
-# point. Run `make build` separately for Docker images.
-init: init-prerequisites init-submodules init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront
+# both compute storefronts, the registry, the API-credit service and storefront, and
+# the inference service, storefront and meter. Each project's Makefile owns its own
+# venv; we just delegate so a fresh clone has one entry point. Run `make build`
+# separately for Docker images.
+init: init-prerequisites init-submodules init-buyer init-storefront init-bare-metal-storefront init-arkhai-core-registry init-apicredits-service init-apicredits-storefront init-inference-service init-inference-storefront init-inference-meter
 
 # The uv installed here is the repository's minimum (scripts/check_uv_version.py):
 # init's reinit refuses an older one.
@@ -633,6 +649,23 @@ init-apicredits-service: dist-ci
 # without it the check skips, which validation fails.
 init-apicredits-storefront: dist-ci
 	cd domains/apicredits/storefront && make init
+
+# The api-family authority chart's render check loads its inference profile and
+# route document with this environment's service; without it the check skips,
+# which validation fails.
+init-inference-service: dist-ci
+	cd domains/inference/service && make install
+
+# The api-family storefront chart's render check loads its inference
+# storefront.json with this environment's storefront and startup refusal;
+# without it the check skips, which validation fails.
+init-inference-storefront: dist-ci
+	cd domains/inference/storefront && make init
+
+# The inference meter chart's render check loads its rendered profile with this
+# environment's meter; without it the check skips, which validation fails.
+init-inference-meter: dist-ci
+	cd domains/inference/meter-service && make install
 
 deploy-compose:
 	docker compose up
@@ -751,6 +784,7 @@ build-candidate: ## Build the market binary, the chart's package, and the releas
 	$(MAKE) dist-helm
 	$(MAKE) -j4 build-registry build-storefront build-bare-metal-storefront build-provisioning build-frp-grant-admission
 	$(MAKE) -j4 build-apicredits-service build-apicredits-storefront
+	$(MAKE) -j4 build-inference-service build-inference-storefront build-inference-meter
 	$(MAKE) build-dev-env
 	$(MAKE) build-test-image
 

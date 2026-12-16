@@ -4,10 +4,10 @@
 
 The `api` market family: the vocabulary and kit every domain selling prepaid
 bearer access to an HTTP API composes — the purchase shape, issuance and its
-digests, issuance evidence, the authority's key service and ledger, the
-storefront's issuance and settlement composition, the buyer flows, the
-mechanism stages, the bearer gate, and the gateway in front of a service — and
-the contributions through which a domain composes them. See the [architecture companion](architecture.md).
+digests, issuance evidence, the authority's key service and ledger, its metered
+admission and signed usage reports, the storefront's issuance and settlement
+composition and its commercial ledger, the buyer flows, the mechanism stages, and
+the bearer gate — and the contributions through which a domain composes them. See the [architecture companion](architecture.md).
 
 ## Requirements
 
@@ -124,17 +124,18 @@ A storefront composition root MUST hand the selling library one bundle naming
 the domain's issuance label, kind literals and schema identity, listing schema
 and publication mapping, issuance projection, optional publication guards,
 optional acceptance hook, optional delivery public-result extension, and
-consumption rule; a buyer plugin MUST hand the buying library a bundle naming
-its schema identity, filters, rendering, and commands. The kit MUST treat every
-optional field's absence as valid and MUST NOT discover or import a domain to
-obtain a contribution.
+optional usage verifier; a buyer plugin MUST hand the buying library a bundle
+naming its schema identity, filters, rendering, and commands. The kit MUST treat
+every optional field's absence as valid and MUST NOT discover or import a domain
+to obtain a contribution.
 
 #### Scenario: A domain omits every optional contribution
 
-- **WHEN** the API-credits storefront composes the selling library with no
-  guard, no acceptance hook, and no public-result extension
-- **THEN** publication, acceptance, and delivery run with the kit's defaults and
-  no placeholder implementation is supplied
+- **WHEN** a storefront composes the selling library with no guard, no
+  acceptance hook, no public-result extension, and no usage verifier
+- **THEN** publication, acceptance, and delivery run with the kit's defaults,
+  the storefront keeps no ledger of reported usage, and no placeholder
+  implementation is supplied
 
 #### Scenario: A domain extends the public result
 
@@ -332,8 +333,8 @@ database or key namespace.
 ### Requirement: The bearer gate is one published family package
 
 The bearer gate — the framework-neutral gate, its ASGI adapter, its
-configuration, its verify-and-consume client, and its optional identity
-signing — MUST live in one family library whose runtime dependencies are httpx
+configuration, its client for the authority's verify, consume, reserve and settle,
+and its optional identity signing — MUST live in one family library whose runtime dependencies are httpx
 alone, with the identity kit as an optional extra, depending on no other family
 distribution and parameterized by environment prefix and label. Its local
 spelling of the routes it calls — methods, paths, signed operation names,
@@ -466,9 +467,10 @@ bound thread without the terms it validates against.
 
 The family vocabulary's purchase shape MUST admit exactly two key dispositions:
 a new key naming no `key_id`, and an existing key naming a non-blank `key_id`.
-Its `quantity` MUST be a strict integer of at least one, and constructing a
-purchase MUST NOT convert or truncate the quantity it is given. Every domain that
-binds the shape inherits these refusals unchanged.
+Its `quantity` MUST be an integer of at least one in the uint256 domain, given
+as a JSON integer or as decimal-digit text, and constructing a purchase MUST NOT
+convert, round or truncate the quantity it is given. Every domain that binds the
+shape inherits these refusals unchanged.
 
 #### Scenario: A malformed key disposition is received
 
@@ -478,48 +480,15 @@ binds the shape inherits these refusals unchanged.
 
 #### Scenario: A quantity is not an exact integer
 
-- **WHEN** provision terms carry a quantity of `true`, `"5"`, `1.0`, or `1.5`,
-  or a purchase is constructed with a quantity of `1.5`
+- **WHEN** provision terms carry a quantity of `true`, `1.0`, `1.5`, `"1.5"`,
+  `"-5"`, `"1e3"` or `" 5"`, or a purchase is constructed with a quantity of `1.5`
 - **THEN** validation refuses it rather than coercing or truncating it
 
-### Requirement: A gateway in front of a model server is one family library
+#### Scenario: A quantity beyond the JSON-safe range is purchased
 
-The family MUST provide one gateway library that fronts an OpenAI-style model
-server behind the bearer gate. It consumes one family-owned offering value
-— the service name it admits, the key scope it enforces, a default
-per-request charge, the purchase pointer, the upstream and its credential
-reference, and the current canonical terms as verification input — which the
-composing domain's executable projects from its own validated listing; the library MUST import no domain and MUST NOT
-read a listing itself. It reads the request's `model` and refuses one the
-offering does not serve before any charge; it verifies the key against the
-offering's scope, calls a per-request verification hook with the offering's
-current canonical terms and the key's accepted terms payload and digest as
-verification returned them, which admits everything until a proof format is
-configured, and only then charges the key's verified charge, or the
-offering's default when verification returns none, and forwards; it replaces
-the buyer's credential with the deployment's own upstream credential,
-forwards streamed responses as they arrive, and lists only the served model.
-
-#### Scenario: Two domains front model servers
-
-- **WHEN** the inference gateway executable and an API-credits composition each
-  wrap a model server with the library
-- **THEN** both refuse an unlisted model uncharged, charge an admitted request
-  once, and stream, differing only in the values each root supplies
-
-#### Scenario: A domain is imported by the library
-
-- **WHEN** the architecture check reads an import of a domain package from the
-  gateway library
-- **THEN** the check fails naming the import
-
-#### Scenario: The seller reprices after a sale
-
-- **WHEN** a key was issued under a listing charging one credit per request,
-  the seller republishes the listing at ten, and the gateway is restarted
-- **THEN** requests on that key are charged one credit, a key issued after the
-  republication is charged ten, and a top-up of the first key from the
-  repriced listing is refused
+- **WHEN** provision terms carry a quantity of `"100000000000000000000"`
+- **THEN** validation accepts exactly that quantity, and `5` and `"5"` are read
+  as the same quantity
 
 ### Requirement: The gate verifies and charges in separable steps
 
@@ -643,15 +612,22 @@ extension MUST see no change to its delivery.
 
 ### Requirement: The issuance subject may carry accepted terms
 
-The family issuance subject MAY carry the accepted terms as canonical JSON,
-their digest, and a per-request charge, which the domain's projection reads
-from the accepted listing; the charge is an integer from one to `2^53 - 1`,
-the canonical JSON integer domain, within the range the authority can
-consume. When present, the digest and charge MUST enter the issuance request
+The family issuance subject MAY carry the accepted terms as canonical JSON and
+their digest, which travel together, and beside them a per-request charge,
+which the domain's projection reads from the accepted listing and the
+settlement option the accepted Agreement selected, both of which the delivery
+carries to it; a subject carrying terms MAY pin no charge, as a domain whose
+keys are debited at settle pins none, and a charge MUST NOT be pinned without
+terms. A delivery from stored
+evidence that records no selected option, as a released storefront stored it,
+MUST still issue, except for a domain whose projection pins the option, which
+MUST refuse it before anything is issued; the charge is an integer of at least one in the
+uint256 domain, carried in canonical forms as "Quantities and balances are exact
+beyond 2^53" states. When present, the digest and the charge MUST enter the issuance request
 digest and the signed evidence, the authority MUST verify the
-digest against the payload and record all three in a table of its own beside
+digest against the payload and record the terms, their digest and any charge in a table of its own beside
 the grant, leaving the grant table's columns unchanged, and `verify` MUST
-return the key's pinned terms, digest, and charge; when absent, they MUST be
+return the key's pinned terms and digest, and its charge where one is pinned; what is absent MUST be
 omitted rather than serialised as null, so digests, evidence, and `verify`
 are byte-identical to their form before the fields existed.
 
@@ -661,6 +637,27 @@ are byte-identical to their form before the fields existed.
   digested and its key verified
 - **THEN** the digest, the evidence, and the verify response match the
   recorded pins byte for byte
+
+#### Scenario: A released storefront's stored evidence is delivered
+
+- **WHEN** an API-credits delivery reads settlement evidence stored by
+  `marketplace-v0.4.0`'s storefront, which records no selected option
+- **THEN** it issues, and its issuance request matches the recorded pins byte
+  for byte
+
+#### Scenario: Terms are pinned with no charge
+
+- **WHEN** an issuance request carries accepted terms and their digest and no
+  per-request charge
+- **THEN** the authority records the terms and digest with no charge, `verify`
+  returns them with no `request_charge`, and the request's digest carries the
+  terms digest alone
+
+#### Scenario: A charge is pinned without terms
+
+- **WHEN** an issuance request carries a per-request charge and no accepted
+  terms
+- **THEN** the request is refused before anything is issued
 
 #### Scenario: The migrate command creates the terms table
 
@@ -683,7 +680,7 @@ are byte-identical to their form before the fields existed.
 - **THEN** the database is refused as ahead, naming the unknown migration, and
   nothing is applied
 
-#### Scenario: Metering reads the accepted card
+#### Scenario: Metering reads the accepted terms
 
 - **WHEN** a later consumer prices a request against a grant issued with
   accepted terms
@@ -704,15 +701,19 @@ gate with a configured scope MUST send it on every one of these calls, and
 MUST NOT admit a charge on a verification the authority has since refused. The
 authority MUST refuse, uncharged and naming the refusal `charge_mismatch`, a
 `consume` or a batched consume item whose amount differs from the request
-charge pinned on the key's first grant; a key whose first grant pins none MUST
-be charged the amount sent. The authority MUST answer a consume whose
+charge pinned on the key's first grant; a key of a domain that meters nothing
+whose first grant pins none MUST be charged the amount sent. The authority MUST answer a consume whose
 idempotency key is already recorded for its key as a duplicate, charging
 nothing, when its amount is the amount recorded under it or its key's first
 grant pins none, after refusing an unknown or out-of-scope key and before judging the
 key's status. It MUST apply the `charge_mismatch` refusal after the refusals
 of the key itself — unknown, out of scope, or revoked — and before weighing
 the balance, to a repeat at another amount under a recorded idempotency key
-as to any other consume, and the refusal MUST carry the key's balance.
+as to any other consume, and the refusal MUST carry the key's balance. On a key
+of a domain whose authority composes a usage contribution, the authority MUST
+refuse a `consume` and each batched consume item, uncharged and naming the
+refusal `metered_key`, after refusing an unknown or out-of-scope key and before
+anything else, so a metered key is debited by settle alone.
 
 #### Scenario: A key is topped up from another listing
 
@@ -721,12 +722,12 @@ as to any other consume, and the refusal MUST carry the key's balance.
 - **THEN** issuance is refused naming the key's scope, no grant is recorded,
   and the key's balance is unchanged
 
-#### Scenario: A key is presented at another offering's gateway
+#### Scenario: A key is presented at a meter for another route
 
 - **WHEN** a funded key issued for one service and resource is presented to a
-  gateway whose offering names another, under the same authority
-- **THEN** the authority refuses the verification by scope, the gateway
-  answers `403`, the model server receives nothing, and the key's balance is
+  meter for a route naming another, under the same authority
+- **THEN** the authority refuses the verification by scope, the meter answers
+  `403`, the model server receives nothing, and the key's balance is
   unchanged
 
 #### Scenario: A pinned key is charged another amount
@@ -765,8 +766,15 @@ as to any other consume, and the refusal MUST carry the key's balance.
 #### Scenario: An unpinned key is charged the amount sent
 
 - **WHEN** a trusted caller consumes any amount within its balance from a key
-  whose first grant pins no charge
+  of a domain that meters nothing whose first grant pins no charge
 - **THEN** the amount sent is debited
+
+#### Scenario: A batch carries an item on a metered key
+
+- **WHEN** a batched consume reaches an authority composing a usage
+  contribution, each item naming a known key in its scope
+- **THEN** each item's outcome is the refusal `metered_key`, and no key's
+  allowance changes
 
 ### Requirement: A delivered credential names the service it was bought for
 
@@ -1544,3 +1552,733 @@ listing, naming the configured offers and the route-definitions document that re
 - **WHEN** a storefront starts with a configuration stating a seed listing
 - **THEN** it refuses to start, naming the configured offers and the route-definitions
   document
+
+### Requirement: The authority answers an owner's keys
+
+The authority MUST serve `GET /api/v1/owners/{owner}/keys`, `owner` the
+principal as the identity profile writes it, `<scheme>:<identifier>`, to the
+`seller` role, beside the operator, binding the request to the whole `owner`
+as its signed resource and running an exact retry again. It MUST refuse `400
+owner_invalid`, naming the owner and answering no key, an `owner` that is not
+a marketplace principal written as the profile writes it. It MUST answer every
+key whose stored owner is that scheme and that identifier exactly, in order of
+creation, then key id, and MUST NOT answer a key with no recorded owner. Each key MUST carry its id, its status, its
+balance, its scope — the service and resource of the grant that created it, or
+`null` where that grant records no service or no resource — its route, and its
+twenty most recent consumptions, newest first, each with its amount and its
+time; its route MUST be the endpoint record's `base_url` and the route's
+declared `enabled` for the scope's resource, or `null` where the scope is
+`null`, that resource has no endpoint record, or it has no declaration. A
+consumption's idempotency key MUST NOT be answered. Each key's balance, usage
+and route MUST be one snapshot: no consumption and no route registration is
+seen in part.
+
+#### Scenario: An owner's keys are read
+
+- **WHEN** the storefront reads the keys of a principal holding an inference
+  key bought for one route and an API-credits key bought for another
+- **THEN** the authority answers both keys, each with its balance, its first
+  grant's service and resource, its route's address and enabled state, and its
+  most recent consumptions with no idempotency key
+
+#### Scenario: Another scheme shares the identifier
+
+- **WHEN** a key is owned by a principal of one scheme and the read names
+  another scheme with the same identifier
+- **THEN** the key is not answered
+
+#### Scenario: A key has no recorded owner
+
+- **WHEN** a key with no recorded owner exists and any principal's keys are
+  read
+- **THEN** that key is not answered
+
+#### Scenario: A key's route was withdrawn
+
+- **WHEN** a key's route has been registered `enabled: false`
+- **THEN** the key is answered with the route's address and `enabled` false
+
+#### Scenario: A key's resource has no route
+
+- **WHEN** a key's resource has no endpoint record
+- **THEN** the key is answered with its route `null`
+
+#### Scenario: The owner is not a canonical principal
+
+- **WHEN** the owner read names an owner of an unknown scheme, or one not
+  written as the identity profile writes it
+- **THEN** the authority refuses it `400` naming the owner and answers no key
+
+#### Scenario: A buyer calls the owner read
+
+- **WHEN** a principal holding neither the `seller` role nor the operator's
+  signs the owner read
+- **THEN** the authority refuses it and answers no key
+
+### Requirement: A buyer reads its own keys through its storefront
+
+Every api-family storefront MUST serve `GET /api/v1/keys`, under the operation
+`buyer_keys_list`, to any principal whose signature verifies, as the buyer
+role, running an exact retry again, and MUST answer it with the authority's
+owner read for the signer's canonical principal, unchanged but for a `ledger`
+it adds to each key of a domain that meters usage: the key's purchased amount,
+the amount charged — the sum of the amounts the authority reported it debited —
+and the amount remaining, what the purchases leave after the charges and never
+below zero, from the storefront's commercial ledger, each an integer in the
+uint256 domain carried as "Quantities and balances are exact beyond 2^53"
+carries a balance. The authority's `balance` MUST pass through
+unchanged, and a key of a domain that meters nothing MUST carry no `ledger`.
+The storefront MUST NOT keep any part of the authority's answer. It MUST
+refuse the read `503 key_authority_unavailable` when the authority gives no readable answer —
+none, a `5xx`, or one that does not parse or cannot be authenticated as the
+authority's — and `502 key_authority_refused`, naming the authority's error,
+when the authority refuses the storefront's call; neither refusal carries any
+key. The operation's name and path MUST be declared once, where both the
+selling and the buying library read them.
+
+#### Scenario: A buyer reads its balance after a purchase
+
+- **WHEN** a buyer that has bought credits reads its keys from the storefront
+- **THEN** it is answered its key with the balance the authority holds, its
+  scope and the current address of its route
+
+#### Scenario: A buyer reads its balance after use and after a top-up
+
+- **WHEN** a buyer's key is charged for a request, then topped up, and the
+  buyer reads its keys after each
+- **THEN** each answer carries the balance the authority held at that read
+
+#### Scenario: A route's address changed after delivery
+
+- **WHEN** the operator registers a new address for a key's route after the
+  key was delivered and the buyer reads its keys
+- **THEN** the key is answered with the new address, while the delivery's
+  record keeps the address issued
+
+#### Scenario: Another principal reads
+
+- **WHEN** a principal that owns none of a buyer's keys reads its keys from the
+  same storefront
+- **THEN** it is answered none of the buyer's keys
+
+#### Scenario: The authority cannot be reached
+
+- **WHEN** a buyer reads its keys while the storefront's authority gives no
+  answer
+- **THEN** the storefront answers `503 key_authority_unavailable` carrying no
+  key
+
+#### Scenario: The authority refuses the storefront
+
+- **WHEN** the authority refuses the storefront's owner read
+- **THEN** the storefront answers `502 key_authority_refused` naming the
+  authority's error and carrying no key
+
+#### Scenario: A buyer reads a metered key
+
+- **WHEN** a buyer reads its keys after a request charged 762 credits on a key
+  bought for 2,000,000
+- **THEN** the key reports a `ledger` of 2,000,000 purchased, 762 charged and
+  1,999,238 remaining, beside the authority's `balance`
+
+#### Scenario: A buyer reads an API-credits key
+
+- **WHEN** a buyer reads an API-credits key
+- **THEN** the key reports the authority's `balance` and no `ledger`
+
+### Requirement: The buying library reports a principal's keys
+
+The api family's buying library MUST register a `keys` command in every
+domain's command group. It MUST read keys from each storefront the buyer's
+delivery run logs for the domain record, once per storefront and buyer
+principal its delivery runs record, each read signed as that principal, and
+MUST NOT ask a storefront no run of the buyer's records; `--seller-url` MUST
+narrow it to one recorded storefront. A run's storefront MUST be that of its
+agreed attempt. It MUST verify each answer against the publisher principals
+recorded last by that principal's run whose delivery to that storefront was
+recorded last, a refreshed trust replacing the agreed
+principals, and, where the answer does not authenticate against them, MUST
+refresh them once through that run's signed listing refresh, recording the
+refreshed trust when it changed, and verify again; an answer that still cannot
+be authenticated, or whose refresh fails, MUST be treated as a `503
+key_authority_unavailable` is. It MUST show each key's balance, scope, route and
+recent usage under the domain's label, with the `ledger` of a key that states
+one — its purchased, charged and remaining amounts — beside the balance, and
+with `--json` emit each storefront's answer, each naming the buyer principal
+its run recorded. Where a
+storefront answers `503 key_authority_unavailable` or another `503`, cannot be
+reached, answers what is not the key read, or the run's identity cannot be
+resolved, it MUST show that storefront's
+keys from the buyer's own delivery records — key id, delivered address and
+balance at delivery — marked as the buyer's record and not current; any other
+refusal MUST be reported by its code; a command that could not read every
+storefront it asked MUST exit non-zero. It MUST NOT print a
+delivered secret.
+
+#### Scenario: A buyer lists its keys
+
+- **WHEN** a buyer that bought from two storefronts of one domain runs `keys`
+- **THEN** it is shown each storefront's keys with their balances, verified
+  against the principals its run logs recorded
+
+#### Scenario: A buyer bought from one storefront under two profiles
+
+- **WHEN** a buyer that bought from one storefront under two buyer principals
+  runs `keys`
+- **THEN** the storefront is read once as each principal, and each
+  principal's keys are shown, named by the principal they were read as
+
+#### Scenario: A storefront cannot reach its authority
+
+- **WHEN** a buyer runs `keys` and a storefront answers `503
+  key_authority_unavailable`
+- **THEN** that storefront's keys are shown from the buyer's delivery records,
+  marked not current, and the command exits non-zero
+
+#### Scenario: A storefront rotated its signing principal
+
+- **WHEN** a buyer runs `keys` after a storefront it bought from has rotated
+  the principal it signs with, and the listing names the new principal
+- **THEN** the answer is verified after one signed listing refresh, the run
+  records the refreshed trust, and the keys are shown as current
+
+#### Scenario: A storefront's answer cannot be authenticated
+
+- **WHEN** a buyer runs `keys` and a storefront's answer verifies against
+  neither the recorded nor the refreshed principals
+- **THEN** that storefront's keys are shown from the buyer's delivery records,
+  marked not current, and the command exits non-zero
+
+#### Scenario: A domain registers its buyer commands
+
+- **WHEN** a buyer plugin registers the buying library's command group
+- **THEN** the group carries the `keys` command
+
+#### Scenario: A buyer lists a metered key
+
+- **WHEN** a buyer runs `keys` and a storefront answers a key with a `ledger`
+  beside one without
+- **THEN** the first is shown with its balance and its ledger's purchased,
+  charged and remaining amounts, and the second with its balance alone
+
+### Requirement: A refusal for exhausted credit states the authority's balance
+
+A bearer gate's `402 insufficient_credits` MUST carry `balance`, the balance
+the authority's refusal carried, when the authority refused that request's
+charge with a balance. It MUST NOT carry a balance when the authority's
+refusal carried none, or none that is an amount as the family writes one,
+and MUST NOT carry one when the gate refused without asking the authority, as
+it does inside its recheck window. The Python gate and its TypeScript and Rust
+ports MUST answer alike, and the shared conformance trace MUST hold all three
+refusals, each step stating the balance its body must carry or that it must
+carry none, and every runner MUST check that statement.
+
+#### Scenario: The authority refuses a charge for credit
+
+- **WHEN** the authority refuses a request's charge as `insufficient_credits`
+  with a balance of three
+- **THEN** the gate answers `402` with `error` `insufficient_credits`,
+  `balance` three, and the purchase pointer
+
+#### Scenario: The authority's refusal carries no balance
+
+- **WHEN** the authority refuses a request's charge as `insufficient_credits`
+  and its refusal carries no balance
+- **THEN** the gate answers `402` with `error` `insufficient_credits` and the
+  purchase pointer, and no balance
+
+#### Scenario: The gate refuses inside its recheck window
+
+- **WHEN** a key exhausted at the authority is presented again before the
+  recheck window ends
+- **THEN** the gate answers `402 insufficient_credits` with the purchase
+  pointer and no balance, without calling the authority
+
+#### Scenario: Every gate replays the refusals
+
+- **WHEN** the conformance trace is replayed against the Python, TypeScript
+  and Rust gates
+- **THEN** each answers the authority's refusal with its balance, and the
+  authority's refusal carrying none and the window's refusal without one
+
+### Requirement: Quantities and balances are exact beyond 2^53
+
+A purchased quantity, a key's balance, a grant's quantity and resulting balance,
+a consumed amount and a pinned request charge MUST be integers in the uint256
+domain, and an operator's adjustment a signed integer of at most that magnitude,
+each carried without rounding, truncation or binary floating point
+by every api-family party. Wherever the family writes one — the authority's
+responses, the request bodies its parties sign canonically (the storefront's
+issuance and adjust requests, the gates' verify, consume and batched consume
+bodies), the issuance request digest, the signed issuance evidence, the provision
+terms and the accepted-terms digest's input — a value within the canonical JSON
+integer domain (`2^53 - 1`) MUST be a JSON integer and a value beyond it
+decimal-digit text, so every response, digest and signature over a value within
+that domain carries it as the JSON integer a released reader parses and a
+recorded digest was computed over. Wherever
+the family reads one — the authority's issuance, consume, batched consume and
+adjust requests, and a response read by a family client, gate or buyer — it MUST
+accept either form, as permanent behaviour rather than a compatibility path, and
+refuse a boolean, fraction, sign (but an adjustment's minus), exponent or
+surrounding space. The authority MUST store each value without
+loss whatever its magnitude, carrying every stored row's value unchanged through
+the migration that does so, and MUST refuse, naming it, an issuance, top-up or
+adjustment whose resulting balance would leave the uint256 domain. The
+authority's quota composition MUST hold a purchase's credits only in the site
+ledger's `dimensions` and `capacity`, which carry them exactly, naming a mirror
+dimension it never declares, so the ledger's scalar `units` and `total_units`
+mirrors never carry credits and the site schema is unchanged. The gate ports
+and the buying library MUST compute balances, amounts and scaled prices exactly,
+refusing a value they cannot carry rather than rounding it.
+
+#### Scenario: An eighteen-decimal purchase is issued and consumed
+
+- **WHEN** a key is issued with a quantity of 100,000,000,000,000,000,000 and
+  then consumed by 10,000,000,000,000,000
+- **THEN** the authority stores and reports a balance of
+  `"99990000000000000000"`, exactly, as decimal-digit text because it is beyond
+  `2^53 - 1`
+
+#### Scenario: A released storefront reads an issuance result
+
+- **WHEN** the released API-credits storefront's client, which reads `quantity`
+  and `balance` as strict integers, receives an issuance result whose values are
+  within `2^53 - 1`
+- **THEN** it reads the result, whose quantity and balance are JSON integers
+
+#### Scenario: A signed request beyond the canonical integer domain
+
+- **WHEN** a gate signs a consume of 10,000,000,000,000,000,000 base units, or the
+  storefront's client signs an issuance request for 100,000,000,000,000,000,000
+  credits
+- **THEN** the signed body carries the value as decimal-digit text, and the
+  authority verifies the signature and reads the value exactly
+
+#### Scenario: A released middleware consumes
+
+- **WHEN** a gate built from the released `apicredits-middleware` sends a consume
+  whose `amount` is a JSON integer and reads the response's balance
+- **THEN** the authority charges that amount and the middleware reads the
+  balance it reports
+
+#### Scenario: A released digest is recomputed
+
+- **WHEN** an API-credits issuance request whose quantity is within `2^53 - 1` is
+  digested
+- **THEN** its digest and evidence match the recorded pins byte for byte
+
+#### Scenario: A quantity beyond the canonical integer domain is digested
+
+- **WHEN** an issuance request's quantity is 100,000,000,000,000,000,000
+- **THEN** its canonical form carries the quantity as decimal-digit text, and
+  the storefront's client and the authority derive the same digest
+
+#### Scenario: A released authority database is migrated
+
+- **WHEN** the authority's migrate command runs against a database built by the
+  released API-credits service, holding keys, grants and consumption events
+- **THEN** every balance, quantity and amount reads back unchanged, and a
+  balance beyond `2^63 - 1` can be stored afterwards
+
+#### Scenario: A purchase beyond 2^63 reserves quota
+
+- **WHEN** the authority, or the Arkhai-payments stage's purchase-time hold,
+  reserves 100,000,000,000,000,000,000 credits against a quota resource that
+  declares more
+- **THEN** the reservation's `dimensions` and the resource's remaining capacity
+  are exact, and its scalar mirrors carry no credits
+
+#### Scenario: A released authority's quota rows are read
+
+- **WHEN** an authority starts against a database the released API-credits
+  service built, holding quota buckets and reservations
+- **THEN** every bucket's capacity and every reservation's held credits read
+  back unchanged from their `capacity` and `dimensions`
+
+#### Scenario: A balance would leave the uint256 domain
+
+- **WHEN** a top-up would raise a key's balance above `2^256 - 1`
+- **THEN** the authority refuses it naming the bound, and the balance is
+  unchanged
+
+#### Scenario: A gate port reads a balance beyond 2^53
+
+- **WHEN** the TypeScript or Rust gate port reads a balance of
+  `"9007199254740993"` from the authority
+- **THEN** it holds exactly that balance, not `9007199254740992`
+
+#### Scenario: A buyer scales a price by a large quantity
+
+- **WHEN** a buyer purchases 100,000,000,000,000,000,000 credits at one base unit
+  per credit
+- **THEN** the reference payment it states is exactly that many base units
+
+### Requirement: An Alkahest escrow buys an option of a listing that publishes no accepted escrow
+
+When a listing carries `alkahest.v1` settlement options and no accepted escrow,
+the API family's Alkahest seller and buyer MUST read it as a listing whose
+accepted escrows are its options' `settlement.accepted_escrow` entries and whose
+release conditions are those entries' demands, wherever their escrow path reads a
+listing's accepted escrows or release conditions: the seller's negotiation
+policies, reference amount, escrow authorization and settlement plan, and the
+buyer's settlement selection, proposal, displayed escrows and the release
+conditions a resumed run records. The family buying library's selection MUST
+resolve a buyer's escrow proposal against that reading and keep it as the listing
+negotiation proceeds with, so an options-only listing is neither skipped nor kept
+without its options' release conditions. A listing that carries accepted escrows MUST be read as it is. The
+listing the seller stores, hashes into the Agreement's `listing_hash`, and records
+as the accepted listing MUST be the published record, never this reading of it.
+On that path the accepted Agreement's settlement MUST be the listing option whose
+accepted escrow the authorized proposal is, by chain, escrow contract, literal
+fields and release condition, and its selection MUST name that option's
+`option_id`; a proposal matching more than one option MUST be refused before
+anything is recorded. For a listing with accepted escrows, the Agreement's
+settlement MUST be the option the escrow path synthesizes from the accepted
+proposal, and the Agreement and the buyer's recorded release conditions MUST
+match the recorded pins of an API-credits acceptance byte for byte.
+
+#### Scenario: An inference option is bought through its escrow
+
+- **WHEN** a buyer proposes the accepted escrow of one option of a listing that
+  publishes options only, under that option's release condition
+- **THEN** the seller's guards accept it, the reference amount scales that
+  option's rate, the settlement plan releases under that option's demand, and
+  the Agreement's settlement is that listing option, with its `option_id`,
+  price and usage rates, which the delivery carries
+
+#### Scenario: A proposal names an escrow no option offers
+
+- **WHEN** a buyer proposes an escrow on a chain or escrow contract none of an
+  options-only listing's options names
+- **THEN** the seller refuses it `escrow_not_in_accepted_set` and records nothing
+
+#### Scenario: A proposal matches two options
+
+- **WHEN** an escrow proposal matches the accepted escrows of two options of an
+  options-only listing
+- **THEN** the acceptance is refused `escrow_option_ambiguous` before anything is
+  recorded
+
+#### Scenario: The buy command selects an options-only inference listing
+
+- **WHEN** the buyer's `buy` command discovers an inference listing that publishes
+  options only, and its Alkahest session proposes one option's accepted escrow
+- **THEN** selection keeps the listing, resolving the proposal to that option's
+  escrow, negotiation proceeds against it, and the release conditions the run
+  records for a resume name that option's demand
+
+#### Scenario: A buyer resumes an options-only purchase
+
+- **WHEN** a buyer's run accepted from an options-only listing is resumed to fund
+  its escrow
+- **THEN** it derives the escrow from the release condition the option
+  advertised, which the run recorded, and the escrow equals the seller's plan
+
+#### Scenario: The stored listing is the published record
+
+- **WHEN** an options-only listing's purchase is accepted
+- **THEN** the Agreement's `listing_hash` is the digest of the stored, published
+  listing record, which carries no accepted escrow
+
+#### Scenario: An API-credits purchase is accepted through its escrow
+
+- **WHEN** an API-credits listing, which publishes accepted escrows, is bought
+  through Alkahest
+- **THEN** the Agreement's bytes and the buyer's recorded release conditions match
+  the recorded pins byte for byte, its settlement being the option the escrow
+  path synthesizes from the proposal
+
+### Requirement: A key's grant is a spending allowance enforced at admission
+
+The authority's figure for a key of a domain that meters usage MUST be the
+key's remaining spending allowance: a bound on what the key may spend, with no
+period, equal to the quantity its grants bought. It MUST be enforced
+synchronously, before a request is served, and MUST NOT be lowered below zero;
+usage admitted beyond it is the provider's loss and is charged to no one.
+
+#### Scenario: A purchase sets the allowance
+
+- **WHEN** a buyer's purchase of 2,000,000 credits issues a new metered key
+- **THEN** the authority holds an allowance of 2,000,000 on the key, and a
+  top-up of 1,000,000 raises it to what remains plus 1,000,000
+
+### Requirement: The authority admits metered usage by reserve and settle
+
+An authority whose service root composes a domain's usage contribution MUST
+serve, to the `service` role, a reserve and a settle for a key, each naming a
+request identity and the caller's expected service and resource. A request
+identity MUST be a safe opaque reference — a letter or digit, then up to 254
+letters, digits, `.`, `_`, `:` or `-` — and a call naming another form MUST be
+refused as unreadable, with nothing written. A reserve MUST
+be refused for an unknown, out-of-scope or revoked key as a consume is, and
+MUST carry a usage bound, which the authority prices with the domain's charge
+derivation over the price the key's first grant pins; it MUST hold that amount
+when the key's free allowance — its allowance less its live holds — covers it,
+answering the balance, the free allowance as `available`, and the hold period
+as a duration, and otherwise refuse `insufficient_credits` stating the
+balance, `available` and the amount required. A reserve repeated under an
+identity already held MUST answer the existing hold; one whose bound or scope
+differs MUST be refused `request_mismatch`, and one under an identity already
+settled `request_settled`, each with nothing written.
+
+A settle MUST be refused for an unknown key or another scope than the key's,
+and MUST otherwise be admitted whatever the key's status. It MUST carry the
+measured usage, and in one transaction MUST derive its charge, debit at most
+the request's hold plus the free allowance — the free allowance alone where no
+hold is live — record the debit as the key's consumption event, delete the
+hold, and record and sign the usage report stating both the derived charge and
+the amount debited. A settle repeated under a recorded request identity with
+the usage it recorded MUST answer the recorded outcome and debit nothing; one
+with other usage or another scope MUST be refused `request_mismatch`, with
+nothing written. The authority MUST record every settled request's identity
+in the settle's transaction, whatever it debited, and keep it after the
+retention prunes the request's report; a reserve or settle of a request whose
+report the retention has pruned MUST be refused `request_settled`, whatever its
+usage, scope or bound, with nothing written. A reserve or
+settle that no refusal above covers, and whose bound or usage the domain cannot
+read, MUST be refused as unreadable, with nothing written.
+
+A hold MUST lapse at a deadline the authority records from its own clock plus
+its configured hold period, after which it no longer counts against the
+allowance and is deleted when the key is next reserved or settled. Every
+amount a reserve or settle answers or the authority stores for them — the
+balance, `available`, the amount held or required, the charge and the amount
+debited — MUST be an integer in the uint256 domain, carried as "Quantities and
+balances are exact beyond 2^53" carries a balance. A key of such a domain is
+debited by settle alone, its `consume` refused as "A key is scoped to its first
+grant" orders the `metered_key` refusal. An authority composing no usage
+contribution MUST serve neither reserve nor settle.
+
+#### Scenario: Concurrent requests cannot overrun the allowance
+
+- **WHEN** a key with an allowance of 5 receives two reserves of 3 before
+  either settles
+- **THEN** the first is held and the second is refused `insufficient_credits`
+  stating a balance of 5, 2 available and 3 required
+
+#### Scenario: A request is settled for less than its hold
+
+- **WHEN** a request held at 3 settles a usage that prices at 2
+- **THEN** the allowance falls by 2, the hold is released, and the usage
+  report states a charge of 2 and 2 debited
+
+#### Scenario: A request settled for nothing stays settled after its report is pruned
+
+- **WHEN** a request whose usage priced at 0 has settled, debiting nothing,
+  and the retention has pruned its report
+- **THEN** a settle repeated under its identity, with that usage or another,
+  is refused `request_settled`, and the allowance is unchanged
+
+#### Scenario: A settle is repeated
+
+- **WHEN** a settle whose answer was lost is sent again with the same request
+  identity and usage
+- **THEN** the recorded outcome is answered and the allowance is debited once
+
+#### Scenario: A settle is repeated with other usage
+
+- **WHEN** a settle is sent again under a settled request identity carrying
+  other usage
+- **THEN** it is refused `request_mismatch`, and the allowance and the
+  reports are unchanged
+
+#### Scenario: A usage the domain cannot read is settled
+
+- **WHEN** a request held at 3 is settled with a usage that states no outcome,
+  which the domain requires
+- **THEN** it is refused as unreadable, the hold and the allowance are
+  unchanged, and no report is signed
+
+#### Scenario: A reserve is repeated
+
+- **WHEN** a reserve whose answer was lost is sent again with the same request
+  identity and bound
+- **THEN** the existing hold is answered and the key holds it once
+
+#### Scenario: A charge overruns beside another live hold
+
+- **WHEN** a key with an allowance of 5 holds request A at 3 and request B at
+  2, A settles a usage that prices at 5, and B then settles a usage that
+  prices at 1
+- **THEN** A's report states a charge of 5 and 3 debited, B's a charge of 1
+  and 1 debited, and the allowance stands at 1
+
+#### Scenario: A key is revoked while its request runs
+
+- **WHEN** a key is revoked after its request was reserved and before it
+  settles
+- **THEN** the settle is admitted, debits the charge, and its report is
+  signed, and a later reserve on the key is refused as revoked
+
+#### Scenario: A hold is never settled
+
+- **WHEN** a hold's deadline passes with no settle
+- **THEN** the hold no longer counts against the key's free allowance, and the
+  key is charged nothing for it
+
+#### Scenario: A settle arrives after its hold lapsed
+
+- **WHEN** a settle arrives for a request whose hold has lapsed and been
+  deleted
+- **THEN** it debits from the key's free allowance alone, and its report
+  states the charge and the amount debited
+
+#### Scenario: A metered key is consumed
+
+- **WHEN** a trusted caller consumes from a key of a domain that meters usage
+- **THEN** the authority refuses it `metered_key` and the allowance is
+  unchanged
+
+#### Scenario: API credits meters nothing
+
+- **WHEN** a reserve or settle reaches an authority whose root composes no
+  usage contribution
+- **THEN** it is refused, and its keys are consumed as before
+
+### Requirement: The authority signs each usage report and serves them by position
+
+The authority MUST sign each settled record as the domain's usage evidence, in
+the settle's transaction, stating the derived charge and the amount it
+debited, at most the charge, and MUST serve its reports to the `seller` role
+in the order of their positions after a given position, a page at a time.
+Positions MUST be dense and assigned so that no report commits behind one a
+reader has seen. The report table's retention MUST be configured, with no limit
+unless one is set, and MUST NOT prune a report the storefront has not read:
+the storefront's read after a position acknowledges every report up to it, and
+a read by any other caller the authority admits, the operator's, acknowledges
+none. An authority sells through one storefront, whose identity and its
+rotation identity are the `seller` role's, so the read serves every report to
+that storefront.
+
+#### Scenario: The storefront reads reports after its position
+
+- **WHEN** the storefront reads reports after position 41 and three requests
+  have settled since
+- **THEN** it receives reports 42, 43 and 44, each signed by the authority,
+  in that order
+
+#### Scenario: A report not yet read outlives its retention
+
+- **WHEN** the storefront has read reports after position 41, and reports
+  41 and 42 are both older than the configured retention when a later
+  request settles
+- **THEN** report 41 is pruned and report 42 is kept until the storefront
+  reads past it
+
+#### Scenario: An operator's read acknowledges nothing
+
+- **WHEN** the storefront has read reports after position 41, the operator
+  reads reports after position 44, and reports 41 to 44 are all older than
+  the configured retention when a later request settles
+- **THEN** report 41 is pruned and reports 42 to 44 are kept until the
+  storefront reads past them
+
+### Requirement: The gate reserves and settles metered requests
+
+The Python bearer gate MUST offer a reserve, taking a verified key, a request
+identity and a usage bound, and a settle, taking the request identity and the
+measured usage, each passing the bound or the usage to the authority as opaque
+JSON. A reserve the authority refuses `insufficient_credits` MUST yield the
+gate's `402` carrying the refusal's `balance`, `available` and `required`
+beside the purchase pointer, and MUST NOT stop a later reserve on the key from
+reaching the authority. A reserve the authority does not answer MUST yield `503`,
+and a refusal of the call itself `502` naming it. A reservation its caller does not
+serve MAY be given up, sending nothing, its hold left to lapse. A settle the authority does not answer MUST be
+retried a bounded number of times under the same request identity; an answer
+that the repeated request is still in progress, or ended with no recorded
+outcome, answers nothing of the settle. The family MUST NOT provide a
+gateway library: a composition that fronts a service forwards through its own
+code and admits through the gate.
+
+#### Scenario: A metered request is admitted and settled
+
+- **WHEN** a composition verifies a key, reserves a bound, serves the request
+  and settles its usage through the gate
+- **THEN** the authority holds the bound until the settle, then debits the
+  derived charge once
+
+#### Scenario: A settle answer is lost
+
+- **WHEN** the authority's answer to a settle is lost
+- **THEN** the gate sends the settle again with the same request identity and
+  the key is charged once
+
+#### Scenario: A repeated settle is answered as still in progress
+
+- **WHEN** the authority answers a repeated settle that the request's first
+  attempt is still in progress
+- **THEN** the gate sends the settle again, within its bound, rather than
+  taking the answer as a refusal
+
+### Requirement: A storefront keeps a commercial ledger of reported usage
+
+A storefront whose domain contributes a usage verifier MUST read its
+authority's usage reports from its last recorded position, verify each against
+the grant it issued and the price it recorded at acceptance, derive the charge
+itself from the report's usage and that price, and charge each key and request
+identity once, at the amount the report states the authority debited,
+recording its own derived charge beside it; where the derived charge
+exceeds the debit, the entry MUST record the difference as the provider's
+loss, charged to no one. A report that does not verify, names a grant the
+storefront did not issue, repeats a request already charged at an earlier
+position, or states a charge that differs from the storefront's derivation,
+MUST be recorded as refused, with its reason, and charge nothing. The instant a report states it was recorded MUST NOT decide
+whether it is accepted. A position missing from the run the storefront
+reads MUST be recorded as a gap, naming it. An authority that cannot be read
+MUST leave the ledger and its position as they were. The ledger MUST keep
+every entry. An operator's adjustment of a key's balance is no purchase, and the
+ledger MUST NOT record it: a key charged more than it was sold has nothing
+remaining.
+
+#### Scenario: A report is priced into the ledger
+
+- **WHEN** the storefront reads a verified report for a key it sold 2,000,000
+  credits on, charging 762
+- **THEN** its ledger records the request once, with 762 charged and
+  1,999,238 remaining
+
+#### Scenario: A report is under another price
+
+- **WHEN** a report's pinned price differs from the price the storefront
+  recorded for that grant
+- **THEN** the report is recorded as refused, naming the price, and the key's
+  ledger is unchanged
+
+#### Scenario: A debit falls short of the derived charge
+
+- **WHEN** the storefront reads a verified report stating a charge of 5 and 3
+  debited
+- **THEN** its ledger charges 3, records 2 as the provider's loss, and its
+  remaining equals the authority's balance once every report is read, none
+  refused and no position a gap
+
+#### Scenario: A refused report leaves the ledger above the balance
+
+- **WHEN** the storefront refuses a report on which the authority debited 4
+- **THEN** the ledger charges nothing for it, and once every report is read its
+  remaining exceeds the authority's balance by 4, the refused entry naming the
+  report's position and reason
+
+#### Scenario: The authority's clock is ahead of the storefront's
+
+- **WHEN** the storefront reads a verified report recorded two minutes ahead of
+  its own clock
+- **THEN** its ledger charges what the report says was debited
+
+#### Scenario: A report is read twice
+
+- **WHEN** the storefront reads again a report it has recorded
+- **THEN** the ledger records nothing more
+
+#### Scenario: A request is reported at a second position
+
+- **WHEN** the storefront reads, at position 2, a verified report of a request
+  its ledger charged 10 for at position 1
+- **THEN** the second report is recorded as refused, naming position 1, and the
+  key is charged 10 in all
+
+#### Scenario: A key is charged past its purchases
+
+- **WHEN** an operator raises the balance of a key sold 10 credits, and requests
+  on it are charged 14
+- **THEN** its ledger states 10 purchased, 14 charged and nothing remaining

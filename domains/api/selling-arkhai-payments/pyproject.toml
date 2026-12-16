@@ -1,11 +1,11 @@
 [project]
 name = "arkhai-api-selling-arkhai-payments"
-version = "0.1.0"
+version = "0.1.1"
 license = "MIT"
 description = "The api family's selling-side Arkhai payments library: the seller's payment stage and its quota hold, receipt-gated issuance and refunds, the payer and clause validators, and the payment reconciliation loop."
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    "arkhai-api>=0.1.0",
+    "arkhai-api>=0.4.0",
     "arkhai-api-selling>=0.4.0",
     "arkhai-core>=0.5.0",
     "arkhai-kit-arkhai-payments>=0.6.0",

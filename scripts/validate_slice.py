@@ -37,8 +37,9 @@ tree; it is ignored, so the tree is unchanged.
   with the chart-to-loader check able to run against this tree's code, then
   replaces the change's release: its workloads scaled to zero if a crashed run
   left any up, its volumes deleted, the namespace's Secrets created, and the
-  release upgraded in place from zero, so every pod starts new on the images just
-  built against empty volumes. The pipeline's scenarios run as a pod inside the
+  release upgraded in place from zero, so every pod starts new against empty
+  volumes, on the images just built wherever the node holds no earlier one under
+  their tags. The pipeline's scenarios run as a pod inside the
   namespace, reaching services by name, so no local port is used. Afterwards it
   always keeps the namespace's evidence and scales its workloads to zero, leaving
   objects and volumes for the next validation to replace.
@@ -122,6 +123,9 @@ STOREFRONT_PROJECT = "domains/vms/storefront"
 BARE_METAL_STOREFRONT_PROJECT = "domains/bare_metal/storefront"
 APICREDITS_SERVICE_PROJECT = "domains/apicredits/service"
 APICREDITS_STOREFRONT_PROJECT = "domains/apicredits/storefront"
+INFERENCE_SERVICE_PROJECT = "domains/inference/service"
+INFERENCE_STOREFRONT_PROJECT = "domains/inference/storefront"
+INFERENCE_METER_PROJECT = "domains/inference/meter-service"
 # The environments the chart-to-loader checks load each chart's rendered
 # configuration with, by the step that reinstalls each and the `make` target that
 # creates it.
@@ -133,25 +137,32 @@ LOADER_ENVIRONMENTS = (
      "init-apicredits-service"),
     ("API-credit storefront environment", APICREDITS_STOREFRONT_PROJECT,
      "init-apicredits-storefront"),
+    ("inference service environment", INFERENCE_SERVICE_PROJECT,
+     "init-inference-service"),
+    ("inference storefront environment", INFERENCE_STOREFRONT_PROJECT,
+     "init-inference-storefront"),
+    ("inference meter environment", INFERENCE_METER_PROJECT, "init-inference-meter"),
 )
 # The end-to-end pipeline's scenario selections, one per lane; the Helm run reads
 # them from e2e-tests/Makefile so the two lists cannot drift apart.
 PIPELINE_MARKER_VARIABLES = ("E2E_MODULE", "E2E_BARE_METAL_MODULE",
-                             "E2E_APICREDITS_MODULE")
+                             "E2E_APICREDITS_MODULE", "E2E_INFERENCE_MODULE")
 # The scenarios run against the Helm deployment. The local release enables
 # Alkahest, contact exchange, and Arkhai payments against the payments lane double
-# for its one compute storefront, and runs the API-credits domain: its registry,
-# authority, storefront and sample app, which the API-credit deal buys from and
-# consumes through, reporting its lane-time stage blocked on the release's wall
-# time. The charts deploy no second compute storefront and registry, none of the
-# bare-metal services, and no Mailpit, and give the scenario pod no payments
-# credential, so a scenario that needs any of those cannot pass there. Every
-# other pipeline scenario is reported as not run against Helm, never as passed. A
-# scenario joins this list when the Helm deployment serves what it needs, and
-# reads nothing from the checkout that the e2e-tests image does not hold, since
-# it runs from that image inside the cluster.
+# for its one compute storefront, and runs the API-credits and inference domains,
+# each one's registry, authority and storefront with the application its deal
+# calls: the sample app, or the metering service in front of the model stub. Each
+# deal buys and consumes there, reporting its lane-time stage blocked on the
+# release's wall time. The charts deploy no second compute storefront and
+# registry, none of the bare-metal services, and no Mailpit, and give the scenario
+# pod no payments credential, so a scenario that needs any of those cannot pass
+# there. Every other pipeline scenario is reported as not run against Helm, never
+# as passed. A scenario joins this list when the Helm deployment serves what it
+# needs, and reads nothing from the checkout that the e2e-tests image does not
+# hold, since it runs from that image inside the cluster.
 HELM_SCENARIOS = ("contracts", "e2e_alkahest_escrow_codecs",
-                  "e2e_alkahest_trusted_oracle", "e2e_credits_deal")
+                  "e2e_alkahest_trusted_oracle", "e2e_credits_deal",
+                  "e2e_inference_deal")
 NOT_SERVED = ("the local release does not serve it: not every service, Mailpit or "
               "credential the pipeline's compose stacks give it")
 # The e2e-tests chart's scenario test pod, which runs the selected scenarios.
@@ -167,12 +178,19 @@ PAYMENTS_CHECK_SUFFIX = "-payments-check"
 # proof before a payment deal's dispute servicing that the storefront reaches its
 # dispute authority, since it builds its mediation client only when a deal needs it.
 MEDIATION_CHECK_SUFFIX = "-mediation-check"
+# The registry chart's smoke-test pods end in this, one for each registry instance:
+# each reads its own registry's health and publishers, signed as the development
+# buyer and pinned to the identity its chart states.
+REGISTRY_CHECK_SUFFIX = "-registry-smoke-test"
+# The metering service's Helm test pod ends in this: it reads the meter's health and
+# requires each model `tests.servedModels` names in its listing.
+METER_CHECK_SUFFIX = "-inference-meter-health-test"
 CHECK_POD_TIMEOUT = "5m"
 
 
 @dataclass(frozen=True)
 class CheckPods:
-    """One kind of storefront check test pod Helm validation runs after the scenarios.
+    """One kind of check test pod Helm validation runs after the scenarios.
 
     ``name`` names its steps, ``suffix`` ends its pods' names, ``evidence`` is
     the summary's key for its records, and ``access`` what a pod of it shows.
@@ -187,6 +205,8 @@ class CheckPods:
 CHECK_PODS = (
     CheckPods("payments check", PAYMENTS_CHECK_SUFFIX, "payments_checks", "payments access"),
     CheckPods("mediation check", MEDIATION_CHECK_SUFFIX, "mediation_checks", "dispute authority access"),
+    CheckPods("registry check", REGISTRY_CHECK_SUFFIX, "registry_checks", "registry's answer as itself"),
+    CheckPods("meter check", METER_CHECK_SUFFIX, "meter_checks", "meter's listing of its models"),
 )
 _HOOK_POD = re.compile(r"^kind: Pod$", re.M)
 _HOOK_NAME = re.compile(r"^  name: (\S+)$", re.M)
@@ -925,8 +945,9 @@ def validate_helm(validation: Validation, *, change: str | None = None,
 def _image_steps(run: HelmRun, context: str) -> list[tuple[str, list[str]]]:
     """Build the images and, on a kind cluster, load them into its node.
 
-    Docker Desktop's cluster shares the daemon that builds the images; a kind
-    node does not, so its context, `kind-<cluster>`, adds the load.
+    Docker Desktop's node can fetch an image it lacks from the daemon that builds
+    them, and keeps one it already holds under the tag; a kind node fetches none,
+    so its context, `kind-<cluster>`, adds the load.
     """
     steps = [("build-dev", ["make", "build-dev", f"IMAGE_SUFFIX={run.image_suffix}"])]
     if context.startswith(KIND_CONTEXT_PREFIX):
@@ -1445,8 +1466,8 @@ def _run_check_pods(validation: Validation, run: HelmRun, check: CheckPods) -> N
 
     As with the scenario pod, `helm test` passes when its filter matches nothing,
     so a check counts as passed only with its pod's own exit status of 0. A
-    release that renders none is warned, never passed: nothing then shows its
-    storefronts have the access the check shows.
+    release that renders none is warned, never passed: nothing then shows what the
+    check shows.
     """
     try:
         pods = check_pods(validation.read(
@@ -1458,7 +1479,7 @@ def _run_check_pods(validation: Validation, run: HelmRun, check: CheckPods) -> N
     validation.summary.evidence[check.evidence] = records
     if not pods:
         validation.warn(check.name, f"{run.release} renders no {check.suffix.lstrip('-')} pod, "
-                        f"so no storefront's {check.access} is shown")
+                        f"so no {check.access} is shown")
         return
     for pod in pods:
         step = validation.step(f"{check.name} {pod}", [

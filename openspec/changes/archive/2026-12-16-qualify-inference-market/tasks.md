@@ -702,3 +702,11 @@ returns the change to implementation.
       collection; and a run a resume goes on in records the same profile and principal. In
       `deployment-state`: the local release's inference deal, and the evidence of a generated
       stack, whose second stop is made while the meter serves a stream.
+
+Closeout triage, review 25, both findings' edits to permanent specifications alone:
+
+- F1: the scenarios of the local Helm release's one time source, in `test-compatibility` and
+  `deployment-state`, name every party the run's profile names, the inference authority among
+  them.
+- F2: both cut-stream scenarios of `test-compatibility`'s live vLLM requirement charge the
+  tokens the metering service had read, not those vLLM had produced.

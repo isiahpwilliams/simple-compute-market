@@ -1349,8 +1349,8 @@ A run MUST be injected or wall time throughout, and the session fixture MUST rea
 
 #### Scenario: A service in the local Helm release runs injected time
 
-- **WHEN** the local Helm release's validation runs its scenarios and its storefront, provisioning service or registry reports injected time
-- **THEN** the session fixture fails naming that service, before any scenario runs
+- **WHEN** the local Helm release's validation runs its scenarios and a party the run's profile names reports injected time
+- **THEN** the session fixture fails naming that party, before any scenario runs
 
 ### Requirement: Each lane double reads injected time the scenario sets
 
@@ -2120,13 +2120,15 @@ where it collects none.
 - **WHEN** a client leaves a stream of one prompt and several choices that a running vLLM
   is producing
 - **THEN** the request is settled `cancelled`, and the key's balance falls by the charge
-  of the prompt's tokens once and of the tokens every choice had produced
+  of the prompt's tokens once and of each choice's tokens that the metering service had
+  read when it closed the stream
 
 #### Scenario: A stream of several prompts is cut short
 
 - **WHEN** a client leaves a stream of several prompts that a running vLLM is producing
 - **THEN** the request is settled `cancelled`, and the key's balance falls by the charge
-  of each prompt's tokens once and of the tokens every choice had produced
+  of each prompt's tokens once and of each choice's tokens that the metering service had
+  read when it closed the stream
 
 #### Scenario: An answer is read whole
 

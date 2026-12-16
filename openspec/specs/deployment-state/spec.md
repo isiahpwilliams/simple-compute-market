@@ -1724,7 +1724,7 @@ A static check MUST refuse `"injected"` as any party's time source in committed 
 #### Scenario: The local release is validated
 
 - **WHEN** pre-review validation runs its scenarios against the local Helm release
-- **THEN** the session reads the status of every storefront, provisioning service and registry the release runs and finds each on wall time, and the scenarios set no time
+- **THEN** the session reads the status of every party the run's profile names, as `test-compatibility`'s "A run uses one time source throughout" lists them, and finds each on wall time, and the scenarios set no time
 
 ### Requirement: The VM storefront chart ships a production example offering on-demand and spot
 

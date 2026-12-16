@@ -1,6 +1,7 @@
 """The meter composed for its tests, started through its lifespan, and the model servers it forwards to.
 
-The model servers are scripted at their HTTP boundary. The meter's deadline is
+The model servers are scripted at their HTTP boundary, but for the running one
+``tests/vllm`` gives the meter instead. The meter's deadline is
 its ``expire`` seam, which here waits until the test passes it, so no test
 waits on time. A stream is driven through the meter as an ASGI application,
 each part of its answer read as it is sent, since an HTTP client over ASGI
@@ -32,9 +33,9 @@ Answer = Callable[[httpx.Request], httpx.Response | Awaitable[httpx.Response]]
 WAIT_SECONDS = 5
 
 
-async def bounded(awaitable: Awaitable[Any]) -> Any:
-    """``awaitable``'s result, or a failure once ``WAIT_SECONDS`` pass."""
-    return await asyncio.wait_for(awaitable, WAIT_SECONDS)
+async def bounded(awaitable: Awaitable[Any], seconds: float = WAIT_SECONDS) -> Any:
+    """``awaitable``'s result, or a failure once ``seconds`` pass."""
+    return await asyncio.wait_for(awaitable, seconds)
 
 
 def completion(usage: dict[str, int] | None = USAGE) -> httpx.Response:
@@ -64,13 +65,13 @@ class ModelServer:
         return await answered if inspect.isawaitable(answered) else answered
 
 
-class ModelServers:
+class ModelServers(httpx.AsyncBaseTransport):
     """The model servers by host, as the meter's upstream client reaches them."""
 
     def __init__(self, servers: dict[str, ModelServer]) -> None:
         self._servers = servers
 
-    async def handle(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         return await self._servers[request.url.host].handle(request)
 
 
@@ -168,7 +169,7 @@ class Periods:
 def meter(
     directory: Path,
     authority: httpx.AsyncBaseTransport,
-    servers: ModelServers | None,
+    servers: httpx.AsyncBaseTransport | None,
     *,
     deadline: Deadline | None = None,
     verification: VerificationHook = admit_all,
@@ -181,7 +182,8 @@ def meter(
     return create_app(
         meter_settings(directory, **settings),
         authority_transport=authority,
-        upstream=None if servers is None else httpx.AsyncClient(transport=httpx.MockTransport(servers.handle)),
+        # With no read timeout, as the meter's own client has none.
+        upstream=None if servers is None else httpx.AsyncClient(transport=servers, timeout=None),
         verification=verification,
         expire=deadline or Deadline(),
         pause=Periods(),
@@ -215,9 +217,15 @@ def asked(secret: str, model: str, **body: Any) -> dict[str, Any]:
 
 
 class Exchange:
-    """One request to the meter as an ASGI application: its answer read part by part, its client able to leave."""
+    """One request to the meter as an ASGI application: its answer read part by part, its client able to leave.
 
-    def __init__(self, app: Any, path: str, body: dict[str, Any], *, secret: str) -> None:
+    Each wait on the answer is bounded by ``seconds``.
+    """
+
+    def __init__(
+        self, app: Any, path: str, body: dict[str, Any], *, secret: str, seconds: float = WAIT_SECONDS,
+    ) -> None:
+        self._seconds = seconds
         self._body = json.dumps(body).encode()
         self._requested = False
         self._left = asyncio.Event()
@@ -238,18 +246,18 @@ class Exchange:
         return {"type": "http.disconnect"}
 
     async def status(self) -> int:
-        start = await bounded(self._parts.get())
+        start = await bounded(self._parts.get(), self._seconds)
         assert start["type"] == "http.response.start"
         return start["status"]
 
     async def part(self) -> bytes:
         """The next part of the body; empty once the answer has ended."""
-        message = await bounded(self._parts.get())
+        message = await bounded(self._parts.get(), self._seconds)
         return message["body"] if message.get("more_body") else message.get("body", b"")
 
     async def rest(self) -> bytes:
         """The body's remaining parts, to its end."""
-        await bounded(asyncio.shield(self.served))
+        await bounded(asyncio.shield(self.served), self._seconds)
         parts = []
         while not self._parts.empty():
             parts.append((await self._parts.get()).get("body", b""))

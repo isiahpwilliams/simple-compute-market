@@ -634,12 +634,20 @@ companion name (D7, D11); implements `test-compatibility`, "The meter's reading 
 is verified against a running vLLM". Touches `domains/inference/compose.yml`,
 `domains/inference/meter-service/`, the root `Makefile` and the documents 6.5 names.
 
-- [ ] 6.1 `domains/inference/compose.yml`, the `vllm` profile: `vllm/vllm-openai-cpu:v0.35.0`
+- [x] 6.1 `domains/inference/compose.yml`, the `vllm` profile: `vllm/vllm-openai-cpu:v0.35.0`
       pinned by its multi-architecture digest, the model pinned by revision, the command
       checked against that version. `scripts/tests/test_lane_compose.py` requires both pins
       beside the served name it requires today. Verified by `make test-release-tooling
       TESTS=scripts/tests/test_lane_compose.py`. (D7)
-- [ ] 6.2 The harness, `domains/inference/meter-service/tests/vllm/`, in the form of
+      Static configuration: 73 passed, under `COMPOSE_REQUIRED=1`. Running the pinned image
+      changed the profile past the two pins. `v0.35.0` refused to start in it twice: its
+      processes share 160 MiB, and a container has 64 MiB of shared memory by default, so the
+      profile states `shm_size: 1gb`; and it refuses to reserve more key-value cache than is
+      free, which 4 GiB was on this host's 7.75 GiB Docker machine, so the profile reserves
+      1 GiB, 45 whole contexts of the model. `VLLM_TARGET_DEVICE`, which the server runs
+      without, is gone. The command gained `--revision`, and `VLLM_MODEL_REVISION` sets it:
+      a run with a `VLLM_MODEL` of its own now states that model's revision too.
+- [x] 6.2 The harness, `domains/inference/meter-service/tests/vllm/`, in the form of
       `tools/frp-grant-admission/tests/frp/`: it reads the image, environment and command
       from the rendered Compose configuration, with the variables that could name another
       build unset; runs the container on a loopback port; removes it whatever happens; and
@@ -647,7 +655,14 @@ is verified against a running vLLM". Touches `domains/inference/compose.yml`,
       or Docker, the image or the model missing into a failure naming it. Without it every
       test there skips, naming the target. Verified by `make -C domains test-inference-meter`
       (skipped, named) and the gate run with Docker out of reach (failed, named). (D7)
-- [ ] 6.3 The four requests, as D7 gives them, in
+      Done, in `server.py` and `conftest.py`. The harness also carries the profile's shared
+      memory (6.1), and refuses a service stating anything it does not give the container, so
+      the container cannot drift from the stack's. `make -C domains test-inference-meter`:
+      105 passed, 4 skipped, each naming `make test-inference-meter-vllm`. The gate was broken
+      each way and failed each time, naming the cause: Docker's daemon out of reach, no
+      `docker` on the path, a digest no registry holds, a revision the model does not have,
+      and an empty collection. No container was left after any of them.
+- [x] 6.3 The four requests, as D7 gives them, in
       `domains/inference/meter-service/tests/vllm/test_usage.py`, with the meter and
       authority helpers of `tests/integration/`: one prompt with several choices and several
       prompts, each cut once every choice's first chunk has reached the client, settled
@@ -656,14 +671,44 @@ is verified against a running vLLM". Touches `domains/inference/compose.yml`,
       meter read, through `logprobs`, and each prompt's own unstreamed answer, never from
       the cumulative usage. Each charge is the fall in the key's balance. Verified with 6.4.
       (D7)
-- [ ] 6.4 Targets: `test-vllm` in the meter's `Makefile` and `test-inference-meter-vllm` in
+      External-process integration. The client leaves once every choice has reached it three
+      times, not once as planned: with one token a choice the last cumulative count equals a
+      count of that chunk alone, so the first run passed without telling the two apart. D7
+      also has a stream read whole settle `completed`, and once its client has left it
+      settles `cancelled`, so the test requires each choice to have stopped short of its
+      limit as well. Both are corrected in D7 and the delta's requirement, which is the
+      stricter for it. The key is issued at
+      one base unit a prompt token, a thousand a completion token and one a request, so a
+      charge shows both counts; `tests/market.py`'s price rounds them away.
+      Broken three ways in the installed event reader, each failing both cut streams:
+      each chunk's usage summed (18,004 charged for 9,004), a prompt counted for each choice
+      (12,010 for 12,004), and the last choice alone read (3,004 for 9,004).
+- [x] 6.4 Targets: `test-vllm` in the meter's `Makefile` and `test-inference-meter-vllm` in
       the root's, neither part of `make test`. Run it to a pass, and record the commit, the
       host's architecture, the image digest, the model's revision, and each request's counts
       and charge. Where vLLM answers otherwise than the meter assumes, fix the meter here if
       the fix is small, with a case for it in `tests/integration/test_streams.py`; otherwise
       stop and report it. Where the target cannot be made to pass on any machine at hand,
       the notes say what was tried, and the round's triage takes D11's withdrawal. (D7, D11)
-- [ ] 6.5 Once it has passed: `docs/inference-seller-quickstart.md`, "A vLLM server in the
+      Passed, 4 tests, on 2026-12-16, on `cede60822` with this section's diff, after its last
+      edit to the test, the harness, the meter's helpers and the profile. Host: arm64, Docker
+      29.8.0, 10 processors and 7.75 GiB given to Docker. Image:
+      `vllm/vllm-openai-cpu:v0.35.0`, digest
+      `sha256:b7ab9181b53ef5c88629acc750b1a701658b92aa10c4d916cca53d7282308710`, its arm64
+      build. Model: `HuggingFaceTB/SmolLM2-135M-Instruct` at
+      `12fd25f77366fa6b3b4b768ec3050bf629380bac`.
+
+      | Request | Prompt tokens | Completion tokens | Charged |
+      |---|---|---|---|
+      | One prompt, three choices, cut | 3 | 7 each | 21,004 |
+      | Two prompts, two choices each, cut | 3 and 11 | 4, 4, 4 and 3 | 15,015 |
+      | Unstreamed | 31 | 5 | 5,032 |
+      | Streamed to its end | 31 | 7 | 7,032 |
+
+      vLLM answers as the meter assumes, so the meter is unchanged. A cut stream's completion
+      tokens differ from run to run, since vLLM is not held. The server held 3.26 GiB, the
+      arm64 image is 1.35 GB compressed and the model's weights 269 MB.
+- [x] 6.5 Once it has passed: `docs/inference-seller-quickstart.md`, "A vLLM server in the
       stack", names the same version of vLLM's own GPU image, its command checked against
       that version; `openspec/specs/inference/architecture.md`, "What a response is
       charged", states the version the reading is verified against and that the stub's two
@@ -672,11 +717,36 @@ is verified against a running vLLM". Touches `domains/inference/compose.yml`,
       Environment-Dependent Local Tests", says how to run it, what it downloads and what it
       needs. Verified by `make check-doc-citations CHANGE=qualify-inference-market`. (D7,
       D12)
-- [ ] 6.6 Verification point. External-process integration: 6.4's recorded pass.
+      Done; the check passes, and `make check-guidance`. The quickstart's command was run at
+      `v0.35.0` on the CPU build, with a smaller model: it serves, its health check answers,
+      and it reports cached prompt tokens. The GPU image, whose tag and entry point were read
+      from its registry, was not run. What the test shows is in a new
+      `openspec/specs/inference/testing.md`, where one capability's tests belong, and
+      `TESTING.md` says where it runs and links it. `test-placement.md`, "Test file layout",
+      says where external-process tests sit, which it did not.
+- [x] 6.6 Verification point. External-process integration: 6.4's recorded pass.
       Application integration: `make -C domains test-inference-meter`. Static configuration:
       6.1's. `change-workflow run pre-commit qualify-inference-market`. (D7, D11)
       End-to-end: none runs vLLM, and none is owed (D7, D11); `e2e_inference_deal` and
       `e2e_inference_two_sellers` rest on the stub's forms this section verifies.
+      External-process integration: 6.4's pass. Application integration: `make -C domains
+      test-inference-meter`, 105 passed, 4 skipped. Static configuration: 6.1's 73, and the
+      scripts' whole suite, 1699 passed and 22 skipped, since several of its tests render the
+      profile's file.
+      Pre-commit: `change-workflow run pre-commit qualify-inference-market` exits 1 on the
+      two commands 1.7 names, for the same causes and with the same counts. Every other hook
+      command passed, and the relock changed nothing. `make test` ran no suite after it, so
+      the suites above were run by themselves.
+      Fresh-context check: nine places and three notes, all fixed. Among them, the lane's
+      Compose tests read the caller's `VLLM_` variables; what the test shows was in
+      `TESTING.md` rather than beside the capability; and the delta still had the client
+      leave at the first chunk. It was not run again: what followed it was documents, a
+      docstring, one variable filter and a pytest option.
+
+The `tests/integration/` helpers changed for the live test: `meter()` takes any upstream
+transport, `issue()` the terms the key pins, and `Exchange` and `bounded()` the longest
+wait. The live run takes about 80 seconds, 70 of them vLLM's start and the model's
+download. An image holding the model would shorten it, and would no longer be the stack's.
 
 ## 7. The generated stack sells, and charges through its stop
 

@@ -164,7 +164,7 @@ on the host:
 ```yaml
 services:
   vllm:
-    image: vllm/vllm-openai:v0.10.2
+    image: vllm/vllm-openai:v0.35.0
     entrypoint: ["vllm", "serve"]
     command:
       - Qwen/Qwen2.5-7B-Instruct

@@ -55,6 +55,16 @@ neither a URL nor Docker is available; `make test` runs it, and the `tests.yml` 
 `test-registry-postgres` job runs it against a PostgreSQL service container
 ([buyer compute RFQs' testing, "Races on both databases"](../../openspec/specs/buyer-compute-rfqs/testing.md#races-on-both-databases)).
 
+The inference meter's suite has an external-process part,
+`domains/inference/meter-service/tests/vllm/`, which runs the meter and the real inference
+service in process in front of the CPU model server of the development stack's `vllm`
+profile, to verify how the meter reads a running vLLM's usage
+([inference's testing, "The meter's reading of vLLM's usage"](../../openspec/specs/inference/testing.md#the-meters-reading-of-vllms-usage)).
+The default suite skips it, naming `make test-inference-meter-vllm`, which fails rather
+than skips where Docker, the image or the model cannot be had. A developer runs that by
+hand, since it downloads the image and the model, and no scheduled run does
+([`VALIDATION_RUNBOOK.md`, section 5](VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests)).
+
 ### 3. Smoke Tests (Deployment Validation)
 
 **Current location:** `e2e-tests/tests/smoke/`, run as Helm test hooks

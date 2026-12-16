@@ -102,13 +102,20 @@ services:
 
   # A real CPU model server, served under the stub's model name so the
   # registered route still describes it. The meter forwards to it under its
-  # `model-server` profile, which INFERENCE_MODEL_PROFILE selects.
+  # `model-server` profile, which INFERENCE_MODEL_PROFILE selects. The image and
+  # the model are pinned, the digest naming both architectures' builds, because
+  # the meter's reading of usage is verified against exactly these
+  # (`make test-inference-meter-vllm`). A VLLM_MODEL of your own needs its own
+  # VLLM_MODEL_REVISION beside it.
   model-server:
-    image: ${VLLM_CPU_IMAGE:-public.ecr.aws/q9t5s3a7/vllm-cpu-release-repo:v0.10.2}
+    image: ${VLLM_CPU_IMAGE:-vllm/vllm-openai-cpu:v0.35.0@sha256:b7ab9181b53ef5c88629acc750b1a701658b92aa10c4d916cca53d7282308710}
     profiles: [vllm]
+    # vLLM's processes share 160 MiB, more than the 64 MiB a container has by default.
+    shm_size: 1gb
     environment:
-      - VLLM_TARGET_DEVICE=cpu
-      - VLLM_CPU_KVCACHE_SPACE=4
+      # In GiB: some 45 whole contexts of the default model, where vLLM refuses to
+      # start with less memory free than it is told to reserve.
+      - VLLM_CPU_KVCACHE_SPACE=1
     command:
       - --host
       - 0.0.0.0
@@ -116,6 +123,8 @@ services:
       - "8000"
       - --model
       - ${VLLM_MODEL:-HuggingFaceTB/SmolLM2-135M-Instruct}
+      - --revision
+      - ${VLLM_MODEL_REVISION:-12fd25f77366fa6b3b4b768ec3050bf629380bac}
       - --served-model-name
       - stub-instruct
       - --max-model-len

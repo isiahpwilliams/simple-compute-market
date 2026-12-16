@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tomllib
@@ -132,8 +133,9 @@ def _render_files(
     """Render ``files`` from the repository root with no environment file; of the
     variables choosing a stack's profile, PROVISIONING_MODE is ``mode`` or unset
     and INFERENCE_MODEL_PROFILE is unset unless ``environment``, which adds a
-    run's own variables, sets it."""
-    env = dict(os.environ)
+    run's own variables, sets it. No VLLM_ variable names another model server
+    than the committed one."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("VLLM_")}
     env.pop("PROVISIONING_MODE", None)
     env.pop("INFERENCE_MODEL_PROFILE", None)
     if mode is not None:
@@ -312,9 +314,13 @@ def test_the_meter_forwards_to_the_stub_unless_the_model_server_profile_is_named
         project, files, profiles=("vllm",),
         environment={"INFERENCE_MODEL_PROFILE": "model-server"},
     )["services"]
-    command = vllm.pop("model-server")["command"]
+    server = vllm.pop("model-server")
+    command = server["command"]
     # Served under the seeded card's model name, so the listing still describes it.
     assert command[command.index("--served-model-name") + 1] == "stub-instruct"
+    # Both pinned by content, so what the meter is verified against is what the stack runs.
+    assert re.fullmatch(r"[^@]+:[^@:]+@sha256:[0-9a-f]{64}", server["image"])
+    assert re.fullmatch(r"[0-9a-f]{40}", command[command.index("--revision") + 1])
     assert _metered_upstreams(vllm.pop("inference-meter")) == ["http://model-server:8000/v1"]
     default.pop("inference-meter")
     assert vllm == default

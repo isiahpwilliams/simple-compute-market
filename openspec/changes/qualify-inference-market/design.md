@@ -244,6 +244,12 @@ ignores the end-of-sequence token and asks for as many tokens as the model's con
 leaves, so its generation is far from its end at that point; were it to end first, the
 request would settle `completed` and the test would fail, never pass.
 
+Correction, from the implementation: the client leaves once every choice has reached it
+three times. After one token a cumulative count equals a count of that chunk alone, so a cut
+at the first chunk passes a meter that adds the chunks' counts up. And a stream read whole
+settles `cancelled` too once its client has left, so the test also requires every choice to
+have stopped short of its limit.
+
 **What a cut stream is expected to cost** is derived apart from the meter. The request asks
 for `logprobs`, which gives each chunk its tokens. The test captures the bytes the meter
 read from vLLM, counts each choice's tokens in the whole events among them, and takes each

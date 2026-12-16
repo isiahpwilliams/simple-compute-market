@@ -56,7 +56,8 @@ pinned by revision, both as the development stack's own vLLM service states them
 route reporting usage on every chunk it MUST cut short a stream of several choices and a
 stream of several prompts, and MUST require that each request is charged every choice's
 tokens and each prompt's once, by the key's balance. The client MUST leave on an event,
-the first chunk of every choice having reached it, never after a duration. The expected
+every choice having reached it more than once, so that a cumulative count differs from one
+chunk's, and never after a duration. The expected
 counts MUST be derived by the test itself from what the metering service had read of
 vLLM's stream, and MUST NOT be read from the cumulative usage the metering service reads.
 On a route reporting usage once, it MUST require that an unstreamed answer and a stream

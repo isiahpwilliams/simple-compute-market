@@ -105,6 +105,7 @@ already; the design cites the tests and adds none (D6).
 - `domains/inference/routes.inference.lane-second.yaml`
 - `domains/inference/storefront/storefront.inference.lane-second.toml`
 - `domains/inference/meter-service/tests/vllm/`
+- `openspec/specs/inference/testing.md`
 - `core/buyer/src/core_buyer/profile_conformance.py`
 - `core/buyer/src/core_buyer/fixtures/loopback_market.py`
 - `core/buyer/tests/unit/test_profile_conformance.py`
@@ -131,7 +132,9 @@ already; the design cites the tests and adds none (D6).
 - [x] `docs/guidance/repository/chart-render-tests.md` — what the model stub's and the
       release's render tests assert of the stub's control token and the authority's operator.
 - [x] `docs/guidance/repository/test-placement.md` — how a buyer command without factories
-      is tested.
+      is tested, and where external-process tests sit.
+- [x] `openspec/specs/inference/testing.md` — what the live vLLM test shows and how its
+      expectations are derived.
 - [x] `openspec/specs/marketplace-identity/testing.md` — the plugins that share the profile
       cases.
 - [x] `docs/inference-seller-quickstart.md` — the vLLM version its example names.
@@ -159,7 +162,9 @@ already; the design cites the tests and adds none (D6).
 - D6: no permanent destination — the tests it cites and their requirements exist.
 - D7: `openspec/specs/test-compatibility/spec.md`, "The meter's reading of usage is
   verified against a running vLLM"; `openspec/specs/inference/architecture.md`, "What a
-  response is charged"; `docs/development/TESTING.md`, "Integration Tests";
+  response is charged"; `openspec/specs/inference/testing.md`, "The meter's reading of
+  vLLM's usage"; `docs/guidance/repository/test-placement.md`, "Test file layout";
+  `docs/development/TESTING.md`, "Integration Tests";
   `docs/development/VALIDATION_RUNBOOK.md`, "Optional Environment-Dependent Local Tests";
   `docs/inference-seller-quickstart.md`, "A vLLM server in the stack".
 - D8: `openspec/specs/test-compatibility/spec.md`, "A generated inference seller's stack

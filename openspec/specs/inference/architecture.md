@@ -246,6 +246,13 @@ sums the choices' last reports and counts each prompt once. A server whose chunk
 every choice together is not such a one, since the sum would charge a buyer for more
 than was produced.
 
+That reading is verified against a running vLLM `v0.35.0`, the version whose CPU build
+the development stack's `vllm` profile pins
+([testing, "The meter's reading of vLLM's usage"](testing.md#the-meters-reading-of-vllms-usage)).
+On a route without `continuous_usage`, vLLM reports usage in an unstreamed answer's body
+and in a stream's one last chunk, which carries no choices. The inference lane's model
+stub answers in those two forms.
+
 The deadline exists because a usage hold lapses. The authority answers a hold's period
 as a duration, so the two need no clock agreement: the meter stops reading a request
 that long after it sent the reserve, less the longest a settle and its retries can

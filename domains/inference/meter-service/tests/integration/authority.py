@@ -108,10 +108,10 @@ async def register_route(app: Any, route_id: str, document: RouteDocument) -> No
 
 async def issue(
     app: Any, *, quantity: int, service: str, resource_id: str, negotiation_id: str = "neg-1",
-    key: KeyDisposition = KeyDisposition(mode="new"),
+    key: KeyDisposition = KeyDisposition(mode="new"), terms: dict[str, Any] = TERMS,
 ):
     """A key for ``quantity`` credits, a new one unless ``key`` names another, its grant pinning
-    ``TERMS`` and no request charge, as the storefront issues it."""
+    ``terms`` and no request charge, as the storefront issues it."""
     async with _calling(app, STOREFRONT_SIGNER, SELLER_ROLE) as storefront:
         return await storefront.submit_issuance(issuance_request(
             INFERENCE_LABEL,
@@ -121,8 +121,8 @@ async def issue(
             resource_id=resource_id,
             quantity=quantity,
             key=key,
-            accepted_terms=TERMS,
-            terms_digest=accepted_terms_digest(TERMS),
+            accepted_terms=terms,
+            terms_digest=accepted_terms_digest(terms),
         ))
 
 

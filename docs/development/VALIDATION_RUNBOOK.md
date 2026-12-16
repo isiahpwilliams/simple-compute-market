@@ -238,6 +238,27 @@ repository. The supported release is the one CI pins
 ([`chart-render-tests.md`, "The supported Helm"](../guidance/repository/chart-render-tests.md#the-supported-helm));
 the render log records whichever version actually ran.
 
+The inference meter's reading of vLLM's usage needs Docker with Compose, and the network:
+
+```bash
+make dist
+make test-inference-meter-vllm
+```
+
+It starts the CPU model server of the development stack's `vllm` profile in a container of
+its own on a free loopback port, so a development stack may stay up, and removes it when
+the run passes, fails or is interrupted; a killed run leaves `arkhai-meter-vllm-<id>` to
+remove with `docker rm -f`. The image is a 1.4 GB download on arm64, kept for the next run,
+and the model some 270 MB, downloaded by each. The server takes some 3.3 GB of Docker's
+memory. The image has builds for amd64 and arm64. vLLM's CPU build uses
+vector instructions that not every amd64 processor has, so a server that exits as it starts
+on one may need another machine.
+
+The run's last lines give the image, the architecture and the model's revision it ran, and
+each request's token counts and charge. A failed run names what is missing: Docker, the
+image, or the model with vLLM's last log lines. What it shows is
+[inference's testing, "The meter's reading of vLLM's usage"](../../openspec/specs/inference/testing.md#the-meters-reading-of-vllms-usage).
+
 The generated inference seller's stack needs Docker with Compose 2.29.4 or later, the
 first whose `up` stops the meter before it replaces the authority, and Foundry's `anvil` on
 `PATH`, which the development chain's image build runs:

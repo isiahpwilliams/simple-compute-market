@@ -74,6 +74,9 @@ is `core/storefront-client/src/storefront_client/fixtures/escrow.py`, imported a
 
 A service's and a kit library's tests split into `unit/` and `integration/`
 ([`testing-python.md`, "Test layout"](../engineering/testing-python.md#test-layout)).
+External-process integration tests sit in a directory of their own beside those two, named
+for the process they run, as the frps admission plugin's `tests/frp/` and the inference
+meter's `tests/vllm/` do, so that their gate runs the directory whole.
 System-level tests live in the separate `e2e-tests` package, itself
 split into `unit/` (its own helper logic), `integration/` (its own helpers across a
 real boundary, such as a loopback HTTP or TLS server, with no stack), `smoke/`, and

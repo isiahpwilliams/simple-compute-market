@@ -35,7 +35,7 @@ DIST_DIR := ${CURDIR}/.dist
 .PHONY: dist-arkhai-core-registry dist-release-set dist-apicredits-sample-app
 .PHONY: build-market-binary build-bare-metal-storefront build-e2e-base build-e2e-vm build-e2e-bare-metal build-e2e-apicredits build-e2e-inference build-e2e-native-gate test-provisioning-iac-native test-bare-metal-iac-native
 .PHONY: run-e2e run-ci fetch-e2e-logs help
-.PHONY: test-inference-seller-stack
+.PHONY: test-inference-seller-stack test-inference-meter-vllm
 .PHONY: helm-topology-up helm-topology-down helm-topology-check helm-topology-secrets
 .PHONY: validate-local validate-ci validate-helm validate-parallel check-repository install-gitleaks check-public-content check-secrets audit-secrets check-history-wording check-version-bumps check-local-imports check-time-reads check-capability-index check-guidance record-capacity review-diff last-diff code-snapshot review-wheelhouse-prepare review-locks pre-push
 
@@ -428,6 +428,11 @@ build-e2e-inference: build-e2e-base ## Build the inference end-to-end lane's ima
 	$(MAKE) build-inference-model-stub IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
 	$(MAKE) -j5 $(call e2e_release_builds,build-registry build-inference-service build-inference-storefront build-inference-meter) \
 		build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
+
+# The meter's suite in front of the vLLM that compose.inference.yml's `vllm` profile
+# runs. Run by hand, like the target below.
+test-inference-meter-vllm: ## Verify the inference meter's reading of usage against a running vLLM, whose image and model it downloads. Run make dist first
+	$(MAKE) -C domains/inference/meter-service test-vllm
 
 # Generates an inference seller with the tool a seller installs, from the committed
 # inputs in dev-env/inference-seller, and runs its stack beside the development

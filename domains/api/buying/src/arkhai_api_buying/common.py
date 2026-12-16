@@ -184,22 +184,46 @@ def credentials_table(credentials: Mapping[str, Any], *, service_label: str) -> 
     return table
 
 
+def waiting_for_run(console: Console, run_id: str) -> Callable[[], None]:
+    """What a command says, once, when another command holds the run's lock in the credential store."""
+
+    def waiting() -> None:
+        console.print(f"[yellow]Waiting for another command reading run {run_id} to finish…[/yellow]")
+
+    return waiting
+
+
 def render_credentials(
     console: Console, delivery: Delivery, *, run_id: str, command_path: str, service_label: str,
 ) -> None:
     """Show the issued key once, then exit if its secret could not be saved privately."""
     table = credentials_table(delivery.credentials, service_label=service_label)
+    show = f"`{command_path} credentials show --from {run_id}`"
     if delivery.unsaved:
         title, border = "API key issued — NOT SAVED; copy it now", "red"
     elif delivery.reference:
         title, border = "API key issued — shown once; saved privately", "green"
+    elif delivery.stored:
+        title, border = "API key delivered — your stored copy is the credential", "green"
     else:
         title, border = "API key delivered — no secret returned", "green"
     console.print(Panel(table, title=title, border_style=border))
     if delivery.reference:
+        console.print(f"[dim]Saved to {delivery.location}. Read it again with {show}.[/dim]")
+    if delivery.stored:
         console.print(
-            f"[dim]Saved to {delivery.location}. Read it again with "
-            f"`{command_path} credentials show --from {run_id}`.[/dim]"
+            f"The seller returned no secret for this key; the secret saved at {delivery.location} "
+            f"is the credential. Read it with {show}."
+        )
+    if delivery.replaced and delivery.reference:
+        console.print(
+            "[yellow]The secret saved earlier for this run no longer works; the one above replaced it. "
+            f"Read the stored secret with {show}.[/yellow]"
+        )
+    elif delivery.replaced:
+        console.print(
+            "[yellow]The secret saved earlier for this run no longer works, and "
+            f"{show} still shows it; use the one above.[/yellow]"
         )
     if delivery.unrecorded:
         typer.secho(

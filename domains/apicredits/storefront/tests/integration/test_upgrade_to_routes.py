@@ -257,16 +257,19 @@ class LostAnswerAuthority:
             already_issued=True, secret=f"{GRANTED_KEY}.rotated",
         )
 
-    def assert_one_grant_asked_for_its_address(self, asked: int) -> None:
-        assert len(self.requests) == asked
+    def assert_one_grant_asked_for_its_address(self, asked: int, *, answered: int = 0) -> None:
+        """``asked`` requests issued the grant under its hold, and ``answered``
+        more repeated it, under no hold, for the secret of an answer to its owner."""
+        assert len(self.requests) == asked + answered
         assert {request.fulfillment_id for request in self.requests} == {
             self.requests[0].fulfillment_id
         }
         assert {request.request_digest for request in self.requests} == {
             self.requests[0].request_digest
         }
-        assert [request.result_versions for request in self.requests] == [[2]] * asked
-        assert {request.capacity_reservation_id for request in self.requests} == {HOLD}
+        assert [request.result_versions for request in self.requests] == [[2]] * (asked + answered)
+        reservations = [request.capacity_reservation_id for request in self.requests]
+        assert reservations == [HOLD] * asked + [None] * answered
 
 
 class RecordingFailurePolicy:
@@ -327,10 +330,11 @@ async def test_a_paid_purchase_whose_answer_was_lost_is_delivered_with_its_route
         assert (pending.status, pending.retryable) == ("provisioning", True)
     assert held["capacity_reservation_id"] == HOLD
     assert failure_policy.applied == []
-    authority.assert_one_grant_asked_for_its_address(3)
+    authority.assert_one_grant_asked_for_its_address(3, answered=1)
     assert delivered.status == "ready"
     credentials = delivered.extra["tenant_credentials"]
     assert (credentials["key_id"], credentials["base_url"]) == (GRANTED_KEY, ROUTE_ADDRESS)
+    assert credentials["secret"] == f"{GRANTED_KEY}.rotated"
     assert json.loads(delivered.extra["connection_details"])["base_url"] == ROUTE_ADDRESS
     assert await h.db.load_capacity_hold(negotiation_id=NEGOTIATION) is None
     binding = await h.db.load_listing_binding(listing_id=LISTING)

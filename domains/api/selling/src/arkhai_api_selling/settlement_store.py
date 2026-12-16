@@ -105,12 +105,12 @@ class SettlementRepository:
 
     def checkpoint(self, negotiation_id: str, *, public_ref: str, status: str,
                    fulfillment_uid: str | None = None, public_result: dict[str, Any] | None = None,
-                   credentials_ref: str | None = None, reason: str | None = None) -> dict[str, Any]:
+                   reason: str | None = None) -> dict[str, Any]:
         if status not in {"provisioning", "ready", "failed"}:
             raise ValueError("invalid issuance progress status")
         public = dict(public_result or {})
         if "secret" in public or "tenant_credentials" in public:
-            raise ValueError("credentials belong in private results")
+            raise ValueError("issuance progress records no bearer secret")
         now = injected_time.now_datetime().isoformat()
         with sqlite3.connect(self.db_path, timeout=30) as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -129,13 +129,13 @@ class SettlementRepository:
             if not terminal:
                 conn.execute(
                     f"INSERT INTO {self._progress} "
-                    "(negotiation_id, public_ref, status, fulfillment_uid, public_result, credentials_ref, reason, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(negotiation_id) DO UPDATE SET "
+                    "(negotiation_id, public_ref, status, fulfillment_uid, public_result, reason, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(negotiation_id) DO UPDATE SET "
                     "status=excluded.status, fulfillment_uid=COALESCE(excluded.fulfillment_uid, fulfillment_uid), "
-                    "public_result=excluded.public_result, credentials_ref=COALESCE(excluded.credentials_ref, credentials_ref), "
+                    "public_result=excluded.public_result, "
                     "reason=excluded.reason, updated_at=excluded.updated_at",
                     (negotiation_id, public_ref, status, fulfillment_uid,
-                     json.dumps(public, sort_keys=True), credentials_ref, reason, now, now),
+                     json.dumps(public, sort_keys=True), reason, now, now),
                 )
         return self.progress(negotiation_id)
 

@@ -12,14 +12,15 @@ composing storefront declares the chain's floor too: one whose storefront a
 release shipped names the IDs that release recorded, and a database recording
 every one of them is adopted at the baseline without running it; one with no
 earlier history declares ``0.0.0`` and adopts nothing. A later change to the
-family's tables is a migration appended to :data:`MIGRATIONS`, never an edit to
-the baseline.
+family's tables is a migration :func:`family_migrations` appends, never an edit
+to the baseline.
 See openspec/specs/deployment-state/spec.md.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 from core_storefront import migrations as core_migrations
@@ -47,7 +48,6 @@ _PREFIXED_TABLES = (
     "settlement_evidence",
     "issuance_progress",
     "issuance_evidence",
-    "private_results",
 )
 
 
@@ -122,9 +122,9 @@ def _baseline_ddl(table_prefix: str) -> tuple[str, ...]:
     )
 
 
-def baseline_tables(table_prefix: str) -> frozenset[str]:
-    """The tables the family baseline creates; it also adds the obligation
-    columns and indexes to core's ``escrows``."""
+def family_tables(table_prefix: str) -> frozenset[str]:
+    """The family's tables in a database its chain migrated; the baseline also
+    adds the obligation columns and indexes to core's ``escrows``."""
     return frozenset(
         {TERMS_TABLE, *(family_table(table_prefix, name) for name in _PREFIXED_TABLES)}
     )
@@ -133,8 +133,10 @@ def baseline_tables(table_prefix: str) -> frozenset[str]:
 def storefront_baseline(
     table_prefix: str, *, baseline_id: str
 ) -> Migration[sqlite3.Connection]:
-    """The family's tables under ``table_prefix``: accepted purchase terms,
-    settlement evidence, issuance progress and evidence, and private results.
+    """The family's tables under ``table_prefix`` as the marketplace v0.3.0
+    release's storefronts built them: accepted purchase terms, settlement
+    evidence, issuance progress and evidence, and the private results a later
+    migration clears.
 
     ``baseline_id`` is the storefront's own and permanent once a database
     records it.
@@ -148,8 +150,58 @@ def storefront_baseline(
     return Migration(baseline_id, _create)
 
 
-MIGRATIONS: tuple[Migration[sqlite3.Connection], ...] = ()
-"""The family's migrations after its baseline, in the order they apply."""
+BEARER_SECRETS_CLEARED_ID = "20261212_001_bearer_secrets_cleared"
+"""One ID under every prefix: each storefront's baseline ID already tells its
+databases apart."""
+
+
+def _clear_bearer_secrets(table_prefix: str) -> Callable[[sqlite3.Connection], None]:
+    private_results = family_table(table_prefix, "private_results")
+    progress = family_table(table_prefix, "issuance_progress")
+
+    def _clear(connection: sqlite3.Connection) -> None:
+        """Delete every stored bearer secret and what held one.
+
+        A storefront keeps no secret: an owner's read obtains it from the key's
+        authority. The migration runs with ``secure_delete`` on, so every page
+        and cell it frees is overwritten, the dropped table's among them. A
+        page SQLite freed earlier, when a rewritten row moved, can still hold a
+        secret wherever it has since been reused, which no statement in a
+        transaction reaches: the migration frees space, so the run compacts
+        the database after the chain, rewriting every page from the live rows
+        alone.
+        """
+        secure_delete = connection.execute("PRAGMA secure_delete").fetchone()[0]
+        connection.execute("PRAGMA secure_delete = ON")
+        try:
+            connection.execute(f"DELETE FROM {private_results}")
+            connection.execute(f"DROP INDEX idx_{table_prefix}_private_result_owner")
+            connection.execute(f"DROP TABLE {private_results}")
+            connection.execute(f"ALTER TABLE {progress} DROP COLUMN credentials_ref")
+        finally:
+            # The pragma reads back 2 for FAST, which it is not set by.
+            connection.execute(
+                f"PRAGMA secure_delete = {'FAST' if secure_delete == 2 else int(secure_delete)}"
+            )
+
+    return _clear
+
+
+def family_migrations(table_prefix: str) -> tuple[Migration[sqlite3.Connection], ...]:
+    """The family's migrations after its baseline under ``table_prefix``, in the
+    order they apply.
+
+    The first clears every stored bearer secret: the private results table, its
+    index, and the progress column naming a row of it. It frees space, so the
+    run applying it compacts the database after the chain. See
+    openspec/specs/api-credits/spec.md, "An upgraded storefront holds no
+    stored secret".
+    """
+    return (
+        Migration(
+            BEARER_SECRETS_CLEARED_ID, _clear_bearer_secrets(table_prefix), frees_space=True
+        ),
+    )
 
 
 def storefront_chain(
@@ -174,7 +226,9 @@ def storefront_chain(
             storefront_baseline(table_prefix, baseline_id=baseline_id),
         ),
         migrations=(
-            *core_migrations.MIGRATIONS, *MIGRATIONS, *core_migrations.ADMISSION_MIGRATIONS
+            *core_migrations.MIGRATIONS,
+            *family_migrations(table_prefix),
+            *core_migrations.ADMISSION_MIGRATIONS,
         ),
         floor=floor,
     )
@@ -229,11 +283,12 @@ def require_compatible_storefront_database(
 
 
 __all__ = [
-    "MIGRATIONS",
+    "BEARER_SECRETS_CLEARED_ID",
     "TERMS_TABLE",
     "IncompatibleStorefrontDatabase",
-    "baseline_tables",
     "check_storefront_database",
+    "family_migrations",
+    "family_tables",
     "migrate_storefront_database",
     "require_compatible_storefront_database",
     "storefront_baseline",

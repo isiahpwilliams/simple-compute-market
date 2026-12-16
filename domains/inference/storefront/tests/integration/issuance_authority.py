@@ -26,17 +26,40 @@ ROUTE_ADDRESS = "http://inference-gateway.test:8090/v1"
 
 
 class ScriptedAuthority:
-    """Commits every issuance it is sent, recording the request body."""
+    """Commits every issuance it is sent, recording the request body.
+
+    A request repeating a committed grant is answered as the authority answers
+    it: the grant already issued, under the same key, with the key's secret
+    rotated while ``used`` is false and none once it is. ``issuances`` are the
+    requests that committed a grant and ``repeats`` the rest. While
+    ``unreachable`` is set, no request reaches it.
+    """
 
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
+        self.issuances: list[dict[str, Any]] = []
+        self.repeats: list[dict[str, Any]] = []
         self.route_address = ROUTE_ADDRESS
+        self.used = False
+        self.unreachable = False
+        self.secret: str | None = None
+
+    def accepts(self, secret: str) -> bool:
+        """Whether ``secret`` is the one the key now has."""
+        return secret == self.secret
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         assert (request.method, request.url.path) == ("POST", "/api/v1/issuance")
+        if self.unreachable:
+            raise httpx.ConnectError("the authority is unreachable", request=request)
         body = json.loads(request.content)
         self.requests.append(body)
         issued = IssuanceRequest.model_validate(body)
+        committed = {prior["fulfillment_id"] for prior in self.issuances}
+        repeat = issued.fulfillment_id in committed
+        (self.repeats if repeat else self.issuances).append(body)
+        if not (repeat and self.used):
+            self.secret = f"ik_new.s3cret-{len(self.requests)}"
         result = IssuanceResult(
             schema=INFERENCE_LABEL.addressed_issuance_result_schema,
             base_url=self.route_address,
@@ -52,8 +75,12 @@ class ScriptedAuthority:
             balance=issued.quantity,
             request_digest=issued.request_digest,
             committed_at_unix=1_790_000_000,
+            already_issued=repeat,
         )
-        return httpx.Response(200, json={**result.model_dump(mode="json"), "secret": "ik_new.s3cret"})
+        answer = result.model_dump(mode="json")
+        if not (repeat and self.used):
+            answer["secret"] = self.secret
+        return httpx.Response(200, json=answer)
 
     def client(self) -> AuthorityClient:
         return AuthorityClient(

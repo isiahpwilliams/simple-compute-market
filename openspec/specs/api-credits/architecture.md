@@ -84,9 +84,9 @@ Online consumption has an independent idempotency boundary scoped to the key and
 
 ## Secret handling
 
-The credits service stores only a hash of the bearer secret. The storefront persists buyer credentials needed for retrieval, while public fulfillment results omit the secret. A secret is formatted with public key identity plus random secret material so middleware can route verification without storing a plaintext secret index.
+The credits service stores only a hash of the bearer secret, and no party but the buyer keeps the secret itself. The storefront records a delivery's secret-free public result and drops the secret issuance returns; the buyer's own settle or status read of a `ready` new-key delivery repeats the issuance at the credits service, which rotates and returns the secret of a key no one has used and returns none once it has been used, and the storefront passes it through in that read's answer, storing nothing ([re-delivery](../api-family/architecture.md#mechanism-stages)). The buyer's private credential store is the durable copy. A secret is formatted with public key identity plus random secret material so middleware can route verification without storing a plaintext secret index.
 
-A newly issued secret is not guaranteed to be returned exactly once: an unused-key retry may rotate it, and the owning storefront may return persisted credentials through its authenticated status flow. Architecture and clients must therefore distinguish secret confidentiality from one-time-display semantics.
+A newly issued secret is not returned exactly once: every owner read of an unused key's `ready` delivery rotates it, so only the secret of the last read the credits service committed works. Architecture and clients must therefore distinguish secret confidentiality from one-time-display semantics. The API-credits storefront of marketplace 0.4.0 and earlier stored each secret in `api_credit_private_results`; the family storefront chain's `20261212_001_bearer_secrets_cleared` deletes them with their table and column and compacts the database ([Migrations at startup](../../../docs/development/DEPLOYMENT_AND_CONFIG.md#migrations-at-startup)).
 
 ## Middleware role
 
@@ -105,8 +105,11 @@ Issuance whose outcome is unknown stays open and is re-driven under the same
 fulfillment identity. If the attestation is definitely refused or was never
 submitted, the stage adjusts the balance and revokes a key created solely for
 that operation. An attestation whose outcome is unknown is not compensated: the
-obligation parks for an operator, the grant stands, and the buyer's credential
-is kept in its private result. Compensation is best-effort recovery across
+obligation parks for an operator, the grant stands, and the delivery's public
+record — key, address issued and balance — is kept as `provisioning` progress,
+with no secret; once an operator resolves the park and the delivery is `ready`,
+the buyer's read obtains the secret from the credits service as any owner read
+does. Compensation is best-effort recovery across
 authorities, not an atomic chain/database transaction.
 
 Failure/rollback context names `settlement_ref` and `negotiation_id`. Capacity
@@ -256,16 +259,22 @@ The buyer validates and approves the mandate, polls its deterministic transactio
 `api_credit_settlement_evidence` stores negotiation-keyed
 `api_credits.settlement-evidence.v1`: exact Agreement digest, mechanism, established
 source reference and validated delivery inputs. Verified status/source/delivery
-is immutable. `api_credit_issuance_progress` separately records delivery phases;
-signed issuance evidence proves the later grant, and owner-only private results
-retain credentials. A payment creates no escrow progress row.
+is immutable. `api_credit_issuance_progress` separately records delivery phases
+and the secret-free public result; signed issuance evidence proves the later
+grant, and no table holds a credential. A payment creates no escrow progress row.
 
 Repeated settlement returns completed state or re-drives nonterminal issuance.
 Recovery revalidates the stored signed receipt against the exact accepted
 Agreement/mandate/reference without replacing verified evidence with pending or
 requiring another payment poll. Authority lookup and immutable grant digests
-reconcile acknowledgement loss under one fulfillment identity. Buyer credentials
-remain in the private result channel, not public settlement evidence. Ledger,
+reconcile acknowledgement loss under one fulfillment identity. A secret reaches
+only the buyer's own settle or status read, re-delivered from the credits
+service for that read and never in public settlement evidence; the
+reconciliation, which advances a deal with no buyer request open, re-delivers
+none, and a re-drive that completes an issuance whose outcome was unknown drops
+the secret its answer carries, so the buyer's first `ready` read carries the one
+that works. A payment settle that issues inline therefore calls the credits
+service twice: once to issue, once to re-deliver. Ledger,
 fees, hold release/extensions and `reverse` remain payments-service operations;
 cases, rulings and their effects belong to the independent dispute authority.
 
@@ -293,6 +302,12 @@ no durable listing binding, naming the listing and saying that no binding can be
 derived and that marketplace 0.3.0 refused such a database too. There is no
 backfill, because a listing written without a binding records no pool to bind it
 to.
-`docs/attachments/apicredits-dispatch/first_use.py` creates and cleans fresh
-file-backed databases with controlled payment I/O and real typed credits HTTP;
-it does not qualify a live payment ledger.
+`docs/attachments/apicredits-dispatch/first_use.py` is a first-use qualification
+written to create and clean fresh file-backed databases with controlled payment
+I/O and real typed credits HTTP; it does not qualify a live payment ledger. It is
+not runnable as committed: it imports `project_progress` from
+`apicredits_storefront.settlement_stages`, a module the storefront does not
+have, calls it without its `contributions` argument, and asserts a secret from
+the projection, which carries none, since only an owner's read re-delivers one
+(`redeliver` in `arkhai_api_selling.issuance`). Its repair is recorded as
+unowned work in the change index.

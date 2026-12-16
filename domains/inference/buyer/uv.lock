@@ -151,7 +151,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-buying"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -167,12 +167,12 @@ dependencies = [
     { name = "typer" },
 ]
 wheels = [
-    { path = "arkhai_api_buying-0.4.0-py3-none-any.whl" },
+    { path = "arkhai_api_buying-0.5.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-buying-alkahest"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "alkahest-py" },
@@ -186,12 +186,12 @@ dependencies = [
     { name = "typer" },
 ]
 wheels = [
-    { path = "arkhai_api_buying_alkahest-0.2.0-py3-none-any.whl" },
+    { path = "arkhai_api_buying_alkahest-0.3.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-contracts"
-version = "0.6.0"
+version = "0.7.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -200,7 +200,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_api_contracts-0.6.0-py3-none-any.whl" },
+    { path = "arkhai_api_contracts-0.7.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -252,7 +252,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-inference-buyer"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "arkhai-api-buying" },
@@ -277,8 +277,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arkhai-api-buying", specifier = ">=0.4.0" },
-    { name = "arkhai-api-buying-alkahest", specifier = ">=0.2.0" },
+    { name = "arkhai-api-buying", specifier = ">=0.5.0" },
+    { name = "arkhai-api-buying-alkahest", specifier = ">=0.3.0" },
     { name = "arkhai-core", specifier = ">=0.8.0" },
     { name = "arkhai-core-buyer", specifier = ">=0.5.0" },
     { name = "arkhai-inference-domain", specifier = ">=0.2.0" },

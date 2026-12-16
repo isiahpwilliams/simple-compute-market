@@ -23,18 +23,13 @@ from market_identity import Ed25519Signer
 
 from arkhai_api.issuance import IssuanceRequest, issuance_result_model
 from arkhai_api_client import AuthorityError
-from arkhai_api_selling.evidence_store import (
-    IssuanceEvidenceRepository,
-    IssuanceEvidenceService,
-    PrivateResultRepository,
-)
+from arkhai_api_selling.evidence_store import IssuanceEvidenceRepository, IssuanceEvidenceService
 from arkhai_api_selling.issuance import (
     MissingQuotaResource,
     SettlementRefusal,
     delivery,
     fulfill,
     issuance_subject,
-    project_progress,
 )
 from arkhai_api_selling.settlement_composition import (
     fulfill_settlement,
@@ -139,13 +134,6 @@ def _events():
         recorded.append((stage, event, fields))
 
     return recorded, stage_event
-
-
-def _private_results(tmp_path):
-    db_path = tmp_path / "hosted-private-results.db"
-    migrate_storefront_database(CHAIN, str(db_path))
-    storefront_sqlite_client(str(db_path))
-    return PrivateResultRepository(db_path, SELLING_CONTRIBUTIONS)
 
 
 # ---------------------------------------------------------------------------
@@ -497,68 +485,6 @@ async def _fulfilled(finished: Awaitable[asyncio.Task]):
     outcome = task.result()
     assert outcome.status == "fulfilled", outcome
     return outcome
-
-
-async def test_settlement_coordinator_verifies_issues_and_stores_credentials(settled_db, monkeypatch):
-    db, neg_id = settled_db
-    verified = []
-    issued = []
-
-    async def verify(**kwargs):
-        verified.append(kwargs)
-        return 0
-
-    async def issue(request):
-        issued.append(request)
-        return _issuance_result(request)
-
-    attested = []
-    async def attest(payload, escrow_uid):
-        attested.append((json.loads(payload), escrow_uid))
-        return "0xfulfill"
-    client = SimpleNamespace(string_obligation=SimpleNamespace(do_obligation=attest))
-    finished = asyncio.get_running_loop().create_future()
-    runtime, worker, coordinator = _build_settlement_composition(
-        db, verify_escrow=verify, on_completion=finished.set_result,
-        credits_client=_FakeAuthority(issue),
-    )
-    result = await coordinator.start(
-        escrow_uid="0xdeal", negotiation_id=neg_id, mechanism_client=client, chain_name="anvil",
-        request=_settlement_request(neg_id),
-    )
-    assert result["status"] == "provisioning"
-    await _fulfilled(finished)
-    progress = await db.load_issuance_progress(reference="0xdeal")
-    assert progress["status"] == "ready"
-    projection = await project_progress(SELLING_CONTRIBUTIONS, db, progress, owner=_BUYER_PRINCIPAL)
-    assert projection["tenant_credentials"]["secret"] == "ak_new.s3cret"
-    assert len(verified) == 1
-    # Verified against the plan the negotiation committed at acceptance.
-    thread = await db.load_negotiation_thread_row(negotiation_id=neg_id)
-    assert verified[0]["settlement_plan"] == thread["settlement_plan"]
-    assert verified[0]["escrow_address"] == "0x" + "11" * 20
-    assert all(call["escrow_uid"] == "0xdeal" for call in verified)
-    assert issued[0].negotiation_id == neg_id
-    escrow = await db.load_escrow(escrow_uid="0xdeal")
-    assert escrow["tenant_credentials"] is None
-    assert "s3cret" not in json.dumps(progress)
-    evidence = await db.load_settlement_evidence(negotiation_id=neg_id)
-    assert evidence.status == "verified"
-    assert "s3cret" not in json.dumps(evidence.to_dict())
-    assert attested[0][0]["body"]["fulfillment_id"] == issued[0].fulfillment_id
-
-    status = await runtime.get_status(neg_id)
-    assert status.obligations[0].fulfillment_ref == "0xfulfill"
-    assert await worker.run_once() == 1
-    serviced = await runtime.get_status(neg_id)
-    assert serviced.obligations[0].collection_state == "succeeded"
-
-    again = await coordinator.start(
-        escrow_uid="0xdeal", negotiation_id=neg_id, mechanism_client=client, chain_name="anvil",
-        request=_settlement_request(neg_id),
-    )
-    assert again["status"] == "ready"
-    assert len(issued) == 1
 
 
 async def test_an_uncertain_issuance_leaves_the_deal_open_for_the_redrive(settled_db):

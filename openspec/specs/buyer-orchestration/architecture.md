@@ -61,7 +61,10 @@ level. The field name alone grants no exception.
 
 Settlement polling sends only public status to progress observers. The complete
 authenticated delivery result returns through its private result boundary, so
-credentials cannot enter a run log through a progress callback. Retained journals
+credentials cannot enter a run log through a progress callback. A delivered
+bearer secret's durable copy is the buyer's private credential store: an
+api-family seller keeps none and re-delivers it only on the buyer's own reads,
+while the key is unused ([api family, "Mechanism stages"](../api-family/architecture.md#mechanism-stages)). Retained journals
 remain recovery evidence; reading or resuming them does not rewrite their events.
 
 ## Configured mechanism choice and buyer actions

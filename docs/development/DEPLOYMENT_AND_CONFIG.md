@@ -966,14 +966,30 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   introduction answers the deleted outcome
   ([contact-exchange settlement](../../openspec/specs/contact-exchange-settlement/spec.md),
   "An upgraded storefront holds no plaintext contact").
-- Each migration dropping a 0.4.0 replay table, deleting the transport rows, or
-  moving the introductions into custody frees space, so on SQLite the migrate
-  command compacts the database with `VACUUM` once its chain has applied, outside
-  any transaction, in the deployment phase; the registry's command does the same
-  after its Alembic upgrade. For the introductions the compaction is also what
-  removes a contact an earlier release left in a page it freed when a redaction
-  shrank the row, which another table may since have reused: it rewrites every
-  page from the live rows. A compaction that fails is reported naming the command, stays owed
+- The API-credit and inference storefronts clear every stored bearer secret
+  (`20261212_001_bearer_secrets_cleared`, which `arkhai_api_selling.migrations`
+  composes into the family's chain under each storefront's table prefix, after
+  core's later migrations and before the admission core's). With SQLite's
+  `secure_delete` on, it deletes every row of `<prefix>_private_results`, drops
+  the table and its owner index, and drops
+  `<prefix>_issuance_progress.credentials_ref`; every delivery's progress and
+  public result stay. A storefront keeps no secret: an owner's read of a delivery
+  obtains its key's secret from the authority
+  ([api-family architecture](../../openspec/specs/api-family/architecture.md)).
+  Every secret a 0.3.0 or 0.4.0 API-credit storefront held is therefore deleted
+  from its database, though the backup taken before the upgrade still holds them
+  ([`api-credits`](../../openspec/specs/api-credits/spec.md), "An upgraded
+  storefront holds no stored secret"); the inference storefront, which no
+  release has shipped, runs the migration on a fresh database.
+- Each migration dropping a 0.4.0 replay table, deleting the transport rows,
+  moving the introductions into custody, or clearing the bearer secrets frees
+  space, so on SQLite the migrate command compacts the database with `VACUUM`
+  once its chain has applied, outside any transaction, in the deployment phase;
+  the registry's command does the same after its Alembic upgrade. For the
+  introductions and the secrets the compaction is also what removes a contact or
+  a secret an earlier release may have left in a page it freed, when a
+  redaction shrank the row or a rewritten row moved, which another table may
+  since have reused: it rewrites every page from the live rows. A compaction that fails is reported naming the command, stays owed
   in the database header, and runs at the command's next run, which needs free
   disk of about the database's size; `--check` never compacts. On PostgreSQL the
   registry's `DROP TABLE` returns the space itself.

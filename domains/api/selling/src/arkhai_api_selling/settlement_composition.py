@@ -28,11 +28,7 @@ from market_settlement_runtime import (
 )
 
 from arkhai_api_selling.contributions import SellingContributions
-from arkhai_api_selling.evidence_store import (
-    IssuanceEvidenceRepository,
-    IssuanceEvidenceService,
-    PrivateResultRepository,
-)
+from arkhai_api_selling.evidence_store import IssuanceEvidenceRepository, IssuanceEvidenceService
 from arkhai_api_selling.issuance import accepted_agreement
 
 logger = logging.getLogger(__name__)
@@ -109,7 +105,6 @@ class SellingSettlementComposition:
     mechanism_resources: Mapping[str, Any] = field(repr=False)
     credits_client: AuthorityClient
     evidence_service: IssuanceEvidenceService
-    private_results: PrivateResultRepository
     failure_policy: Any
     servicing: Mapping[str, Any] = field(default_factory=dict)
     # The dispute authorities each publication offers; the storefront refreshes
@@ -346,7 +341,6 @@ def build_selling_settlement_composition(
         mechanism_resources=resources,
         credits_client=credits_client,
         evidence_service=evidence_service,
-        private_results=PrivateResultRepository(database_path, contributions),
         failure_policy=failure_policy,
         servicing=mechanism_servicing(stages, settlement_config),
         dispute_interfaces=dispute_interfaces,

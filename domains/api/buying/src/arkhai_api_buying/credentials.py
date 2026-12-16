@@ -1,5 +1,10 @@
 """Where a buyer keeps a delivered bearer credential, and the run log that never records its secret.
 
+The store is the durable copy of a delivered secret: a seller re-delivers it
+only on the buyer's own reads, and only while the key is unused, so a command
+holds the run's lock from its first settlement read until it has saved what
+its reads delivered, and the store ends holding the secret of the last read.
+
 See openspec/specs/buyer-orchestration/spec.md#requirement-buyer-evidence-is-separate-from-private-delivery.
 """
 
@@ -12,9 +17,11 @@ import os
 import re
 import secrets
 import stat
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, ExitStack, contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
+from types import TracebackType
 from typing import Any, Protocol
 
 from core_buyer.negotiation_client import AuthenticatedHTTPError
@@ -40,6 +47,10 @@ class CredentialStore(Protocol):
     def save(self, run_id: str, credentials: Mapping[str, Any]) -> str: ...
 
     def load(self, reference: str) -> dict[str, Any] | None: ...
+
+    def lock(self, run_id: str, *, waiting: Callable[[], None]) -> AbstractContextManager[None]:
+        """Hold ``run_id``'s lock for the block, calling ``waiting`` once first if another holder has it."""
+        ...
 
 
 def checked_run_id(run_id: str) -> str:
@@ -247,6 +258,80 @@ class FileCredentialStore:
             raise CredentialStoreError(f"credential file {location} is unreadable") from None
         return credentials
 
+    @contextmanager
+    def lock(self, run_id: str, *, waiting: Callable[[], None]) -> Iterator[None]:
+        """Hold an ``flock`` on ``<run_id>.lock`` beside the run's record for the block.
+
+        The lock file is opened through the store's checked directory without
+        following a link, so a link planted at its name is refused rather than
+        locking, or creating, a file elsewhere. The operating system releases
+        the lock when its holder closes it or its process ends.
+        """
+        name = f"{checked_run_id(run_id)}.lock"
+        path = self.directory / name
+        directory = self._open_directory(create=True)
+        assert directory is not None
+        try:
+            try:
+                fd = self._open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise CredentialStoreError(f"lock file {path} is a symbolic link") from None
+                raise CredentialStoreError(f"lock file {path} cannot be opened safely") from None
+        finally:
+            os.close(directory)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                raise CredentialStoreError(f"lock file {path} is not a file of this user's")
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                waiting()
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                except OSError:
+                    raise CredentialStoreError(f"lock file {path} cannot be locked") from None
+            except OSError:
+                raise CredentialStoreError(f"lock file {path} cannot be locked") from None
+            yield
+        finally:
+            os.close(fd)
+
+
+class SettlementReads:
+    """One command's hold on a run's lock, taken at its first settlement read and kept until it closes.
+
+    A command calls ``hold`` before each read that can carry a secret and
+    closes this once it has saved what its reads delivered; only the first
+    call takes the lock, since a second ``flock`` from the same process on a
+    newly opened file would wait on the first forever.
+    """
+
+    def __init__(self, store: CredentialStore, run_id: str, *, waiting: Callable[[], None]) -> None:
+        self._store = store
+        self._run_id = run_id
+        self._waiting = waiting
+        self._held = ExitStack()
+        self._holding = False
+
+    def hold(self) -> None:
+        if not self._holding:
+            self._held.enter_context(self._store.lock(self._run_id, waiting=self._waiting))
+            self._holding = True
+
+    def __enter__(self) -> SettlementReads:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self._held.close()
+        self._holding = False
+
 
 _SECRET_TEXT = re.compile(r"""(["']secret["']\s*:\s*)(["'])(?:(?!\2).)*\2?""")
 
@@ -357,13 +442,21 @@ _RECORDED = ("key_id", "base_url", "service_name", "balance")
 
 @dataclass(frozen=True)
 class Delivery:
-    """A delivered credential and where it was kept; ``reference`` is ``None`` when nothing was saved."""
+    """A delivered credential and where it was kept; ``reference`` is ``None`` when nothing was saved.
+
+    ``replaced`` is a delivered secret differing from the one the store held
+    for the run, which the seller's rotation has made stop working. ``stored``
+    is a delivery that carried no secret for the key the store holds for the
+    run, whose stored copy, at ``location``, is the credential.
+    """
 
     credentials: Mapping[str, Any]
     reference: str | None
     location: str | None = None
     unsaved: bool = False
     unrecorded: bool = False
+    replaced: bool = False
+    stored: bool = False
 
 
 def _service_name(connection_details: Any) -> str | None:
@@ -378,6 +471,17 @@ def _service_name(connection_details: Any) -> str | None:
     return name if isinstance(name, str) and name.strip() else None
 
 
+def _stored(store: CredentialStore, run_id: str) -> Mapping[str, Any] | None:
+    """The credential the store holds for ``run_id`` with its secret, or ``None`` when it holds none it can read."""
+    try:
+        stored = store.load(store.reference(run_id))
+    except (CredentialStoreError, OSError):
+        return None
+    if not isinstance(stored, Mapping) or not isinstance(stored.get("secret"), str) or not stored["secret"]:
+        return None
+    return stored
+
+
 def record_delivery(
     log: RunLog, credentials: Any, store: CredentialStore, *, connection_details: Any = None,
 ) -> Delivery | None:
@@ -389,6 +493,12 @@ def record_delivery(
 
     A run-log write that fails here never hides the key: the disk that refused
     one write may refuse the next, and the key must still reach the terminal.
+
+    A delivery carrying no secret leaves the store as it is. When the store
+    holds a secret for the run's key, the delivery is a read after the key's
+    first use and the stored copy stays the credential. Otherwise it is a
+    top-up, which never carries one, or a new key's read whose secret the
+    store does not hold or cannot read, for which no stored copy is named.
     """
     if not isinstance(credentials, Mapping) or not credentials:
         return None
@@ -396,9 +506,13 @@ def record_delivery(
     if service_name and not credentials.get("service_name"):
         credentials = {**credentials, "service_name": service_name}
     fields = {key: credentials[key] for key in _RECORDED if credentials.get(key) is not None}
+    earlier = _stored(store, log.run_id)
     if not credentials.get("secret"):
         log.event("credentials_delivered", **fields)
+        if earlier is not None and earlier.get("key_id") == credentials.get("key_id"):
+            return Delivery(credentials, None, store.location(store.reference(log.run_id)), stored=True)
         return Delivery(credentials, None)
+    replaced = earlier is not None and earlier["secret"] != credentials["secret"]
     try:
         reference = store.save(log.run_id, credentials)
     except (CredentialStoreError, OSError) as exc:
@@ -406,13 +520,15 @@ def record_delivery(
             log.event("credentials_unsaved", **fields, error=type(exc).__name__)
         except (RunLogError, OSError):
             pass
-        return Delivery(credentials, None, unsaved=True)
+        return Delivery(credentials, None, unsaved=True, replaced=replaced)
     location = store.location(reference)
     try:
         log.event("credentials_delivered", **fields, delivery_ref=reference)
     except (RunLogError, OSError):
-        return Delivery(credentials, reference, location, unrecorded=True)
-    return Delivery(credentials, reference, location, unrecorded=getattr(log, "failed", False))
+        return Delivery(credentials, reference, location, unrecorded=True, replaced=replaced)
+    return Delivery(
+        credentials, reference, location, unrecorded=getattr(log, "failed", False), replaced=replaced,
+    )
 
 
 def end_run(log: RunLog, delivery: Delivery | None, status: str, **fields: Any) -> Delivery | None:
@@ -425,5 +541,5 @@ def end_run(log: RunLog, delivery: Delivery | None, status: str, **fields: Any) 
         if delivery is None or delivery.reference is None and not delivery.unsaved:
             raise
         if delivery.reference is not None:
-            return Delivery(delivery.credentials, delivery.reference, delivery.location, unrecorded=True)
+            return replace(delivery, unrecorded=True)
     return delivery

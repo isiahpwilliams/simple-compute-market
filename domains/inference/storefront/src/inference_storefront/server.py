@@ -141,7 +141,6 @@ class InferenceStorefrontServices:
     settlement_coordinator: Any
     settlement_composition: SellingSettlementComposition
     issuance_evidence_service: Any
-    private_result_repository: Any
     failure_policy: Any
     negotiation_runtime: Any
     negotiation_service: Any
@@ -347,7 +346,6 @@ def _build_inference_services(
         settlement_coordinator=settlement_coordinator,
         settlement_composition=settlement_composition,
         issuance_evidence_service=settlement_composition.evidence_service,
-        private_result_repository=settlement_composition.private_results,
         failure_policy=failure_policy,
         negotiation_runtime=negotiation_runtime,
         negotiation_service=NegotiationService(
@@ -372,7 +370,6 @@ async def _start_inference_services(
     _container.resolved_settlement_coordinator = services.settlement_coordinator
     _container.resolved_settlement_composition = services.settlement_composition
     _container.resolved_issuance_evidence_service = services.issuance_evidence_service
-    _container.resolved_private_result_repository = services.private_result_repository
     _container.resolved_marketplace_signer = services.marketplace_signer
     _container.resolved_failure_policy = services.failure_policy
     # Listings are derived by their loop step, never here: the authority, or a

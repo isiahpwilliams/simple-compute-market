@@ -9,6 +9,7 @@ from typing import Any
 
 from arkhai_api_buying.credentials import error_text
 from arkhai_api_buying.disputes import buyer_dispute_authorities
+from arkhai_api_buying.stages import settlement_delivery
 from core_buyer.buyer_config import ResolvedBuyerIdentity
 from core_buyer.orchestration import (
     make_publisher_trust_resolver,
@@ -136,9 +137,15 @@ def settle_payment(
     poll_interval: float,
     total_timeout: float,
     on_event: Callable[[str, dict[str, Any]], None],
+    hold_reads: Callable[[], None],
     confirm_payment: Callable[[Any, str], bool] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Approve the seller mandate, then ask the seller to provision from its own poll."""
+    """Approve the seller mandate, then ask the seller to provision from its own poll.
+
+    ``hold_reads`` takes the run's lock in the buyer's credential store before
+    the first settlement read, which the caller keeps until it has saved what
+    the reads delivered.
+    """
     if settlement_selection is None:
         raise ValueError("buyer settlement selection is missing for payment approval")
     selected = None
@@ -227,7 +234,43 @@ def settle_payment(
         listing=dict(listing),
         on_update=on_event,
     )
-    response = submit_settlement_request(
+    final = read_settlement(
+        seller_url=seller_url,
+        negotiation_id=negotiation_id,
+        settlement_ref=expected_transaction,
+        buyer=buyer,
+        poll_interval=poll_interval,
+        total_timeout=total_timeout,
+        on_event=on_event,
+        hold_reads=hold_reads,
+        resolve_seller_principals=resolve_seller_principals,
+    )
+    return expected_transaction, final
+
+
+def read_settlement(
+    *,
+    seller_url: str,
+    negotiation_id: str,
+    settlement_ref: str,
+    buyer: ResolvedBuyerIdentity,
+    poll_interval: float,
+    total_timeout: float,
+    on_event: Callable[[str, dict[str, Any]], None],
+    hold_reads: Callable[[], None],
+    resolve_seller_principals: Callable[[], Any],
+    submit: Callable[..., dict[str, Any]] = submit_settlement_request,
+    wait: Callable[..., dict[str, Any]] = wait_for_settlement,
+) -> dict[str, Any]:
+    """Ask the seller to settle an approved payment and read its delivery.
+
+    ``hold_reads`` takes the run's lock before the first read, since a read
+    of a delivered key may rotate its secret. A settle answer that is already
+    terminal is the delivery, kept rather than read again. ``submit`` and
+    ``wait`` are the seller calls.
+    """
+    hold_reads()
+    response = submit(
         seller_url=seller_url,
         escrow_uid=negotiation_id,
         payload={
@@ -239,26 +282,28 @@ def settle_payment(
     )
     on_event(
         "settlement_submitted",
-        settlement_submitted_event(negotiation_id, expected_transaction, response),
+        settlement_submitted_event(negotiation_id, settlement_ref, response),
     )
-    final = wait_for_settlement(
-        seller_url=seller_url,
-        escrow_uid=negotiation_id,
-        principal=buyer.principal,
-        signer=buyer.signer,
-        poll_interval=poll_interval,
-        total_timeout=total_timeout,
-        on_poll=lambda attempt, body: on_event(
-            "settlement_poll",
-            {
-                "attempt": attempt,
-                "settlement_ref": expected_transaction,
-                "body": body,
-            },
+    return settlement_delivery(
+        response,
+        lambda: wait(
+            seller_url=seller_url,
+            escrow_uid=negotiation_id,
+            principal=buyer.principal,
+            signer=buyer.signer,
+            poll_interval=poll_interval,
+            total_timeout=total_timeout,
+            on_poll=lambda attempt, body: on_event(
+                "settlement_poll",
+                {
+                    "attempt": attempt,
+                    "settlement_ref": settlement_ref,
+                    "body": body,
+                },
+            ),
+            resolve_seller_principals=resolve_seller_principals,
         ),
-        resolve_seller_principals=resolve_seller_principals,
     )
-    return expected_transaction, final
 
 
 def settle_negotiation(
@@ -272,9 +317,10 @@ def settle_negotiation(
     poll_interval: float,
     total_timeout: float,
     on_event: Callable[[str, dict[str, Any]], None],
+    hold_reads: Callable[[], None],
     confirm_payment: Callable[[Any, str], bool] | None = None,
 ) -> BuyResult:
-    """Settle an agreed payment-backed negotiation."""
+    """Settle an agreed payment-backed negotiation; ``hold_reads`` is ``settle_payment``'s."""
     outcome = negotiation.outcome
     match = negotiation.match or {}
     if outcome is None or outcome.agreement is None or outcome.negotiation_id is None:
@@ -305,6 +351,7 @@ def settle_negotiation(
             poll_interval=poll_interval,
             total_timeout=total_timeout,
             on_event=on_event,
+            hold_reads=hold_reads,
             confirm_payment=confirm_payment,
         )
     except PaymentApprovalDeclined as exc:

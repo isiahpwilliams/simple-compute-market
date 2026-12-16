@@ -1,8 +1,9 @@
-"""Every stage finishes a resumed settlement the same way."""
+"""Every stage finishes a resumed settlement the same way, and keeps a settle answer that is already terminal."""
 
 from __future__ import annotations
 
 import io
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,7 +11,7 @@ import pytest
 import typer
 from rich.console import Console
 
-from arkhai_api_buying.stages import SettlementResume
+from arkhai_api_buying.stages import SettlementResume, settlement_delivery
 from tests.bundles import CONTRIBUTIONS
 
 
@@ -46,6 +47,10 @@ class Store:
 
     def load(self, reference: str) -> dict[str, Any] | None:
         return self.saved.get(reference.partition(":")[2])
+
+    @contextmanager
+    def lock(self, run_id: str, *, waiting):
+        yield
 
 
 def _resume(store: Store | None = None) -> SettlementResume:
@@ -194,3 +199,18 @@ def test_a_seller_reason_is_printed_without_a_known_secret():
         )
 
     assert "s1" not in resume.console.file.getvalue()
+
+
+@pytest.mark.parametrize("status", ["ready", "failed"])
+def test_a_terminal_settle_answer_is_the_delivery_and_the_status_is_not_read(status):
+    answered = {"status": status, "tenant_credentials": {"key_id": "ak_1", "secret": "s1"}}
+
+    def wait() -> dict[str, Any]:
+        raise AssertionError("a terminal settle answer was read again")
+
+    assert settlement_delivery(answered, wait) == answered
+
+
+@pytest.mark.parametrize("answered", [{"status": "provisioning"}, {"status": "queued"}, None])
+def test_an_open_settle_answer_is_followed_by_the_status_wait(answered):
+    assert settlement_delivery(answered, lambda: {"status": "ready"}) == {"status": "ready"}

@@ -1,7 +1,7 @@
 """A quota-backed storefront's persistence: the core market-state client plus the family's tables.
 
-The settlement-evidence, issuance-progress, issuance-evidence, and private-result
-tables are named from the bundle's prefix. The purchase terms a thread records
+The settlement-evidence, issuance-progress and issuance-evidence tables are
+named from the bundle's prefix. The purchase terms a thread records
 are the vocabulary's shape, the same for every domain, so their table carries
 no prefix. The client issues no DDL: ``arkhai_api_selling.migrations`` owns the
 schema, which the storefront's migration command builds before it serves.

@@ -484,7 +484,8 @@ class AlkahestSellerStage:
         if row is None:
             raise SettlementRefusal(409, "settlement progress is unavailable")
         return await progress_result(
-            self._contributions, db, row, buyer=body.buyer_principal, seller=signer.identity
+            self._contributions, db, row, buyer=body.buyer_principal, seller=signer.identity,
+            answers_owner=True, credits_client=composition.credits_client,
         )
 
     async def status(self, *, db: Any, composition: SellingSettlementComposition, coordinator: Any, reference: str, body: Any, signer: Any, **_context: Any) -> SettleResult | None:
@@ -506,7 +507,8 @@ class AlkahestSellerStage:
             except Exception:
                 logger.exception("Settlement re-drive remains pending for %s", body.negotiation_id)
         return await progress_result(
-            self._contributions, db, row, buyer=body.buyer_principal, seller=signer.identity
+            self._contributions, db, row, buyer=body.buyer_principal, seller=signer.identity,
+            answers_owner=True, credits_client=composition.credits_client,
         )
 
     async def refund(self, *, db: Any, composition: SellingSettlementComposition, negotiation_id: str) -> SettleResult:
@@ -551,7 +553,9 @@ class AlkahestSellerStage:
             except Exception as exc:
                 return FulfillmentOutcome(status="deferred", reason=f"Attestation journal is unavailable: {exc}")
             if parked:
-                # Issuing again would rotate the credential the buyer holds.
+                # An operator decides the parked attestation, and may revoke
+                # the key: neither a re-drive nor a read repeats the issuance
+                # until it is resolved.
                 return FulfillmentOutcome(
                     status="deferred", reason="the attestation waits for an operator"
                 )
@@ -562,9 +566,12 @@ class AlkahestSellerStage:
                 )
                 issued = result
 
-                async def keep_credential() -> None:
-                    # Kept before a park, since a waiting deal is never issued
-                    # again; its fulfillment identity is recorded on resolution.
+                async def keep_public_record() -> None:
+                    # Recorded before a park, so the grant is known to stand
+                    # while the deal waits; the record holds no secret, which
+                    # the buyer's first read after the resolution obtains from
+                    # the authority. Its fulfillment identity is recorded on
+                    # resolution.
                     await persist_delivery(
                         self._contributions, db, evidence,
                         {**issued, "status": "pending", "fulfillment_uid": None},
@@ -573,7 +580,7 @@ class AlkahestSellerStage:
 
                 result = await self.continue_delivery(
                     result, evidence=evidence, client=mechanism_client, composition=composition,
-                    keep_credential=keep_credential,
+                    keep_public_record=keep_public_record,
                 )
             except Exception as exc:
                 return FulfillmentOutcome(status="failed", reason=f"issuance_error: {exc}")
@@ -592,7 +599,6 @@ class AlkahestSellerStage:
                 public_result={
                     key: result[key] for key in ("connection_details",) if result.get(key) is not None
                 },
-                private_result=result.get("tenant_credentials"),
             )
 
     async def continue_delivery(
@@ -602,14 +608,15 @@ class AlkahestSellerStage:
         evidence: SettlementEvidence,
         client: Any,
         composition: SellingSettlementComposition,
-        keep_credential: Callable[[], Awaitable[None]],
+        keep_public_record: Callable[[], Awaitable[None]],
     ) -> dict[str, Any]:
         """Attest an issued grant on chain, once.
 
         Returns the result fulfilled with the attestation's UID; ``pending``
         while the journal or another attempt holds the attestation; ``parked``
         when its outcome is unknown, for an operator, the grant standing and
-        ``keep_credential`` having stored it before the park commits; and an
+        ``keep_public_record`` having recorded the delivery's key, address and
+        balance, and no secret, before the park commits; and an
         error, with the grant rolled back, only when nothing reached the chain.
         """
         if result.get("status") != "fulfilled":
@@ -643,9 +650,9 @@ class AlkahestSellerStage:
 
         async def park(reason: str) -> dict[str, Any]:
             try:
-                await keep_credential()
+                await keep_public_record()
             except Exception as exc:
-                return {"status": "pending", "message": f"The credential could not be kept: {exc}"}
+                return {"status": "pending", "message": f"The delivery's record could not be kept: {exc}"}
             self._stage_event("settlement", "attestation_outcome_unknown", settlement_ref=evidence.settlement_ref,
                               key_id=issuance.key_id, reason=reason)
             try:
@@ -667,9 +674,9 @@ class AlkahestSellerStage:
             return attested(str(receipt["fulfillment_ref"]))
         if reserved.status == "manual_required":
             try:
-                await keep_credential()
+                await keep_public_record()
             except Exception:
-                logger.exception("could not keep the credential of %s", evidence.settlement_ref)
+                logger.exception("could not keep the delivery's record of %s", evidence.settlement_ref)
             return parked("the attestation waits for an operator")
         if receipt.get(FULFILLMENT_REFERENCE_KEY):
             # Published before the attempt stopped: complete with what the

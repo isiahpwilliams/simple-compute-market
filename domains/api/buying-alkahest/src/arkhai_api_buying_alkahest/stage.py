@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import Any, Optional
 
 import typer
-from arkhai_api_buying.credentials import error_text, public_fields
+from arkhai_api_buying.credentials import CredentialStoreError, error_text, public_fields
 from arkhai_api_buying.listing import shorten
 from arkhai_api_buying.stages import (
     BuyRequest,
@@ -18,6 +18,7 @@ from arkhai_api_buying.stages import (
     SettlementResume,
     StageOption,
     StageOptions,
+    settlement_delivery,
 )
 from core_buyer.buyer_config import resolve_buyer_wallet
 from core_buyer.deal_helpers import exact_agreed_amount
@@ -318,6 +319,14 @@ class AlkahestBuySession:
                     terms=terms, listing=listing, quantity=run.quantity, console=console,
                 )
 
+        payload = make_alkahest_settlement_payload_fn(buyer_evm_address=self._address)
+
+        def build_settlement_payload(negotiation_id: str, proposal: Any) -> dict[str, Any]:
+            # The hook builds the payload once the escrow exists, just before
+            # its first settlement read, so the run's lock is taken here.
+            run.hold_reads()
+            return payload(negotiation_id, proposal)
+
         hook = make_escrow_settle_hook(
             config=run.config,
             unit_count=float(run.quantity),
@@ -333,9 +342,7 @@ class AlkahestBuySession:
                 addr_config_path=address_config,
             ),
             settlement_recipient=accepted_proposal_recipient,
-            build_settlement_payload=make_alkahest_settlement_payload_fn(
-                buyer_evm_address=self._address
-            ),
+            build_settlement_payload=build_settlement_payload,
             settlement_submit_max_attempts=6,
             settlement_submit_retryable=looks_like_propagation_lag,
             confirm_settlement=confirm,
@@ -602,63 +609,76 @@ class AlkahestBuyerStage:
                 "escrow_created", escrow_uid=resolved_uid, chain_name=chain.chain_name
             )
             console.print(f"[green]escrow created[/green]  {resolved_uid}")
-        try:
-            submit_body = (self._submit_settlement or submit_settlement_request)(
-                seller_url=deal.seller_url,
-                escrow_uid=resolved_uid,
-                payload={
-                    "negotiation_id": deal.negotiation_id,
-                    "buyer_evm_address": chain.buyer_address,
-                    "chain_name": chain.chain_name,
-                },
-                principal=deal.buyer_principal,
-                signer=signer,
-                max_attempts=6,
-                retryable=looks_like_propagation_lag,
-                resolve_seller_principals=resolve_seller_principals,
-            )
-        except RuntimeError as exc:
-            reason = error_text(exc, log.secrets)
-            log.event("settle_submit_failed", error=reason)
-            log.end("error", error=f"settle_submit: {reason}")
-            typer.secho(f"/settle submit failed: {reason}", err=True, fg=typer.colors.RED)
-            raise typer.Exit(5) from exc
-        log.event("settle_submitted", body=submit_body)
-        console.print(f"[dim]submitted[/dim]  initial body={public_fields(submit_body, log.secrets)}")
+        with resume.settlement_reads() as reads:
+            try:
+                reads.hold()
+            except CredentialStoreError as exc:
+                reason = error_text(exc, log.secrets)
+                log.end("error", escrow_uid=resolved_uid, error=f"settle_lock: {reason}")
+                typer.secho(
+                    f"settle could not lock run {resume.run_id}: {reason}", err=True, fg=typer.colors.RED
+                )
+                raise typer.Exit(5) from exc
+            try:
+                submit_body = (self._submit_settlement or submit_settlement_request)(
+                    seller_url=deal.seller_url,
+                    escrow_uid=resolved_uid,
+                    payload={
+                        "negotiation_id": deal.negotiation_id,
+                        "buyer_evm_address": chain.buyer_address,
+                        "chain_name": chain.chain_name,
+                    },
+                    principal=deal.buyer_principal,
+                    signer=signer,
+                    max_attempts=6,
+                    retryable=looks_like_propagation_lag,
+                    resolve_seller_principals=resolve_seller_principals,
+                )
+            except RuntimeError as exc:
+                reason = error_text(exc, log.secrets)
+                log.event("settle_submit_failed", error=reason)
+                log.end("error", error=f"settle_submit: {reason}")
+                typer.secho(f"/settle submit failed: {reason}", err=True, fg=typer.colors.RED)
+                raise typer.Exit(5) from exc
+            log.event("settle_submitted", body=submit_body)
+            console.print(f"[dim]submitted[/dim]  initial body={public_fields(submit_body, log.secrets)}")
 
-        def _on_poll(attempt: int, body: dict) -> None:
-            log.event("settle_status", attempt=attempt, body=body)
+            def _on_poll(attempt: int, body: dict) -> None:
+                log.event("settle_status", attempt=attempt, body=body)
 
-        try:
-            final = (self._wait_settlement or wait_for_settlement)(
-                seller_url=deal.seller_url,
-                escrow_uid=resolved_uid,
-                principal=deal.buyer_principal,
-                signer=signer,
-                poll_interval=resume.poll_interval,
-                total_timeout=resume.settlement_timeout,
-                on_poll=_on_poll,
-                resolve_seller_principals=resolve_seller_principals,
+            try:
+                final = settlement_delivery(
+                    submit_body,
+                    lambda: (self._wait_settlement or wait_for_settlement)(
+                        seller_url=deal.seller_url,
+                        escrow_uid=resolved_uid,
+                        principal=deal.buyer_principal,
+                        signer=signer,
+                        poll_interval=resume.poll_interval,
+                        total_timeout=resume.settlement_timeout,
+                        on_poll=_on_poll,
+                        resolve_seller_principals=resolve_seller_principals,
+                    ),
+                )
+            except TimeoutError as exc:
+                reason = error_text(exc, log.secrets)
+                log.event("settle_terminal", status="timeout", error=reason)
+                log.end("timeout", escrow_uid=resolved_uid, error=reason)
+                typer.secho(
+                    f"settlement polling timed out: {reason}", err=True, fg=typer.colors.YELLOW
+                )
+                raise typer.Exit(6) from exc
+            except RuntimeError as exc:
+                reason = error_text(exc, log.secrets)
+                log.event("settle_status_failed", error=reason)
+                log.end("error", escrow_uid=resolved_uid, error=f"settle_status: {reason}")
+                typer.secho(f"/settle status failed: {reason}", err=True, fg=typer.colors.RED)
+                raise typer.Exit(5) from exc
+            log.event("settle_terminal", body=final)
+            return resume.finish(
+                log,
+                final,
+                reference=("Escrow UID", resolved_uid),
+                end_fields={"escrow_uid": resolved_uid},
+                unready_border="yellow",
             )
-        except TimeoutError as exc:
-            reason = error_text(exc, log.secrets)
-            log.event("settle_terminal", status="timeout", error=reason)
-            log.end("timeout", escrow_uid=resolved_uid, error=reason)
-            typer.secho(
-                f"settlement polling timed out: {reason}", err=True, fg=typer.colors.YELLOW
-            )
-            raise typer.Exit(6) from exc
-        except RuntimeError as exc:
-            reason = error_text(exc, log.secrets)
-            log.event("settle_status_failed", error=reason)
-            log.end("error", escrow_uid=resolved_uid, error=f"settle_status: {reason}")
-            typer.secho(f"/settle status failed: {reason}", err=True, fg=typer.colors.RED)
-            raise typer.Exit(5) from exc
-        log.event("settle_terminal", body=final)
-        return resume.finish(
-            log,
-            final,
-            reference=("Escrow UID", resolved_uid),
-            end_fields={"escrow_uid": resolved_uid},
-            unready_border="yellow",
-        )

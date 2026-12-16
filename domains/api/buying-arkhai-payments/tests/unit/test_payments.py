@@ -1,4 +1,4 @@
-"""Payer selection attaches the buyer's account to the selected payment option."""
+"""Payer selection attaches the buyer's account to the selected payment option, and a settlement is read under the run's lock."""
 
 from types import SimpleNamespace
 
@@ -10,6 +10,7 @@ import arkhai_api_buying_arkhai_payments.payments as payments
 from arkhai_api_buying_arkhai_payments.payments import (
     configured_payer_account,
     payment_selection_for_listing,
+    read_settlement,
     serviceable_payments_config,
     settlement_submitted_event,
 )
@@ -91,6 +92,7 @@ def test_a_seller_error_body_never_reaches_the_settlement_events_or_reason(monke
         buyer=None, buy_config=None, settlement_config=None, payer_account="p",
         dispute_interfaces=frozenset(),
         poll_interval=0, total_timeout=0, on_event=lambda event, fields: events.append((event, fields)),
+        hold_reads=lambda: None,
     )
 
     assert result.status == "failed"
@@ -108,3 +110,43 @@ def test_a_settled_submit_response_reaches_observers_as_its_status_only() -> Non
     event = settlement_submitted_event("n", "tx_1", response)
 
     assert event == {"escrow_uid": "n", "settlement_ref": "tx_1", "body": {"status": "ready"}}
+
+
+def _read(calls, *, answer):
+    """``read_settlement`` with its seller calls doubled, recording the order of the hold and each call."""
+
+    def submit(**_kwargs):
+        calls.append("submit")
+        return answer
+
+    def wait(**_kwargs):
+        calls.append("wait")
+        return {"status": "ready"}
+
+    return read_settlement(
+        seller_url="http://seller", negotiation_id="n", settlement_ref="tx_1",
+        buyer=SimpleNamespace(principal=None, signer=None), poll_interval=0, total_timeout=0,
+        on_event=lambda event, _fields: calls.append(event), hold_reads=lambda: calls.append("hold"),
+        resolve_seller_principals=lambda: None, submit=submit, wait=wait,
+    )
+
+
+def test_the_runs_lock_is_held_before_the_first_settlement_read() -> None:
+    calls = []
+
+    final = _read(calls, answer={"status": "provisioning"})
+
+    assert calls == ["hold", "submit", "settlement_submitted", "wait"]
+    assert final == {"status": "ready"}
+
+
+def test_a_settle_answer_already_ready_is_the_delivery_and_no_status_is_read() -> None:
+    # A status read after it would rotate away the secret the answer carries.
+    # A canary secret for this test only; it is not a real key.
+    answer = {"status": "ready", "tenant_credentials": {"key_id": "ak_1", "secret": "sk_canary_kept"}}
+    calls = []
+
+    final = _read(calls, answer=answer)
+
+    assert final == answer
+    assert calls == ["hold", "submit", "settlement_submitted"]

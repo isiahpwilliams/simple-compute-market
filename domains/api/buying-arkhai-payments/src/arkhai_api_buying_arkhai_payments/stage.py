@@ -114,6 +114,7 @@ class PaymentBuySession:
             poll_interval=run.poll_interval,
             total_timeout=run.settlement_timeout,
             on_event=on_event,
+            hold_reads=run.hold_reads,
             confirm_payment=confirm,
         )
 
@@ -124,6 +125,9 @@ class PaymentBuyerStage:
     ``dispute_interfaces`` are the dispute authority interfaces the composing
     plugin can follow a deal's case through; an option adjudicated through
     another is neither selected nor approved.
+
+    ``settle_payment`` approves and settles a resumed deal; it defaults to the
+    function this module imports, looked up when called.
     """
 
     mechanism_id = ARKHAI_PAYMENTS_MECHANISM
@@ -134,6 +138,7 @@ class PaymentBuyerStage:
     def __init__(
         self, payer_section: str, *, dispute_interfaces: frozenset[str],
         load_config: Callable[[], Mapping[str, Any]] | None = None,
+        settle_payment: Callable[..., tuple[str, dict[str, Any]]] | None = None,
     ) -> None:
         if not payer_section.strip():
             raise ValueError("payer_section must be non-empty")
@@ -144,6 +149,7 @@ class PaymentBuyerStage:
             dispute_interfaces=self.dispute_interfaces,
         )
         self._load_config = load_config
+        self._settle_payment = settle_payment
 
     def payer_account(self) -> str:
         return configured_payer_account(self.payer_section, self._load_config)
@@ -211,36 +217,38 @@ class PaymentBuyerStage:
         log = resume.open_log()
         buy_config = resume.buy_config()
         resume.show_header()
-        try:
-            transaction, final = settle_payment(
-                seller_url=deal.seller_url,
-                listing=resume.trust_listing(),
-                negotiation_id=deal.negotiation_id,
-                buyer=resume.identity,
-                buy_config=buy_config,
-                settlement_config=resume.settlement_config(),
-                payer_account=self.payer_account(),
-                dispute_interfaces=self.dispute_interfaces,
-                agreement=deal.agreement,
-                agreement_bytes=deal.agreement_bytes,
-                settlement_selection=deal.settlement_selection,
-                settlement_data=deal.settlement_data,
-                poll_interval=resume.poll_interval,
-                total_timeout=resume.settlement_timeout,
-                on_event=lambda event, body: log.event(event, **body),
+        with resume.settlement_reads() as reads:
+            try:
+                transaction, final = (self._settle_payment or settle_payment)(
+                    seller_url=deal.seller_url,
+                    listing=resume.trust_listing(),
+                    negotiation_id=deal.negotiation_id,
+                    buyer=resume.identity,
+                    buy_config=buy_config,
+                    settlement_config=resume.settlement_config(),
+                    payer_account=self.payer_account(),
+                    dispute_interfaces=self.dispute_interfaces,
+                    agreement=deal.agreement,
+                    agreement_bytes=deal.agreement_bytes,
+                    settlement_selection=deal.settlement_selection,
+                    settlement_data=deal.settlement_data,
+                    poll_interval=resume.poll_interval,
+                    total_timeout=resume.settlement_timeout,
+                    on_event=lambda event, body: log.event(event, **body),
+                    hold_reads=reads.hold,
+                )
+            except Exception as exc:
+                reason = error_text(exc, log.secrets)
+                log.event("settlement_failed", error=reason)
+                log.end("error", error=reason)
+                typer.secho(
+                    f"Payment settlement failed: {reason}", err=True, fg=typer.colors.RED
+                )
+                raise typer.Exit(5) from exc
+            return resume.finish(
+                log,
+                final,
+                reference=("Settlement ref", transaction),
+                end_fields={"settlement_ref": transaction},
+                unready_border="red",
             )
-        except Exception as exc:
-            reason = error_text(exc, log.secrets)
-            log.event("settlement_failed", error=reason)
-            log.end("error", error=reason)
-            typer.secho(
-                f"Payment settlement failed: {reason}", err=True, fg=typer.colors.RED
-            )
-            raise typer.Exit(5) from exc
-        return resume.finish(
-            log,
-            final,
-            reference=("Settlement ref", transaction),
-            end_fields={"settlement_ref": transaction},
-            unready_border="red",
-        )

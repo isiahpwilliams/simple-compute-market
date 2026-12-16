@@ -17,10 +17,7 @@ from arkhai_api_selling.contributions import (
     SellingContributions,
 )
 from arkhai_api_selling.derivation import ListingDerivation
-from arkhai_api_selling.evidence_store import (
-    IssuanceEvidenceService,
-    PrivateResultRepository,
-)
+from arkhai_api_selling.evidence_store import IssuanceEvidenceService
 from arkhai_api_selling.lifecycle import ContributedLoop, StorefrontLoops
 from arkhai_api_selling.listings import OfferSettlementTerms
 from arkhai_api_selling.offers import Offers, read_offers
@@ -303,7 +300,6 @@ resolved_settlement_coordinator: "SettlementJobCoordinator | None" = None
 resolved_failure_policy: "FailurePolicy | None" = None
 resolved_settlement_composition: "SellingSettlementComposition | None" = None
 resolved_issuance_evidence_service: "IssuanceEvidenceService | None" = None
-resolved_private_result_repository: "PrivateResultRepository | None" = None
 #: The probe over each configured chain, owning the live chain-client map;
 #: None while no Alkahest section is configured.
 resolved_alkahest_chain_probe: "AlkahestChainProbe | None" = None
@@ -339,7 +335,6 @@ def clear_lifespan_state(*, domain: "MarketDomainContract") -> None:
     global resolved_failure_policy
     global resolved_settlement_composition
     global resolved_issuance_evidence_service
-    global resolved_private_result_repository
     global resolved_alkahest_chain_probe
     global resolved_site_projections
     global resolved_negotiation_service
@@ -361,7 +356,6 @@ def clear_lifespan_state(*, domain: "MarketDomainContract") -> None:
     resolved_failure_policy = None
     resolved_settlement_composition = None
     resolved_issuance_evidence_service = None
-    resolved_private_result_repository = None
     resolved_alkahest_chain_probe = None
     resolved_site_projections = None
     resolved_negotiation_service = None

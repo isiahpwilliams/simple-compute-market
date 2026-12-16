@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -12,11 +13,12 @@ from arkhai_api.issuance import (
     fulfillment_id,
     issuance_result_model,
 )
-from arkhai_api_client import AuthorityError
+from arkhai_api_client import AuthorityAuthenticationError, AuthorityError
 from market_core import SettlementEvidence
 
 from arkhai_api_selling.issuance import (
     MissingQuotaResource,
+    SettlementRefusal,
     accepted_agreement as read_accepted_agreement,
     connection_payload,
     delivery,
@@ -26,6 +28,8 @@ from arkhai_api_selling.issuance import (
     issuance_subject,
     persist_delivery,
     prepare_issuance_request,
+    progress_result,
+    redeliver,
     settlement_evidence,
 )
 from tests.bundles import BUYER, CLAIMANT, EXAMPLE, accepted_agreement, with_extension, with_terms
@@ -202,7 +206,7 @@ def test_the_connection_payload_carries_the_kind_and_the_address_issued_and_neve
 # Issuance
 
 
-async def test_issuance_returns_credentials_once_under_the_held_reservation():
+async def test_issuance_returns_the_public_credentials_under_the_held_reservation_and_drops_the_secret():
     authority = _Authority()
     events, stage_event = _events()
 
@@ -215,10 +219,9 @@ async def test_issuance_returns_credentials_once_under_the_held_reservation():
     )
 
     assert result["status"] == "fulfilled"
-    assert result["tenant_credentials"] == {
-        "key_id": "ak_new", "base_url": ROUTE_ADDRESS, "balance": 3,
-        "secret": "ak_new.s3cret",
-    }
+    assert result["tenant_credentials"] == {"key_id": "ak_new", "base_url": ROUTE_ADDRESS, "balance": 3}
+    assert result["issuance"].secret is None
+    assert "s3cret" not in repr(result)
     payload = json.loads(result["connection_details"])
     assert (payload["key_id"], payload["quantity"]) == ("ak_new", 3)
     assert "secret" not in payload
@@ -470,7 +473,7 @@ async def test_an_extension_is_handed_the_result_without_its_secret():
 
     result = await fulfill(bundle, evidence=_evidence(), credits_client=_Authority(), stage_event=_events()[1])
 
-    assert result["tenant_credentials"]["secret"] == "ak_new.s3cret"
+    assert result["status"] == "fulfilled"
     assert seen[0].secret is None
 
 
@@ -483,11 +486,21 @@ async def test_an_extension_is_handed_the_result_without_its_secret():
     ],
 )
 async def test_an_extension_carrying_the_secret_anywhere_is_refused(extension):
-    result = await fulfill(EXAMPLE, evidence=_evidence(), credits_client=_Authority(), stage_event=_events()[1])
-    result["public_extension"] = extension
+    bundle = with_extension(lambda _listing, _result, _context: extension)
 
-    with pytest.raises(ValueError, match="bearer secret"):
-        await persist_delivery(EXAMPLE, _ProgressStore(), _evidence(), result, public_ref="neg-1")
+    result = await fulfill(bundle, evidence=_evidence(), credits_client=_Authority(), stage_event=_events()[1])
+
+    assert result["status"] == "error" and "bearer secret" in result["message"]
+
+
+async def test_a_delivery_is_recorded_with_its_public_result_alone():
+    result = await fulfill(EXAMPLE, evidence=_evidence(), credits_client=_Authority(), stage_event=_events()[1])
+    store = _ProgressStore()
+
+    await persist_delivery(EXAMPLE, store, _evidence(), result, public_ref="neg-1")
+
+    assert set(store.saved) == {"public_ref", "status", "fulfillment_uid", "public_result", "reason"}
+    assert "s3cret" not in json.dumps(store.saved)
 
 
 async def test_a_result_naming_another_existing_key_delivers_nothing():
@@ -551,7 +564,7 @@ async def test_a_retrying_stage_retries_an_answer_to_another_request():
 
 async def test_a_malformed_answer_is_a_protocol_violation_even_when_retrying():
     async def malformed(_request):
-        raise ValueError("1 validation error for IssuanceResult")
+        raise ValueError("1 validation error for IssuanceResult: input_value='ak_new.quoted-secret'")
 
     policy_calls = []
 
@@ -564,7 +577,7 @@ async def test_a_malformed_answer_is_a_protocol_violation_even_when_retrying():
     )
 
     assert result["status"] == "error" and result["grant_unknown"] is True
-    assert "invalid result" in result["message"]
+    assert "invalid result" in result["message"] and "quoted-secret" not in result["message"]
     assert not policy_calls
 
 
@@ -598,3 +611,279 @@ async def test_a_result_answering_no_address_delivers_nothing_and_leaves_the_gra
 
     assert (result["status"], result["grant_unknown"]) == ("error", True)
     assert "no address" in result["message"] and policy_calls == []
+
+
+# Re-delivery on an owner's read
+
+
+class _Rotating:
+    """The authority's repeat issuance as its keys service answers it: each repeat
+    of an unused key's grant rotates its secret, and a used key's returns none.
+    Only the secret of the last rotation it committed is accepted."""
+
+    def __init__(self) -> None:
+        self.requests: list[IssuanceRequest] = []
+        self.used = False
+        self._rotations = 0
+        self.current: str | None = None
+
+    async def submit_issuance(self, request):
+        self.requests.append(request)
+        if self.used:
+            return _result(request, secret=None)
+        self._rotations += 1
+        self.current = f"ak_new.rotation-{self._rotations}"
+        return _result(request, secret=self.current)
+
+    def accepts(self, secret: str) -> bool:
+        return secret == self.current
+
+
+class _EvidenceOnly:
+    """A store answering the settlement evidence alone, so any write fails."""
+
+    def __init__(self, evidence: SettlementEvidence) -> None:
+        self._evidence = evidence
+
+    async def load_settlement_evidence(self, *, negotiation_id):
+        assert negotiation_id == self._evidence.negotiation_id
+        return self._evidence
+
+
+def _read(status: str = "ready", **credentials) -> dict:
+    """A projected owner read of ``neg-1``'s delivery."""
+    read = {"negotiation_id": "neg-1", "escrow_uid": "neg-1", "status": status}
+    if status == "ready":
+        read["tenant_credentials"] = {"key_id": "ak_new", "base_url": ROUTE_ADDRESS, "balance": 3, **credentials}
+    return read
+
+
+def _top_up() -> SettlementEvidence:
+    evidence = _evidence()
+    evidence.evidence["delivery"].update(key_mode="existing", key_id="ak_new")
+    return evidence
+
+
+async def test_an_unused_keys_ready_read_carries_the_secret_its_repeat_rotated():
+    authority = _Rotating()
+
+    answer = await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=authority)
+
+    assert answer["tenant_credentials"] == {
+        "key_id": "ak_new", "base_url": ROUTE_ADDRESS, "balance": 3, "secret": "ak_new.rotation-1",
+    }
+    (request,) = authority.requests
+    assert request == prepare_issuance_request(EXAMPLE, evidence=_evidence())
+    assert (request.capacity_reservation_id, request.result_versions) == (None, [2])
+
+
+async def test_a_used_keys_read_carries_no_secret():
+    authority = _Rotating()
+    authority.used = True
+
+    answer = await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=authority)
+
+    assert answer == _read()
+    assert len(authority.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("evidence", "read"),
+    [
+        (_top_up(), _read()),
+        (_evidence(), _read("provisioning")),
+        (_evidence(), _read("failed")),
+        (_evidence(), {**_read(), "tenant_credentials": {"base_url": ROUTE_ADDRESS}}),
+    ],
+    ids=["top-up", "provisioning", "failed", "no key issued"],
+)
+async def test_a_read_that_is_not_a_ready_new_keys_repeats_nothing(evidence, read):
+    authority = _Rotating()
+
+    answer = await redeliver(EXAMPLE, _EvidenceOnly(evidence), read, owner=BUYER, credits_client=authority)
+
+    assert answer == read
+    assert authority.requests == []
+
+
+@pytest.mark.parametrize(
+    ("failure", "condition"),
+    [
+        (httpx.ConnectError("connection refused"), "ConnectError"),
+        (AuthorityError("internal_error", "boom", status_code=500), "internal_error"),
+        (AuthorityAuthenticationError("unauthenticated_service", "bad signature", status_code=200), "unverified"),
+        (ValueError("1 validation error: input_value='ak_new.leaked'"), "did not parse"),
+    ],
+    ids=["unreachable", "server error", "unverified", "unparsable"],
+)
+async def test_a_repeat_with_no_readable_answer_is_refused_503(failure, condition):
+    async def fail(_request):
+        raise failure
+
+    with pytest.raises(SettlementRefusal) as refused:
+        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=_Authority(fail))
+
+    assert refused.value.status_code == 503
+    assert refused.value.detail.startswith("key_authority_unavailable: ")
+    assert condition in refused.value.detail
+    assert "leaked" not in refused.value.detail
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [("request_digest", "sha256:" + "e" * 64), ("key_id", "ak_other")],
+)
+async def test_an_answer_to_another_request_or_key_is_refused_503(field_name, value):
+    async def other(request):
+        return _result(request).model_copy(update={field_name: value})
+
+    with pytest.raises(SettlementRefusal) as refused:
+        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=_Authority(other))
+
+    assert refused.value.status_code == 503
+    assert "key_authority_unavailable" in refused.value.detail and field_name in refused.value.detail
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        AuthorityError("route_not_registered", "no endpoint record", status_code=503),
+        AuthorityError("fulfillment_conflict", "another request digest", status_code=409),
+    ],
+    ids=lambda refusal: refusal.reason,
+)
+async def test_a_definite_refusal_is_refused_502_naming_its_reason(refusal):
+    async def refuse(_request):
+        raise refusal
+
+    with pytest.raises(SettlementRefusal) as refused:
+        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=BUYER, credits_client=_Authority(refuse))
+
+    assert refused.value.status_code == 502
+    assert refused.value.detail.startswith(f"key_authority_refused: {refusal.reason}: ")
+
+
+async def test_two_reads_answered_in_turn_carry_two_secrets_and_only_the_later_works():
+    authority = _Rotating()
+    store = _EvidenceOnly(_evidence())
+
+    first = await redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
+    second = await redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
+
+    earlier, later = first["tenant_credentials"]["secret"], second["tenant_credentials"]["secret"]
+    assert earlier != later
+    assert authority.accepts(later) and not authority.accepts(earlier)
+
+
+class _SlowAnswers(_Rotating):
+    """The rotating authority whose answers wait, once committed, until the test
+    releases them, so an earlier repeat's answer can reach its read last."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gates: list[asyncio.Event] = []
+
+    async def submit_issuance(self, request):
+        result = await super().submit_issuance(request)
+        gate = asyncio.Event()
+        self.gates.append(gate)
+        await gate.wait()
+        return result
+
+
+class _SignallingEvidence(_EvidenceOnly):
+    """The evidence store, telling the test each time a read has loaded its evidence.
+
+    A read runs on from the load without yielding until it waits on the
+    authority's answer, so a test woken by the signal finds the read waiting."""
+
+    def __init__(self, evidence: SettlementEvidence) -> None:
+        super().__init__(evidence)
+        self.loads = asyncio.Queue()
+
+    async def load_settlement_evidence(self, *, negotiation_id):
+        evidence = await super().load_settlement_evidence(negotiation_id=negotiation_id)
+        self.loads.put_nowait(negotiation_id)
+        return evidence
+
+
+async def _bounded(awaitable):
+    return await asyncio.wait_for(awaitable, timeout=5)
+
+
+async def test_overlapping_reads_share_one_repeat_so_the_last_read_answered_carries_the_working_secret():
+    authority = _SlowAnswers()
+    store = _SignallingEvidence(_evidence())
+    answered: list[dict] = []
+
+    async def read():
+        answer = await redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
+        answered.append(answer)
+
+    first = asyncio.ensure_future(read())
+    await _bounded(store.loads.get())
+    second = asyncio.ensure_future(read())
+    await _bounded(store.loads.get())
+    # Answer the later repeat first, so an earlier repeat's answer reaches its read last.
+    for gate in reversed(authority.gates):
+        gate.set()
+    await _bounded(asyncio.gather(first, second))
+
+    assert len(authority.requests) == 1
+    assert [answer["tenant_credentials"]["secret"] for answer in answered] == ["ak_new.rotation-1"] * 2
+    assert authority.accepts(answered[-1]["tenant_credentials"]["secret"])
+
+
+async def test_a_read_that_goes_away_leaves_the_repeat_to_a_read_sharing_it():
+    authority = _SlowAnswers()
+    store = _SignallingEvidence(_evidence())
+
+    first = asyncio.ensure_future(
+        redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
+    )
+    await _bounded(store.loads.get())
+    second = asyncio.ensure_future(
+        redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
+    )
+    await _bounded(store.loads.get())
+    first.cancel()
+    for gate in authority.gates:
+        gate.set()
+    answer = await _bounded(second)
+
+    assert first.cancelled() and len(authority.requests) == 1
+    assert authority.accepts(answer["tenant_credentials"]["secret"])
+
+
+async def test_a_read_for_another_principal_is_refused_before_the_authority_is_asked():
+    authority = _Rotating()
+
+    with pytest.raises(PermissionError, match="another principal"):
+        await redeliver(EXAMPLE, _EvidenceOnly(_evidence()), _read(), owner=CLAIMANT, credits_client=authority)
+
+    assert authority.requests == []
+
+
+class _ReadOnlyProgress(_EvidenceOnly):
+    """The projection's store, over one recorded ``ready`` delivery."""
+
+    row = {
+        "negotiation_id": "neg-1", "public_ref": "neg-1", "status": "ready",
+        "created_at": "t0", "updated_at": "t0", "fulfillment_uid": "f-1", "reason": None,
+        "public_result": {"key_id": "ak_new", "base_url": ROUTE_ADDRESS, "balance": 3},
+    }
+
+
+@pytest.mark.parametrize(("answers_owner", "repeats"), [(True, 1), (False, 0)])
+async def test_progress_re_delivers_only_for_a_read_answering_the_owner(answers_owner, repeats):
+    authority = _Rotating()
+    store = _ReadOnlyProgress(_evidence())
+
+    answer = await progress_result(
+        EXAMPLE, store, store.row, buyer=BUYER, seller=CLAIMANT,
+        answers_owner=answers_owner, credits_client=authority,
+    )
+
+    assert answer.status_code == 200
+    assert len(authority.requests) == repeats
+    assert ("secret" in answer.payload["tenant_credentials"]) is answers_owner

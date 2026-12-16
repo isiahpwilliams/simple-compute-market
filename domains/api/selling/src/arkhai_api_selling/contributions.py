@@ -116,7 +116,7 @@ class SellingContributions:
 
     ``kind`` is ``<schema>.v1``, from whose stem the envelope kinds and the
     opening guard's name are spelled; ``table_prefix`` names the domain's
-    tables, its credentials reference, and the one refusal code that names it;
+    tables and the one refusal code that names it;
     ``refusal_noun`` is how refusal messages name what is sold.
     """
 
@@ -159,10 +159,6 @@ class SellingContributions:
     @property
     def listing_source_kind(self) -> str:
         return f"{self.schema_name}.quota-listing.v1"
-
-    @property
-    def credentials_ref_prefix(self) -> str:
-        return f"{self.table_prefix.replace('_', '-')}-credential.v1"
 
     def table(self, name: str) -> str:
         return family_table(self.table_prefix, name)

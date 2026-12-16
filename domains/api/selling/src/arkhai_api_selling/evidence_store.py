@@ -1,12 +1,12 @@
-"""Immutable issuance evidence and private credential result persistence.
+"""Immutable issuance evidence persistence.
 
-Both repositories write the domain's own tables, named from its bundle's table
-prefix, and sign and decode evidence under its issuance label.
+The repository writes the domain's own table, named from its bundle's table
+prefix, and signs and decodes evidence under its issuance label. No bearer
+secret is stored: an owner's read obtains it from the key's authority.
 """
 
 from __future__ import annotations
 
-import hashlib
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,18 +25,13 @@ from arkhai_api.evidence import (
     sign_issuance_evidence,
     verify_issuance_evidence,
 )
-from market_identity import Identity, Signer, TrustedIdentitySet
-from pydantic import BaseModel, ConfigDict, Field
+from market_identity import Signer, TrustedIdentitySet
 
 from arkhai_api_selling.contributions import SellingContributions
 
 
 class IssuanceEvidenceConflict(RuntimeError):
-    """An immutable evidence or credential identity was reused with changed data."""
-
-
-class PrivateResultAccessError(PermissionError):
-    """A canonical principal does not own the requested private result."""
+    """An immutable evidence identity was reused with changed data."""
 
 
 class FulfillmentPublisher(Protocol):
@@ -46,18 +41,6 @@ class FulfillmentPublisher(Protocol):
         condition_anchor: str,
         evidence: str | None,
     ) -> str: ...
-
-
-class PrivateResult(BaseModel):
-    """Domain-private bearer result; serialization and repr omit the secret."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-    credentials_ref: str
-    fulfillment_id: str
-    owner: Identity
-    key_id: str
-    secret: str = Field(min_length=1, max_length=512, exclude=True, repr=False)
 
 
 @dataclass(frozen=True)
@@ -152,134 +135,6 @@ class IssuanceEvidenceRepository:
                 "stored issuance evidence no longer matches its digest"
             )
         return evidence
-
-
-class PrivateResultRepository:
-    """Owner-authenticated storage for a newly issued bearer credential."""
-
-    def __init__(self, db_path: str | Path, contributions: SellingContributions) -> None:
-        self._db_path = str(db_path)
-        self._table = contributions.table("private_results")
-        self._ref_prefix = contributions.credentials_ref_prefix
-
-    def credentials_ref(self, fulfillment_id: str, owner: Identity) -> str:
-        digest = hashlib.sha256(
-            (
-                fulfillment_id
-                + "\0"
-                + owner.scheme.value
-                + "\0"
-                + owner.identifier
-            ).encode("utf-8")
-        ).hexdigest()
-        return f"{self._ref_prefix}:{digest}"
-
-    def store(
-        self,
-        *,
-        fulfillment_id: str,
-        owner: Identity,
-        key_id: str,
-        secret: str,
-    ) -> PrivateResult:
-        reference = self.credentials_ref(fulfillment_id, owner)
-        public_binding = (
-            fulfillment_id,
-            owner.scheme.value,
-            owner.identifier,
-            key_id,
-        )
-        connection = sqlite3.connect(self._db_path, timeout=30)
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                f"SELECT fulfillment_id, owner_scheme, owner_id, key_id, secret "
-                f"FROM {self._table} WHERE credentials_ref = ? ",
-                (reference,),
-            ).fetchone()
-            by_fulfillment = connection.execute(
-                f"SELECT credentials_ref, owner_scheme, owner_id, key_id, secret "
-                f"FROM {self._table} WHERE fulfillment_id = ?",
-                (fulfillment_id,),
-            ).fetchone()
-            if row is not None and row[:4] != public_binding:
-                raise IssuanceEvidenceConflict(
-                    "credentials_ref is already bound to a changed private result"
-                )
-            expected_by_fulfillment = (
-                reference,
-                owner.scheme.value,
-                owner.identifier,
-                key_id,
-            )
-            if (
-                by_fulfillment is not None
-                and by_fulfillment[:4] != expected_by_fulfillment
-            ):
-                raise IssuanceEvidenceConflict(
-                    "fulfillment_id is already bound to a changed private result"
-                )
-            if row is None and by_fulfillment is None:
-                connection.execute(
-                    f"INSERT INTO {self._table}"
-                    "(credentials_ref, fulfillment_id, owner_scheme, owner_id, "
-                    " key_id, secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        reference,
-                        fulfillment_id,
-                        owner.scheme.value,
-                        owner.identifier,
-                        key_id,
-                        secret,
-                        injected_time.now_datetime().isoformat(),
-                    ),
-                )
-            elif row is not None and row[4] != secret:
-                connection.execute(
-                    f"UPDATE {self._table} SET secret = ? WHERE credentials_ref = ?",
-                    (secret, reference),
-                )
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-        return PrivateResult(
-            credentials_ref=reference,
-            fulfillment_id=fulfillment_id,
-            owner=owner,
-            key_id=key_id,
-            secret=secret,
-        )
-
-    def get(
-        self,
-        *,
-        credentials_ref: str,
-        owner: Identity,
-    ) -> PrivateResult | None:
-        connection = sqlite3.connect(self._db_path, timeout=30)
-        try:
-            row = connection.execute(
-                f"SELECT fulfillment_id, owner_scheme, owner_id, key_id, secret "
-                f"FROM {self._table} WHERE credentials_ref = ?",
-                (credentials_ref,),
-            ).fetchone()
-        finally:
-            connection.close()
-        if row is None:
-            return None
-        stored_owner = Identity(scheme=row[1], identifier=row[2])
-        if stored_owner != owner:
-            raise PrivateResultAccessError("private result belongs to another principal")
-        return PrivateResult(
-            credentials_ref=credentials_ref,
-            fulfillment_id=row[0],
-            owner=stored_owner,
-            key_id=row[3],
-            secret=row[4],
-        )
 
 
 class IssuanceEvidenceService:

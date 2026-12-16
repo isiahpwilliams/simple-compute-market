@@ -497,6 +497,8 @@ Within provisioning, the scheduler selects and binds a resource, and the provide
 
 A storefront pulls a fulfillment's status and result from the provisioning service's durable aggregate; provisioning pushes neither. Lease-end reports and capacity-released callbacks are separate facts and carry no result. Credentials are fetched live for each read, and neither the aggregate nor a storefront stores one ([fulfillment, "Fulfillment result ownership"](../../openspec/specs/fulfillment/architecture.md#fulfillment-result-ownership); [compute delivery, "The access check and credential-capable routes"](../../openspec/specs/compute-delivery/architecture.md#the-access-check-and-credential-capable-routes)).
 
+The api family holds the same rule with its key's authority as the one party that produces a secret: an api-family storefront records a delivery's secret-free public result and stores no secret, and the buyer's own read of a `ready` new-key delivery repeats its issuance at the authority, which rotates and returns the secret while the key is unused and returns none once it has been used. The storefront passes the secret through in that read's answer, no call it makes without the buyer re-delivers one, and the buyer's private credential store is the durable copy ([api family, "Mechanism stages"](../../openspec/specs/api-family/architecture.md#mechanism-stages)).
+
 ### Release
 
 Physical release is proof-driven and crosses four components:

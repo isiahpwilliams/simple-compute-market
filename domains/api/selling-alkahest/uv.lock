@@ -165,7 +165,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-contracts"
-version = "0.6.0"
+version = "0.7.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -174,12 +174,12 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_api_contracts-0.6.0-py3-none-any.whl" },
+    { path = "arkhai_api_contracts-0.7.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-selling"
-version = "0.8.0"
+version = "0.9.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-api" },
@@ -204,12 +204,12 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_api_selling-0.8.0-py3-none-any.whl" },
+    { path = "arkhai_api_selling-0.9.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "arkhai-api-selling-alkahest"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "arkhai-api-selling" },
@@ -225,6 +225,7 @@ dependencies = [
 dev = [
     { name = "arkhai-api" },
     { name = "arkhai-api-client" },
+    { name = "arkhai-kit-schema-migrations" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pytest" },
@@ -233,7 +234,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arkhai-api-selling", specifier = ">=0.5.0" },
+    { name = "arkhai-api-selling", specifier = ">=0.9.0" },
     { name = "arkhai-core", specifier = ">=0.5.0" },
     { name = "arkhai-kit-alkahest", specifier = ">=0.12.0" },
     { name = "arkhai-kit-identity", specifier = ">=0.4.0" },
@@ -246,6 +247,7 @@ requires-dist = [
 dev = [
     { name = "arkhai-api", specifier = ">=0.2.0" },
     { name = "arkhai-api-client", specifier = ">=0.1.0" },
+    { name = "arkhai-kit-schema-migrations", specifier = ">=0.2.0" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pytest", specifier = ">=8.0" },

@@ -238,7 +238,7 @@ The domain layer's own structure is better than the duplication suggests. All th
 | The storefronts' operator command tests replace library names or names a command module imports, rather than the module's own factories: the VM storefront's shared fixture replaces `sqlite3.connect` on a command module and `CHAINS` in the configuration module (`domains/vms/storefront/tests/unit/cli/conftest.py`) | Unowned — needs a new change. A command module's factory functions are its one test seam ([`testing-python.md`](../guidance/engineering/testing-python.md#a-command-modules-factories-are-its-seam)). The buyer commands' half is [`buyers-use-the-storefront-client`](../../openspec/changes/buyers-use-the-storefront-client/)'s |
 | API credits classifies an unknown mechanism with its own predicate rather than the kit's `MechanismReadiness.unknown`; VM's text `settlement status` prints each blocker's code and message but not its kind, which only its JSON carries; API-credit tests leak dotted `settings_overrides` keys; and no test covers a typed-client VM settle after a listing change, contact exchange's blockers beside `disabled`, or API credits' `negotiate` run-log recording and `--from` carry-forward | Unowned — needs a new change |
 
-API-credit issuance uses canonical principal ownership, deterministic fulfillment/grant identities, request digests, unknown-outcome retrieval, and a private credential result channel. Arkhai payment receipts gate issuance; Alkahest retains its own condition and collection path.
+API-credit issuance uses canonical principal ownership, deterministic fulfillment/grant identities, request digests, unknown-outcome retrieval, and a bearer secret the storefront never stores, re-delivered on the buyer's own read. Arkhai payment receipts gate issuance; Alkahest retains its own condition and collection path.
 
 No domain's capacity declaration carries another domain's dimension name: the dimension the legacy scalar total mirrors is supplied by each composition, and a declaration holds exactly the dimensions it names.
 
@@ -425,7 +425,9 @@ the domain's authority, by a mounted document or an operator-only route; the
 storefront derives one listing per enabled route from the route's served facts
 and its configured offer, so a card's served facts are the provider's registered ones
 and no listing states an address; issuance returns the route's address and
-the delivery records it. Nothing meters a request: a
+the delivery records it. No storefront keeps a delivered key's secret: the
+buyer's own read of a ready delivery obtains it from the authority while the
+key is unused, and the buyer's private store is the durable copy. Nothing meters a request: a
 listing publishes only at a flat charge per request, as API credits consumes
 one configured fixed amount per admitted request; that domain's architecture
 companion records that variable-cost metering is not established.
@@ -451,7 +453,6 @@ goal's changes and their readiness.
 | Open gap | Owned by |
 |---|---|
 | A price is stated twice, in the option and in an integer rate card with its own asset, and integers cannot carry a fraction of a base unit or a fiat price | [`price-api-family-options-in-shared-envelope`](../../openspec/changes/price-api-family-options-in-shared-envelope/) |
-| An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
 | A buyer learns its balance only from a refusal | [`report-api-family-balances-to-buyers`](../../openspec/changes/report-api-family-balances-to-buyers/) |
 | Every request costs the same; the request path is a reverse proxy bound to one listing, which cannot run behind a deployment's own ingress; no usage is measured, reported or priced | [`meter-inference-usage`](../../openspec/changes/meter-inference-usage/) |
 | Inference settles only through Alkahest, so a buyer cannot pay by card | [`settle-inference-through-arkhai-payments`](../../openspec/changes/settle-inference-through-arkhai-payments/) |

@@ -2005,6 +2005,27 @@ The export ([Route definitions](#route-definitions)) holds registered routes
 only, so it cannot write this first document; it can capture the routes once
 they are registered.
 
+### The stored secrets of an API-credit storefront
+
+An API-credit storefront of marketplace 0.4.0 or earlier kept each new key's
+secret in its database. A storefront of a later release keeps none: a buyer's
+read of a delivery obtains the secret from the credits service. Its migration deletes
+every stored secret, with the table and column that held them, and compacts the
+database
+([Migrations at startup](development/DEPLOYMENT_AND_CONFIG.md#migrations-at-startup)).
+
+- **The compaction needs free disk of about the database's size**, beside the
+  database, while the migrate command runs. A compaction that fails for want of
+  it is reported naming the command and runs again at its next run.
+- **The backup taken before the upgrade still holds every secret.** Once the
+  upgraded storefront is verified, and no rollback to that backup is wanted,
+  destroy the backup and any copy of it. Until then, keep it as access-restricted
+  as the keys it holds.
+- **Register a route for every resource a delivered key was sold on.** A buyer's
+  read of a delivery whose resource has no registered route is refused `502`
+  naming `route_not_registered` until its route is registered
+  ([Upgrading an API-credit pair to routes](#upgrading-an-api-credit-pair-to-routes)).
+
 ### What the upgrade from v0.3.0 changes
 
 - **RFQs on the registry.** The registry chart's 0.4.0 and the umbrella chart's 0.8.0

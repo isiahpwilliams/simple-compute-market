@@ -28,6 +28,7 @@ from arkhai_api_buying.contributions import BuyingContributions
 from arkhai_api_buying.credentials import (
     CredentialStore,
     DeliveryRunLog,
+    SettlementReads,
     end_run,
     public_text,
     record_delivery,
@@ -73,13 +74,19 @@ class BuyRequest:
 
 @dataclass(frozen=True)
 class BuyRun:
-    """The run a selected negotiation settles in."""
+    """The run a selected negotiation settles in.
+
+    ``hold_reads`` takes the run's lock in the credential store; a stage calls
+    it before its first settlement read, and the buy releases it once it has
+    saved what the reads delivered.
+    """
 
     config: BuyConfig
     quantity: int
     poll_interval: float
     settlement_timeout: float
     interactive: bool
+    hold_reads: Callable[[], None]
 
 
 class BuySession(Protocol):
@@ -166,6 +173,19 @@ class BuyerStage(Protocol):
     def resume(self, resume: SettlementResume) -> dict[str, Any]: ...
 
 
+def settlement_delivery(answered: Any, wait: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """The delivery a settle call's answer gives, or the status wait's while the answer is open.
+
+    A seller re-delivers an unused key's secret on each of its buyer's reads,
+    rotating the one an earlier read carried, so a settle answer already
+    ``ready`` or ``failed`` is the delivery: a status read after it would leave
+    the secret it carries dead.
+    """
+    if isinstance(answered, Mapping) and answered.get("status") in ("ready", "failed"):
+        return dict(answered)
+    return wait()
+
+
 @dataclass(frozen=True)
 class SettlementResume:
     """A deal recovered from its run-log, and the steps every stage's resume shares."""
@@ -180,6 +200,13 @@ class SettlementResume:
     settlement_timeout: float
     console: Console
     credential_store: CredentialStore
+
+    def settlement_reads(self) -> SettlementReads:
+        """The run's lock, for a stage to hold from its first settlement read until ``finish`` has saved."""
+        return SettlementReads(
+            self.credential_store, self.run_id,
+            waiting=common.waiting_for_run(self.console, self.run_id),
+        )
 
     def open_log(self) -> DeliveryRunLog:
         log = DeliveryRunLog.of(open_run_log(

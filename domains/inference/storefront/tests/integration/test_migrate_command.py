@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from arkhai_api_selling.migrations import (
     IncompatibleStorefrontDatabase,
-    baseline_tables,
+    family_tables,
     require_compatible_storefront_database,
 )
 
@@ -49,7 +49,7 @@ def test_the_command_builds_the_bundles_tables_and_its_check_passes(tmp_path, mo
     finally:
         connection.close()
     assert SELLING_CONTRIBUTIONS.table_prefix == TABLE_PREFIX
-    assert baseline_tables(TABLE_PREFIX) <= tables
+    assert family_tables(TABLE_PREFIX) <= tables
     require_compatible_storefront_database(CHAIN, path)
 
 

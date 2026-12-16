@@ -2033,8 +2033,11 @@ hold, and record and sign the usage report stating both the derived charge and
 the amount debited. A settle repeated under a recorded request identity with
 the usage it recorded MUST answer the recorded outcome and debit nothing; one
 with other usage or another scope MUST be refused `request_mismatch`, with
-nothing written. A reserve or settle of a request whose debit stands and whose
-report the retention has pruned MUST be refused `request_settled`. A reserve or
+nothing written. The authority MUST record every settled request's identity
+in the settle's transaction, whatever it debited, and keep it after the
+retention prunes the request's report; a reserve or settle of a request whose
+report the retention has pruned MUST be refused `request_settled`, whatever its
+usage, scope or bound, with nothing written. A reserve or
 settle that no refusal above covers, and whose bound or usage the domain cannot
 read, MUST be refused as unreadable, with nothing written.
 
@@ -2061,6 +2064,13 @@ contribution MUST serve neither reserve nor settle.
 - **WHEN** a request held at 3 settles a usage that prices at 2
 - **THEN** the allowance falls by 2, the hold is released, and the usage
   report states a charge of 2 and 2 debited
+
+#### Scenario: A request settled for nothing stays settled after its report is pruned
+
+- **WHEN** a request whose usage priced at 0 has settled, debiting nothing,
+  and the retention has pruned its report
+- **THEN** a settle repeated under its identity, with that usage or another,
+  is refused `request_settled`, and the allowance is unchanged
 
 #### Scenario: A settle is repeated
 

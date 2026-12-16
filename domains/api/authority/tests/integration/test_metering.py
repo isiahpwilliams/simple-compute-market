@@ -771,6 +771,22 @@ def test_a_request_whose_report_was_pruned_is_still_settled_once(clock):
     assert _balance(keys, key_id) == 97
 
 
+def test_a_request_settled_for_nothing_whose_report_was_pruned_is_still_settled_once(clock):
+    keys = _keys(metering=Metering(usage=UnitPricing(), hold_seconds=HOLD_SECONDS, report_retention_days=1))
+    key_id = _key(keys, 100)
+    assert _settle(keys, key_id, "req-1", 2, outcome="failed")["debited"] == 0
+    keys.list_usage_reports(reader=SELLER_ROLE, after=1, limit=10)
+    clock.set(T + 2 * 86_400)
+    _settle(keys, key_id, "req-2", 1)
+    assert [r["position"] for r in keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"]] == [2]
+
+    assert _settle(keys, key_id, "req-1", 2, outcome="failed") == {"ok": False, "reason": "request_settled", "balance": 99}
+    assert _settle(keys, key_id, "req-1", 2) == {"ok": False, "reason": "request_settled", "balance": 99}
+    assert _reserve(keys, key_id, "req-1", 1)["reason"] == "request_settled"
+    assert _balance(keys, key_id) == 99
+    assert [r["position"] for r in keys.list_usage_reports(reader=SELLER_ROLE, after=0, limit=10)["reports"]] == [2]
+
+
 def test_reports_are_kept_without_limit_by_default(keys):
     key_id = _key(keys, 100)
     _settle(keys, key_id, "req-1", 1)

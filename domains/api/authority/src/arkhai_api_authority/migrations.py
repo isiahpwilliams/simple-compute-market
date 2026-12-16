@@ -7,8 +7,8 @@ quota ledger. The site ledger's later migrations follow, then its repair of a
 bucket's host index, then the authority's own, then the admission core's
 replay table, then the rebuild that stores every amount as decimal text, then
 the metering tables, then the rebuild making a grant's request charge
-optional, then the usage reports' read position, then the grants'
-cancellations. The baselines reproduce the
+optional, then the usage reports' read position, then the settled requests,
+then the grants' cancellations. The baselines reproduce the
 database the marketplace v0.3.0 release's API-credit service built at startup,
 but for that index, which the site ledger's baseline names and that release,
 building the ledger from its models, left out; the repair creates it on an
@@ -286,6 +286,28 @@ _USAGE_REPORT_READS_DDL = """
 """
 
 
+# Every settled request's identity, kept after the retention prunes its
+# report, so a request is settled once whatever it debited. Filled from the
+# reports still held and from the consumption event each settle that debited
+# anything recorded under ``settle:<request>``, the record that stood for a
+# pruned report before this table.
+_SETTLED_REQUESTS_DDL = """
+    CREATE TABLE settled_requests (
+        key_id VARCHAR NOT NULL,
+        request_id VARCHAR NOT NULL,
+        PRIMARY KEY (key_id, request_id),
+        FOREIGN KEY(key_id) REFERENCES api_keys (key_id)
+    )
+"""
+
+_SETTLED_REQUESTS_FILL = """
+    INSERT INTO settled_requests (key_id, request_id)
+    SELECT key_id, request_id FROM usage_reports
+    UNION
+    SELECT key_id, substr(idempotency_key, length('settle:') + 1) FROM consumption_events
+    WHERE substr(idempotency_key, 1, length('settle:')) = 'settle:'
+"""
+
 # One cancellation per grant, its amount decimal text as every other amount is.
 _GRANT_CANCELLATIONS_DDL = """
     CREATE TABLE grant_cancellations (
@@ -342,6 +364,12 @@ def _make_request_charge_optional(connection: Connection) -> None:
 def _create_usage_report_reads(connection: Connection) -> None:
     """Create ``usage_report_reads``, empty; with no row, no report has been read."""
     connection.exec_driver_sql(_USAGE_REPORT_READS_DDL)
+
+
+def _create_settled_requests(connection: Connection) -> None:
+    """Create ``settled_requests``, holding every request a stored report or settle debit shows settled."""
+    connection.exec_driver_sql(_SETTLED_REQUESTS_DDL)
+    connection.exec_driver_sql(_SETTLED_REQUESTS_FILL)
 
 
 def _create_grant_cancellations(connection: Connection) -> None:
@@ -405,6 +433,13 @@ USAGE_REPORT_READS: Migration[Connection] = Migration(
 )
 """The position the usage reports' reader has read through, additive and empty."""
 
+SETTLED_REQUESTS: Migration[Connection] = Migration(
+    "20261214_004_settled_requests", _create_settled_requests
+)
+"""Every settled request's identity, additive, filled from the reports held and
+the settles' consumption events, so a request whose report is pruned stays
+settled whatever it debited."""
+
 
 GRANT_CANCELLATIONS: Migration[Connection] = Migration(
     "20261215_001_grant_cancellations", _create_grant_cancellations
@@ -432,6 +467,7 @@ def authority_chain(*, service: str, command: str, floor: Floor) -> Chain[Connec
             METERING,
             OPTIONAL_REQUEST_CHARGE,
             USAGE_REPORT_READS,
+            SETTLED_REQUESTS,
             GRANT_CANCELLATIONS,
         ),
         floor=floor,

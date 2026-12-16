@@ -52,6 +52,7 @@ from arkhai_api_authority.migrations import (
     METERING,
     OPTIONAL_REQUEST_CHARGE,
     ROUTES,
+    SETTLED_REQUESTS,
     USAGE_REPORT_READS,
 )
 from arkhai_api_authority.models import ApiKey, Base, CreditGrant
@@ -69,6 +70,7 @@ _AUTHORITY_TABLES = (
     "usage_holds",
     "usage_reports",
     "usage_report_reads",
+    "settled_requests",
     "grant_cancellations",
 )
 _UNKNOWN_ID = "20991231_001_from_a_newer_image"
@@ -133,7 +135,7 @@ def _behind(path: Path) -> Path:
 
 
 class TestTheChain:
-    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_amounts_metering_the_optional_charge_the_report_reads_and_the_cancellations(
+    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_the_amounts_metering_the_optional_charge_the_report_reads_the_settled_requests_and_the_cancellations(
         self,
     ):
         assert CHAIN.migrations == (
@@ -147,6 +149,7 @@ class TestTheChain:
             METERING,
             OPTIONAL_REQUEST_CHARGE,
             USAGE_REPORT_READS,
+            SETTLED_REQUESTS,
             GRANT_CANCELLATIONS,
         )
 
@@ -671,6 +674,67 @@ class TestTheUsageReportReads:
             engine.dispose()
 
         assert USAGE_REPORT_READS.id in str(startup.value)
+        assert path.read_bytes() == before
+
+
+class TestTheSettledRequests:
+    """Every settled request's identity is a table of its own, filled from what the database shows settled."""
+
+    def test_a_database_with_settles_records_each_reported_or_debited_request(self, tmp_path):
+        path = _before(tmp_path / "authority.db", SETTLED_REQUESTS)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            "VALUES ('k1', 'hash', 'active', '5', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            # A report still held, settled for nothing.
+            "INSERT INTO usage_reports (position, key_id, request_id, usage, charge, debited, evidence, recorded_at_unix) "
+            "VALUES (2, 'k1', 'req-free', '{}', '0', '0', '{}', 0)",
+            # A report still held whose settle debited.
+            "INSERT INTO usage_reports (position, key_id, request_id, usage, charge, debited, evidence, recorded_at_unix) "
+            "VALUES (3, 'k1', 'req-held', '{}', '1', '1', '{}', 0)",
+            "INSERT INTO consumption_events (key_id, amount, idempotency_key, occurred_at) "
+            "VALUES ('k1', '1', 'settle:req-held', '2026-01-01 00:00:00')",
+            # A debit whose report the retention pruned.
+            "INSERT INTO consumption_events (key_id, amount, idempotency_key, occurred_at) "
+            "VALUES ('k1', '2', 'settle:req-pruned', '2026-01-01 00:00:00')",
+            # A consume, no settle.
+            "INSERT INTO consumption_events (key_id, amount, idempotency_key, occurred_at) "
+            "VALUES ('k1', '1', 'consume-1', '2026-01-01 00:00:00')",
+        )
+
+        _migrated(path)
+
+        connection = sqlite3.connect(path)
+        try:
+            settled = connection.execute(
+                "SELECT key_id, request_id FROM settled_requests ORDER BY request_id"
+            ).fetchall()
+        finally:
+            connection.close()
+        assert settled == [("k1", "req-free"), ("k1", "req-held"), ("k1", "req-pruned")]
+        assert check_database(_engine(path), CHAIN).compatible
+        assert SETTLED_REQUESTS.id in _recorded(path)
+
+    def test_an_image_without_it_refuses_the_database_as_ahead(self, tmp_path):
+        path = _migrated(tmp_path / "authority.db")
+        before = path.read_bytes()
+        earlier = Chain(
+            service=CHAIN.service,
+            command=CHAIN.command,
+            baselines=CHAIN.baselines,
+            migrations=CHAIN.migrations[: CHAIN.migrations.index(SETTLED_REQUESTS)],
+            floor=CHAIN.floor,
+        )
+
+        engine = _engine(path)
+        try:
+            assert check_database(engine, earlier).state is CheckState.AHEAD
+            with pytest.raises(IncompatibleDatabase) as startup:
+                require_migrated(engine, earlier)
+        finally:
+            engine.dispose()
+
+        assert SETTLED_REQUESTS.id in str(startup.value)
         assert path.read_bytes() == before
 
 

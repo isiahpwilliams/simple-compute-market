@@ -88,6 +88,7 @@ _SERVICE_TABLES = (
     "usage_holds",
     "usage_reports",
     "usage_report_reads",
+    "settled_requests",
     "grant_cancellations",
 )
 #: What the service marketplace-v0.4.0 released applied after its baselines.
@@ -734,7 +735,13 @@ class TestTheReleaseDatabase:
                 "SELECT key_id, request_digest FROM credit_grants"
             ).fetchall() == [("k1", "digest")]
             # Metering's tables are created, and empty: API credits meters nothing. Nor is any grant cancelled.
-            for table in ("usage_holds", "usage_reports", "usage_report_reads", "grant_cancellations"):
+            for table in (
+                "usage_holds",
+                "usage_reports",
+                "usage_report_reads",
+                "settled_requests",
+                "grant_cancellations",
+            ):
                 assert connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
         finally:
             connection.close()

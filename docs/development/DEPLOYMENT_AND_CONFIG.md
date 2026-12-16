@@ -870,6 +870,11 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   position (`20261214_003_usage_report_reads`), so the report retention prunes
   only reports the storefront has read. It is additive and stays empty until the
   storefront first reads the reports.
+- The `api` family authority's chain then creates the settled requests
+  (`20261214_004_settled_requests`), every settled request's identity, kept after
+  its report is pruned so the request stays settled whatever it debited. It is
+  additive, filled from the reports still held and from each settle's
+  consumption event, `settle:<request>`, which stood for a pruned report before it.
 - The `api` family authority's chain ends by creating the grants' cancellations
   (`20261215_001_grant_cancellations`): what each cancelled grant's unused
   allowance came to, decimal-digit `TEXT`. It is additive and starts empty: no

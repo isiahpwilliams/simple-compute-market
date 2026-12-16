@@ -16,7 +16,9 @@ the open usage holds alone: a settle deletes the usage hold it closes, and a
 lapsed one is deleted when its key is next reserved or settled. ``usage_reports`` keeps
 each settled request's signed report under a dense position, and
 ``usage_report_reads`` the position its reader has read through, so the retention
-prunes no report still owed to it.
+prunes no report still owed to it. ``settled_requests`` keeps every settled
+request's identity, which outlives its pruned report, so a request is settled
+once whatever it debited.
 
 Every balance, quantity, consumed amount and pinned charge is stored as
 decimal-digit text and read as a Python integer, exact at any magnitude the
@@ -180,6 +182,20 @@ class UsageReport(Base):
     __table_args__ = (
         UniqueConstraint("key_id", "request_id", name="uq_usage_report_request"),
     )
+
+
+class SettledRequest(Base):
+    """A request a settle has closed, kept after the retention prunes its report.
+
+    Written in the settle's transaction whatever it debited, so a request
+    whose report is gone is still recognised as settled, a zero debit's
+    included.
+    """
+
+    __tablename__ = "settled_requests"
+
+    key_id = Column(String, ForeignKey("api_keys.key_id"), primary_key=True)
+    request_id = Column(String, primary_key=True)
 
 
 class UsageReportRead(Base):

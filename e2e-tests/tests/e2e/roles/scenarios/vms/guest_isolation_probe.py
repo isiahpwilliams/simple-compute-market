@@ -505,10 +505,13 @@ def egress(request):
     return {"device": device, "seen": seen}
 
 
+#: Linux's packet-socket address family. Python names it only on Linux, where the
+#: probe runs; the unit suite imports the probe on other systems too.
+AF_PACKET = getattr(socket, "AF_PACKET", 17)
 #: The egress watch's socket: cooked, and bound to every protocol, since Linux
 #: hands a transmitted frame only to packet sockets bound to ``ETH_P_ALL``; one
 #: bound to IPv4 alone sees received frames and never a sent one.
-EGRESS_SOCKET = (socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(ETH_P_ALL))
+EGRESS_SOCKET = (AF_PACKET, socket.SOCK_DGRAM, socket.htons(ETH_P_ALL))
 
 
 def packet_socket():

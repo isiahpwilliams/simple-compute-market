@@ -27,11 +27,19 @@ lane", its Helm scenario's premise of one working seller. Touches
 and two description documents. Part of it may already be in the merge commit; the section
 holds the release to the whole list either way.
 
-- [ ] 1.1 Confirm the merge: `git merge-base --is-ancestor
+- [x] 1.1 Confirm the merge: `git merge-base --is-ancestor
       fork/feat/strengthen-inference-end-to-end HEAD` succeeds, `change-workflow check
       index` passes with this change's row naming no archived dependency, and `make
       test-e2e-unit` passes before any edit. Without the merge, stop. (D2)
-- [ ] 1.2 The model stub's chart: `templates/deployment.yaml` mounts a named Secret's key
+      Done. The merge is `HEAD`'s ancestor at `933d04966`, and the index check passes. Unit:
+      before any edit `make test-e2e-unit` stopped at collection on macOS, since
+      `scenarios/vms/guest_isolation_probe.py` read the Linux-only `socket.AF_PACKET` as it
+      was imported. With `tests/unit/test_vm_guest_isolation.py` left out, 1734 passed, 1
+      skipped and 3 failed, each failure a nested collection importing the same module
+      (`test_scenario_lane_holds.py`). Fixed here, outside the plan, since section 2 rests on
+      those tests: the probe names Linux's number, 17, where Python does not name it, and is
+      unchanged on Linux.
+- [x] 1.2 The model stub's chart: `templates/deployment.yaml` mounts a named Secret's key
       as the control-token file and sets `MODEL_STUB_CONTROL_TOKEN_FILE` to its path, both
       present when the value names a Secret and both absent otherwise; `values.yaml` and
       `values.schema.json` gain that value and lose `MODEL_STUB_CHUNK_DELAY_SECONDS`.
@@ -39,21 +47,49 @@ holds the release to the whole list either way.
       together, present and absent; the removed setting and an unknown key refused by
       name. Step the chart's version and the umbrella's, with its dependency row, once.
       Verified by `make -C helm test-render`. (D2, D13)
-- [ ] 1.3 The release's Secrets: `helm/scripts/topology-secrets.sh` and `helm/Makefile`
+      Done. The value is `controlTokenSecret` (`name`, empty by default, and `key`), as the
+      sample app's chart names an existing Secret. The setting is derived in
+      `templates/configmap.yaml`, beside the settings the container reads through `envFrom`,
+      rather than in `templates/deployment.yaml`, so the chart still sets no `env` entry and
+      the pod rolls when it changes. The delay, the derived setting, a setting outside the
+      stub's prefix and a value the chart does not read are each refused by name. Another
+      `MODEL_STUB_` setting is not: which settings the stub reads is the stub's to say, as
+      `helm.md`, "A chart's values schema types the chart's own values", has it. The delay is
+      refused as this task says, and as `chart-render-tests.md` has the provisioning chart
+      refuse its retired keys, though `configuration.md`, "A setting that belongs to one
+      domain is named for it", has a service ignore a setting it stopped needing: the round's
+      triage may drop the refusal, its comment and its test case together. The chart is
+      0.2.0 and the umbrella 0.11.0: a values file stating the delay is refused where it was
+      accepted. Static configuration: the chart's `tests/test_render.py`, 10 passed. Broken
+      once each: without the mount, the volume or the setting, the named-Secret test fails;
+      with the mount always present, the no-Secret test does; and with the
+      prefix, the two named refusals, or either closed set of values dropped, the refusal
+      test for it does.
+- [x] 1.3 The release's Secrets: `helm/scripts/topology-secrets.sh` and `helm/Makefile`
       create the stub's control-token Secret from the committed
       `dev-env/identities/model-stub-control-token`, and add to `config-e2e-secret.yml`'s
       `inference` section the stub's control token, the meter's credential and the
       operator's, under the names the scenario's `conftest.py` reads. The operator is a
       development account stated as `DEV_ACCOUNT_INFERENCE_OPERATOR`. Verified with 1.5.
       (D2)
-- [ ] 1.4 `helm/local-values.yaml`: the stub names its Secret and drops the delay; the
+      Done. The Secret is `arkhai-inference-model-stub`, its key `control-token`. The operator
+      is account 10 of the development mnemonic: the lane's operator, account 9, is release
+      2's provisioning signer. Outside the files the plan names,
+      `scripts/tests/test_change_build_and_helm_targets.py` reads back the new Secret and the
+      four `inference` credentials. Static configuration, through a stand-in `cast` and
+      `kubectl`: `make test-release-tooling` over that file, 69 passed.
+- [x] 1.4 `helm/local-values.yaml`: the stub names its Secret and drops the delay; the
       authority's `trusted_principals` gain the operator as `admin`; the first offer's
       prompt rate is the lane's `100000000000000250000`; the end-to-end profile gains the
       stub's address and whatever else the scenario reads that is not a credential, and
       drops `stub_chunk_delay_seconds`; the `lane_time` parties gain the inference
       authority on wall time, and the comment saying why the authorities are left out names
       API credits' alone. Verified with 1.5. (D2)
-- [ ] 1.5 `helm/tests/test_release_topology.py`: the stub's settings compared without the
+      Done. Beyond the stub's address, the scenario reads the authority's address and
+      principal (`service_url`, `service_authority_identifier`), which the profile gained. The
+      `lane_time` party is `inference-authority`, of kind `inference`. The comment also says
+      why the meter is left out: on wall time it serves no time control.
+- [x] 1.5 `helm/tests/test_release_topology.py`: the stub's settings compared without the
       delay; the control-token Secret mounted where the stub reads it; the secret settings
       of `test_release_ones_inference_deal_settings_are_the_release_s_own` as 1.3 leaves
       them; the operator the one `admin` the authority trusts and the account
@@ -61,19 +97,64 @@ holds the release to the whole list either way.
       parties. The offers are still held equal to the lane's. Verified by `make -C helm
       test-render` with the loader environments the validation runbook's section 5 lists,
       so that no check prints `skip:`. (D2)
-- [ ] 1.6 `docs/development/DEPLOYMENT_AND_CONFIG.md`: "Release topology" says what Secret
+      Done. Two tests are new: the stub's token is read from the Secret `topology-secrets`
+      writes, and the authority's one `admin` is the operator, its address derived from the
+      account's index through `INFERENCE_SERVICE_PYTHON`. Static configuration: `make -C helm
+      test-render`, 311 checks passed and none printed `skip:`. Broken once each, and failed:
+      another operator address; the operator at the storefront's index; the stub naming no
+      Secret; the Secret's key renamed in the script; the old prompt rate; the authority's
+      party renamed; the meter's credential and the stub's address removed.
+- [x] 1.6 `docs/development/DEPLOYMENT_AND_CONFIG.md`: "Release topology" says what Secret
       carries the stub's control token and whom the authority trusts as its operator, and
       the Secrets `topology-secrets` writes include them. `docs/development/TESTING.md`,
       "Lane time": the parties the release names on wall time. Verified by `make
       check-doc-citations CHANGE=qualify-inference-market`. (D2)
-- [ ] 1.7 Verification point. Static configuration: `make -C helm test-render`, no skip.
+      Done. Also brought up to date: what the release's inference deal reads and does in
+      `TESTING.md`, `docs/guidance/repository/chart-render-tests.md`,
+      `dev-env/identities/README.md`, and the parties the docstring of `helpers/lane_time.py`
+      lists. `make check-doc-citations CHANGE=qualify-inference-market` passes.
+- [x] 1.7 Verification point. Static configuration: `make -C helm test-render`, no skip.
       Unit: `make test-e2e-unit`. System: `make validate-helm
       CHANGE=qualify-inference-market` on the section's commit, `e2e_inference_deal`
       passing there, its attempt recorded; where the session cannot reach the cluster, the
       notes say so and the `helm` evidence validation gathers for the round's commit is
       this section's proof. `change-workflow run pre-commit qualify-inference-market`.
       (D2)
-      End-to-end: `e2e_inference_deal`, on the Helm release and in the inference lane.
+      Static configuration: `make -C helm test-render`, 313 checks passed, none printed
+      `skip:`, under Helm v4.3.1, where `.helm-version` pins v4.3.0. Unit: `make
+      test-e2e-unit`, 1819 passed, 1 skipped, no module left out. System: `make validate-helm CHANGE=qualify-inference-market
+      HELM_CONTEXT=docker-desktop` passed, attempt `20261216T051101.995889Z` of tree
+      `ae12751375bb36cf14ddcb4437ea34895ed62e70`, the worktree before the commit. What changed
+      after that run: documents, comments, tests, the guest-isolation probe, which no scenario
+      of the run uses, and the stub chart's `settings` schema, which refuses less than it did.
+      Rendered from tracked files, release 1 is byte for byte what that tree renders. The
+      scenario pod: 15 passed, 2 skipped. `test_inference_full_deal` ran every stage through
+      the ledger's and then reported its last, an hour forward, blocked on wall time, so it
+      is one of the two skips; the API-credit deal's is the other. `test_inference_metering`
+      passed whole: the failed answer cost nothing and the repeated settle was debited once.
+      The session read the inference authority's status with the other parties'. No metrics
+      source answered, so the run measured no memory.
+      Pre-commit: `change-workflow run pre-commit qualify-inference-market` exits 1 on two
+      commands. The skills check fails on the link named above. `make validate-local` stops
+      at `test-bare-metal-iac` (2 failed, 42 passed, 82 errors), which reads Linux's `/proc`
+      and so fails on this macOS host; it failed with the same counts before this section,
+      which changes nothing it covers. `make test` ran no suite after it, so the two covering
+      this section's files were run by themselves: `make test-deployment-packaging`, 1688
+      passed and 22 skipped in the scripts' suite, then the 313 render checks, and `make
+      test-e2e-unit`, as above. Every other hook command passed.
+      End-to-end: `e2e_inference_deal`, on the Helm release, as above, and in the inference
+      lane, which this section did not run.
+
+Handoff. The release's operator is account 10 and the lane's account 9, so a setting
+copied from one stack to the other names the wrong principal. `_inference_settings_read`
+in `helm/tests/test_release_topology.py` reads every `"INFERENCE.…"` literal under
+`scenarios/inference/`, so a setting of the second seller's belongs to
+`inference_second`, as D3 says, or the release owes it; its pattern does not match
+`"INFERENCE_SECOND.…"`. It reads that directory alone, so a setting read from
+`helpers/inference_lane.py` once the shared reads move there would go unchecked. The
+release's `lane_time` section names two storefronts beside the inference one, Bob's and
+the API-credits one, so a storefront hold that takes every storefront the section names
+holds those there too.
 
 ## 2. A second seller runs in the inference lane
 
@@ -432,8 +513,9 @@ returns the change to implementation.
       none. `make check-spec-index CHANGE=qualify-inference-market` and `make
       check-capability-index`.
 - [ ] 9.10 **Guidance placement.** `make check-guidance`. The guidance this change writes is
-      `deterministic-tests.md`'s inference-lane holds and `compose-stacks.md`'s committed
-      inputs; confirm both are this repository's and span its systems.
+      `deterministic-tests.md`'s inference-lane holds, `compose-stacks.md`'s committed
+      inputs and `chart-render-tests.md`'s account of the release's inference checks; confirm
+      each is this repository's and spans its systems.
 - [ ] 9.11 **Documentation citations.** `make check-doc-citations
       CHANGE=qualify-inference-market`, then `change-workflow openspec validate
       qualify-inference-market --strict`.

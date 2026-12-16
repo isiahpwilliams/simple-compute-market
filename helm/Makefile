@@ -20,18 +20,20 @@ LOCAL_VALUES := local-values.yaml
 # never creates: they are provisioned out of band (for local development,
 # `make topology-secrets` creates them). Under $(LOCAL_VALUES), which runs the
 # API-credits and inference domains, each one's registry, authority and
-# storefront, the sample app and the meter read their signers' Secrets, and each
-# storefront its runtime overlay's; Bob, whom it configures for payments, finds in
-# arkhai-bob-runtime's overlay his payments key, his introduction custody keyset
-# and his credential toward the mediation double the release's registry
-# recommends, and the registry reads its administrator key and its introduction
-# custody keyset from arkhai-registry-runtime.
+# storefront, the sample app and the meter read their signers' Secrets, each
+# storefront its runtime overlay's, and the model stub its control token's; Bob,
+# whom it configures for payments, finds in arkhai-bob-runtime's overlay his
+# payments key, his introduction custody keyset and his credential toward the
+# mediation double the release's registry recommends, and the registry reads its
+# administrator key and its introduction custody keyset from
+# arkhai-registry-runtime.
 LOCAL_SECRETS := arkhai-registry-identity arkhai-registry-runtime arkhai-bob-identity \
 	arkhai-bob-runtime arkhai-provisioning-identity arkhai-provisioning-runtime \
 	arkhai-api-credits-registry-identity arkhai-api-credits-service-identity \
 	arkhai-api-credits-identity arkhai-api-credits-runtime arkhai-api-credits-sample-app \
 	arkhai-inference-registry-identity arkhai-inference-service-identity \
-	arkhai-inference-identity arkhai-inference-runtime arkhai-inference-meter-identity
+	arkhai-inference-identity arkhai-inference-runtime arkhai-inference-meter-identity \
+	arkhai-inference-model-stub
 # ConfigMaps the release's workloads read under $(LOCAL_VALUES) and no chart
 # creates, provisioned out of band the same way: the storefronts' CA bundle,
 # which holds the lane doubles' committed lane CA.
@@ -69,6 +71,10 @@ API_CREDITS_GATED_APP_CREDENTIAL_FILE := ../dev-env/identities/api-credits-gated
 INFERENCE_REGISTRY_CREDENTIAL_FILE := ../dev-env/identities/inference-registry.ed25519
 INFERENCE_SERVICE_CREDENTIAL_FILE := ../dev-env/identities/inference-service.ed25519
 INFERENCE_METER_CREDENTIAL_FILE := ../dev-env/identities/inference-meter.ed25519
+# The bearer token the model stub's controls take, which the inference lane mounts
+# and topology-secrets writes into the stub's Secret and the end-to-end session's,
+# the same way. A public development value, never for a public network.
+MODEL_STUB_CONTROL_TOKEN_FILE := ../dev-env/identities/model-stub-control-token
 # The file the storefront chart mounts an agent's caBundle as (its
 # storefront.caBundleFile), which topology-secrets writes as the copied dispute
 # credential's ca_bundle_path in place of the Compose lane's mount. A release
@@ -276,6 +282,11 @@ DEV_ACCOUNT_API_CREDITS_REGISTRY    := 4
 # account 0, sends others here, and two senders on one account race on its nonces.
 # The end-to-end session signs as it only to administer the storefront.
 DEV_ACCOUNT_INFERENCE_STOREFRONT    := 7
+# The operator the inference authority trusts as `admin` signs as an account nothing
+# else in these releases does: the inference lane's operator, account 9, is release
+# 2's provisioning signer here. It only signs requests, so it needs none of the ten
+# accounts Anvil funds.
+DEV_ACCOUNT_INFERENCE_OPERATOR      := 10
 
 # $(TOPOLOGY_VALUES) names both releases' Services by the release names above,
 # so the topology targets refuse a RELEASE or TOPOLOGY_RELEASE given on the
@@ -351,9 +362,11 @@ topology-secrets:
 	API_CREDITS_SERVICE_CREDENTIAL_FILE="$(API_CREDITS_SERVICE_CREDENTIAL_FILE)" \
 	API_CREDITS_GATED_APP_CREDENTIAL_FILE="$(API_CREDITS_GATED_APP_CREDENTIAL_FILE)" \
 	DEV_ACCOUNT_INFERENCE_STOREFRONT="$(DEV_ACCOUNT_INFERENCE_STOREFRONT)" \
+	DEV_ACCOUNT_INFERENCE_OPERATOR="$(DEV_ACCOUNT_INFERENCE_OPERATOR)" \
 	INFERENCE_REGISTRY_CREDENTIAL_FILE="$(INFERENCE_REGISTRY_CREDENTIAL_FILE)" \
 	INFERENCE_SERVICE_CREDENTIAL_FILE="$(INFERENCE_SERVICE_CREDENTIAL_FILE)" \
 	INFERENCE_METER_CREDENTIAL_FILE="$(INFERENCE_METER_CREDENTIAL_FILE)" \
+	MODEL_STUB_CONTROL_TOKEN_FILE="$(MODEL_STUB_CONTROL_TOKEN_FILE)" \
 	TEST_VOLUMES="$(TEST_VOLUMES)" TEST_VOLUME_SIZE="$(TEST_VOLUME_SIZE)" \
 		./scripts/topology-secrets.sh
 

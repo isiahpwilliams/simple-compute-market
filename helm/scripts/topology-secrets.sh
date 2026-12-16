@@ -18,8 +18,8 @@
 # Tink keyset generated once and committed in its Compose secret overlay, and
 # the registries' one, committed as the secret profile their Compose stacks
 # layer; and the Ed25519 credentials of the API-credit service and its gated
-# application, and of the inference registry, service and meter, committed under
-# dev-env/identities/ for the Compose stacks.
+# application, and of the inference registry, service and meter, and the model
+# stub's control token, committed under dev-env/identities/ for the Compose stacks.
 #
 # Inputs:
 #   NAMESPACE                          the namespace both releases run in, created
@@ -42,10 +42,13 @@
 #                                      credential
 #   DEV_ACCOUNT_INFERENCE_STOREFRONT   release 1's inference storefront's
 #                                      principal, administrator and wallet (7)
+#   DEV_ACCOUNT_INFERENCE_OPERATOR     the operator release 1's inference authority
+#                                      trusts as its administrator (10)
 #   INFERENCE_REGISTRY_CREDENTIAL_FILE the inference registry's committed Ed25519
 #                                      credential
 #   INFERENCE_SERVICE_CREDENTIAL_FILE  the inference service's, the authority's
 #   INFERENCE_METER_CREDENTIAL_FILE    the inference meter's
+#   MODEL_STUB_CONTROL_TOKEN_FILE      the model stub's committed control token
 #   PAYMENTS_LANE_CA_FILE              the lane doubles' committed lane CA, the
 #                                      storefronts' CA bundle
 #   PAYMENTS_LANE_ENV                  the double's lane_env.py, which prints its
@@ -91,8 +94,9 @@ require NAMESPACE DEV_MNEMONIC DEV_ACCOUNT_PROVISIONING DEV_ACCOUNT_BUYER DEV_AC
     PAYMENTS_LANE_ENV BOB_COMPOSE_SECRETS_FILE BARE_METAL_COMPOSE_SECRETS_FILE \
     REGISTRY_CUSTODY_PROFILE_FILE STOREFRONT_CA_BUNDLE_FILE \
     API_CREDITS_SERVICE_CREDENTIAL_FILE API_CREDITS_GATED_APP_CREDENTIAL_FILE \
-    DEV_ACCOUNT_INFERENCE_STOREFRONT INFERENCE_REGISTRY_CREDENTIAL_FILE \
-    INFERENCE_SERVICE_CREDENTIAL_FILE INFERENCE_METER_CREDENTIAL_FILE \
+    DEV_ACCOUNT_INFERENCE_STOREFRONT DEV_ACCOUNT_INFERENCE_OPERATOR \
+    INFERENCE_REGISTRY_CREDENTIAL_FILE INFERENCE_SERVICE_CREDENTIAL_FILE \
+    INFERENCE_METER_CREDENTIAL_FILE MODEL_STUB_CONTROL_TOKEN_FILE \
     TEST_VOLUMES TEST_VOLUME_SIZE
 
 for tool in cast kubectl python3; do
@@ -105,7 +109,7 @@ for file in PAYMENTS_LANE_CA_FILE PAYMENTS_LANE_ENV BOB_COMPOSE_SECRETS_FILE \
     BARE_METAL_COMPOSE_SECRETS_FILE REGISTRY_CUSTODY_PROFILE_FILE \
     API_CREDITS_SERVICE_CREDENTIAL_FILE API_CREDITS_GATED_APP_CREDENTIAL_FILE \
     INFERENCE_REGISTRY_CREDENTIAL_FILE INFERENCE_SERVICE_CREDENTIAL_FILE \
-    INFERENCE_METER_CREDENTIAL_FILE; do
+    INFERENCE_METER_CREDENTIAL_FILE MODEL_STUB_CONTROL_TOKEN_FILE; do
     if [ ! -r "${!file}" ]; then
         echo "ERROR: $file (${!file}) is not a readable file" >&2
         exit 1
@@ -343,9 +347,10 @@ echo "  arkhai-api-credits-sample-app: $API_CREDITS_GATED_APP_CREDENTIAL_FILE"
 # Release 1's inference domain: the storefront's signer and its secrets overlay,
 # which holds the wallet key Alkahest settles with and nothing else, since the
 # storefront composes no payments client, in the spelling of its Compose overlay,
-# dev-env/identities/inference.storefront.secrets.toml; and the committed Ed25519
-# credentials the registry alias, the authority and the meter sign with, each
-# under the key its chart mounts.
+# dev-env/identities/inference.storefront.secrets.toml; the committed Ed25519
+# credentials the registry alias, the authority and the meter sign with; and the
+# committed token the model stub's controls take, each under the key its chart
+# mounts.
 credential arkhai-inference-identity "$DEV_ACCOUNT_INFERENCE_STOREFRONT"
 cat >"$work/inference.storefront.secrets.toml" <<EOF
 [wallet]
@@ -359,14 +364,19 @@ apply arkhai-inference-service-identity "credential=$INFERENCE_SERVICE_CREDENTIA
 echo "  arkhai-inference-service-identity: $INFERENCE_SERVICE_CREDENTIAL_FILE"
 apply arkhai-inference-meter-identity "credential=$INFERENCE_METER_CREDENTIAL_FILE"
 echo "  arkhai-inference-meter-identity: $INFERENCE_METER_CREDENTIAL_FILE"
+apply arkhai-inference-model-stub "control-token=$MODEL_STUB_CONTROL_TOKEN_FILE"
+echo "  arkhai-inference-model-stub: $MODEL_STUB_CONTROL_TOKEN_FILE"
 
 # Release 1's Helm tests: the e2e-tests chart's deal test, whose
 # config-e2e-secret.yml each registry's smoke test also layers for the buyer's
 # credential, and the buyer CLI's profile credential. The end-to-end session's
 # lane_time parties (local-values.yaml's e2e-tests.config) name the
 # administrator credentials here by key: Bob's, provisioning's, the registry's
-# administrator key, and the API-credits and inference storefronts', each the
-# storefront's own account, which its deal also steps its loops as.
+# administrator key, the API-credits and inference storefronts', each the
+# storefront's own account, which its deal also steps its loops as, and the
+# inference authority's operator's, as which the inference deal also reads its
+# usage reports. That deal also programs the model stub with its control token and
+# sends a settle signed as the meter.
 cat >"$work/config-e2e-secret.yml" <<EOF
 buyer:
   marketplace_credential: "$(key "$DEV_ACCOUNT_BUYER")"
@@ -384,9 +394,12 @@ api_credits:
   storefront_admin_credential: "$(key "$DEV_ACCOUNT_API_CREDITS_STOREFRONT")"
 inference:
   seller_marketplace_credential: "$(key "$DEV_ACCOUNT_INFERENCE_STOREFRONT")"
+  service_admin_credential: "$(key "$DEV_ACCOUNT_INFERENCE_OPERATOR")"
+  meter_marketplace_credential: "$(<"$INFERENCE_METER_CREDENTIAL_FILE")"
+  stub_control_token: "$(<"$MODEL_STUB_CONTROL_TOKEN_FILE")"
 EOF
 apply arkhai-e2e-credentials "config-e2e-secret.yml=$work/config-e2e-secret.yml"
-echo "  arkhai-e2e-credentials: buyer $DEV_ACCOUNT_BUYER, seller $DEV_ACCOUNT_BOB, provisioning admin $DEV_ACCOUNT_PROVISIONING_ADMIN and service $DEV_ACCOUNT_PROVISIONING, registry admin key $DEV_ACCOUNT_REGISTRY_ADMIN, API-credits storefront admin $DEV_ACCOUNT_API_CREDITS_STOREFRONT, inference seller $DEV_ACCOUNT_INFERENCE_STOREFRONT"
+echo "  arkhai-e2e-credentials: buyer $DEV_ACCOUNT_BUYER, seller $DEV_ACCOUNT_BOB, provisioning admin $DEV_ACCOUNT_PROVISIONING_ADMIN and service $DEV_ACCOUNT_PROVISIONING, registry admin key $DEV_ACCOUNT_REGISTRY_ADMIN, API-credits storefront admin $DEV_ACCOUNT_API_CREDITS_STOREFRONT, inference seller $DEV_ACCOUNT_INFERENCE_STOREFRONT and operator $DEV_ACCOUNT_INFERENCE_OPERATOR, the inference meter's credential and the model stub's control token"
 credential arkhai-buyer-profile-credential "$DEV_ACCOUNT_BUYER"
 
 # Both releases' storefronts' CA bundle, the committed lane CA, which

@@ -844,8 +844,14 @@ The storefront settles through Alkahest alone on `dev-env`'s chain, so it has no
 section, CA bundle or payments check and takes no part in the payments rehearsal below.
 It signs and settles as Anvil account 7, not the account 0 its Compose stacks pin, which
 sends other transactions in this release, and two senders on one account race on its
-nonces. The stub reads its settings only from its environment, as the sample app does,
-so its chart too delivers them through `envFrom`.
+nonces. The authority trusts an operator of its own as `admin`, account 10 of
+Foundry's default development mnemonic, as which the end-to-end session reads its status
+and usage reports. The stub reads its settings only from its environment, as the sample
+app does, so its chart too delivers them through `envFrom`. It serves the controls the
+inference deal programs it through, behind the bearer token the Secret
+`arkhai-inference-model-stub` holds, which its chart mounts as a file where a release
+names such a Secret (`controlTokenSecret`); a release naming none gets a stub with no
+controls.
 
 Release 2 layers the same local values, so `helm/bare-metal-release-values.yaml`
 switches both domains' components off, as it does the lane doubles.
@@ -877,8 +883,8 @@ The local release runs on wall time, every party in both releases with no time
 source set: it serves interactive use, where a frozen release would sit still, and
 pre-review validation, whose scenarios set no time. The end-to-end session reads
 the time section of release 1's compute storefront, provisioning service and registry,
-and of its API-credits and inference storefronts and registries, through the `lane_time`
-section of the e2e-tests profile, and fails naming any
+of its API-credits and inference storefronts and registries, and of its inference
+authority, through the `lane_time` section of the e2e-tests profile, and fails naming any
 that reports injected time before a scenario runs; a stage needing an instant the
 Agreement does not fix is a blocked skip there.
 
@@ -918,9 +924,11 @@ Agreement does not fix is a blocked skip there.
   `dev-env/identities/` for the Compose stacks, and it adds the storefront
   administrator's credential to `arkhai-e2e-credentials` for the API-credit deal. For
   the inference domain it writes the storefront's signer (Anvil account 7) and its
-  overlay, which holds the wallet key alone, and the registry alias's, the authority's
-  and the meter's committed Ed25519 credentials, and it adds the storefront's credential
-  to `arkhai-e2e-credentials` for the inference deal.
+  overlay, which holds the wallet key alone, the registry alias's, the authority's
+  and the meter's committed Ed25519 credentials, and the model stub's committed control
+  token, in `arkhai-inference-model-stub`, and it adds to `arkhai-e2e-credentials`, for
+  the inference deal, the storefront's credential, the authority's operator's (account
+  10), the meter's and the stub's control token.
   `helm/scripts/topology-secrets.sh` says what each Secret holds. It also
   creates, if absent, the deal test's buyer-profile volume, `arkhai-buyer-profiles`,
   which no chart creates, and leaves an existing claim as it is.

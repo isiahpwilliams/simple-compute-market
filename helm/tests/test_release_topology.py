@@ -373,13 +373,14 @@ def _dotted(profile: dict, path: str) -> object:
 def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None:
     """local-values.yaml's lane_time, passed through e2e-tests.config, runs the
     release's scenarios in wall mode and names Bob's storefront, the
-    provisioning service, the registry, and the API-credits and inference
-    storefronts and registries, stating none of their topology or credentials:
+    provisioning service, the registry, the API-credits and inference
+    storefronts and registries, and the inference authority, stating none of
+    their topology or credentials:
     each URL and pin is named by a setting of the profiles the scenario pods
     layer before the secret one -- the shared helm profile the chart derives, or
     the e2e-tests profile's api_credits or inference section -- and each
     credential by the e2e-secret profile's key. The doubles, the sample app, the
-    inference meter and the two domains' authorities are not named."""
+    inference meter and the API-credits authority are not named."""
     manifest = _release_one()
     profile = _smoke_profile(manifest)
     e2e = _e2e_profile(manifest)
@@ -395,7 +396,8 @@ def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None
     assert {name: party["kind"] for name, party in parties.items()} == {
         "bob-storefront": "storefront", "provisioning": "provisioning", "registry": "registry",
         "api-credits-storefront": "storefront", "api-credits-registry": "registry",
-        "inference-storefront": "storefront", "inference-registry": "registry"}
+        "inference-storefront": "storefront", "inference-registry": "registry",
+        "inference-authority": "inference"}
     for party in parties.values():
         assert not any(key.endswith(("url", "_identifier", "_id", "_credential", "_key"))
                        for key in party), party
@@ -425,6 +427,15 @@ def test_the_local_release_s_lane_time_names_its_services_on_wall_time() -> None
     assert party["url"] == _service_url(manifest, f"{RELEASE_ONE}-inference-storefront")
     assert (party["publisher_scheme"], party["publisher_identifier"]) == (inference["scheme"], inference["identifier"])
     assert resolved["inference-registry"]["url"] == _service_url(manifest, f"{RELEASE_ONE}-inference-registry")
+    # The meter pins the principal the authority signs its status as, and the
+    # authority trusts the operator's scheme as its administrator's.
+    authority, party = parties["inference-authority"], resolved["inference-authority"]
+    assert party["url"] == _service_url(manifest, f"{RELEASE_ONE}-inference-authority")
+    assert [{"scheme": authority["authority_scheme"], "identifier": party["authority_identifier"]}] == (
+        _inference_meter_profile(manifest)["authority"]["principals"])
+    (operator,) = json.loads(_inference_authority_files(manifest)[0])["trusted_principals"]["admin"]
+    assert authority["admin_scheme"] == operator["scheme"]
+    assert authority["admin_credential_setting"] == "inference.service_admin_credential"
     for name in ("api-credits-registry", "inference-registry"):
         alias = _registry_profile(manifest, name)
         assert (resolved[name]["authority_id"], parties[name]["authority_scheme"],
@@ -825,6 +836,11 @@ def _inference_meter_profile(manifest: str) -> dict:
                              "config-production.yml"))
 
 
+def _model_stub_settings(manifest: str) -> dict[str, str]:
+    data = _source(manifest, "charts/inference-model-stub/templates/configmap.yaml").split("\ndata:\n", 1)[1]
+    return {name: json.loads(value) for name, value in re.findall(r"^  (\w+): (.+)$", data, re.MULTILINE)}
+
+
 def _rendered_routes(document: str) -> list[dict]:
     """The routes of a rendered route document, which holds each on a line of its
     own as JSON, so a capacity keeps every digit."""
@@ -955,15 +971,38 @@ def test_release_one_sells_the_inference_lanes_routes_and_offers() -> None:
     check = _source(manifest, "charts/inference-meter/templates/tests/health-test.yaml")
     assert json.dumps([_service_url(manifest, f"{RELEASE_ONE}-inference-meter"), served],
                       separators=(",", ":")) in check
-    # The stack's Compose file states the stub's model, and the lane's its pause.
+    # The stack's Compose file states the stub's model, and the lane's the file its
+    # control token is mounted as, which each stack names for itself.
     stub = dict(
         re.findall(r"- (MODEL_STUB_\w+)=(\S+)",
                    (_INFERENCE_LANE / "compose.yml").read_text("utf-8")
                    + (UMBRELLA.parent / "compose.inference-lane.yml").read_text("utf-8")))
-    assert set(stub) == {"MODEL_STUB_MODEL", "MODEL_STUB_CHUNK_DELAY_SECONDS"}, stub
+    assert set(stub) == {"MODEL_STUB_MODEL", "MODEL_STUB_CONTROL_TOKEN_FILE"}, stub
     assert stub["MODEL_STUB_MODEL"] == served
-    settings = _source(manifest, "charts/inference-model-stub/templates/configmap.yaml").split("\ndata:\n", 1)[1]
-    assert {name: json.loads(value) for name, value in re.findall(r"^  (\w+): (.+)$", settings, re.MULTILINE)} == stub
+    settings = _model_stub_settings(manifest)
+    assert settings == {**stub, "MODEL_STUB_CONTROL_TOKEN_FILE": settings.get("MODEL_STUB_CONTROL_TOKEN_FILE")}
+
+
+def test_release_ones_model_stub_reads_its_control_token_from_the_secret_topology_secrets_writes() -> None:
+    """The stub's control token file is the one key of the Secret
+    `topology-secrets` writes the committed token into, at the path its setting
+    names, and the end-to-end session's copy is the same file's."""
+    manifest = _release_one()
+    deployment = _source(manifest, "charts/inference-model-stub/templates/deployment.yaml")
+    script = (UMBRELLA / "scripts" / "topology-secrets.sh").read_text()
+    token_file = PurePosixPath(_model_stub_settings(manifest)["MODEL_STUB_CONTROL_TOKEN_FILE"])
+
+    assert re.search(rf'- name: control-token\n\s+mountPath: "{token_file.parent}"\n', deployment), deployment
+    source = re.search(
+        rf'- name: control-token\n\s+secret:\n\s+secretName: "([^"]+)"\n\s+items:\n'
+        rf'\s+- key: "([^"]+)"\n\s+path: "{token_file.name}"', deployment)
+    assert source, deployment
+    secret, key = source.groups()
+    assert f'apply {secret} "{key}=$MODEL_STUB_CONTROL_TOKEN_FILE"' in script.splitlines()
+    assert '  stub_control_token: "$(<"$MODEL_STUB_CONTROL_TOKEN_FILE")"' in script.splitlines()
+    committed = (UMBRELLA / _make_variable("MODEL_STUB_CONTROL_TOKEN_FILE")).resolve()
+    assert committed == UMBRELLA.parent / "dev-env" / "identities" / "model-stub-control-token"
+    assert committed.is_file()
 
 
 def _inference_settings_read() -> set[str]:
@@ -984,7 +1023,7 @@ def test_release_ones_inference_deal_settings_are_the_release_s_own() -> None:
     """Every INFERENCE setting the inference deal reads is in release 1's
     e2e-tests profile or, a credential, in the e2e-secret profile
     topology-secrets writes; each URL is a Service the release renders, each pin
-    the identity its component signs as, and the model and pause the stub's. The
+    the identity its component signs as, and the model the stub's. The
     meter names the same storefront and registry, since the deal holds a refusal
     for credit to the addresses it bought at."""
     manifest = _release_one()
@@ -994,9 +1033,11 @@ def test_release_ones_inference_deal_settings_are_the_release_s_own() -> None:
 
     assert {"meter_url", "registry_identifier", "compute_registry_url", "api_credits_registry_scheme"} <= read, read
     assert read <= set(settings) | secrets, sorted(read - set(settings) - secrets)
-    assert secrets == {"seller_marketplace_credential"}
+    assert secrets == {"seller_marketplace_credential", "service_admin_credential",
+                       "meter_marketplace_credential", "stub_control_token"}
     assert not set(settings) & secrets
     for setting, service in (("meter_url", "inference-meter"), ("storefront_url", "inference-storefront"),
+                             ("service_url", "inference-authority"), ("stub_url", "inference-model-stub"),
                              ("registry_url", "inference-registry"), ("compute_registry_url", "registry"),
                              ("api_credits_registry_url", "api-credits-registry")):
         assert settings[setting] == _service_url(manifest, f"{RELEASE_ONE}-{service}"), setting
@@ -1010,12 +1051,13 @@ def test_release_ones_inference_deal_settings_are_the_release_s_own() -> None:
     storefront = _inference_storefront_document(manifest)["identity"]
     assert (settings["storefront_scheme"], settings["storefront_identifier"]) == (
         storefront["scheme"], storefront["identifier"])
-    market = _inference_meter_profile(manifest)["market"]
+    meter = _inference_meter_profile(manifest)
+    assert [principal["identifier"] for principal in meter["authority"]["principals"]] == [
+        settings["service_authority_identifier"]]
+    market = meter["market"]
     assert market["storefront_url"] == settings["storefront_url"]
     assert market["registry_url"] == settings["registry_url"]
-    stub = _source(manifest, "charts/inference-model-stub/templates/configmap.yaml")
-    assert f'MODEL_STUB_MODEL: "{settings["served_model_name"]}"' in stub, stub
-    assert f'MODEL_STUB_CHUNK_DELAY_SECONDS: "{settings["stub_chunk_delay_seconds"]}"' in stub, stub
+    assert _model_stub_settings(manifest)["MODEL_STUB_MODEL"] == settings["served_model_name"]
 
 
 def test_the_inference_storefronts_account_is_no_other_components_signer() -> None:
@@ -1035,6 +1077,45 @@ def test_the_inference_storefronts_account_is_no_other_components_signer() -> No
     assert naming == {"inference-storefront", "inference-authority", "e2e-tests"}, naming
     index = accounts.pop("INFERENCE_STOREFRONT")
     assert index not in accounts.values(), accounts
+
+
+_DEVELOPMENT_ADDRESS = """
+import json
+import sys
+from eth_account import Account
+
+Account.enable_unaudited_hdwallet_features()
+mnemonic, index = sys.argv[1:]
+print(json.dumps(Account.from_mnemonic(mnemonic, account_path=f"m/44'/60'/0'/0/{index}").address.lower()))
+"""
+
+
+def test_the_inference_authoritys_one_administrator_is_the_operator_topology_secrets_derives() -> None:
+    """The authority trusts one `admin`, the operator, whose account nothing else
+    in either release signs as: `topology-secrets` derives the end-to-end
+    session's operator credential at its index and no other key there, and no
+    other component names it. That the index derives the principal is read
+    through the interpreter ``INFERENCE_SERVICE_PYTHON`` names; without it that
+    check reports a skip."""
+    release_one = _release_one()
+    trusted = json.loads(_inference_authority_files(release_one)[0])["trusted_principals"]
+    (operator,) = trusted["admin"]
+    makefile = MAKEFILE.read_text()
+    accounts = dict(re.findall(r"^DEV_ACCOUNT_(\w+)\s*:= (\d+)$", makefile, re.MULTILINE))
+    index = accounts.pop("INFERENCE_OPERATOR")
+    script = (UMBRELLA / "scripts" / "topology-secrets.sh").read_text()
+    naming = {line.split("/")[2] for manifest in (release_one, _release_two())
+              for document in _documents(manifest) if operator["identifier"] in document.lower()
+              for line in document.splitlines() if line.startswith("# Source: ")}
+
+    assert operator["scheme"] == "eip191" and operator not in (*trusted["seller"], *trusted["service"])
+    assert index not in accounts.values(), accounts
+    assert naming == {"inference-authority"}, naming
+    assert '  service_admin_credential: "$(key "$DEV_ACCOUNT_INFERENCE_OPERATOR")"' in script.splitlines()
+    mnemonic = re.search(r"^DEV_MNEMONIC := (.+)$", makefile, re.MULTILINE).group(1)
+    derived = _read_with("INFERENCE_SERVICE_PYTHON", _DEVELOPMENT_ADDRESS, mnemonic, index)
+    if derived is not None:
+        assert derived == operator["identifier"]
 
 
 def _read_with(variable: str, probe: str, *arguments: str, stdin: str = "",

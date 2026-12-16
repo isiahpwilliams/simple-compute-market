@@ -656,15 +656,18 @@ def test_topology_secrets_gives_the_inference_domain_its_development_credentials
     """The inference storefront signs and settles as Anvil account 7, and its
     overlay holds that account's wallet key alone, since it composes no payments
     client; the registry alias, the authority and the meter sign with the
-    committed Ed25519 credentials the Compose stacks mount. The end-to-end
-    profile holds the seller's credential, account 7 again, which the inference
-    deal steps the storefront with."""
+    committed Ed25519 credentials the Compose stacks mount, and the model stub's
+    controls take the committed token the inference lane mounts. The end-to-end
+    profile holds what the inference deal signs and calls with: the seller's
+    credential, account 7 again, the operator's, account 10 of the same
+    mnemonic, the meter's, and the stub's token."""
     stored = tmp_path / "secrets"
     _fake_kubectl(tmp_path, tmp_path / "kubectl.log", namespaces=NAMESPACE, secrets=stored)
-    # Development values only: cast answers with the published key of the Anvil
-    # account it is asked for, never for a public network.
+    # Development values only, never for a public network: cast answers with the
+    # key the default development mnemonic derives at the index it is asked for.
     _executable(tmp_path, "cast", 'case "$2 $6" in\n'
                 '  "private-key 7") echo 0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356;;\n'
+                '  "private-key 10") echo 0xf214f2b2cd398c806f84e317254e0f0b801d0643303237d97a22a48e01628897;;\n'
                 "  private-key*) echo 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80;;\n"
                 "  address*) echo 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266;;\n"
                 "esac\n")
@@ -684,8 +687,16 @@ def test_topology_secrets_gives_the_inference_domain_its_development_credentials
         ("arkhai-inference-meter-identity", "inference-meter.ed25519"),
     ):
         assert (stored / secret / "credential").read_bytes() == (identities / committed).read_bytes(), secret
+    token = identities / "model-stub-control-token"
+    assert {path.name for path in (stored / "arkhai-inference-model-stub").iterdir()} == {"control-token"}
+    assert (stored / "arkhai-inference-model-stub" / "control-token").read_bytes() == token.read_bytes()
     end_to_end = yaml.safe_load((stored / "arkhai-e2e-credentials" / "config-e2e-secret.yml").read_text())
-    assert end_to_end["inference"] == {"seller_marketplace_credential": key}
+    assert end_to_end["inference"] == {
+        "seller_marketplace_credential": key,
+        "service_admin_credential": "0xf214f2b2cd398c806f84e317254e0f0b801d0643303237d97a22a48e01628897",
+        "meter_marketplace_credential": (identities / "inference-meter.ed25519").read_text().strip(),
+        "stub_control_token": token.read_text().strip(),
+    }
 
 
 def _cast_answering_account_zero(tmp_path: Path) -> None:
@@ -862,7 +873,8 @@ def test_topology_secrets_holds_every_credential_the_helm_lane_time_parties_name
     assert named == {"seller.admin_credential", "provisioning.admin_credential",
                      "buyer.marketplace_credential", "registry.admin_key",
                      "api_credits.storefront_admin_credential",
-                     "inference.seller_marketplace_credential"}
+                     "inference.seller_marketplace_credential",
+                     "inference.service_admin_credential"}
     assert all(_dotted(secret, path) for path in named), named
     profile = local["registry"]["secretProfile"]
     admin_env = (stored / profile["secretName"] / f"config-{profile['profile']}.env").read_text()

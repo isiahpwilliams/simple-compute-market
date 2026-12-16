@@ -647,10 +647,12 @@ pins its components sign as, and the storefront administrator's credential is th
 key up and consumes again, then reports its lane-time stage, an hour forward,
 blocked: the release runs on wall time. It serves the inference deal,
 `e2e_inference_deal`, against its inference domain the same way, its settings the
-profile's `inference` section and the seller's credential the `e2e-secret` profile's: it
-discovers, buys a key, calls through the metering service, is refused a request past the
-free allowance, tops the key up and calls again, and reports its own lane-time stage
-blocked.
+profile's `inference` section and its credentials — the seller's, the authority's
+operator's, the meter's and the model stub's control token — the `e2e-secret`
+profile's: it discovers, buys a key, calls through the metering service, is refused a
+request past the free allowance, tops the key up and calls again, reads a stream the
+stub holds, and reports its own lane-time stage blocked; then a request the stub fails
+costs nothing and a settle sent twice is debited once.
 
 After the scenario pod, validation runs every storefront payments-check test pod
 the release's hooks render (`helm get hooks`, each pod named
@@ -775,11 +777,12 @@ buyer watches its deal — has no `[time]` table and reads the harness's own sou
 
 A run is on injected or wall time throughout, and the session reads the status of
 every party its profile names and fails naming one on the other. The local Helm
-release's validation names its compute storefront, provisioning service and registry, and
-its API-credits and inference storefronts and registries, on wall time (not the doubles,
-the sample app or the inference meter, whose control token no Secret its pods mount
-carries, nor the API-credits and inference authorities, whose configurations there name
-no administrator):
+release's validation names its compute storefront, provisioning service and registry, its
+API-credits and inference storefronts and registries, and its inference authority, on
+wall time (not the payments and mediation doubles or the sample app, whose control tokens
+no Secret its pods mount carries, the model stub, which keeps no time, the inference
+meter, which serves no time control on wall time, nor the API-credits authority, whose
+configuration there names no administrator):
 `helm/local-values.yaml` states a `lane_time` section under `e2e-tests.config`,
 which the e2e-tests chart passes through whole as the `e2e-tests` profile its deal
 and scenarios pods layer, its parties keyed by name. A party field written

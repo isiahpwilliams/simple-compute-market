@@ -126,6 +126,8 @@ already; the design cites the tests and adds none (D6).
       holds an inference-lane module takes.
 - [x] `docs/guidance/repository/compose-stacks.md` — the buyer's configuration among the
       generated stack's committed inputs.
+- [x] `docs/guidance/repository/chart-render-tests.md` — what the model stub's and the
+      release's render tests assert of the stub's control token and the authority's operator.
 - [x] `docs/inference-seller-quickstart.md` — the vLLM version its example names.
 - [x] `dev-env/identities/README.md` — the second seller's development identities.
 - [x] `docs/development/ROADMAP.md` — Goal 10's completion and its gap row.

@@ -3,7 +3,8 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "image"
+    "image",
+    "controlTokenSecret"
   ],
   "properties": {
     "enabled": {
@@ -67,6 +68,27 @@
           "string",
           "null"
         ]
+      },
+      "properties": {
+        "MODEL_STUB_CONTROL_TOKEN_FILE": false,
+        "MODEL_STUB_CHUNK_DELAY_SECONDS": false
+      }
+    },
+    "controlTokenSecret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "key"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "resources": {

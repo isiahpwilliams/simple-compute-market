@@ -363,10 +363,10 @@ api-credits-sample-app:
 # storefront, the metering service its buyers call, and the model stub the meter
 # forwards to, on dev-env's chain and address book. Every value below is a
 # committed development value, never for a public network: each principal is
-# Anvil account 7 or a committed dev-env/identities/ credential's public half,
-# and each URL a Service of this release. Signing material is never here: `make
-# -C helm topology-secrets` writes the Secrets each component names, and
-# `check-local-secrets` requires them.
+# Anvil account 7, the operator's development account, or a committed
+# dev-env/identities/ credential's public half, and each URL a Service of this
+# release. Signing material is never here: `make -C helm topology-secrets` writes
+# the Secrets each component names, and `check-local-secrets` requires them.
 #
 # It sells through Alkahest alone, so nothing of it rehearses Arkhai payments.
 # Its routes and offers are the inference end-to-end lane's, but for the meter's
@@ -395,7 +395,9 @@ inference-authority:
     # Who may call, by role: the storefront, which mints keys and credits,
     # signing as Anvil account 7, and the meter, which reserves and settles each
     # request, signing as dev-env/identities/inference-meter.ed25519's public
-    # half. The service signs as dev-env/identities/inference-service.ed25519,
+    # half; and the operator, account 10 of Foundry's default development
+    # mnemonic, as which the end-to-end session reads its status and usage
+    # reports. The service signs as dev-env/identities/inference-service.ed25519,
     # mounted from arkhai-inference-service-identity.
     trusted_principals:
       seller:
@@ -404,6 +406,9 @@ inference-authority:
       service:
         - scheme: ed25519
           identifier: GcnG2XF1S1o-Pg8sUvaKY6tliGFrTjRMCQj1-Ew8-U8
+      admin:
+        - scheme: eip191
+          identifier: "0xbcd4042de499d14e55001ccbb24a551f3b954096"
   # The lane's routes (domains/inference/routes.inference.lane.yaml): the model
   # the meter serves, and a second at the same address which it does not, so a
   # key sold under the second is refused for the first. A route the document stops
@@ -543,7 +548,7 @@ inference-storefront:
             per: credit
             usage:
               - per: million_prompt_tokens
-                value: "100000000000000000000"
+                value: "100000000000000250000"
               - per: million_completion_tokens
                 value: "2000000000000000000000"
               - per: request
@@ -594,14 +599,16 @@ inference-meter:
   # Helm test requires the model this one serves.
   tests:
     servedModels: [stub-instruct]
-# The model server behind the meter: the deterministic stub, pausing between
-# streamed chunks as the lane's does, long enough that the deal scenario can tell
-# a relayed stream from a buffered one.
+# The model server behind the meter: the deterministic stub, serving its controls
+# as the lane's does, behind the token dev-env/identities/model-stub-control-token
+# holds. The deal scenario holds a stream, fails a request and reads what reached
+# the model through them.
 inference-model-stub:
   enabled: true
   settings:
     MODEL_STUB_MODEL: stub-instruct
-    MODEL_STUB_CHUNK_DELAY_SECONDS: "0.3"
+  controlTokenSecret:
+    name: arkhai-inference-model-stub
 bare-metal-storefront:
   persistence:
     retainOnUninstall: false
@@ -625,17 +632,18 @@ e2e-tests:
   # pods' "e2e-tests" profile. lane_time: the release runs on wall time, so a
   # scenario reaching any instant its Agreement does not fix is a blocked skip
   # naming the target, and the session reads the status of Bob's storefront,
-  # the provisioning service, the registry, and the API-credits and inference
-  # storefronts and registries, and fails naming any not on wall time. The
-  # doubles, the sample app and the inference meter are not named: no Secret
-  # those pods mount holds a control token for them; nor are the API-credits and
-  # inference authorities, whose configurations name no administrator to read
-  # their status. Parties are keyed by name, so an overlay changes one alone. A
-  # field ending in _setting names the setting its value is read from: a compute
-  # party's URL and pin are the shared "helm" profile's, which the chart derives
-  # from the release, an API-credits or inference party's are the api_credits or
-  # inference section's below, and each credential is the e2e-secret profile's,
-  # so none is stated here.
+  # the provisioning service, the registry, the API-credits and inference
+  # storefronts and registries, and the inference authority, and fails naming any
+  # not on wall time. The payments and mediation doubles and the sample app are not
+  # named: no Secret those pods mount holds a control token for them; nor are the
+  # model stub, which keeps no time, the inference meter, which serves no time
+  # control on wall time, and the API-credits authority, whose configuration names
+  # no administrator to read its status. Parties are keyed by name, so an overlay
+  # changes one alone. A field ending in _setting names the setting its value is
+  # read from: a compute party's URL and pin are the shared "helm" profile's, which
+  # the chart derives from the release, an API-credits or inference party's are the
+  # api_credits or inference section's below, and each credential is the e2e-secret
+  # profile's, so none is stated here.
   config:
     lane_time:
       mode: wall
@@ -689,6 +697,13 @@ e2e-tests:
           admin_credential_setting: inference.seller_marketplace_credential
           publisher_scheme_setting: inference.storefront_scheme
           publisher_identifier_setting: inference.storefront_identifier
+        inference-authority:
+          kind: inference
+          url_setting: inference.service_url
+          admin_scheme: eip191
+          admin_credential_setting: inference.service_admin_credential
+          authority_scheme: ed25519
+          authority_identifier_setting: inference.service_authority_identifier
         # It layers the registry's secret profile, so its administrator key is
         # the registry's.
         inference-registry:
@@ -721,18 +736,20 @@ e2e-tests:
       compute_registry_scheme: eip191
       compute_registry_identifier: "0x90f79bf6eb2c4f870365e785982e1f101e93b906"
     # The inference deal's settings (e2e_inference_deal), which the scenario reads
-    # by these names: release 1's inference Services and the model its meter
-    # serves; the stub's pause between streamed chunks; and the three registries
-    # its buyer pins, the inference one it deals on and the compute and
-    # API-credits ones the schema filter leaves alone. The storefront's pin is
-    # its lane_time party's. Public development values, never for a public
-    # network; the seller's credential, which the scenario steps the storefront's
-    # loops with, is the e2e-secret profile's
-    # inference.seller_marketplace_credential.
+    # by these names: release 1's inference Services, the model stub among them,
+    # and the model its meter serves; the principal its authority signs as; and
+    # the three registries its buyer pins, the inference one it deals on and the
+    # compute and API-credits ones the schema filter leaves alone. The
+    # storefront's pin is its lane_time party's. Public development values, never
+    # for a public network. The credentials are the e2e-secret profile's inference
+    # section's: the seller's, which the scenario steps the storefront's loops
+    # with, the operator's, the meter's, and the stub's control token.
     inference:
       meter_url: http://arkhai-node-operator-inference-meter:8090
       served_model_name: stub-instruct
-      stub_chunk_delay_seconds: "0.3"
+      stub_url: http://arkhai-node-operator-inference-model-stub:8000
+      service_url: http://arkhai-node-operator-inference-authority:8086
+      service_authority_identifier: nS5GC-Q7uZtXKg2sep2iHsmiDYQEx6KdmME6c4-ah6A
       storefront_url: http://arkhai-node-operator-inference-storefront:8000
       storefront_scheme: eip191
       storefront_identifier: "0x14dc79964da2c08b23698b3d3cc7ca32193d9955"

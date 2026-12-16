@@ -339,8 +339,10 @@ The lane's model stub reads no time a party checks, so it is not among those
 parties. Its controls, which program its answers and read the journal of the
 requests it received, take the bearer token
 `model-stub-lane-control-public-development-token`, which
-`model-stub-control-token` here holds and `compose.inference-lane.yml` mounts;
-the full local stack mounts no token, so its stub serves no control. The runner's
+`model-stub-control-token` here holds and `compose.inference-lane.yml` mounts, and
+which `make -C helm topology-secrets` copies into the local Helm release's
+`arkhai-inference-model-stub`; the full local stack mounts no token, so its stub
+serves no control. The runner's
 lane profile restates that token, the meter's credential,
 `inference-meter.ed25519`, and the operator's, Anvil 9, as which the scenario reads
 the authority's usage reports.

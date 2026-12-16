@@ -6,9 +6,9 @@ mapping keyed by name: in a Compose lane every party it runs — each service wi
 its typed client and administrator credential, the lane doubles, the sample
 app and the inference metering service with their control tokens, the chain,
 and the buyer's lane-time file; in the local Helm release's validation each
-storefront and registry it runs and its provisioning service. A party the
-profile names but the run cannot reach fails the setup by name; nothing is
-skipped.
+storefront and registry it runs, its provisioning service and its inference
+authority. A party the profile names but the run cannot reach fails the setup by
+name; nothing is skipped.
 
 In an injected run the harness installs an injected source in its own process,
 so its signing clients sign at lane time, and ``LaneTime.set(T)`` moves, in

@@ -1,9 +1,9 @@
-"""The inference deal records each domain-neutral stage once, in order, and states its own charges.
+"""The inference deal records each domain-neutral stage once, in order, and each inference scenario states its own charges.
 
-Read from source rather than collected, so the scenario is checked without its
+Read from source rather than collected, so a scenario is checked without its
 lane's settings or services. The deal is one test, as the API-credit deal is, so
 each stage's bindings have one producer: its single ``complete`` call. What each
-request is charged is the scenario's own literal: one that read the usage an
+request is charged is a literal of the scenarios' own: one that read the usage an
 answer reports, or the model stub's token table, would expect whatever the stub
 or the meter got wrong.
 """
@@ -13,12 +13,15 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 from tests.e2e.roles.helpers.domain_deal import _STAGE_ORDER
 
-SCENARIO = (
-    Path(__file__).resolve().parents[1]
-    / "e2e" / "roles" / "scenarios" / "inference" / "test_inference_deal_buyer_cli.py"
-)
+ROLES = Path(__file__).resolve().parents[1] / "e2e" / "roles"
+SCENARIOS = ROLES / "scenarios" / "inference"
+SCENARIO = SCENARIOS / "test_inference_deal_buyer_cli.py"
+#: Every inference scenario, with the helper their requests and reads are in.
+CHARGING = (*sorted(SCENARIOS.glob("test_*.py")), ROLES / "helpers" / "inference_lane.py")
 
 
 DEAL = "test_inference_full_deal"
@@ -89,8 +92,9 @@ def _usage_read_or_table_imported(tree: ast.AST) -> list[int]:
     return lines
 
 
-def test_no_charge_is_read_from_an_answer_or_from_the_stub_s_table():
-    assert _usage_read_or_table_imported(_tree()) == []
+@pytest.mark.parametrize("source", CHARGING, ids=lambda source: source.stem)
+def test_no_charge_is_read_from_an_answer_or_from_the_stub_s_table(source: Path):
+    assert _usage_read_or_table_imported(ast.parse(source.read_text(), filename=str(source))) == []
 
 
 def test_the_charge_check_refuses_each_way_of_reading_one():

@@ -318,16 +318,26 @@ Delivers the two-seller scenario in the lane's pipeline selection (D3, D11); imp
 `inference`, "Inference state is isolated", "Two sellers serve one model". Touches
 `e2e-tests/` and `scripts/tests/test_validate_slice.py`.
 
-- [ ] 3.1 Move what the two modules share from
+- [x] 3.1 Move what the two modules share from
       `e2e-tests/tests/e2e/roles/scenarios/inference/test_inference_deal_buyer_cli.py` to
       `helpers/inference_lane.py`, beside the lane-time helper: the deal's query, the purchase,
       the bought key, the request, and the reads that assert a charge, a refusal and the
       journal. The deal's stages, query, literals and fixtures stay as they are. Verified by
       `make test-e2e-unit`, with `test_inference_deal_stages.py`'s refusal of a charge read
       from an answer or the stub's table covering the helper too. (D3)
-- [ ] 3.2 `conftest.py`: the second seller's storefront administrator and its buyer's key
+      Done. Moved: the deal's query with the rates it bounds, HELLO and the first seller's
+      charge for it, the purchase, the bought key, the request, the stepped derivation,
+      and the reads of a balance, a refusal and the journal, as `KeyReads`. The deal
+      module keeps the ledger's read, which it alone makes, on a subclass. Its stages,
+      queries, literals and fixtures are unchanged but for the moved names. The helper
+      reads no setting, since the Helm render test looks for settings under
+      `scenarios/inference/` alone. pytest explains a failed assertion only in a test
+      module, so each moved one now states what it saw.
+- [x] 3.2 `conftest.py`: the second seller's storefront administrator and its buyer's key
       read, from `inference_second`, each beside the first seller's. Verified with 3.4. (D3)
-- [ ] 3.3 Write `test_inference_two_sellers_buyer_cli.py`, beside the deal's module,
+      Done: `second_inference_storefront_admin` and `second_inference_buyer_keys`, each
+      built by the function that builds the first seller's.
+- [x] 3.3 Write `test_inference_two_sellers_buyer_cli.py`, beside the deal's module,
       under the marker `e2e_inference_two_sellers`, declared in `e2e-tests/pyproject.toml`,
       taking the lane's holds. It steps `alkahest-chain-probe` and `listing-derivation` at
       each storefront, then:
@@ -342,21 +352,69 @@ Delivers the two-seller scenario in the lane's pipeline selection (D3, D11); imp
 
       Each balance is read through the storefront that sold the key, and no stage waits for
       a duration. Verified with 3.5. (D3)
-- [ ] 3.4 `e2e-tests/Makefile`: `E2E_INFERENCE_MODULE` selects both markers, so the nightly
+      Done, as two tests over one module fixture, which steps both storefronts and reads
+      each one's listing ids: `test_a_buyer_tells_two_sellers_of_one_model_apart` and
+      `test_a_buyer_deals_with_each_of_two_sellers`. A search's result is the listing ids
+      the buyer's table prints, of every id either storefront publishes, so the first
+      seller's other listing would show. The refusal's body is `{"error":
+      "invalid_api_key"}`, with no purchase pointer.
+      Each assertion broken once on the running lane, and where it failed: the first
+      seller's key presented at its own meter, on the journal, which gained its request; a
+      refusal for another reason, on the status and answer, `404` for `401`; the rate
+      bound raised to the second's rate, the deal's query without its bounds, and the
+      second's search without its quantization, each on the listings found; the second's
+      key bought from the first, on the delivered address; HELLO at the second charged the
+      first's literal, on its balance; and the first's key charged beside the second's
+      request, on the first's balance.
+- [x] 3.4 `e2e-tests/Makefile`: `E2E_INFERENCE_MODULE` selects both markers, so the nightly
       run and validation do. Extend `test_inference_deal_stages.py`'s literal-charge check
       to the new module, and `scripts/tests/test_validate_slice.py` with a lane selecting
       both, whose Helm summary lists `e2e_inference_two_sellers` as not run; `HELM_SCENARIOS`
       does not change. Verified by `make test-e2e-unit` and `make test-release-tooling
       TESTS=scripts/tests/test_validate_slice.py`. (D11)
-- [ ] 3.5 `docs/development/TESTING.md`, "System Integration Tests (End-to-End)", the
+      Done. Static configuration: `test_validate_slice.py`, 155 passed; the scenario is in
+      the Helm summary's not-run scenarios, with the reason. Broken once each: the marker
+      left out of `E2E_INFERENCE_MODULE` failed the pipeline-marker test; the scenario
+      added to `HELM_SCENARIOS` failed the two tests of what Helm runs; a charge read from
+      an answer in the helper, and the stub's table imported in the new module, failed the
+      literal-charge check; and the module without the storefront hold failed the
+      cleanup-order check, its fixture taking the hold too late.
+- [x] 3.5 `docs/development/TESTING.md`, "System Integration Tests (End-to-End)", the
       inference lane: the second seller, what the scenario proves, that both storefronts are
       held, and that the Helm release runs one seller and reports the scenario as not run.
       Then the verification point. Unit: `make test-e2e-unit`. System: `make -C e2e-tests
       test-e2e-inference` from a fresh stack, and the two modules once more on the same
       stack, so neither depends on the other having run or not. `change-workflow run
       pre-commit qualify-inference-market`. (D3, D11)
+      Done. `docs/development/VALIDATION_RUNBOOK.md`'s rerun of the lane selects both
+      scenarios too.
+      Unit: `make test-e2e-unit`, 1831 passed and 1 skipped, with the harness's 8
+      integration and the stub's 78. Static configuration: `make -C helm test-render`, 313
+      checks, none printing `skip:`, the release still owing the settings the first
+      seller's deal reads and none of the second's.
+      System, on an arm64 host with `DOCKER_DEFAULT_PLATFORM=linux/amd64`: `make -C
+      e2e-tests test-e2e-inference` from a fresh stack, 4 passed, the deal's two tests and
+      then the two-seller module's; both modules again on that stack, 4 passed; and the
+      two-seller module alone on another fresh stack, 2 passed. The first two were
+      repeated with the same results on the scenarios as committed, the rerun after the
+      last edit to them. In the first run the containers' memory peaks sum to 2.1 GiB,
+      against 2.3 in section 2's.
+      Pre-commit: `change-workflow run pre-commit qualify-inference-market` exits 1 on the
+      two commands 1.7 names, for the same causes and with the same counts. Every other
+      hook command passed, `make check-packaging` among them, and no lock changed. The
+      suites `make test` did not reach were run by themselves: those above, and `make
+      test-release-tooling` whole, 1699 passed and 22 skipped.
       End-to-end: `e2e_inference_two_sellers`, which this section adds, and
-      `e2e_inference_deal`.
+      `e2e_inference_deal`, both in the inference lane, as above. The Helm release runs
+      `e2e_inference_deal` alone; no Helm run was made here.
+
+Fresh-context check: every finding was fixed. The notes named the wrong assertion for one
+break and left others unbroken; the deal module's docstrings, the comment above
+`HELM_SCENARIOS` and a paragraph of `TESTING.md` still described a lane of one seller.
+
+Handoff. Nothing ranks sellers: a purchase whose query matches both sellers' listings
+takes whichever the registry returns first, so a scenario that buys names one seller by a
+filter only it meets.
 
 ## 4. A key's allowance and standing bind each request at the meter
 

@@ -32,7 +32,7 @@ CHANGED_TREE = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 VM_MARKERS = "e2e_deal or multi_registry or e2e_listing_shapes"
 BARE_METAL_MARKERS = "e2e_bare_metal_publication"
 APICREDITS_MARKERS = "e2e_credits_deal"
-INFERENCE_MARKERS = "e2e_inference_deal"
+INFERENCE_MARKERS = "e2e_inference_deal or e2e_inference_two_sellers"
 CHANGE = "pilot"
 NAMESPACE = "validate-pilot"
 RELEASE = "arkhai-node-operator"
@@ -544,8 +544,11 @@ def test_helm_runs_every_step_for_a_change_in_its_namespace(tmp_path: Path) -> N
         f"deployment/{RELEASE}-registry deployment/{RELEASE}-storefront-bob",
     ]
     assert set(summary.not_run) == {"e2e_deal", "multi_registry", "e2e_listing_shapes",
-                                    "e2e_bare_metal_publication"}
-    assert "not run multi_registry" in validator.render(summary)
+                                    "e2e_bare_metal_publication", "e2e_inference_two_sellers"}
+    rendered = validator.render(summary)
+    assert "not run multi_registry" in rendered
+    # The release runs one inference seller: the deal at it runs, and this does not.
+    assert f"not run e2e_inference_two_sellers: {validator.NOT_SERVED}" in rendered
 
 
 def test_the_overlay_names_the_changes_images_and_the_scenarios(tmp_path: Path) -> None:
@@ -1293,7 +1296,7 @@ def test_all_scenarios_runs_every_pipeline_scenario_and_the_served_list(
     scenarios = json.loads((_attempt(tmp_path) / "scenarios.json").read_text("utf-8"))
     assert scenarios["e2e-tests"]["scenarios"]["markers"] == (
         "e2e_deal or multi_registry or e2e_listing_shapes or e2e_bare_metal_publication or "
-        "e2e_credits_deal or e2e_inference_deal or contracts or "
+        "e2e_credits_deal or e2e_inference_deal or e2e_inference_two_sellers or contracts or "
         "e2e_alkahest_escrow_codecs or e2e_alkahest_trusted_oracle")
 
 
@@ -2021,7 +2024,7 @@ def test_the_pipeline_marker_variables_exist_and_are_plain_disjunctions() -> Non
 
     assert "e2e_deal" in markers
     assert "e2e_credits_deal" in markers
-    assert "e2e_inference_deal" in markers
+    assert {"e2e_inference_deal", "e2e_inference_two_sellers"} <= set(markers)
     assert "e2e_bare_metal_publication" in markers
 
 

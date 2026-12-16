@@ -1,4 +1,4 @@
-"""Settings and the buyer shared by the inference lane's scenario."""
+"""Settings, the buyer and each seller's clients, shared by the inference lane's scenarios."""
 
 from __future__ import annotations
 
@@ -107,39 +107,69 @@ def inference_buyer_cli(buyer_cli_binary, tmp_path_factory) -> BuyerCli:
     )
 
 
-def _storefront_signer() -> Any:
-    """The inference storefront's principal: its seller, its administrator, and
-    what its responses are signed by."""
-    return create_signer(IdentityScheme.EIP191, lane_setting("INFERENCE.SELLER_MARKETPLACE_CREDENTIAL"))
+def _storefront_admin(url: str, credential: str) -> SyncStorefrontClient:
+    """A storefront's administrator over its own principal: its seller, its
+    administrator, and what its responses are signed by."""
+    signer = create_signer(IdentityScheme.EIP191, credential)
+    return SyncStorefrontClient(
+        url,
+        signer,
+        caller_role="admin",
+        expected_publishers=TrustedIdentitySet(identities=(signer.identity,)),
+    )
 
 
 @pytest.fixture(scope="module")
 def inference_storefront_admin():
-    """The inference storefront's administrator, which steps its loops."""
-    signer = _storefront_signer()
-    client = SyncStorefrontClient(
-        lane_setting("INFERENCE.STOREFRONT_URL"),
-        signer,
-        caller_role="admin",
-        expected_publishers=TrustedIdentitySet(identities=(signer.identity,)),
+    """The first seller's storefront administrator, which steps its loops."""
+    client = _storefront_admin(
+        lane_setting("INFERENCE.STOREFRONT_URL"), lane_setting("INFERENCE.SELLER_MARKETPLACE_CREDENTIAL"),
     )
     yield client
     client.close()
 
 
 @pytest.fixture(scope="module")
-def inference_buyer_keys() -> Callable[[], dict[str, OwnerKey]]:
-    """The buyer's keys at the inference storefront, by key id: each call is one
-    read of its key route, signed as the lane's buyer."""
+def second_inference_storefront_admin():
+    """The second seller's storefront administrator, which steps its loops."""
+    client = _storefront_admin(
+        lane_setting("INFERENCE_SECOND.STOREFRONT_URL"),
+        lane_setting("INFERENCE_SECOND.SELLER_MARKETPLACE_CREDENTIAL"),
+    )
+    yield client
+    client.close()
+
+
+def _buyer_keys(url: str, seller_credential: str) -> Callable[[], dict[str, OwnerKey]]:
+    """The buyer's keys at one storefront, by key id: each call is one read of its
+    key route, signed as the lane's buyer."""
     signer = create_signer(IdentityScheme.EIP191, lane_setting("BUYER.MARKETPLACE_CREDENTIAL"))
-    publishers = TrustedIdentitySet(identities=(_storefront_signer().identity,))
-    url = lane_setting("INFERENCE.STOREFRONT_URL")
+    publishers = TrustedIdentitySet(
+        identities=(create_signer(IdentityScheme.EIP191, seller_credential).identity,),
+    )
 
     def read() -> dict[str, OwnerKey]:
         answer = asyncio.run(read_storefront_keys(url, signer=signer, publishers=publishers))
         return {key.key_id: key for key in answer.keys}
 
     return read
+
+
+@pytest.fixture(scope="module")
+def inference_buyer_keys() -> Callable[[], dict[str, OwnerKey]]:
+    """The buyer's keys at the first seller's storefront."""
+    return _buyer_keys(
+        lane_setting("INFERENCE.STOREFRONT_URL"), lane_setting("INFERENCE.SELLER_MARKETPLACE_CREDENTIAL"),
+    )
+
+
+@pytest.fixture(scope="module")
+def second_inference_buyer_keys() -> Callable[[], dict[str, OwnerKey]]:
+    """The buyer's keys at the second seller's storefront."""
+    return _buyer_keys(
+        lane_setting("INFERENCE_SECOND.STOREFRONT_URL"),
+        lane_setting("INFERENCE_SECOND.SELLER_MARKETPLACE_CREDENTIAL"),
+    )
 
 
 @pytest.fixture(scope="module")

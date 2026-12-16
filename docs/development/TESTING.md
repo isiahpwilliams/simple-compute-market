@@ -533,17 +533,23 @@ project of its own:
   `e2e_credits_deal` also steps the storefront's derivation and reads that the
   listing states no address.
 - **Inference lane** (`make -C e2e-tests test-e2e-inference`): the inference registry,
-  service, metering service, model stub, and storefront, compute-schema and
-  API-credit-schema registries of the lane's own that discovery is routed away from,
-  and the dev chain. Its `e2e_inference_deal` scenario buys credits through the buyer
-  CLI and calls the model through the meter with the delivered key. Every balance it
-  asserts is the buyer's own read of its keys through the storefront's key route, and
-  every charge a literal the scenario works out from the stub's token table and the
-  lane's rates, never read from an answer. The stub reports 12 prompt and 5 completion
-  tokens for one of the scenario's prompts, 11 and 7 for the other, and 16 and 8 for any
-  prompt its table does not hold; the lane's offer is priced by the token with no
-  request rate, at 100000000000000.25 base units a prompt token and 2·10^15 a completion
-  token. So a request's charge and the balance it leaves lie beyond 2^53, each asserted
+  two sellers, each an inference service, a metering service and a storefront, in front
+  of one model stub, compute-schema and API-credit-schema registries of the lane's own
+  that discovery is routed away from, and the dev chain. The second seller offers the
+  first's model in the same asset at another quantization and higher token rates, and
+  only this lane runs it. Every module selected here
+  [holds both storefronts' and the registries' loops](../guidance/repository/deterministic-tests.md#pause-the-loop-then-advance-it-explicitly),
+  whichever seller it deals with.
+
+  Its `e2e_inference_deal` scenario deals with the first seller alone. It buys credits
+  through the buyer CLI and calls the model through the meter with the delivered key.
+  Every balance it asserts is the buyer's own read of its keys through the storefront's
+  key route, and every charge a literal the scenario works out from the stub's token
+  table and the seller's rates, never read from an answer. The stub reports 12 prompt and
+  5 completion tokens for one of the scenario's prompts, 11 and 7 for the other, and 16
+  and 8 for any prompt its table does not hold; the first seller's offer is priced by the
+  token with no request rate, at 100000000000000.25 base units a prompt token and 2·10^15
+  a completion token. So a request's charge and the balance it leaves lie beyond 2^53, each asserted
   to the unit, and one of the charges is a fractional sum rounded up. The meter runs the
   gate settings a deployment runs, the lane overriding none.
 
@@ -570,24 +576,37 @@ project of its own:
   neither changes the balance or the ledger. The harness reads the reports as the
   authority's operator, whose read, unlike the storefront's, acknowledges none of them.
 
-  The module [holds the storefront's and the registries' loops](../guidance/repository/deterministic-tests.md#pause-the-loop-then-advance-it-explicitly)
-  and steps the three the deal needs: `alkahest-chain-probe` and `listing-derivation`
-  before discovery, and `usage-ledger` before each read of the ledger. No stage waits
-  for a duration: its bounded waits are for its own purchases and for the streamed
+  The module steps the three loops the deal needs, at the first seller's storefront:
+  `alkahest-chain-probe` and `listing-derivation` before discovery, and `usage-ledger`
+  before each read of the ledger. No stage waits for a duration: its bounded waits are for its own purchases and for the streamed
   request's report, since the meter settles a stream once it has ended. The stub answers
   with a digest of the prompt, so the scenario asserts exact responses.
+
+  The first seller's inference service applies the route-definitions document
+  `domains/inference/routes.inference.lane.yaml`, mounted by `compose.inference-lane.yml`
+  over the development stack's: two routes with their own served names, both at that
+  seller's meter's address, the second of them absent from the meter's own configuration.
+  Its storefront's lane configuration states a configured offer for each, so both
+  listings are derived from one derivation pass `e2e_inference_deal` steps before
+  discovery; it asserts the delivered base URL is the meter's, and the key bought under
+  the other route is the one refused there.
+
+  Its `e2e_inference_two_sellers` scenario deals with both. It steps `alkahest-chain-probe`
+  and `listing-derivation` at each storefront, then searches through the buyer CLI: by
+  `model_id` it finds both sellers' listings, by a bound at the first seller's prompt rate
+  the first's alone, by the second's quantization the second's alone, and by the deal
+  scenario's own query the first's alone. The registry's filters are the whole
+  comparison, since nothing ranks sellers. It then buys a key from each, each delivered
+  with its own seller's meter's address; presents the first seller's key at the second's
+  meter, which refuses it `401` with nothing added to the stub's journal and both balances
+  unchanged; and sends one request at each, each charged that seller's literal while the
+  other's key keeps its balance. Each balance is read at the storefront that sold the key.
+  The Helm release runs one inference seller, so validation reports this scenario as not
+  run there.
 
   The gate operations the meter admits and settles through are pinned apart from the
   lane, by the metered conformance trace the Python gate's own suite replays
   ([`contract-conformance.md`](../guidance/repository/contract-conformance.md#cross-language-contract-conformance)).
-  The inference service applies the lane's
-  route-definitions document, `domains/inference/routes.inference.lane.yaml`, mounted
-  by `compose.inference-lane.yml` over the development stack's: two routes with their
-  own served names, both at the meter's address, the second of them absent from the
-  meter's own configuration. The storefront's lane configuration states a configured
-  offer for each, so both listings are derived from one derivation pass the scenario
-  steps before discovery; it asserts the delivered base URL is the meter's, and the
-  key bought under the other route is the one refused there.
 
 Each lane also runs the payments double and the mediation double
 (`compose.payments-double.yml`): its payment storefront — Bob, the bare-metal
@@ -1188,8 +1207,9 @@ double's target, receipt identity, fee policy, CA bundle path, accounts and the
 buyer's credentials, and `config-<lane>-lane.yml` what differs by lane — the
 seller's marketplace credential, in the bare-metal lane its price and dispute
 window, and in the inference lane, which has no payment scenario, the compute and
-API-credit registries, the model stub's address and control token, and the
-credentials of the meter and of the authority's operator — Dynaconf merging
+API-credit registries, the model stub's address and control token, the
+credentials of the meter and of the authority's operator, and the second seller's own
+section, `inference_second` — Dynaconf merging
 each section key by key, and the lane's `lane_time` section: the run's time mode
 and every party the lane runs, with what the lane-time fixture reaches each by
 (`e2e-tests/tests/e2e/roles/helpers/lane_time.py`). Unset, the runner runs under `docker` alone and

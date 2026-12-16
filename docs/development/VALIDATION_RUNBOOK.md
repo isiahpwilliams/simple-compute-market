@@ -472,8 +472,8 @@ On Apple silicon, set the platform for the whole run as well:
 export DOCKER_DEFAULT_PLATFORM=linux/amd64
 ```
 
-The inference lane's Compose files pin the storefront to `linux/amd64`. Without the
-variable its image is built for the host's own platform, so Compose does not find the
+The inference lane's Compose files pin both storefronts to `linux/amd64`. Without the
+variable their image is built for the host's own platform, so Compose does not find the
 pinned one and tries to pull it. The other lanes pin services of their own to the same
 platform and need the variable for the same reason: the VM lane its two storefronts and
 its provisioning services, the bare-metal lane its provisioning service, and the
@@ -485,7 +485,7 @@ rebuilding:
 ```bash
 make -C e2e-tests test-buyer-machine \
   NETWORK=simple-market-inference_default \
-  BUYER_MODULE=e2e_inference_deal \
+  BUYER_MODULE="e2e_inference_deal or e2e_inference_two_sellers" \
   RUNNER_PROFILES=docker,payments-lane,inference-lane
 ```
 

@@ -799,9 +799,10 @@ service migration leaves the storefront's database untouched
 failure leaves the migrations before it applied and recorded; under Alembic,
 SQLite DDL is not transactional, so a fresh registry database whose migration
 fails partway is unsupported and is replaced by a fresh one. The family authority's chain ends at
-`20261214_003_usage_report_reads`, after `20261213_001_exact_amounts` rebuilds its amount
-columns as decimal text, `20261214_001_metering` adds metering's tables and
-`20261214_002_optional_request_charge` makes a grant's request charge nullable (below). An image rolled back
+`20261214_004_settled_requests`, after `20261213_001_exact_amounts` rebuilds its amount
+columns as decimal text, `20261214_001_metering` adds metering's tables,
+`20261214_002_optional_request_charge` makes a grant's request charge nullable and
+`20261214_003_usage_report_reads` adds the reports' read position (below). An image rolled back
 over a migrated database is refused as ahead, so an upgrade is rolled back by
 restoring the backup taken before it. The operator handbook's
 ["Upgrading a deployment"](../operator-handbook.md#upgrading-a-deployment) is the
@@ -859,10 +860,15 @@ The migrations after the v0.3.0 baseline, which an adopted database applies:
   request charge nullable (`20261214_002_optional_request_charge`), so a grant
   may pin its accepted terms and no per-request charge; every stored row, and
   so every pinned charge, is carried unchanged.
-- The `api` family authority's chain ends by creating the usage reports' read
+- The `api` family authority's chain then creates the usage reports' read
   position (`20261214_003_usage_report_reads`), so the report retention prunes
   only reports the storefront has read. It is additive and stays empty until the
   storefront first reads the reports.
+- The `api` family authority's chain ends by creating the settled requests
+  (`20261214_004_settled_requests`), every settled request's identity, kept after
+  its report is pruned so the request stays settled whatever it debited. It is
+  additive, filled from the reports still held and from each settle's
+  consumption event, `settle:<request>`, which stood for a pruned report before it.
 - The `api` family storefronts' chain creates the ledger of reported usage under
   the domain's table prefix (`20261214_001_usage_ledger`), and an index on the
   key each recorded delivery names. Both are additive; the table stays empty on a

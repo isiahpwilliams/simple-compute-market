@@ -114,7 +114,9 @@ synchronous consume and the call trace is deterministic.
 An amount in a response — a balance, a consumed amount — is written as the
 api family writes it: a JSON integer within 2^53 − 1 and decimal-digit text
 beyond. `ak_large` answers a balance of `"9007199254740993"`, so every
-harness's real client reads the text form. That the gate then holds the
+harness's real client reads the text form; `ak_beyond_u128` answers 2^128 and
+`ak_uint256_max` answers 2^256 − 1, so a port holding amounts in fewer than
+256 bits refuses a key the authority issued and fails the step. That the gate then holds the
 balance exactly, rather than as `9007199254740992`, is not visible in a
 synchronous decision; each implementation's own tests pin it.
 

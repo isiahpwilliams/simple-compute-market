@@ -27,7 +27,8 @@ fail the signer construction. The fixture statement `AGENTS.md` requires
 therefore lives here, and in the shell-format `*.env` files where a comment is
 syntactically allowed. `api-credits-admin-key` is bare for the same reason:
 `arkhai_api_gate/config.py` reads it with `read_text().strip()` and
-compares the whole value.
+compares the whole value; and so is `model-stub-control-token`, which the
+inference lane's model stub reads the same way.
 
 So the rule for this directory is: if a file is consumed as a single opaque
 value, it holds only that value and its provenance is documented here; if it
@@ -333,6 +334,16 @@ overlay selects, and each registry's administrator route takes the
 `REGISTRY_ADMIN_API_KEY` of its profile under `dev-env/registry/`.
 `e2e-tests/config/config-inference-lane.yml` restates each in its `lane_time`
 section. All are public development values, never for a public network.
+
+The lane's model stub reads no time a party checks, so it is not among those
+parties. Its controls, which program its answers and read the journal of the
+requests it received, take the bearer token
+`model-stub-lane-control-public-development-token`, which
+`model-stub-control-token` here holds and `compose.inference-lane.yml` mounts;
+the full local stack mounts no token, so its stub serves no control. The runner's
+lane profile restates that token, the meter's credential,
+`inference-meter.ed25519`, and the operator's, Anvil 9, as which the scenario reads
+the authority's usage reports.
 
 ## The payments lane double
 

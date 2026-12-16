@@ -37,6 +37,14 @@ _CASE = {"case_ref": "case-1", "transaction": _TRANSACTION, "agreement": "b" * 6
 _RULE = Rule(rule_id="r.1", match={}, unavailable=True)
 _RULE_VIEW = {"rule": _RULE.model_dump(mode="json", exclude_none=True),
               "matched": 0, "waiting": 0}
+_HOLD = Rule(rule_id="r.1", match={"route": "chat", "stream": "true"},
+             hold_stream_after_chunks=1)
+_HOLD_BODY = {"rule_id": "r.1", "match": {"route": "chat", "stream": "true"},
+              "hold_stream_after_chunks": 1, "pause_before_effects": False}
+_ENTRIES = [{"seq": 8, "path": "/v1/chat/completions",
+             "body": {"model": "stub-instruct", "stream": True}, "authorization": False},
+            {"seq": 9, "path": "/v1/completions", "body": ["no", "object"],
+             "authorization": True}]
 _TIME = {"source": "injected", "now": 1_800_000_060}
 _SUBJECT = "7f3c2b9e-4d1a-4c8e-9a52-3e8b6d0f1a77"
 _PUBLIC_KEY = {"kty": "OKP", "crv": "Ed25519", "x": "x" * 43}
@@ -88,6 +96,10 @@ _CALLS: list[tuple[str, Callable[[ControlClient], Any], str, str, dict[str, str]
     ("install_rule", lambda c: c.install_rule(_RULE), "POST", "/test/rules", {},
      {"rule_id": "r.1", "match": {}, "unavailable": True, "pause_before_effects": False},
      (201, _RULE_VIEW)),
+    ("install_rule_holding_a_stream", lambda c: c.install_rule(_HOLD), "POST", "/test/rules",
+     {}, _HOLD_BODY, (201, {"rule": _HOLD_BODY, "matched": 0, "waiting": 0})),
+    ("rules_holding_a_stream", lambda c: c.rules(), "GET", "/test/rules", {}, None,
+     (200, {"rules": [{"rule": _HOLD_BODY, "matched": 1, "waiting": 1}]})),
     ("rules", lambda c: c.rules(), "GET", "/test/rules", {}, None, (200, {"rules": []})),
     ("delete_rule", lambda c: c.delete_rule("r.1"), "DELETE", "/test/rules/r.1", {}, None,
      (204, None)),
@@ -123,6 +135,12 @@ _CALLS: list[tuple[str, Callable[[ControlClient], Any], str, str, dict[str, str]
     ("revoke_refresh_tokens", lambda c: c.revoke_refresh_tokens(_SUBJECT), "POST",
      f"/test/accounts/{_SUBJECT}/refresh-tokens/revoke", {}, None,
      (200, {"subject": _SUBJECT, "ended": 2})),
+    ("journal", lambda c: c.journal(), "GET", "/test/journal", {}, None,
+     (200, {"entries": _ENTRIES, "last": 9})),
+    ("journal_after", lambda c: c.journal(after=7), "GET", "/test/journal", {"after": "7"},
+     None, (200, {"entries": _ENTRIES, "last": 9})),
+    ("journal_after_zero", lambda c: c.journal(after=0), "GET", "/test/journal",
+     {"after": "0"}, None, (200, {"entries": _ENTRIES, "last": 9})),
 ]
 
 
@@ -151,6 +169,27 @@ def test_every_declared_route_has_a_client_method() -> None:
                 for route in routes.ROUTES}
 
     assert called == declared
+
+
+def test_a_journalled_body_that_is_not_json_is_read_as_none(
+        surface: _Surface, client: ControlClient) -> None:
+    surface.answer = (200, {"entries": [{"seq": 1, "path": "/v1/completions", "body": None,
+                                         "authorization": False}], "last": 1})
+
+    journal = client.journal()
+
+    assert [entry.body for entry in journal.entries] == [None]
+
+
+def test_a_refused_journal_read_is_raised_as_the_typed_error(
+        surface: _Surface, client: ControlClient) -> None:
+    surface.answer = (422, {"code": "invalid_request", "message": "after is a whole number from 0"})
+
+    with pytest.raises(ControlError) as refused:
+        client.journal(after=-1)
+
+    assert surface.requests[-1].url.params["after"] == "-1"
+    assert (refused.value.status, refused.value.code) == (422, "invalid_request")
 
 
 def test_a_rule_id_is_escaped_into_its_path(surface: _Surface, client: ControlClient) -> None:

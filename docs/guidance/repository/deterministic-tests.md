@@ -5,8 +5,9 @@ tags: [repository, testing]
 # Deterministic tests
 
 How this repository's tests stay deterministic: the seams they synchronize on, the
-holds every compute-lane scenario takes, and the traps the loops have sprung, as
-instances of [`test-determinism.md`](../engineering/test-determinism.md),
+holds every compute-lane and inference-lane scenario takes, and the traps the loops
+have sprung, as instances of
+[`test-determinism.md`](../engineering/test-determinism.md),
 [`test-seams.md`](../engineering/test-seams.md), and
 [`concurrency-tests.md`](../engineering/concurrency-tests.md).
 
@@ -103,6 +104,11 @@ operator runs by hand, keeps the holds it has; and one under `scenarios/core/` r
 only the dev chain and messages no storefront or provisioning service, so it takes
 none.
 
+Every scenario module the inference lane selects holds its lane's timers by the same
+rule: the inference storefront's lifecycle loops and the lifecycle loops of the lane's
+three registries. The lane runs no provisioning service, so it has none of that
+service's timers to hold.
+
 With event delivery held, a lease's signed end report and its capacity-released
 callback leave the site only by a step, as
 [`system-tests.md`, "A scenario is a sequence of state changes"](../engineering/system-tests.md#a-scenario-is-a-sequence-of-state-changes)
@@ -131,7 +137,8 @@ The hold helpers are `storefront_loops_held`, `fulfillment_convergence_held`,
 `registry_loops_held` in `e2e-tests/tests/e2e/roles/helpers/compute_deal.py`; each
 compute lane's `conftest.py` builds its fixtures of the same names on them, its
 `registry_loops_held` holding every registry its run's `lane_time` section names
-(`registry_admins_from` in `helpers/lane_time.py`), and the VM lane adds
+(`registry_admins_from` in `helpers/lane_time.py`), as the inference lane's builds its
+`storefront_loops_held` and `registry_loops_held`, and the VM lane adds
 `alice_loops_held` for Alice's storefront and `alice_provisioning_held`, which holds
 Alice's provisioning service's four timers through the same helpers. A stage reads a
 hold back through live system status (`assert_storefront_loops_held`,
@@ -146,9 +153,9 @@ holds, so each module lists its cleanup after its holds, and the holds keep the 
 stopped while the cleanup runs. `e2e-tests/tests/unit/test_scenario_holds.py` refuses,
 from source, any pause or resume call or route outside the hold helpers and the
 conftests' hold fixtures, and `e2e-tests/tests/unit/test_scenario_cleanup_order.py`
-reads the fixture order pytest resolves for every compute-lane scenario module and
-refuses a hold released before the module's other cleanup.
-`e2e-tests/tests/unit/test_scenario_lane_holds.py` reads each compute lane's marker
+reads the fixture order pytest resolves for every scenario module of the compute and
+inference lanes and refuses a hold released before the module's other cleanup.
+`e2e-tests/tests/unit/test_scenario_lane_holds.py` reads each of those lanes' marker
 expression from `e2e-tests/Makefile`, where lane membership is written once, collects
 the setup plan pytest resolves for it as the lane's own run collects, with skip marks
 unevaluated so a module skipped where the check runs is still held to the rule, and

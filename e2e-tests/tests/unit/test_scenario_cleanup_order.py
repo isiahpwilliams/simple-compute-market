@@ -24,7 +24,7 @@ from tests.unit.test_scenario_holds import HOLD_FIXTURE_NAMES
 TESTS = Path(__file__).resolve().parents[1]
 PROJECT = TESTS.parent
 SCENARIOS = TESTS / "e2e" / "roles" / "scenarios"
-LANES = ("vms", "bare_metal")
+LANES = ("vms", "bare_metal", "inference")
 
 #: The VM lane's module cleanup, which every mock-provisioned VM scenario module
 #: takes.

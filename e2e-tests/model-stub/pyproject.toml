@@ -4,12 +4,15 @@ build-backend = "hatchling.build"
 
 [project]
 name = "arkhai-inference-model-stub"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 description = "A deterministic OpenAI-style model server for the inference end-to-end lane; test tooling, never published"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    # The control contract the stub serves where a lane configures its token.
+    "lane-double-controls>=0.4.0",
     "fastapi>=0.115.0",
+    "starlette>=0.40",
     "uvicorn>=0.34.0",
 ]
 

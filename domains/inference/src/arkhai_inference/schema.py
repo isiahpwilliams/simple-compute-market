@@ -15,12 +15,8 @@ from arkhai_api_contracts.carriers import (
 from market_core.schemas import SettlementOption
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from arkhai_inference.listings.models import (
-    INFERENCE_KIND,
-    InferenceModelCard,
-    InferenceRateCard,
-)
-from arkhai_inference.listings.pricing import validate_listing_rates
+from arkhai_inference.listings.models import INFERENCE_KIND, InferenceModelCard
+from arkhai_inference.listings.pricing import validate_listing_rates, validate_option
 from arkhai_inference.negotiation.terms import INFERENCE_PROVISION_KIND
 
 INFERENCE_SCHEMA_KIND = INFERENCE_KIND
@@ -67,14 +63,11 @@ class InferenceListing(BaseModel):
         option_ids = [option.option_id for option in self.settlement_options]
         if len(option_ids) != len(set(option_ids)):
             raise ValueError("settlement_options contains duplicate option identities")
-        # The codec is where a listing advertising a non-unit rate or a second
-        # settlement asset is stopped: the registry validates shape only, and
-        # the pricing path runs after the listing is already discoverable.
-        validate_listing_rates(
-            self.settlement_options,
-            self.accepted_escrows,
-            asset=self.listing_resource.rate_card.asset,
-        )
+        # The codec is where a listing advertising a non-unit rate, an accepted
+        # escrow or an option without its usage rates is stopped: the registry
+        # validates shape only, and the pricing path runs after the listing is
+        # already discoverable.
+        validate_listing_rates(self.settlement_options, self.accepted_escrows)
         return self
 
 
@@ -85,19 +78,22 @@ InferenceResult = result_model(INFERENCE_SCHEMA_KIND)
 
 
 class InferenceMaterialization(materialization_model(INFERENCE_SCHEMA_KIND, InferenceModelCard)):  # type: ignore[misc]
-    """The family's handoff plus the rate card the grant pins.
+    """The family's handoff plus the settlement option the grant pins.
 
-    ``rate_card`` is the card in force at issuance, so a later republication
-    cannot reprice a balance already sold. The accepted listing is required
-    here, unlike the family's handoff, because the card is checked against it:
-    without the listing an issuer could pin any card.
+    ``settlement_option`` is the option the accepted Agreement selected, with
+    the price in force at acceptance, so a later republication cannot reprice a
+    balance already sold. Its identity covers its price, so a price other than
+    the option's is refused with it, and it is held to the same rates a
+    listing's option is. The accepted listing is required here, unlike the
+    family's handoff: the terms a grant pins are the option's price with the
+    listing's attestation, so a record without the listing is not a record of
+    what the buyer accepted.
     """
 
     listing_resource: InferenceModelCard
-    rate_card: InferenceRateCard
+    settlement_option: SettlementOption
 
     @model_validator(mode="after")
-    def _card_is_the_listings(self) -> "InferenceMaterialization":
-        if self.listing_resource.rate_card != self.rate_card:
-            raise ValueError("rate_card must equal the accepted listing's rate card")
+    def _option_is_inference_priced(self) -> "InferenceMaterialization":
+        validate_option(self.settlement_option)
         return self

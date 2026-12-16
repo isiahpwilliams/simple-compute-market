@@ -7,6 +7,7 @@
     "20261111_001_publication_published_payload",
     "20261111_002_negotiation_negotiated_scalar",
     "20261111_003_listing_availability",
+    "20261214_001_usage_ledger",
     "authenticated_requests_0001_replay_table",
     "20261129_001_drop_auth_replay_reservations"
   ],
@@ -141,6 +142,15 @@
       ],
       "foreign_keys": [],
       "indexes": [
+        {
+          "columns": [
+            null
+          ],
+          "name": "idx_api_credit_issuance_progress_key",
+          "origin": "c",
+          "sql": "CREATE INDEX idx_api_credit_issuance_progress_key ON api_credit_issuance_progress(json_extract(public_result, '$.key_id'))",
+          "unique": false
+        },
         {
           "columns": [
             "negotiation_id"
@@ -317,6 +327,109 @@
         }
       ],
       "sql": "CREATE TABLE api_credit_settlement_evidence (\n          negotiation_id TEXT PRIMARY KEY,\n          mechanism TEXT NOT NULL,\n          agreement_digest TEXT NOT NULL,\n          settlement_ref TEXT UNIQUE,\n          status TEXT NOT NULL CHECK(status IN ('pending', 'verified', 'failed', 'refunding', 'refunded')),\n          evidence TEXT NOT NULL\n        )",
+      "triggers": []
+    },
+    "api_credit_usage_ledger": {
+      "columns": [
+        {
+          "default": null,
+          "name": "position",
+          "not_null": false,
+          "primary_key": 1,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "name": "last_position",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "name": "status",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "key_id",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "request_id",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "grant_id",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "charged",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "derived_charge",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "provider_loss",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "reason",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "report",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "recorded_at",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": [],
+      "indexes": [
+        {
+          "columns": [
+            "key_id",
+            "request_id"
+          ],
+          "name": "idx_api_credit_usage_ledger_request",
+          "origin": "c",
+          "sql": "CREATE UNIQUE INDEX idx_api_credit_usage_ledger_request ON api_credit_usage_ledger(key_id, request_id) WHERE status = 'charged'",
+          "unique": true
+        }
+      ],
+      "sql": "CREATE TABLE api_credit_usage_ledger (\n          position INTEGER PRIMARY KEY,\n          last_position INTEGER NOT NULL CHECK(last_position >= position),\n          status TEXT NOT NULL CHECK(status IN ('charged', 'refused', 'gap')),\n          key_id TEXT,\n          request_id TEXT,\n          grant_id TEXT,\n          charged TEXT NOT NULL,\n          derived_charge TEXT,\n          provider_loss TEXT,\n          reason TEXT,\n          report TEXT,\n          recorded_at TEXT NOT NULL\n        )",
       "triggers": []
     },
     "authenticated_request_replay": {

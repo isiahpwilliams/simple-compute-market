@@ -1258,7 +1258,7 @@ Rate mechanics qualification MUST follow "External payment qualification names i
 
 ### Requirement: Every party in a lane shares one lane time the scenario sets
 
-Each Compose lane MUST run every party on injected time: every storefront, provisioning service, registry, the API-credits service and the sample app, the inference service and the inference gateway, and each lane double, where the lane runs them, and the buyer, with the harness's own signing clients reading its process source. One harness fixture MUST set every party at the session's start to the wall instant at that moment, or to the latest instant a party already holds when that is later, so the start never sets a party back — a party whose instant the start cannot read holds none, and one that then refuses the instant set fails the setup naming it — and its set MUST move, in order, the harness's own source, each service, the lane doubles, the sample app and the inference gateway, the chain and the buyer's lane-time file to one instant, then read every party's status and fail naming any that does not report it, a party whose status has no time section among them. Lane time MUST only move forward and MUST never be reset; a stage MAY set any forward instant, and a backward set MUST fail naming the party and both instants. A party the run's profile names but cannot reach MUST fail the setup rather than skip.
+Each Compose lane MUST run every party on injected time: every storefront, provisioning service, registry, the API-credits service and the sample app, the inference service and the inference metering service, and each lane double, where the lane runs them, and the buyer, with the harness's own signing clients reading its process source. One harness fixture MUST set every party at the session's start to the wall instant at that moment, or to the latest instant a party already holds when that is later, so the start never sets a party back — a party whose instant the start cannot read holds none, and one that then refuses the instant set fails the setup naming it — and its set MUST move, in order, the harness's own source, each service, the lane doubles, the sample app and the inference metering service, the chain and the buyer's lane-time file to one instant, then read every party's status and fail naming any that does not report it, a party whose status has no time section among them. Lane time MUST only move forward and MUST never be reset; a stage MAY set any forward instant, and a backward set MUST fail naming the party and both instants. A party the run's profile names but cannot reach MUST fail the setup rather than skip.
 
 #### Scenario: Funds run out without waiting
 
@@ -1590,9 +1590,10 @@ The inference domain MUST have an end-to-end scenario, built on the shared
 domain-neutral helpers, that proves one complete deal against running services:
 discovery by model on the inference registry, negotiation of a new key,
 settlement on the development chain, delivery of a key and a materialization
-carrying the listing's rate card, a successful model request, refusal of an
-unlisted model without charge, exhaustion, a top-up of the existing key, and a
-streamed response. The scenario MUST run against a deterministic model server so
+carrying the selected option's price, a successful model request charged the usage the model server
+reports, refusal of an unlisted model without charge, refusal of a request whose
+bound exceeds the key's free allowance, a top-up of the existing key, and a streamed
+response. The scenario MUST run against a deterministic model server so
 its assertions are exact.
 
 #### Scenario: The lane runs
@@ -1616,14 +1617,14 @@ its assertions are exact.
 ### Requirement: The inference lane runs every party on lane time
 
 The inference end-to-end lane MUST run its storefront, inference service,
-gateway, three registries and both doubles on injected time from configuration
+metering service, three registries and both doubles on injected time from configuration
 only the lane loads, and its runner profile MUST name each of them, the chain
 and the buyer's lane-time file as lane-time parties, so the lane-time fixture
 sets and confirms them as it does every Compose lane's. The fixture MUST set
 the storefront and the inference service through their signed administrator
-routes and the gateway through its time control, with the doubles' typed
-control client and the gateway's control token, as `inference`'s "Each
-inference party's time is configured and set through its own control" gives
+routes and the meter through its time control, with the doubles' typed
+control client and the meter's control token, as `inference`'s "Each inference party, the meter included, sets its time
+through its own control" gives
 each. The model stub, which signs nothing and reads no time a party checks,
 has no time source. The full local stack MUST run each of these parties on
 wall time.
@@ -1632,15 +1633,15 @@ wall time.
 
 - **WHEN** the inference lane's session starts
 - **THEN** the fixture sets the storefront, the service, the registries, both
-  doubles, the gateway, the chain and the buyer's file to one instant and
+  doubles, the meter, the chain and the buyer's file to one instant and
   every one of them reports it
 
 #### Scenario: A request is charged after an advance
 
-- **WHEN** the gateway's time and the inference service's are set forward
+- **WHEN** the meter's time and the inference service's are set forward
   together and a buyer sends a completion with a funded key
-- **THEN** the gate's signed calls are accepted by the service and the request
-  is charged
+- **THEN** the meter's signed calls are accepted by the service and the request
+  is reserved and settled
 
 ### Requirement: The remaining rate rows are qualified on lane time
 
@@ -1781,3 +1782,25 @@ The VM lane MUST run `e2e_account_login` against the account double, whose refre
 
 - **WHEN** the web client's request record verifies only under a principal other than the CLI's written-back key, or carries an `account`
 - **THEN** the web client observation fails
+
+### Requirement: A metered conformance trace pins reserve and settle
+
+A metered conformance trace, beside the shared session trace under
+`domains/api/gate-ports/conformance/`, MUST encode a gate's reserve and settle
+exchanges with the authority and their outcomes: a bound held and settled for
+less, a bound refused for insufficient allowance stating what is available, a
+settle repeated under one request identity, after a lost answer and after one that it
+is still in progress, a settle repeated with other usage
+and refused, and a hold left to lapse. The Python gate MUST replay it. The
+shared session trace MUST NOT carry a metered step, so a gate that implements
+no metered operation still replays it.
+
+#### Scenario: The Python gate replays the metered trace
+
+- **WHEN** the metered trace is replayed against the Python gate
+- **THEN** each step's exchange and outcome match the trace
+
+#### Scenario: A port without metered operations replays the session trace
+
+- **WHEN** the TypeScript or Rust gate replays the shared session trace
+- **THEN** it meets no metered step

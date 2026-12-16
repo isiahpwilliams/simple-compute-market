@@ -194,7 +194,7 @@ async def capture_refusals(app, client: httpx.AsyncClient) -> dict[str, Any]:
     # is declared through the composed ledger.
     importlib.import_module("apicredits_service.container").resolved_capacity_ledger_service.register_resource(
         resource_id="weather-quota",
-        total_units=10,
+        capacity={"units": 10},
         resource_type="api.credits",
         attributes={"service": "weather-api"},
         pool_id="default",

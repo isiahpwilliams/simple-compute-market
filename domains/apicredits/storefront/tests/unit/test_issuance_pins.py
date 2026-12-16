@@ -25,9 +25,7 @@ def _cases():
     return json.loads(PINS.read_text(encoding="utf-8"))["cases"]
 
 
-@pytest.mark.parametrize("case", _cases(), ids=lambda c: c["name"])
-def test_production_evidence_yields_the_pinned_request(case):
-    inputs, expected = case["inputs"], case["expected"]
+def _evidence(inputs):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc).isoformat()
     agreement = Agreement(
         negotiation_id=inputs["negotiation_id"],
@@ -47,7 +45,7 @@ def test_production_evidence_yields_the_pinned_request(case):
             key_id=inputs["key"].get("key_id"),
         ).model_dump(mode="json"),
     )
-    evidence = settlement_evidence(
+    return settlement_evidence(
         SELLING_CONTRIBUTIONS,
         agreement,
         agreement.model_dump_json(exclude_none=True).encode(),
@@ -63,7 +61,29 @@ def test_production_evidence_yields_the_pinned_request(case):
         },
     )
 
-    prepared = prepare_issuance_request(SELLING_CONTRIBUTIONS, evidence=evidence)
+
+@pytest.mark.parametrize("case", _cases(), ids=lambda c: c["name"])
+def test_production_evidence_yields_the_pinned_request(case):
+    expected = case["expected"]
+
+    prepared = prepare_issuance_request(SELLING_CONTRIBUTIONS, evidence=_evidence(case["inputs"]))
+
+    assert prepared.fulfillment_id == expected["fulfillment_id"]
+    assert prepared.request_digest == expected["request_digest"]
+
+
+@pytest.mark.parametrize("case", _cases(), ids=lambda c: c["name"])
+def test_a_released_storefronts_evidence_yields_the_pinned_request(case):
+    # marketplace-v0.4.0's storefront stored the delivery with no selected
+    # option; the table this storefront adopts still holds such evidence.
+    expected = case["expected"]
+    released = _evidence(case["inputs"])
+    del released.evidence["delivery"]["settlement_option"]
+    assert set(released.evidence["delivery"]) == {
+        "owner", "listing_resource", "quantity", "key_mode", "key_id", "listing_id",
+    }
+
+    prepared = prepare_issuance_request(SELLING_CONTRIBUTIONS, evidence=released)
 
     assert prepared.fulfillment_id == expected["fulfillment_id"]
     assert prepared.request_digest == expected["request_digest"]

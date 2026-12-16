@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 from market_settlement_runtime import FailurePolicy
 
+from arkhai_api_selling.capacity import credit_availability
 from arkhai_api_selling.issuance import accepted_agreement
 from arkhai_api_selling.quota_listing import listing_binding
 
@@ -61,7 +62,9 @@ def build_failure_policy(
             context["capacity_reservation_id"] = reservation.get("capacity_reservation_id")
             context["state"] = "released"
             context["resource_id"] = reservation.get("resource_id")
-            reopened_listing_ids = await reopen_listings(db, await capacity.availability())
+            reopened_listing_ids = await reopen_listings(
+                db, credit_availability(await capacity.projections())
+            )
             context["reopened_listing_ids"] = reopened_listing_ids
         return {
             "status": "succeeded",

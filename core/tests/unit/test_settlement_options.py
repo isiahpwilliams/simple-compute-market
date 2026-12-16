@@ -8,7 +8,9 @@ from market_core.schemas import (
     PriceBasis,
     RateValue,
     SettlementOption,
+    SettlementPrice,
     SettlementSelection,
+    UsageRate,
     agreed_price,
     derive_settlement_option_id,
 )
@@ -91,3 +93,111 @@ def test_settlement_selection_is_exact_and_expiry_bounded() -> None:
         expiration_unix=2_000_000_000,
     )
     assert selection.option_id == option.option_id
+
+
+# The ID ``_option()`` hashed to under the price model ``marketplace-v0.4.0``
+# shipped, which had no ``usage`` list, and its serialized form then.
+_RELEASED_OPTION_ID = "c4bffde945b87f7418f84881dc5c91548573d86d6f9c28a30bc306191dca4229"
+_RELEASED_PRICE = {"asset": "usd", "rates": [{"field": "amount", "per": "hour", "value": "125"}]}
+
+_USAGE = [
+    {"per": "million_prompt_tokens", "value": "7.5"},
+    {"per": "million_completion_tokens", "value": "150000000000000000"},
+]
+
+
+def _priced(usage: list[dict[str, str]] | None) -> SettlementOption:
+    price: dict[str, object] = {"asset": "usd", "rates": [RateValue(field="amount", per="credit", value=1)]}
+    if usage is not None:
+        price["usage"] = usage
+    settlement = {"schema": "example.payment.v1"}
+    return SettlementOption(
+        option_id=derive_settlement_option_id(price=price, settlement=settlement),
+        price=price,
+        settlement=settlement,
+    )
+
+
+def test_an_option_without_usage_rates_serializes_and_hashes_as_released() -> None:
+    option = _option()
+    dumped = option.model_dump(mode="json")
+    assert option.option_id == _RELEASED_OPTION_ID
+    assert dumped["price"] == _RELEASED_PRICE
+    assert "usage" not in dumped["price"]
+    # An empty list is the same statement as an absent one.
+    assert _priced([]).option_id == _priced(None).option_id
+    assert "usage" not in _priced([]).model_dump(mode="json")["price"]
+
+
+def test_usage_rates_are_part_of_the_option_identity() -> None:
+    with_usage = _priced(_USAGE)
+    assert with_usage.option_id != _priced(None).option_id
+    changed = [dict(_USAGE[0]), {**_USAGE[1], "value": "150000000000000001"}]
+    assert _priced(changed).option_id != with_usage.option_id
+    # The ID hashes the decimal text the seller stated.
+    dumped = with_usage.model_dump(mode="json")
+    assert dumped["price"]["usage"] == _USAGE
+    assert SettlementOption.model_validate(dumped).option_id == with_usage.option_id
+    drifted = {**dumped, "price": {**dumped["price"], "usage": changed}}
+    with pytest.raises(ValidationError, match="canonical payload"):
+        SettlementOption.model_validate(drifted)
+
+
+def test_a_priced_option_states_usage_rates_inside_its_price() -> None:
+    plain = _option()
+    body = plain.model_dump(mode="json", exclude={"option_id"})
+    body["lifecycle"] = {"delivery_deadline_seconds": 1200}
+    without = SettlementOption(option_id=derive_settlement_option_id(**body), **body)
+    body["price"]["usage"] = [*_USAGE, {"per": "request", "value": "0"}]
+    option = SettlementOption(option_id=derive_settlement_option_id(**body), **body)
+    assert option.price is not None
+    assert [entry.per for entry in option.price.usage] == [
+        "million_prompt_tokens", "million_completion_tokens", "request",
+    ]
+    assert set(option.model_dump(mode="json")["price"]) == {"asset", "rates", "usage"}
+    # Usage rates fill no rate slot, and the settlement and lifecycle read as without them.
+    assert option.price_rates == without.price_rates
+    assert option.price_asset == without.price_asset
+    assert option.settlement_schema == without.settlement_schema
+    assert option.settlement_params == without.settlement_params
+    assert option.lifecycle == without.lifecycle
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"per": "request", "value": 1},
+        {"per": "request", "value": 7.5},
+        {"per": "request", "value": "-1"},
+        {"per": "request", "value": "+1"},
+        {"per": "request", "value": "1e3"},
+        {"per": "request", "value": "1E3"},
+        {"per": "request", "value": "1."},
+        {"per": "request", "value": ".5"},
+        {"per": "request", "value": "01"},
+        {"per": "request", "value": " 1"},
+        {"per": "request", "value": ""},
+        {"per": "request", "value": True},
+        {"per": "request", "value": None},
+        {"per": "Request", "value": "1"},
+        {"per": "", "value": "1"},
+        {"per": "request", "value": "1", "field": "amount"},
+    ],
+)
+def test_a_malformed_usage_entry_is_refused(entry: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        UsageRate.model_validate(entry)
+    with pytest.raises(ValidationError):
+        SettlementPrice.model_validate({"asset": "usd", "usage": [entry]})
+
+
+def test_a_null_usage_list_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        SettlementPrice.model_validate({"asset": "usd", "usage": None})
+
+
+def test_a_usage_unit_stated_twice_is_refused() -> None:
+    with pytest.raises(ValidationError, match="more than once"):
+        SettlementPrice.model_validate(
+            {"asset": "usd", "usage": [{"per": "request", "value": "1"}, {"per": "request", "value": "2"}]}
+        )

@@ -14,6 +14,7 @@ from market_schema_migrations import CheckState, MigrationRefused
 
 from arkhai_api_selling import migrate as migrate_command
 from arkhai_api_selling.migrations import (
+    USAGE_LEDGER_MIGRATION_ID,
     IncompatibleStorefrontDatabase,
     baseline_tables,
     check_storefront_database,
@@ -44,6 +45,37 @@ def test_a_fresh_database_gets_the_whole_chain_and_a_rerun_changes_nothing(tmp_p
     assert migrate_storefront_database(CHAIN, path).applied == ()
     assert path.read_bytes() == before
     assert check_storefront_database(CHAIN, path).compatible
+
+
+def test_the_usage_ledger_is_added_to_a_database_holding_deliveries(tmp_path):
+    """The ledger starts empty under the domain's prefix, and the deliveries recorded stay."""
+    path = tmp_path / "storefront.db"
+    earlier = replace(
+        CHAIN, migrations=tuple(m for m in CHAIN.migrations if m.id != USAGE_LEDGER_MIGRATION_ID)
+    )
+    migrate_storefront_database(earlier, path)
+    connection = sqlite3.connect(path)
+    with connection:
+        connection.execute(
+            "INSERT INTO example_issuance_progress"
+            "(negotiation_id, public_ref, status, public_result, created_at, updated_at) "
+            "VALUES ('neg-1', 'ref-1', 'ready', '{\"key_id\": \"ek_1\"}', 't', 't')"
+        )
+    connection.close()
+    assert "example_usage_ledger" not in _tables(path)
+
+    report = migrate_storefront_database(CHAIN, path)
+
+    assert report.applied == (USAGE_LEDGER_MIGRATION_ID,)
+    connection = sqlite3.connect(path)
+    try:
+        assert connection.execute("SELECT COUNT(*) FROM example_usage_ledger").fetchone() == (0,)
+        assert connection.execute(
+            "SELECT negotiation_id FROM example_issuance_progress "
+            "WHERE json_extract(public_result, '$.key_id') = 'ek_1'"
+        ).fetchall() == [("neg-1",)]
+    finally:
+        connection.close()
 
 
 def test_a_database_the_chain_did_not_build_is_refused_and_unchanged(tmp_path):

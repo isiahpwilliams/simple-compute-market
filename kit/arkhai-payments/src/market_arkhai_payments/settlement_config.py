@@ -526,7 +526,8 @@ def arkhai_payments_option_builder(
         "asset", "dispute_window_seconds", "case_hold_max_seconds", "delivery_deadline_seconds",
         "window", "approval_window",
     }), "window": params.approval_term}
-    price = SettlementPrice(asset=params.asset, rates=rates)
+    # The clause's usage rates are in base units of its asset, which the option's is.
+    price = SettlementPrice(asset=params.asset, rates=rates, usage=clause.usage)
     settlement = {"schema": ARKHAI_PAYMENTS_MECHANISM, **option_params}
     option = SettlementOption(
         option_id=derive_settlement_option_id(

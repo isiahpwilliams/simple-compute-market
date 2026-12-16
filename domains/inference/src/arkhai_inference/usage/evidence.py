@@ -7,7 +7,7 @@ import json
 import re
 from typing import Literal, Self
 
-from market_core.schemas import Uint256Amount
+from market_core.schemas import SettlementPrice, Uint256Amount
 from market_identity import (
     Identity,
     SignatureProof,
@@ -18,7 +18,7 @@ from market_identity import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from arkhai_inference.listings.models import InferenceRateCard
+from arkhai_inference.listings.pricing import validate_price
 from arkhai_inference.usage.models import InferenceUsageRecord, derive_charge
 
 EVIDENCE_PROTOCOL = "arkhai.inference.usage-evidence.v1"
@@ -28,7 +28,7 @@ _MAX_EVIDENCE_BYTES = 32_768
 
 
 class UsageEvidenceError(ValueError):
-    """Signed evidence is malformed, untrusted, stale, or mis-charged."""
+    """Signed evidence is malformed, untrusted, or mis-charged."""
 
 
 class _EvidenceContract(BaseModel):
@@ -49,15 +49,24 @@ class AttestationRef(_EvidenceContract):
 
 
 class InferenceUsageEvidenceBodyV1(_EvidenceContract):
-    """Public usage fact signed by the authority or storefront that metered it."""
+    """Public usage fact signed by the authority that metered it.
+
+    ``charge`` is what the record costs under the pinned price; ``debited`` is
+    what the authority took from the key's allowance for it, at most the
+    charge, and less only where the allowance could not cover it, the
+    difference being the provider's loss. The debit is signed because no reader
+    can derive it from the record and the price: it depends on the key's other
+    holds and top-ups, which only the authority sees.
+    """
 
     protocol: Literal["arkhai.inference.usage-evidence.v1"] = EVIDENCE_PROTOCOL
     schema_version: Literal["1"] = "1"
     capability: Literal["inference.usage.v1"] = EVIDENCE_CAPABILITY
     domain: Literal["inference"] = "inference"
     record: InferenceUsageRecord
-    rate_card: InferenceRateCard
+    price: SettlementPrice
     charge: Uint256Amount
+    debited: Uint256Amount
     grant_id: str = Field(min_length=1, max_length=512)
     fulfillment_id: str = Field(min_length=1, max_length=512)
     issuer: Identity
@@ -69,8 +78,13 @@ class InferenceUsageEvidenceBodyV1(_EvidenceContract):
         for field_name in ("grant_id", "fulfillment_id"):
             if not _SAFE_REF.fullmatch(getattr(self, field_name)):
                 raise ValueError(f"{field_name} must be a safe opaque reference")
-        if self.charge != derive_charge(self.record, self.rate_card):
-            raise ValueError("charge does not match the record under the pinned rate card")
+        # The price is held to an inference option's shape, so no rate slot
+        # carries free text into the signed record.
+        validate_price(self.price)
+        if self.charge != derive_charge(self.record, self.price):
+            raise ValueError("charge does not match the record under the pinned price")
+        if self.debited > self.charge:
+            raise ValueError("debited exceeds the charge")
         return self
 
 
@@ -101,7 +115,7 @@ class ExpectedInferenceUsageEvidenceV1(_EvidenceContract):
     request_id: str
     key_id: str
     model_id: str
-    rate_card: InferenceRateCard
+    price: SettlementPrice
     issuer: Identity
 
 
@@ -160,11 +174,13 @@ def verify_inference_usage_evidence(
     *,
     trusted_issuers: TrustedIdentitySet,
     expected: ExpectedInferenceUsageEvidenceV1,
-    now_unix: int,
-    max_future_skew_seconds: int = 30,
-    max_age_seconds: int | None = None,
 ) -> InferenceUsageEvidenceBodyV1:
-    """Age is bounded only when ``max_age_seconds`` is given; attestation is ignored."""
+    """The body, once its issuer is trusted, its signature holds and it states ``expected``'s facts.
+
+    The instant it was recorded is its issuer's claim and decides nothing here:
+    a consumer whose clock differs would refuse a sound report. The attestation
+    is ignored.
+    """
 
     body = evidence.body
     if body.issuer not in trusted_issuers or body.issuer != expected.issuer:
@@ -176,10 +192,6 @@ def verify_inference_usage_evidence(
         evidence.proof.to_bytes(),
     ):
         raise UsageEvidenceError("usage evidence signature is invalid")
-    if body.recorded_at_unix > now_unix + max_future_skew_seconds:
-        raise UsageEvidenceError("usage evidence is recorded in the future")
-    if max_age_seconds is not None and body.recorded_at_unix < now_unix - max_age_seconds:
-        raise UsageEvidenceError("usage evidence is stale")
 
     facts = (
         ("grant_id", body.grant_id, expected.grant_id),
@@ -187,7 +199,7 @@ def verify_inference_usage_evidence(
         ("request_id", body.record.request_id, expected.request_id),
         ("key_id", body.record.key_id, expected.key_id),
         ("model_id", body.record.model_id, expected.model_id),
-        ("rate_card", body.rate_card, expected.rate_card),
+        ("price", body.price, expected.price),
     )
     for name, actual, wanted in facts:
         if actual != wanted:

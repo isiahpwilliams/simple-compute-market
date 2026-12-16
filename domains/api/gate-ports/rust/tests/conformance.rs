@@ -3,13 +3,13 @@
 //! Drives the real `TokenGate` + `TokensClient` against the in-process
 //! scripted service over real HTTP, replaying
 //! `../conformance/session.json` step for step — the Rust analog of the
-//! Python reference runner (`python/tests/conformance_runner.py`).
+//! Python reference runner (`domains/api/gate/tests/conformance_runner.py`).
 
 mod common;
 
 use arkhai_apicredits_middleware::config::{GateConfig, PurchasePointer};
-use arkhai_apicredits_middleware::{TokenGate, TokensClient};
-use serde_json::Value;
+use arkhai_apicredits_middleware::{TokenGate, TokensClient, U256};
+use serde_json::{json, Value};
 
 use common::spawn_scripted_service;
 
@@ -25,9 +25,9 @@ fn config_from(session: &Value, service_url: &str) -> GateConfig {
     GateConfig {
         service_url: service_url.to_string(),
         admin_key: "conformance-admin-key".to_string(),
-        amount_per_request: c["amount_per_request"].as_i64().unwrap_or(1),
+        amount_per_request: c["amount_per_request"].as_u64().map_or(U256::ONE, U256::from),
         verify_ttl_seconds: c["verify_ttl_seconds"].as_f64().unwrap_or(30.0),
-        low_balance_threshold: c["low_balance_threshold"].as_i64().unwrap_or(0),
+        low_balance_threshold: c["low_balance_threshold"].as_u64().map_or(U256::ZERO, U256::from),
         flush_interval_seconds: c["flush_interval_seconds"].as_f64().unwrap_or(0.0),
         purchase: PurchasePointer {
             service_name: opt("service_name"),
@@ -39,12 +39,50 @@ fn config_from(session: &Value, service_url: &str) -> GateConfig {
     }
 }
 
+fn recorded_session() -> Value {
+    serde_json::from_str(SESSION).expect("parse session.json")
+}
+
+/// The session with the first step named `name_prefix` stating `balance`.
+fn restated(name_prefix: &str, balance: Value) -> Value {
+    let mut session = recorded_session();
+    let step = session["steps"]
+        .as_array_mut()
+        .expect("steps")
+        .iter_mut()
+        .find(|step| step["name"].as_str().unwrap_or("").starts_with(name_prefix))
+        .expect("a step with that name");
+    step["expect"]["balance"] = balance;
+    session
+}
+
 #[tokio::test]
 async fn recorded_session_matches() {
-    let session: Value = serde_json::from_str(SESSION).expect("parse session.json");
+    replay(&recorded_session()).await;
+}
+
+#[tokio::test]
+#[should_panic(expected = "] balance")]
+async fn a_body_stating_another_balance_fails_the_step() {
+    replay(&restated("fourth request", json!(1))).await;
+}
+
+#[tokio::test]
+#[should_panic(expected = "] balance")]
+async fn a_body_carrying_a_balance_where_none_is_stated_fails_the_step() {
+    replay(&restated("fourth request", Value::Null)).await;
+}
+
+#[tokio::test]
+#[should_panic(expected = "] balance")]
+async fn a_body_carrying_none_where_one_is_stated_fails_the_step() {
+    replay(&restated("an exhausted key short-circuits", json!(0))).await;
+}
+
+async fn replay(session: &Value) {
     let (base_url, state) = spawn_scripted_service(&session["service"]).await;
 
-    let config = config_from(&session, &base_url);
+    let config = config_from(session, &base_url);
     let client = TokensClient::new(&config.service_url, &config.admin_key, 10.0);
     let gate = TokenGate::new(config, client);
 
@@ -95,6 +133,13 @@ async fn recorded_session_matches() {
                 .map(|b| b.get("purchase").is_some())
                 .unwrap_or(false);
             assert_eq!(has_purchase, want_purchase, "[{name}] purchase pointer");
+        }
+        if let Some(want_balance) = expect.get("balance") {
+            // `null` states that the body carries no balance at all, so an
+            // absent field and a stated one are told apart.
+            let got_balance = decision.body.as_ref().and_then(|b| b.get("balance"));
+            let want_balance = (!want_balance.is_null()).then_some(want_balance);
+            assert_eq!(got_balance, want_balance, "[{name}] balance");
         }
         assert_eq!(
             made_v,

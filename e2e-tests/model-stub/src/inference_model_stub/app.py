@@ -1,4 +1,4 @@
-"""The stub's OpenAI-style routes: one model, and replies that depend only on the prompt."""
+"""The stub's OpenAI-style routes: one model, replies that depend only on the prompt, and one fixed usage."""
 
 from __future__ import annotations
 
@@ -15,6 +15,16 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 DEFAULT_MODEL = "stub-model"
 DEFAULT_CHUNK_DELAY_SECONDS = 0.05
+#: What every answer reports it used, whatever its prompt, so a scenario knows
+#: each request's charge before sending it. The completion's is the reply's
+#: number of words, and so of content-bearing chunks.
+PROMPT_TOKENS = 12
+COMPLETION_TOKENS = 5
+USAGE = {
+    "prompt_tokens": PROMPT_TOKENS,
+    "completion_tokens": COMPLETION_TOKENS,
+    "total_tokens": PROMPT_TOKENS + COMPLETION_TOKENS,
+}
 
 
 def reply_to(prompt: str) -> str:
@@ -74,8 +84,9 @@ def create_app(
         ident = f"cmpl-{hashlib.sha256(prompt.encode('utf-8')).hexdigest()[:12]}"
         kind = "chat.completion" if chat else "text_completion"
         if body.get("stream"):
+            include_usage = bool((body.get("stream_options") or {}).get("include_usage"))
             return StreamingResponse(
-                _stream(reply, ident=ident, created=created, kind=kind, chat=chat),
+                _stream(reply, ident=ident, created=created, kind=kind, chat=chat, include_usage=include_usage),
                 media_type="text/event-stream",
             )
         choice: dict[str, Any] = (
@@ -89,16 +100,15 @@ def create_app(
             "created": created,
             "model": model,
             "choices": [choice],
-            "usage": {
-                "prompt_tokens": len(prompt.split()),
-                "completion_tokens": len(reply.split()),
-                "total_tokens": len(prompt.split()) + len(reply.split()),
-            },
+            "usage": USAGE,
         }
 
     async def _stream(
-        reply: str, *, ident: str, created: int, kind: str, chat: bool,
+        reply: str, *, ident: str, created: int, kind: str, chat: bool, include_usage: bool,
     ) -> AsyncIterator[bytes]:
+        """The reply word by word; asked for usage, every chunk states none but a last one that carries nothing else."""
+        head = {"id": ident, "object": f"{kind}.chunk", "created": created, "model": model}
+        unstated = {"usage": None} if include_usage else {}
         words = reply.split(" ")
         for index, word in enumerate(words):
             piece = word if index == 0 else f" {word}"
@@ -107,9 +117,10 @@ def create_app(
                 if chat
                 else {"index": 0, "text": piece, "finish_reason": None}
             )
-            chunk = {"id": ident, "object": f"{kind}.chunk", "created": created, "model": model, "choices": [delta]}
-            yield f"data: {json.dumps(chunk)}\n\n".encode()
+            yield f"data: {json.dumps({**head, 'choices': [delta], **unstated})}\n\n".encode()
             await between()
+        if include_usage:
+            yield f"data: {json.dumps({**head, 'choices': [], 'usage': USAGE})}\n\n".encode()
         yield b"data: [DONE]\n\n"
 
     return app

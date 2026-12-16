@@ -36,6 +36,11 @@
   },
   {
     "method": "GET",
+    "name": "KeysController.list_keys",
+    "path": "/api/v1/keys"
+  },
+  {
+    "method": "GET",
     "name": "ListingsController.list_listings",
     "path": "/api/v1/listings"
   },

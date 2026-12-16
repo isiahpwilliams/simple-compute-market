@@ -403,6 +403,9 @@ async def _stop_inference_services(
     logger.info("[SHUTDOWN] inference storefront shutting down")
 
 
+from inference_storefront.controllers.keys_controller import (  # noqa: E402
+    router as keys_router,
+)
 from inference_storefront.controllers.lifecycle_controller import (  # noqa: E402
     router as lifecycle_router,
 )
@@ -495,6 +498,7 @@ def build_inference_storefront_app(
                     settle_router,
                     settlements_router,
                     admin_settle_router,
+                    keys_router,
                     lifecycle_router,
                     trading_pause_router,
                     *((time_router,) if StorefrontTimeRouteService().mounted else ()),

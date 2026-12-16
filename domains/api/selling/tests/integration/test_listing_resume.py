@@ -8,13 +8,11 @@ from quota.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from arkhai_api_selling.publication import PublicationRefused
 from arkhai_api_selling.route_services import ListingRoutes, RouteRefusal
-from tests.routed import PUBLISHED_FROM_QUOTA, SITE, Authority, Storefront
+from tests.routed import PUBLISHED_FROM_QUOTA, SITE, Authority, Storefront, capacity_event
 
 
 def _routes(store: Storefront) -> ListingRoutes:
@@ -59,7 +57,7 @@ async def _refused(store: Storefront, routes: ListingRoutes, listing_id: str) ->
 
 async def _reconcile(store: Storefront, availability: dict) -> None:
     """A capacity event's reconciliation, then the failure policy's reopen, on ``availability``."""
-    await store.derivation.reconciler(lambda: store.db)(SimpleNamespace(availability=availability))
+    await store.derivation.reconciler(lambda: store.db)(capacity_event(availability))
     await store.derivation.reopen(store.db, availability)
 
 

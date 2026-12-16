@@ -20,6 +20,7 @@ import httpx
 import pytest
 from apicredits_storefront.domain_runtime import get_market_domain_contract
 from apicredits_storefront.server import build_api_credit_negotiation_runtime
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
 from core_storefront.services.negotiation_service import NegotiationService
 from core_storefront.stage_log import set_stage_event_db_path, stage_event
 from fastapi import FastAPI
@@ -93,6 +94,7 @@ _ROUTERS = (
     server.settle_router,
     server.settlements_router,
     server.admin_settle_router,
+    server.keys_router,
     server.lifecycle_router,
     server.trading_pause_router,
 )
@@ -314,6 +316,11 @@ PARTY_ROUTES = (
     ),
     PartyRoute(
         "GET", "/api/v1/settle/{escrow_uid}/status", "buyer", "settle_status", _THREAD,
+    ),
+    # The signer is the owner whose keys are read, so the request binds no resource.
+    PartyRoute(
+        BUYER_KEYS_LIST.method, BUYER_KEYS_LIST.path, BUYER_KEYS_LIST.role,
+        BUYER_KEYS_LIST.operation, None,
     ),
     PartyRoute(
         "POST", "/api/v1/settlements/{negotiation_id}/refund", "seller",

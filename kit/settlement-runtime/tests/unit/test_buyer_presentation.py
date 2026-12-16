@@ -23,7 +23,7 @@ from market_settlement_runtime.presentation import PaymentPresentation, amount_r
 from market_settlement_runtime.rate_publication import default_buyer_refusals
 from pydantic import BaseModel, ConfigDict
 
-from test_buyer_terms import ENTRY, MECHANISM, ON_DEMAND, SPOT, _option
+from test_buyer_terms import ENTRY, MECHANISM, ON_DEMAND, SPOT, USAGE, _option
 
 #: The fixture options' PT15M period: 2,500,000 an hour is 625,000 a period.
 PERIOD = PriceBasis(unit="per_period", period="PT15M", period_seconds=900)
@@ -306,3 +306,37 @@ def test_the_disclosure_refuses_an_option_other_than_the_accepted_one():
     accepted = _agreement(_option(early=ON_DEMAND), PERIOD_PRICE, 7200)
     with pytest.raises(ValueError, match="differs from accepted Agreement"):
         compute_disclosure(_option(early=SPOT), registry=_registry(), agreement=accepted)
+
+
+# ---------------------------------------------------------------------------
+# Usage rates: the raw readers of ``price.rates`` read what they read without them
+# ---------------------------------------------------------------------------
+
+
+def test_an_amount_rate_quote_reads_the_rates_alone_beside_usage_rates():
+    for basis in (PERIOD, PriceBasis(unit="total")):
+        plain = amount_rate_quote(_option(early=ON_DEMAND), 7200, basis)
+        priced = amount_rate_quote(_option(early=ON_DEMAND, usage=USAGE), 7200, basis)
+        assert priced == plain
+
+
+def test_the_disclosure_shows_the_same_rates_beside_usage_rates():
+    listing = {"max_duration_seconds": 7200, "available_until_utc": "2026-12-31T00:00:00Z"}
+    plain = compute_disclosure(_option(early=SPOT), registry=_registry(), listing=listing)
+    priced = compute_disclosure(_option(early=SPOT, usage=USAGE), registry=_registry(), listing=listing)
+    assert priced == plain
+    assert _rows(priced)["Asking rate"] == ["2500000 minor units of USD/6 per hour (amount)"]
+
+
+def test_an_option_with_usage_rates_and_no_rate_slot_has_no_scalar_price():
+    # The "has rates" check reads ``price.rates``: a usage list is not a rate slot.
+    body = {
+        "price": {"asset": "USD/6", "usage": USAGE},
+        "settlement": {"schema": MECHANISM},
+    }
+    option = SettlementOption(option_id=derive_settlement_option_id(**body), **body)
+    assert compute_disclosure(option, registry=_registry()) == (
+        ("Price", "No scalar amount price; see the selected mechanism's terms."),
+    )
+    with pytest.raises(ValueError, match="pays only an amount rate"):
+        amount_rate_quote(option, 7200, PriceBasis(unit="total"))

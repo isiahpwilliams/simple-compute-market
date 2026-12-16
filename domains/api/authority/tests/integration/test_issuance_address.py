@@ -120,7 +120,7 @@ def test_a_repeat_of_a_grant_with_no_recorded_address_records_and_returns_the_ro
 def test_a_grant_made_before_its_resource_was_a_route_is_repeated_with_the_routes_address(tmp_path: Path):
     authority = compose(tmp_path)
     authority.ledger.register_resource(
-        resource_id="weather", pool_id="default", total_units=100, resource_type=PROFILE.offering_mode,
+        resource_id="weather", pool_id="default", capacity={"units": 100}, resource_type=PROFILE.offering_mode,
     )
     first = issue(authority, result_versions=None)
     assert first["schema"] == V1 and "base_url" not in first
@@ -146,7 +146,7 @@ def test_a_top_up_carries_the_address_the_route_has_when_it_is_granted(authority
 
 def plain(authority: Authority, resource_id: str = "plain-quota") -> None:
     authority.ledger.register_resource(
-        resource_id=resource_id, pool_id="default", total_units=100, resource_type=PROFILE.offering_mode,
+        resource_id=resource_id, pool_id="default", capacity={"units": 100}, resource_type=PROFILE.offering_mode,
     )
 
 

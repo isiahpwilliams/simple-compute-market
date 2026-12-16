@@ -217,3 +217,20 @@ def test_the_listing_record_is_the_selected_or_escrow_stages():
     assert composition.accepted_listing_record({}, object()) == {"recorded_by": "escrow.v1"}
     assert composition.accepted_listing_record({}, unknown) == {}
     assert composition.accepted_listing_record({}, None) == {}
+
+
+def test_the_escrow_path_reads_the_listing_its_escrow_stage_answers():
+    viewing = Stage("escrow.v1", codec=Codec())
+    viewing.negotiation_listing = lambda listing: {**listing, "viewed": True}
+    plain = Stage("escrow.v1", codec=Codec())
+    listing = {"listing_id": "l"}
+
+    assert BuyerSettlementComposition(
+        CONTRIBUTIONS, SettlementStageTable({"escrow.v1": viewing})
+    ).negotiation_listing(listing) == {"listing_id": "l", "viewed": True}
+    assert BuyerSettlementComposition(
+        CONTRIBUTIONS, SettlementStageTable({"escrow.v1": plain})
+    ).negotiation_listing(listing) is listing
+    assert BuyerSettlementComposition(
+        CONTRIBUTIONS, SettlementStageTable({})
+    ).negotiation_listing(listing) is listing

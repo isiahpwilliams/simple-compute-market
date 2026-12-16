@@ -1,0 +1,20 @@
+# The metering service's profile in the local inference stack and its lane: the
+# authority it reserves and settles at, and where a refused buyer buys more.
+# Deterministic public development values; never for a public network. See
+# dev-env/identities/README.md, "The inference stack".
+#
+# The routes it serves are the next profile's, which names the model server:
+# model-stub, or model-server for the stack's CPU model server.
+authority:
+  service_url: "http://inference-service:8086"
+  # The meter's signing credential, mounted by the stack's overlay.
+  identity_credential_file: /run/secrets/arkhai/meter-identity
+  # The inference service's public identity, whose signed answers alone the
+  # meter accepts.
+  principals:
+    - {scheme: ed25519, identifier: "nS5GC-Q7uZtXKg2sep2iHsmiDYQEx6KdmME6c4-ah6A"}
+  # Short, so a top-up is visible to the meter quickly.
+  verify_ttl_seconds: 3.0
+market:
+  storefront_url: "http://inference-storefront:8000"
+  registry_url: "http://inference-registry:8080"

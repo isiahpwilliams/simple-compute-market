@@ -186,7 +186,7 @@ def test_without_an_escrow_step_an_escrow_proposal_is_refused():
 
 
 def test_quota_guard_passes_when_covered_and_rejects_when_not():
-    resources = [{"resource_id": "quota-a", "available_units": 5}]
+    resources = [{"resource_id": "quota-a", "available": {"units": 5}}]
     decision, _ = QUOTA_GUARD(_round0(_proposal()), _context(resources=resources, requested_quantity=5))
     assert decision is None
 
@@ -210,8 +210,8 @@ def test_quota_guard_is_not_applicable_without_a_snapshot():
 
 def test_quota_guard_matches_by_the_projected_quota_resource():
     resources = [
-        {"resource_id": "other", "available_units": 100},
-        {"resource_id": "quota-a", "available_units": 2},
+        {"resource_id": "other", "available": {"units": 100}},
+        {"resource_id": "quota-a", "available": {"units": 2}},
     ]
     decision, _ = QUOTA_GUARD(_round0(_proposal()), _context(resources=resources, requested_quantity=3))
     assert _rejection(decision) is not None

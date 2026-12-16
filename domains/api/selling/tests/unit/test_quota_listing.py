@@ -126,7 +126,7 @@ class _Site:
         return {"resource_pools": _pools()}
 
     async def snapshot(self):
-        return [{"resource_id": "quota-a", "available_units": self.available}]
+        return [{"resource_id": "quota-a", "available": {"units": self.available}}]
 
 
 class _Capacity:

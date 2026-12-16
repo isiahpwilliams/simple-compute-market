@@ -13,9 +13,10 @@ from arkhai_api_contracts.routes import AUTHORITY_ROUTES, route
 BASELINE = Path(__file__).resolve().parents[1] / "fixtures" / "baseline"
 ROUTE_CONTRACTS = json.loads((BASELINE / "route_contracts.json").read_text(encoding="utf-8"))
 MOUNTED = json.loads((BASELINE / "routes.json").read_text(encoding="utf-8"))
-AUTHORITY_PATHS = ("/api/v1/issuance", "/api/v1/keys", "/api/v1/routes", "/api/v1/system/status")
-# Declared, and mounted only under injected time, which the recorded service does not run.
-UNMOUNTED = {operations.SYSTEM_TIME}
+AUTHORITY_PATHS = ("/api/v1/issuance", "/api/v1/keys", "/api/v1/owners", "/api/v1/routes", "/api/v1/system/status")
+# Declared, and mounted only under injected time, which the recorded service does not run,
+# or only by a root composing metering, which API credits does not.
+UNMOUNTED = {operations.SYSTEM_TIME, *operations.METERED_OPERATIONS}
 
 
 def _as_recorded(declaration: dict) -> dict:
@@ -57,7 +58,7 @@ def test_each_operation_is_declared_once_and_looked_up_by_name():
     declared = [d["operation"] for d in AUTHORITY_ROUTES]
     assert len(declared) == len(set(declared))
     assert sorted(declared) == sorted(
-        value for name, value in vars(operations).items() if name.isupper()
+        value for name, value in vars(operations).items() if name.isupper() and isinstance(value, str)
     )
     # Each replaces state a later write may have changed, so its retry is answered from the record.
     recorded = {operations.KEY_ADJUST, operations.ROUTE_PUT, operations.ROUTE_DEFINITIONS_IMPORT}
@@ -73,3 +74,19 @@ def test_each_operation_is_declared_once_and_looked_up_by_name():
     assert route(operations.ROUTES_LIST)["roles"] == ("seller", "service")
     with pytest.raises(KeyError):
         route("credits_unknown")
+
+
+def test_the_owner_read_signs_the_whole_owner_for_the_seller_and_runs_a_retry_again():
+    declaration = route(operations.OWNER_KEYS_LIST)
+
+    assert declaration == {
+        "method": "GET",
+        "path": r"/api/v1/owners/(?P<owner>[^/]+)/keys",
+        "operation": "owner_keys_list",
+        "roles": ("seller",),
+        "path_resource": "owner",
+        "exact_retry": ExactRetry.RERUN,
+    }
+    owner = "eip191:0xabcdef0000000000000000000000000000000001"
+    assert re.fullmatch(declaration["path"], f"/api/v1/owners/{owner}/keys")["owner"] == owner
+    assert re.fullmatch(declaration["path"], "/api/v1/owners/eip191/0xabcdef/keys") is None

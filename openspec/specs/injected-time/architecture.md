@@ -81,9 +81,10 @@ Its [README](../../../tools/injected-time/README.md) is its interface. It holds:
   and the status time section, with `settable` telling a binding whether to mount
   the setting route.
 
-Every published package that reads the time of the world, the inference gateway
-among them, the doubles and the sample app depend on it
-([`published-packages.md`, "Published packages"](../../../docs/guidance/repository/published-packages.md#published-packages)).
+Every published package that reads the time of the world, the inference metering
+service among them, the doubles and the sample app depend on it
+([`published-packages.md`, "Published
+packages"](../../../docs/guidance/repository/published-packages.md#published-packages)).
 Each service's HTTP binding of the route service stays its own:
 
 | Party | Setting | Setting route, under injected time | Status time section | Administrator authentication |
@@ -94,7 +95,7 @@ Each service's HTTP binding of the route service stays its own:
 | Registry | `TIME_SOURCE` | `POST /admin/time` | `GET /admin/status` | bearer `REGISTRY_ADMIN_API_KEY` |
 | Payments and mediation doubles | their `*_TIME_SOURCE` | `POST /test/time` | `GET /test/status` | control bearer token |
 | API-credits sample app | `APICREDITS_SAMPLE_APP_TIME_SOURCE` | `POST /test/time` | `GET /test/status` | control bearer token |
-| Inference gateway | `INFERENCE_GATEWAY_TIME_SOURCE` | `POST /test/time` | `GET /test/status` | control bearer token, `INFERENCE_GATEWAY_CONTROL_TOKEN` |
+| Inference metering service | `time.source` | `POST /test/time` | `GET /test/status` | control bearer token, `time.control_token` |
 | Buyer | `[time] source`, `[time] file` | none: the harness writes its time file | none | none |
 
 The storefronts bind one kit-owned route service,
@@ -103,11 +104,11 @@ as they bind the trading pause, so one typed client drives them all. The
 services' typed clients — the storefront client, the provisioning client, the
 API-family authority client, which the API-credits and inference services share,
 and the registry client — each offer `set_time` and read the status time
-section; the doubles, the sample app and the inference gateway are driven
-through `lane-double-controls`' client. The metering gate, which is published,
-has no control of its own: it reads the source its host installs. The inference
-gateway serves its control ahead of the gate and before its listing has loaded,
-and only under injected time. The gateway is published, so it binds the route
+section; the doubles, the sample app and the inference metering service are
+driven through `lane-double-controls`' client. The api family's bearer gate, which is
+published, has no control of its own: it reads the source its host installs. The
+inference metering service serves its control ahead of its gates and before it has
+read its routes, and only under injected time. It is published, so it binds the route
 service itself behind its own bearer check, on the wire `lane-double-controls`'
 client speaks, and imports no test tool; its suite drives it through that
 client.

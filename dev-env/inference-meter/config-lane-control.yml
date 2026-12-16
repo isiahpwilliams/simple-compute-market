@@ -1,0 +1,6 @@
+# The metering service's secret profile in the inference lane: the bearer token
+# its time control takes. A deterministic public development value, not secret;
+# never for a public network. See dev-env/identities/README.md, "The inference
+# stack".
+time:
+  control_token: inference-meter-lane-control-public-development-token

@@ -1,0 +1,5 @@
+# The metering service's lane profile: injected time, which the lane-time fixture
+# sets through the meter's time control, behind the token config-lane-control.yml
+# holds. The full local stack never loads it, so its meter stays on wall time.
+time:
+  source: injected

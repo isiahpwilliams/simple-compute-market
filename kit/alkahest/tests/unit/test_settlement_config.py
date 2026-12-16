@@ -943,13 +943,16 @@ def test_alkahest_publication_clause_builds_exact_scaled_option(monkeypatch) -> 
     }
 
 
-def _build_alkahest_option(monkeypatch, rate: str, decimals: int) -> dict:
+def _build_alkahest_option(
+    monkeypatch, rate: str, decimals: int, *, per: str = "hour", usage: list | None = None,
+) -> dict:
     registration = create_alkahest_registration()
     clause = SettlementPublicationClause(
         mechanism=ALKAHEST_MECHANISM_ID,
         asset="0x" + "12" * 20,
         rate=rate,
-        per="hour",
+        per=per,
+        usage=usage or [],
         mechanism_input={
             "chain": "base_sepolia",
             "escrow_kind": "erc20_escrow_obligation_default",
@@ -1055,3 +1058,46 @@ def test_an_alkahest_option_that_is_not_a_plain_escrow_has_no_billing_projection
         project(_with(raw, lifecycle={"delivery_deadline_seconds": 1200}))
     with pytest.raises(ValueError, match="requires an Alkahest option"):
         project(_with(raw, settlement={**raw["settlement"], "schema": "fixture.other.v1"}))
+
+
+USAGE = [
+    {"per": "million_prompt_tokens", "value": "150000000000000000"},
+    {"per": "million_completion_tokens", "value": "600000000000000000.5"},
+    {"per": "request", "value": "0"},
+]
+
+
+def test_a_clause_s_usage_rates_enter_the_option_and_its_identity(monkeypatch) -> None:
+    artifacts = _build_alkahest_option(
+        monkeypatch, "0.000000000000000001", 18, per="credit", usage=USAGE,
+    )
+    option = artifacts["settlement_options"][0]
+    assert option["price"]["usage"] == USAGE
+    assert option["price"]["rates"] == [{"field": "amount", "per": "credit", "value": "1"}]
+    # The hand-built identity is core's: one option, one ID.
+    assert option["option_id"] == derive_settlement_option_id(
+        price=option["price"], settlement=option["settlement"],
+    )
+    assert SettlementOption.model_validate(option).option_id == option["option_id"]
+    # No escrow wire carries a usage rate.
+    assert "usage" not in str(artifacts["accepted_escrows"])
+    assert "usage" not in str(option["settlement"])
+
+
+def test_two_clauses_in_one_asset_with_different_usage_compile_to_two_options(monkeypatch) -> None:
+    cheaper = [{**USAGE[0], "value": "75000000000000000"}, *USAGE[1:]]
+    first = _build_alkahest_option(monkeypatch, "0.000000000000000001", 18, per="credit", usage=USAGE)
+    second = _build_alkahest_option(monkeypatch, "0.000000000000000001", 18, per="credit", usage=cheaper)
+    (one,), (other,) = first["settlement_options"], second["settlement_options"]
+    assert one["price"]["asset"] == other["price"]["asset"]
+    assert one["settlement"] == other["settlement"]
+    assert one["option_id"] != other["option_id"]
+
+
+def test_a_clause_without_usage_compiles_to_the_option_and_id_it_did(monkeypatch) -> None:
+    artifacts = _build_alkahest_option(monkeypatch, "1.25", 6)
+    (option,) = artifacts["settlement_options"]
+    assert "usage" not in option["price"]
+    assert option["option_id"] == derive_settlement_option_id(
+        price=option["price"], settlement=option["settlement"],
+    )

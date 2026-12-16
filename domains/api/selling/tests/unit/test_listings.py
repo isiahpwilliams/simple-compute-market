@@ -41,9 +41,10 @@ class _Stage:
 class _Composition:
     """A settlement composition compiling one option for each ready clause it is given."""
 
-    def __init__(self, *unready: MechanismReadiness) -> None:
+    def __init__(self, *unready: MechanismReadiness, escrow_wires: bool = False) -> None:
         self.stages = {name: _Stage() for name in (PAY, OTHER, ESCROW)}
         self._unready = {status.mechanism: status for status in unready}
+        self._escrow_wires = escrow_wires
         self.compiled: list[list[dict[str, Any]] | None] = []
 
     def _readiness(self, mechanism: str) -> MechanismReadiness:
@@ -53,7 +54,10 @@ class _Composition:
         self.compiled.append(clauses)
         names = [clause["mechanism"] for clause in clauses or ()]
         readiness = tuple(self._readiness(name) for name in names)
-        return [], [_option(status.mechanism) for status in readiness if status.ready], readiness
+        ready = [status.mechanism for status in readiness if status.ready]
+        # An escrow mechanism's builder returns the escrow wire it compiles beside its option.
+        wires = [{"chain_name": "dev", "compiled_for": name} for name in ready] if self._escrow_wires else []
+        return wires, [_option(name) for name in ready], readiness
 
     async def readiness(self, *, accepted_escrows=()):
         return (self._readiness(ESCROW),)
@@ -160,3 +164,24 @@ async def test_a_composition_not_yet_built_holds_the_candidate_as_waiting():
         await terms({"offer": None, "pool": None, "resource_id": "quota-a"})
 
     assert refused.value.unknown == ("settlement_composition",)
+
+
+async def test_with_no_escrow_mechanism_a_clause_publishes_its_option_and_no_compiled_escrow():
+    composition = _Composition(escrow_wires=True)
+
+    payload = await _terms(composition)(_candidate(settlement_clauses=({"mechanism": ESCROW},)))
+
+    assert payload.settlement_options == (_option(ESCROW),)
+    assert (payload.accepted_escrows, payload.demands) == ((), ())
+
+
+async def test_under_an_escrow_mechanism_a_clause_publishes_its_option_and_its_compiled_escrow():
+    composition = _Composition(escrow_wires=True)
+
+    payload = await _terms(composition, escrow_mechanism=ESCROW)(
+        _candidate(settlement_clauses=({"mechanism": ESCROW},))
+    )
+
+    assert payload.settlement_options == (_option(ESCROW),)
+    assert payload.accepted_escrows == ({"chain_name": "dev", "compiled_for": ESCROW},)
+    assert payload.demands == ({"chain_name": "dev"},)

@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from arkhai_api.purchase import CREDIT_DIMENSION
 from arkhai_api_contracts.models import (
     Route,
     RouteCapacity,
@@ -80,7 +81,6 @@ logger = logging.getLogger(__name__)
 
 ROUTE_DOCUMENT_KIND = "routes"
 
-_UNITS = "units"
 _ROOT_FIELDS = frozenset({"routes"})
 _PROBLEM_CODES = {
     "missing": "required_field",
@@ -306,7 +306,7 @@ class RouteRegistry:
             Route(
                 route_id=resource["resource_id"],
                 pool_id=resource["pool_id"],
-                capacity=RouteCapacity(units=int(resource["capacity"].get(_UNITS, 0))),
+                capacity=RouteCapacity(units=int(resource["capacity"].get(CREDIT_DIMENSION, 0))),
                 enabled=bool(resource["enabled"]),
                 endpoint=RouteEndpoint(base_url=addresses[resource["resource_id"]]),
                 resource=dict(resource["attributes"].get(API_RESOURCE_ATTRIBUTE) or {}),
@@ -460,7 +460,7 @@ class RouteRegistry:
             resource_id=route.route_id,
             pool_id=route.pool_id,
             resource_type=self._offering_mode,
-            capacity={_UNITS: route.capacity.units},
+            capacity={CREDIT_DIMENSION: route.capacity.units},
             attributes={API_RESOURCE_ATTRIBUTE: block},
             enabled=route.enabled,
         )

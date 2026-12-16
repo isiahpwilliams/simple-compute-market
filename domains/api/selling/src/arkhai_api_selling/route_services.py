@@ -11,10 +11,15 @@ storefront's lifespan runs.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import httpx
+from arkhai_api_client import AuthorityAuthenticationError, AuthorityClient, AuthorityError
+from arkhai_api_contracts.models import KeyLedger, OwnerKeysResponse
+from arkhai_api_contracts.storefront_routes import KEY_AUTHORITY_REFUSED, KEY_AUTHORITY_UNAVAILABLE
 from core_storefront.models.listing_models import (
     CloseListingResponse,
     ListingListResponse,
@@ -63,6 +68,7 @@ from pydantic import ValidationError
 from arkhai_api_selling.issuance import SettlementRefusal, accepted_agreement
 from arkhai_api_selling.publication import ResumeRefused
 from arkhai_api_selling.system import SystemService
+from arkhai_api_selling.usage_ledger import LedgerFigures, UsageLedger
 
 logger = logging.getLogger(__name__)
 
@@ -710,6 +716,78 @@ class SettleRoutes:
         return SettleOutcome(result.status_code, result.payload)
 
 
+class KeyRoutes:
+    """The buyer's read of its own keys, relayed from the domain's authority.
+
+    The authority holds every key's owner, balance, scope and usage, and decides
+    which keys a principal owns; the storefront keeps none of it. Each read asks
+    the authority for the verified signer's keys through the storefront's own
+    authority client and answers what it says unchanged, so a balance is the
+    authority's at the moment of the read. A storefront whose domain meters
+    usage adds each key's ``ledger`` from its own ``usage_ledger`` beside that
+    balance. With no readable answer the read is refused whole rather than
+    answered from anything the storefront holds.
+    """
+
+    def __init__(
+        self,
+        *,
+        authority: Callable[[], AuthorityClient | None],
+        usage_ledger: UsageLedger | None = None,
+    ) -> None:
+        self._authority = authority
+        self._usage_ledger = usage_ledger
+
+    async def list(self, principal: Identity) -> OwnerKeysResponse:
+        answer = await self._owner_keys(principal)
+        if self._usage_ledger is None:
+            return answer
+        figures = await self._usage_ledger.figures([key.key_id for key in answer.keys])
+        return OwnerKeysResponse(
+            keys=[key.model_copy(update={"ledger": _key_ledger(figures[key.key_id])}) for key in answer.keys]
+        )
+
+    async def _owner_keys(self, principal: Identity) -> OwnerKeysResponse:
+        authority = _required(self._authority())
+        try:
+            return await authority.list_owner_keys(principal)
+        except AuthorityAuthenticationError as exc:
+            raise RouteRefusal(503, _authority_unavailable(f"its answer did not authenticate: {exc}")) from exc
+        except AuthorityError as exc:
+            if exc.status_code >= 500:
+                raise RouteRefusal(503, _authority_unavailable(f"it failed: {exc}")) from exc
+            # The authority refused the storefront's own call, which a buyer's
+            # retry cannot change; it is named so an operator can act on it.
+            raise RouteRefusal(
+                502,
+                {
+                    "error": KEY_AUTHORITY_REFUSED,
+                    "authority_error": exc.reason,
+                    "hint": "The key authority refused the storefront's read; the storefront's operator must resolve it.",
+                },
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise RouteRefusal(503, _authority_unavailable(f"it could not be reached: {exc}")) from exc
+        except (json.JSONDecodeError, ValidationError) as exc:
+            # Only the kind is logged: a validation error quotes the answer,
+            # and the storefront keeps no part of a buyer's keys.
+            raise RouteRefusal(
+                503, _authority_unavailable(f"its answer did not parse ({type(exc).__name__})")
+            ) from exc
+
+
+def _key_ledger(figures: LedgerFigures) -> KeyLedger:
+    return KeyLedger(purchased=figures.purchased, charged=figures.charged, remaining=figures.remaining)
+
+
+def _authority_unavailable(reason: str) -> dict[str, Any]:
+    logger.warning("[KEYS] the key authority gave no readable answer: %s", reason)
+    return {
+        "error": KEY_AUTHORITY_UNAVAILABLE,
+        "hint": "The storefront could not read the key authority; retry later.",
+    }
+
+
 class SystemRoutes:
     """Health, the administrator's status read, and the stage-event log."""
 
@@ -765,6 +843,7 @@ class SystemRoutes:
 
 
 __all__ = [
+    "KeyRoutes",
     "ListingRoutes",
     "NOT_INITIALIZED",
     "NegotiateRoutes",

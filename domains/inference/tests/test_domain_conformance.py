@@ -9,6 +9,7 @@ from market_core import (
     DomainConformanceCase,
     assert_domain_conformance,
 )
+from market_core.schemas import derive_settlement_option_id
 from pydantic import ValidationError
 
 from arkhai_inference.domain_runtime import market_domain
@@ -32,17 +33,26 @@ _CARD = {
     "architecture": {"modality": "text->text"},
     "supported_parameters": ["tools"],
     "api_style": "openai.v1",
-    "rate_card": {"asset": "0x" + "01" * 20, "prompt_credits_per_million": 500, "completion_credits_per_million": 1500},
     "capacity_site_id": "site-a",
 }
-_RATE_CARD = _CARD["rate_card"]
+_USAGE = [
+    {"per": "million_prompt_tokens", "value": "500"},
+    {"per": "million_completion_tokens", "value": "1500"},
+]
+_PRICE = {"asset": "0x" + "01" * 20, "rates": [{"field": "amount", "per": "credit", "value": "1"}], "usage": _USAGE}
+_SETTLEMENT = {"schema": "alkahest.v1"}
+_OPTION = {
+    "option_id": derive_settlement_option_id(price=_PRICE, settlement=_SETTLEMENT),
+    "price": _PRICE,
+    "settlement": _SETTLEMENT,
+}
 _MESSAGE = {"kind": "inference.v1", "version": 1, "payload": {"quantity": 10, "key": {"mode": "new"}}}
 _MATERIALIZATION = {
     "obligation_ref": _OBLIGATION,
     "mechanism": "alkahest.v1",
     "fulfillment_id": "inference-fulfillment.v1:" + "d" * 64,
     "quantity": 10,
-    "rate_card": _RATE_CARD,
+    "settlement_option": _OPTION,
     "listing_resource": _CARD,
 }
 _RECEIPT = {"status": "fulfilled", "obligation_ref": _OBLIGATION}
@@ -64,7 +74,7 @@ def test_contract_passes_the_shared_conformance_harness():
     assert_domain_conformance(
         DomainConformanceCase(
             contract=market_domain(),
-            listing=_example(InferenceListing, {"listing_resource": _CARD}),
+            listing=_example(InferenceListing, {"listing_resource": _CARD, "settlement_options": [_OPTION]}),
             message=_example(InferenceMessage, _MESSAGE),
             terms=_example(InferenceTerms, {**_MESSAGE, "listing_ref": "listing-1"}),
             materialization=_example(InferenceMaterialization, _MATERIALIZATION),
@@ -81,7 +91,7 @@ def test_codecs_accept_wire_and_model_inputs():
     assert codecs.listing(listing) == listing
     assert codecs.message(_MESSAGE).quantity == 10
     assert codecs.terms({**_MESSAGE, "listing_ref": "l"}).listing_ref == "l"
-    assert codecs.materialization(_MATERIALIZATION).rate_card.prompt_credits_per_million == 500
+    assert codecs.materialization(_MATERIALIZATION).settlement_option.price.usage[0].value == "500"
     assert codecs.receipt(_RECEIPT).status == "fulfilled"
     assert codecs.result(_RESULT).status == "success"
 
@@ -93,8 +103,8 @@ def test_codecs_accept_wire_and_model_inputs():
         ("message", {**_MESSAGE, "payload": {"quantity": 0}}),
         ("message", {**_MESSAGE, "buyer_principal": {"scheme": "ed25519", "identifier": "x" * 43}}),
         ("terms", {**_MESSAGE, "kind": "api_credits.v1"}),
-        ("materialization", {k: v for k, v in _MATERIALIZATION.items() if k != "rate_card"}),
-        ("materialization", {**_MATERIALIZATION, "rate_card": {**_RATE_CARD, "prompt_credits_per_million": 1.5}}),
+        ("materialization", {k: v for k, v in _MATERIALIZATION.items() if k != "settlement_option"}),
+        ("materialization", {**_MATERIALIZATION, "listing_resource": {**_CARD, "rate_card": _PRICE}}),
         ("materialization", {**_MATERIALIZATION, "obligation_ref": None, "escrow_uid": None}),
         ("materialization", {**_MATERIALIZATION, "key_mode": "existing"}),
         ("receipt", {"status": "fulfilled"}),
@@ -107,30 +117,32 @@ def test_codecs_reject_invalid_inputs(codec, value):
         getattr(market_domain().codecs, codec)(value)
 
 
-def test_materialization_pins_the_rate_card():
+def test_materialization_pins_the_selected_option():
     materialization = InferenceMaterialization.model_validate(_MATERIALIZATION)
-    assert materialization.rate_card.prompt_credits_per_million == 500
-    assert materialization.rate_card.model_dump(mode="json") == {
-        "asset": _RATE_CARD["asset"],
-        "prompt_credits_per_million": "500",
-        "completion_credits_per_million": "1500",
-        "request_credits": "0",
-        "cached_prompt_credits_per_million": None,
-        "image_credits_per_unit": None,
-    }
+    assert materialization.model_dump(mode="json")["settlement_option"] == _OPTION
 
 
-def test_materialization_card_must_be_the_accepted_listings():
-    InferenceMaterialization.model_validate(_MATERIALIZATION)
-    repriced = {**_RATE_CARD, "completion_credits_per_million": 3000}
-    with pytest.raises(ValidationError, match="accepted listing's rate card"):
-        InferenceMaterialization.model_validate({**_MATERIALIZATION, "rate_card": repriced})
+def _repriced_option(**price):
+    # The option's identity is kept while its price changes, as a handoff
+    # showing a price other than the one the buyer selected would carry it.
+    return {**_OPTION, "price": {**_PRICE, **price}}
+
+
+def test_materialization_with_a_price_other_than_the_selected_options_is_refused():
+    dearer = [_USAGE[0], {**_USAGE[1], "value": "3000"}]
+    with pytest.raises(ValidationError, match="settlement option ID"):
+        InferenceMaterialization.model_validate({**_MATERIALIZATION, "settlement_option": _repriced_option(usage=dearer)})
+
+
+def test_materialization_with_an_option_no_inference_listing_could_carry_is_refused():
+    price = {**_PRICE, "usage": [_USAGE[0]]}
+    option = {"option_id": derive_settlement_option_id(price=price, settlement=_SETTLEMENT), "price": price, "settlement": _SETTLEMENT}
+    with pytest.raises(ValidationError, match="million_completion_tokens"):
+        InferenceMaterialization.model_validate({**_MATERIALIZATION, "settlement_option": option})
 
 
 def test_materialization_without_the_accepted_listing_is_refused():
-    # Otherwise any card could be pinned, since there is nothing to compare it with.
+    # A price with no listing beside it is held to nothing the buyer accepted.
     unlisted = {k: v for k, v in _MATERIALIZATION.items() if k != "listing_resource"}
     with pytest.raises(ValidationError, match="listing_resource"):
-        InferenceMaterialization.model_validate(
-            {**unlisted, "rate_card": {**_RATE_CARD, "completion_credits_per_million": 3000}}
-        )
+        InferenceMaterialization.model_validate(unlisted)

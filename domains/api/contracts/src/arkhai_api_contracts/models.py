@@ -14,13 +14,13 @@ from pydantic import (
     Field,
     SerializerFunctionWrapHandler,
     StrictBool,
-    StrictInt,
     StringConstraints,
     create_model,
     field_validator,
     model_serializer,
 )
 
+from arkhai_api.amounts import Amount, PositiveAmount, SignedAmount, read_amount
 from arkhai_api.issuance import (
     ACCEPTED_TERMS_FIELDS,
     ADDRESS_FIELDS,
@@ -51,6 +51,15 @@ __all__ = [
     "IssuanceResult",
     "KeyDisposition",
     "KeyListResponse",
+    "KeyRoute",
+    "KeyScope",
+    "KeyUsage",
+    "KeyLedger",
+    "OwnerKey",
+    "OwnerKeysResponse",
+    "ReserveOutcome",
+    "ReserveRefusal",
+    "ReserveRequest",
     "Route",
     "RouteCapacity",
     "RouteDefinitionProblem",
@@ -63,12 +72,17 @@ __all__ = [
     "RouteListResponse",
     "RouteResource",
     "ServiceIdentity",
+    "SettleOutcome",
+    "SettleRequest",
     "UsageListResponse",
+    "UsageReport",
+    "UsageReportsResponse",
     "VerifyRequest",
     "VerifyResponse",
     "issuance_request_model",
     "issuance_response_model",
     "issuance_result_model",
+    "read_amount",
 ]
 
 
@@ -82,10 +96,10 @@ class IssuanceResponse(BaseModel):
     owner: Identity
     service: str
     resource_id: str
-    quantity: int
+    quantity: PositiveAmount
     key_mode: Literal["new", "existing"]
     key_id: str
-    balance: int
+    balance: Amount
     request_digest: str
     committed_at_unix: int
     capacity_reservation_id: str | None = None
@@ -120,7 +134,7 @@ class ConsumeRequest(BaseModel):
     """One consumption. Its idempotency key is required: the service recognises
     a repeat of the consumption by it and charges it once."""
 
-    amount: int = Field(ge=1)
+    amount: PositiveAmount
     idempotency_key: str = Field(min_length=1, max_length=255)
     service: str | None = Field(default=None, min_length=1, max_length=255)
     resource_id: str | None = Field(default=None, min_length=1, max_length=255)
@@ -133,7 +147,7 @@ class ConsumeRequest(BaseModel):
 
 class ConsumeBatchItem(BaseModel):
     key_id: str = Field(min_length=1)
-    amount: int = Field(ge=1)
+    amount: PositiveAmount
     idempotency_key: str = Field(min_length=1, max_length=255)
     service: str | None = Field(default=None, min_length=1, max_length=255)
     resource_id: str | None = Field(default=None, min_length=1, max_length=255)
@@ -157,8 +171,8 @@ class ConsumeOutcome(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ok: bool
-    balance: int
-    consumed: int = 0
+    balance: Amount
+    consumed: Amount = 0
     duplicate: bool = False
     reason: str | None = None
 
@@ -167,13 +181,15 @@ class ConsumeRefusal(BaseModel):
     """The body of a refused consume.
 
     ``error`` is one of `CONSUME_REFUSALS`, the refusals of a key or its
-    credit, or `CHARGE_MISMATCH`, an amount other than the key's pinned charge.
+    credit; `CHARGE_MISMATCH`, an amount other than the key's pinned charge; or
+    `METERED_KEY`, a key of a domain that meters its usage, which only settle
+    debits.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     error: str
-    balance: int
+    balance: Amount
 
 
 class VerifyRequest(BaseModel):
@@ -193,7 +209,7 @@ class VerifyResponse(BaseModel):
 
     valid: bool
     status: str | None
-    balance: int
+    balance: Amount
     accepted_terms: dict[str, Any] | None = None
     terms_digest: str | None = Field(default=None, pattern=DIGEST_PATTERN)
     request_charge: RequestCharge | None = None
@@ -203,14 +219,212 @@ class VerifyResponse(BaseModel):
         return omit_unset(handler(self), ACCEPTED_TERMS_FIELDS)
 
 
+# A metered request's identity on its key, as the caller names it: a safe
+# opaque reference, the family's form, which every domain's usage record can
+# carry, so no identity is held that its settle could not record.
+RequestId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,254}$")]
+
+
+class ReserveRequest(BaseModel):
+    """A hold on a key for one request, before it is served.
+
+    ``bound`` is the most the request can consume, in the units its domain
+    meters; the authority prices it over the key's pinned terms with that
+    domain's derivation, so the family reads it as an opaque object.
+    """
+
+    request_id: RequestId
+    bound: dict[str, Any]
+    service: str | None = Field(default=None, min_length=1, max_length=255)
+    resource_id: str | None = Field(default=None, min_length=1, max_length=255)
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_scope(self, handler: SerializerFunctionWrapHandler):
+        return omit_unset(handler(self), _SCOPE_FIELDS)
+
+
+class ReserveOutcome(BaseModel):
+    """A hold: the amount held, the key's balance, its free allowance after the hold, and the hold period.
+
+    ``available`` is the balance less every live hold. ``hold_seconds`` is how
+    long the hold stands from the authority's answer, a duration and never an
+    instant, so a caller needs no clock agreement with the authority; a repeat
+    of a held request answers what is left of its period.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    ok: bool
+    held: Amount
+    balance: Amount
+    available: Amount
+    hold_seconds: int = Field(ge=0)
+
+
+class ReserveRefusal(BaseModel):
+    """The body of a refused reserve.
+
+    ``insufficient_credits`` carries ``available``, the free allowance, and
+    ``required``, the amount the bound prices at, beside ``balance``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: str
+    balance: Amount
+    available: Amount | None = None
+    required: Amount | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_allowance(self, handler: SerializerFunctionWrapHandler):
+        return omit_unset(handler(self), ("available", "required"))
+
+
+class SettleRequest(BaseModel):
+    """A held request's measured usage, in the units its domain meters, read as an opaque object."""
+
+    request_id: RequestId
+    usage: dict[str, Any]
+    service: str | None = Field(default=None, min_length=1, max_length=255)
+    resource_id: str | None = Field(default=None, min_length=1, max_length=255)
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_scope(self, handler: SerializerFunctionWrapHandler):
+        return omit_unset(handler(self), _SCOPE_FIELDS)
+
+
+class SettleOutcome(BaseModel):
+    """A settled request: its derived charge, the amount debited, the key's balance, and its report's position.
+
+    ``debited`` is at most ``charge``, less where the key's allowance could not
+    cover it. A repeat of a settled request answers what it recorded, with
+    ``duplicate`` true and the key's balance now.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    ok: bool
+    charge: Amount
+    debited: Amount
+    balance: Amount
+    position: int = Field(ge=1)
+    duplicate: bool = False
+
+
+class UsageReport(BaseModel):
+    """One usage report: its position and the domain's canonical signed usage evidence."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    position: int = Field(ge=1)
+    evidence: str
+
+
+class UsageReportsResponse(BaseModel):
+    """The usage reports after a position, in order, and the position to read after next.
+
+    Positions are dense, so one missing from a run was pruned by the
+    authority's retention.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    reports: list[UsageReport]
+    next: int = Field(ge=0)
+
+
 class AdjustRequest(BaseModel):
-    delta: int
+    delta: SignedAmount
     reason: str | None = None
 
 
 class KeyListResponse(BaseModel):
     keys: list[dict[str, Any]]
     total: int
+
+
+class KeyScope(BaseModel):
+    """The service and resource of the grant that created a key, which every top-up must match."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    service: str
+    resource_id: str
+
+
+class KeyRoute(BaseModel):
+    """The route serving a key's resource now: its address, and whether its declaration is enabled.
+
+    A withdrawn route keeps its address with ``enabled`` false, so a key whose
+    route was withdrawn has nowhere to be served.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    base_url: str
+    enabled: bool
+
+
+class KeyUsage(BaseModel):
+    """One consumption of a key: its amount and when it was recorded, in ISO 8601.
+
+    A consumption's idempotency key is the gated application's, and is never answered.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    amount: Amount
+    occurred_at: str
+
+
+class KeyLedger(BaseModel):
+    """What a metered key's purchases and reported usage come to in its storefront's commercial ledger.
+
+    ``charged`` sums what the authority reported it debited, and ``remaining``
+    is what the purchases leave after it, or zero where more was charged than
+    purchased.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    purchased: Amount
+    charged: Amount
+    remaining: Amount
+
+
+class OwnerKey(BaseModel):
+    """One key an owner holds: its balance, its scope, its route, and its recent consumptions.
+
+    ``scope`` is null where the grant that created the key records no service
+    or no resource; ``route`` is null where the scope is, or its resource has
+    no endpoint record or no declaration. ``recent_usage`` holds the key's
+    newest consumptions, newest first. ``balance`` is the authority's figure;
+    ``ledger`` is the storefront's own beside it, stated only for a key of a
+    domain that meters usage, and no authority states one.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    key_id: str
+    status: str
+    balance: Amount
+    scope: KeyScope | None
+    route: KeyRoute | None
+    recent_usage: list[KeyUsage]
+    ledger: KeyLedger | None = None
+
+    # Unannotated: a return annotation would replace the published serialisation schema.
+    @model_serializer(mode="wrap")
+    def _omit_unset_ledger(self, handler: SerializerFunctionWrapHandler):
+        return omit_unset(handler(self), ("ledger",))
+
+
+class OwnerKeysResponse(BaseModel):
+    """Every key a principal owns, ordered by creation, then key id, read as one snapshot."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    keys: list[OwnerKey]
 
 
 class GrantListResponse(BaseModel):
@@ -254,7 +468,7 @@ class RouteCapacity(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    units: StrictInt = Field(ge=0)
+    units: Amount
 
 
 class RouteEndpoint(BaseModel):

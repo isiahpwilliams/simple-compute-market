@@ -115,7 +115,11 @@ class BuySession(Protocol):
 
 
 class BuyerStage(Protocol):
-    """One mechanism's buyer stage, an entry of the plugin's stage table."""
+    """One mechanism's buyer stage, an entry of the plugin's stage table.
+
+    ``negotiation_listing`` is optional: the escrow path of a stage that does
+    not define it reads a listing as it is.
+    """
 
     mechanism_id: str
     escrow_codec: EscrowCodec | None
@@ -158,6 +162,9 @@ class BuyerStage(Protocol):
 
     def listing_record(self, listing: Any) -> dict[str, Any]:
         """What a run records about the listing at acceptance, which a resumed run settles from."""
+
+    def negotiation_listing(self, listing: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The listing this stage's escrow path reads for a discovered ``listing``: its selection, proposal and acceptance record."""
 
     def listing_rows(self, listing: Mapping[str, Any]) -> tuple[tuple[str, str], ...]: ...
 

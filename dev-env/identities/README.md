@@ -12,8 +12,9 @@ files here, so its services start, and without an overlay they refuse to.
 Committing the development values is what lets anyone — a contributor, a fork,
 or a CI job with no repository secrets — run `make -C e2e-tests test-e2e`.
 Beside it, `dev-env/registry/` holds the registries' profiles and
-`dev-env/provisioning/` the provisioning services' site profiles, public
-development values of the same kind, each labelled inline.
+`dev-env/provisioning/` the provisioning services' site profiles and
+`dev-env/inference-meter/` the inference metering service's, public development
+values of the same kind, each labelled inline.
 
 ## Why the credential files carry no comment
 
@@ -36,10 +37,13 @@ is consumed as shell-format key/value pairs, it carries the statement inline.
 overlay in order. Every stack's configuration is in its committed files: the
 overlays bind this directory's files by paths relative to the repository root,
 the registries load their profiles from `dev-env/registry/` by
-`ACTIVE_PROFILES`, and the provisioning services load their site profiles from
-`dev-env/provisioning/`. The one value a run supplies is `PROVISIONING_MODE`,
-`mock` unless it says `real`, which the provisioning services take as their
-last profile.
+`ACTIVE_PROFILES`, the provisioning services load their site profiles from
+`dev-env/provisioning/`, and the inference metering service its own from
+`dev-env/inference-meter/`. A run supplies two values, each choosing a committed
+profile: `PROVISIONING_MODE`, `mock` unless it says `real`, which the
+provisioning services take as their last profile, and, outside the lanes,
+`INFERENCE_MODEL_PROFILE`, `model-stub` unless it says `model-server`, which
+names the model server the metering service forwards to.
 
 | Stack | Files | Registry profiles | Site profiles | Secret overlays |
 |---|---|---|---|---|
@@ -271,22 +275,23 @@ the lane's settings in `e2e-tests/config/config-docker.yml` pin the same one. Th
 The inference stack's three ed25519 identities are derived the same way as the
 API-credits ones, from the labels `arkhai-development-inference-registry-v1`,
 `arkhai-development-inference-service-v1`, and
-`arkhai-development-inference-gateway-v1`; none derives a seed or identifier
+`arkhai-development-inference-meter-v1`; none derives a seed or identifier
 beginning with `-`:
 
 | Credential | Public identifier | Role |
 |---|---|---|
 | `inference-registry.ed25519` | `QpkX0mKYYK2PMdhAweeYEpDGzdX_htGTGmZq-L0e9r8` | the inference registry, authority `inference-registry` |
 | `inference-service.ed25519` | `nS5GC-Q7uZtXKg2sep2iHsmiDYQEx6KdmME6c4-ah6A` | the inference authority itself — signs every response |
-| `inference-gateway.ed25519` | `iHX7NkwTJ0RDDsjwIpC_K4JRV3RKIxRDd-UY3Bgzmk4` | `service` — the gateway, which consumes and verifies credits |
+| `inference-meter.ed25519` | `GcnG2XF1S1o-Pg8sUvaKY6tliGFrTjRMCQj1-Ew8-U8` | `service` — the metering service, which verifies keys and reserves and settles their usage |
 
 The registry's identifier is pinned in its profile,
 `dev-env/registry/config-inference-registry.env`,
 `storefront.inference.toml`'s registry authority, and
-`inference-buyer.config.toml`; the authority's in `domains/inference/compose.yml`
-(the gateway's trust set) and in `storefront.inference.toml`'s
-`[credits.expected_authorities]` and capacity site; the gateway's in the
-authority's `service` trust set in `domains/inference/compose.yml`.
+`inference-buyer.config.toml`; the authority's in
+`dev-env/inference-meter/config-inference-stack.yml` (the meter's trust set) and
+in `storefront.inference.toml`'s `[credits.expected_authorities]` and capacity
+site; the meter's in the authority's `service` trust set in
+`domains/inference/compose.yml`.
 
 The inference **storefront** is Anvil 0, the lowest-numbered account no
 storefront uses; it is also the VM site authority's signer in the full stack,
@@ -310,9 +315,10 @@ sets, so the fixture needs a credential at each. `compose.inference-lane.yml`
 adds the lane's operator, Anvil 9, to the inference authority's trusted
 principals as `admin`, the role its time route takes; the full local stack
 trusts no `admin`. The storefront's time route takes its administrator, the
-storefront's own Anvil 0 principal. The gateway's time control takes the bearer
-token `inference-gateway-lane-control-public-development-token`, which the same
-overlay sets, and each registry's administrator route takes the
+storefront's own Anvil 0 principal. The meter's time control takes the bearer
+token `inference-meter-lane-control-public-development-token`, which its secret
+profile `dev-env/inference-meter/config-lane-control.yml` holds and the same
+overlay selects, and each registry's administrator route takes the
 `REGISTRY_ADMIN_API_KEY` of its profile under `dev-env/registry/`.
 `e2e-tests/config/config-inference-lane.yml` restates each in its `lane_time`
 section. All are public development values, never for a public network.

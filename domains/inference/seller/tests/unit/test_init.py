@@ -111,6 +111,15 @@ def test_the_document_created_is_complete_once_its_blanks_are_filled(tmp_path, m
     assert reading.problems == ()
 
 
+def test_the_document_names_the_overlay_for_a_node_address_that_carries_a_key(tmp_path, monkeypatch):
+    _init(monkeypatch, tmp_path / "seller")
+
+    above = (tmp_path / "seller/seller.toml").read_text().split("\nrpc_url = ")[0].splitlines()[-3:]
+
+    assert all(line.startswith("# ") for line in above)
+    assert "carries a key" in " ".join(above) and "secrets/storefront.secrets.toml" in above[-1]
+
+
 @pytest.mark.parametrize("mask", [0o022, 0o077])
 def test_the_keys_are_in_a_closed_directory_whatever_the_umask(tmp_path, monkeypatch, umask, mask):
     umask(mask)
@@ -138,7 +147,7 @@ def test_each_service_has_a_key_of_its_own_and_none_is_shown(tmp_path, monkeypat
         assert seed not in (tmp_path / "seller/seller.toml").read_text()
 
 
-def test_the_overlay_leaves_the_wallet_blank_and_the_token_commented(tmp_path, monkeypatch):
+def test_the_overlay_leaves_the_wallet_blank_and_the_token_and_the_node_commented(tmp_path, monkeypatch):
     _init(monkeypatch, tmp_path / "seller")
 
     text = (tmp_path / "seller/secrets/storefront.secrets.toml").read_text()
@@ -148,6 +157,8 @@ def test_the_overlay_leaves_the_wallet_blank_and_the_token_commented(tmp_path, m
         f'# "{REGISTRY_URL}" = ""', f'"{REGISTRY_URL}" = "a-token"'
     )
     assert tomllib.loads(stated)["registry"] == {"auth": {REGISTRY_URL: "a-token"}}
+    stated = text.replace("# [chains.base_sepolia]", "[chains.base_sepolia]").replace('# rpc_url = ""', 'rpc_url = "a-node"')
+    assert tomllib.loads(stated)["chains"] == {"base_sepolia": {"rpc_url": "a-node"}}
 
 
 def test_a_creation_that_fails_part_way_leaves_nothing(tmp_path):

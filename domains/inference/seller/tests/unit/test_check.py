@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import functools
 import socket
+from pathlib import Path
 
 import httpx
 import pytest
@@ -18,7 +20,7 @@ from market_identity import create_signer
 from market_identity.fixtures.messages import development_authority, development_signer
 from registry_client import RegistryClientError, SyncRegistryClient
 from registry_double import signed_answer
-from sellers import PIN, REGISTRY_TOKEN, WALLET_KEY, seeds, seller, signers
+from sellers import PIN, REGISTRY_TOKEN, WALLET_KEY, seeds, seller, signers, state_overlay
 from stack_double import PRIVATE, PUBLIC, at_registry, card, healthy, mechanism, pinned, selling
 from storefront_client import StorefrontClientError, SyncStorefrontClient
 from typer.testing import CliRunner
@@ -40,8 +42,7 @@ class Seller:
         self._monkeypatch = monkeypatch
         self.directory = seller(root, document)
         monkeypatch.chdir(root)
-        rendered = CliRunner().invoke(cli.app, ["render"])
-        assert rendered.exit_code == 0, rendered.output
+        self.render()
         self.models = {model.served_model_name: model for model in read_document(document).document.models}
         self.identity = signers(self.directory)[2]
         self.stack = selling(tuple(model for model in self.models.values() if model.sale.enabled), self.identity)
@@ -51,6 +52,10 @@ class Seller:
             "resolver": self.stack.resolve,
             "http_get": self.stack.get,
         }
+
+    def render(self) -> None:
+        rendered = CliRunner().invoke(cli.app, ["render"])
+        assert rendered.exit_code == 0, rendered.output
 
     def check(self, *options: str):
         for factory, client in self.clients.items():
@@ -156,6 +161,7 @@ def test_the_real_clients_read_a_selling_stack(selling_one):
 )
 def test_the_registry_is_sent_the_token_stated_for_it_alone(selling_one, stated, sent):
     selling_one.directory.overlay.write_text(f'[wallet]\nprivate_key = "{WALLET_KEY}"\n{stated}\n')
+    selling_one.render()
 
     assert selling_one.check().exit_code == 0
     assert selling_one.stack.built["registry"]["api_key"] == sent
@@ -630,7 +636,7 @@ def test_every_problem_is_reported_together(selling_two):
     ]
 
 
-def test_a_withdrawn_model_is_never_reported(tmp_path, monkeypatch):
+def test_a_withdrawn_model_nothing_offers_is_never_reported(tmp_path, monkeypatch):
     document = DOCUMENT + named(OTHER) + WITHDRAWN
     selling = Seller(tmp_path / "seller", monkeypatch, document)
     assert [row["listing_id"] for row in selling.stack.held] == [f"listing-{NAME}"]
@@ -645,11 +651,103 @@ def test_a_withdrawn_model_is_never_reported(tmp_path, monkeypatch):
     assert OTHER not in passed.output + failed.output
 
 
-def test_a_stack_with_every_model_withdrawn_is_not_said_to_be_listed(tmp_path, monkeypatch):
+def test_a_stack_with_every_model_withdrawn_is_said_to_list_and_serve_none(tmp_path, monkeypatch):
     result = Seller(tmp_path / "seller", monkeypatch, DOCUMENT + WITHDRAWN).check()
 
     assert result.exit_code == 0
-    assert "nothing is on sale" in result.stdout and "Listed" not in result.stdout
+    assert f"none is listed at {REGISTRY} or served by the meter" in result.stdout and "Listed" not in result.stdout
+
+
+@pytest.fixture
+def withdrawn_and_selling(tmp_path, monkeypatch) -> Seller:
+    """A stack still selling the one model its document, as rendered, withdraws."""
+    made = Seller(tmp_path / "seller", monkeypatch, DOCUMENT + WITHDRAWN)
+    stack = selling(tuple(made.models.values()), made.identity)
+    made.stack.held, made.stack.listed, made.stack.served = stack.held, stack.listed, stack.served
+    return made
+
+
+def test_a_withdrawn_model_still_on_sale_is_reported_wherever_it_is_offered(withdrawn_and_selling):
+    result = withdrawn_and_selling.check()
+
+    listing, meter = _problems(result)
+    assert listing.startswith(f'model "{NAME}": the document withdraws it, and the storefront still holds')
+    assert f"(listing-{NAME}), which the registry at {REGISTRY} lists;" in listing
+    assert "docker compose up -d --wait" in listing
+    assert meter.startswith(f'model "{NAME}": the document withdraws it, and the meter at {METER} still serves it')
+    assert "Every model is withdrawn" not in result.output
+
+
+@pytest.mark.parametrize("unread", [False, True], ids=["closed at the storefront", "storefront unread"])
+def test_a_withdrawn_model_only_the_registry_still_lists_is_reported_as_the_registrys(withdrawn_and_selling, unread):
+    stack = withdrawn_and_selling.stack
+    stack.held.clear()
+    stack.served.clear()
+    if unread:
+        stack.status = REFUSED
+
+    *rest, problem = _problems(withdrawn_and_selling.check())
+
+    assert len(rest) == unread
+    assert problem.startswith(f'model "{NAME}": the document withdraws it, and the registry at {REGISTRY} still lists it')
+
+
+# --- what was changed and not rendered ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("change", "files"),
+    [
+        (('completion = "0.40"', 'completion = "4.00"'), "config/inference-storefront/storefront.json, .env"),
+        (('"5000"', '"1"'), "config/inference-service/route-definitions.yaml, .env"),
+    ],
+    ids=["price", "sales limit"],
+)
+def test_a_term_changed_and_not_rendered_is_reported_naming_the_files_it_changes(selling_one, change, files):
+    directory = selling_one.directory
+    directory.document.write_text(replaced(DOCUMENT, change))
+    before = {path: path.read_bytes() for path in directory.rendered}
+
+    problem = _only(selling_one.check())
+
+    assert problem.startswith(f"{files}: not what `arkhai-inference render` writes now")
+    assert "docker compose up -d --wait" in problem
+    assert {path: path.read_bytes() for path in directory.rendered} == before
+
+
+def test_a_secret_changed_and_not_rendered_is_reported_and_not_shown(selling_one):
+    state_overlay(selling_one.directory, "0x" + "cd" * 32)
+
+    problem = _only(selling_one.check())
+
+    assert problem.startswith(".env: not what") and "cdcd" not in problem
+
+
+def test_a_rendered_file_that_cannot_be_read_is_reported_beside_what_the_stack_does(selling_one, monkeypatch):
+    read_bytes = Path.read_bytes
+
+    def closed(path: Path) -> bytes:
+        if path.name == "compose.yml" and not path.is_absolute():
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", closed)
+    selling_one.stack.served.clear()
+
+    unread, unserved = _problems(selling_one.check())
+
+    assert unread == "compose.yml: could not be read: Permission denied"
+    assert unserved.startswith(f'model "{NAME}": the meter')
+
+
+def test_what_a_render_would_refuse_is_reported_beside_what_the_stack_does(selling_two):
+    selling_two.directory.document.write_text(DOCUMENT)
+    selling_two.stack.served.clear()
+
+    dropped, unserved = _problems(selling_two.check())
+
+    assert dropped.startswith(f'[[models]] "{OTHER}": was rendered before')
+    assert unserved.startswith(f'model "{NAME}": the meter')
 
 
 @pytest.mark.parametrize(
@@ -677,7 +775,8 @@ def test_no_secret_is_in_any_output(selling_one, listed):
 
 def test_a_token_outside_ascii_is_named_and_not_shown(selling_one):
     directory = selling_one.directory
-    directory.overlay.write_text(f'[registry.auth]\n"{REGISTRY}" = "{REGISTRY_TOKEN}é"\n', encoding="utf-8")
+    directory.overlay.write_text(directory.overlay.read_text().replace(REGISTRY_TOKEN, f"{REGISTRY_TOKEN}é"), encoding="utf-8")
+    selling_one.render()
     selling_one.clients["registry_client"] = _registry_answering(_unread)
 
     problem = _only(selling_one.check())

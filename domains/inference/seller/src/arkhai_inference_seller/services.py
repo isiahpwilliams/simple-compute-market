@@ -37,7 +37,7 @@ ESCROW_KIND = "erc20_escrow_obligation_default"
 
 # Characters JSON leaves as they are and YAML does not read back: it refuses the
 # unprintable and folds the two separators as line breaks.
-_YAML_UNSAFE = re.compile("[\x7f-\x9f  ﻿￾￿]")
+_YAML_UNSAFE = re.compile("[\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff]")
 
 
 def authority_profile(principals: Principals) -> bytes:
@@ -85,7 +85,7 @@ def meter_profile(document: SellerDocument, principals: Principals) -> bytes:
 
 
 def storefront_document(document: SellerDocument, principals: Principals) -> bytes:
-    """The storefront's public settings. Its wallet key and registry token are in its secret overlay."""
+    """The storefront's public settings. Its wallet key, registry token and any keyed node address are in its secret overlay."""
     authority = {"identities": [_principal(principals.authority)]}
     storefront = _principal(principals.storefront)
     alkahest = document.alkahest

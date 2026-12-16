@@ -23,7 +23,10 @@ from arkhai_inference_seller.document import (
     route_identity,
 )
 from arkhai_inference_seller.keys import MOUNTED_MODE, open_to_containers, read_secrets
-from arkhai_inference_seller.layout import SellerDirectory
+from arkhai_inference_seller.layout import SECRETS_NAME, SellerDirectory
+
+#: The variable Compose takes a stack's name from, after which it names the volumes.
+PROJECT_VARIABLE = "COMPOSE_PROJECT_NAME"
 
 _WITHDRAW = (
     "was rendered before and the document no longer names it; state it again with `enabled = false` to stop "
@@ -50,8 +53,39 @@ class Rendering:
 
 def render_stack(directory: SellerDirectory) -> Rendering:
     """Write the stack ``directory``'s document describes, or raise ``Unrenderable`` and write nothing."""
+    rendering, contents = _rendered(directory)
+    open_to_containers(directory)
+    for path, content in contents.items():
+        _write(path, content)
+    return rendering
+
+
+def unrendered_changes(directory: SellerDirectory) -> tuple[Problem, ...]:
+    """What keeps the files rendered in ``directory`` from being the ones a render would write now, writing none."""
+    try:
+        _, contents = _rendered(directory)
+        changed = [directory.named(path) for path, content in contents.items() if not _holds(path, content)]
+    except Unrenderable as exc:
+        return exc.problems
+    except OSError as exc:
+        return (Problem(directory.named(Path(exc.filename)), f"could not be read: {exc.strerror}"),)
+    if not changed:
+        return ()
+    return (
+        Problem(
+            ", ".join(changed),
+            f"not what `arkhai-inference render` writes now: since the last one, {DOCUMENT_NAME}, a file in {SECRETS_NAME}/, "
+            "this tool or the file named here has changed, and the stack may sell on other terms than the document's; "
+            "`arkhai-inference render`, then `docker compose up -d --wait`, applies the document as it stands",
+        ),
+    )
+
+
+def _rendered(directory: SellerDirectory) -> tuple[Rendering, dict[Path, bytes]]:
+    """The stack ``directory``'s document describes, and what each file of it holds."""
     reading = read_stated(directory)
     problems = list(reading.problems)
+    problems += _renamed_project(directory, reading.project)
     dropped, warnings = _dropped_models(directory, reading.served_model_names)
     problems += dropped
     credentials = read_secrets(directory, problems)
@@ -66,10 +100,7 @@ def render_stack(directory: SellerDirectory) -> Rendering:
         directory.compose: packaged_compose(),
     }
     contents[directory.environment] = _environment(directory, document, contents)
-    open_to_containers(directory)
-    for path, content in contents.items():
-        _write(path, content)
-    return Rendering(document, credentials.account, warnings)
+    return Rendering(document, credentials.account, warnings), contents
 
 
 def packaged_compose() -> bytes:
@@ -88,6 +119,32 @@ def read_stated(directory: SellerDirectory) -> Reading:
             None, (Problem(DOCUMENT_NAME, f"could not be read here: {exc.strerror}; run this in the directory `init` made"),)
         )
     return read_document(text)
+
+
+def _renamed_project(directory: SellerDirectory, project: str | None) -> list[Problem]:
+    """A problem where the document names another project than the stack was rendered under.
+
+    Compose names the volumes after the project, so under another name the stack
+    would start with empty databases.
+    """
+    rendered = _rendered_before(directory.environment, _project_of)
+    if project is None or rendered is None or project == rendered:
+        return []
+    environment = directory.named(directory.environment)
+    return [
+        Problem(
+            "project",
+            f'is "{project}", and this stack was rendered as "{rendered}", which names the volumes its databases are in: '
+            f'under another name it starts with empty ones, and every key sold on it stops working. State "{rendered}" '
+            f"again. To start anew instead, run `docker compose down`, then delete {environment}",
+        )
+    ]
+
+
+def _project_of(environment_text: str) -> str:
+    """The project a ``.env`` rendered before names."""
+    variables = dict(line.partition("=")[::2] for line in environment_text.splitlines())
+    return variables[PROJECT_VARIABLE]
 
 
 def _dropped_models(
@@ -153,7 +210,7 @@ def _environment(directory: SellerDirectory, document: SellerDocument, contents:
         return combined.hexdigest()
 
     variables = {
-        "COMPOSE_PROJECT_NAME": header.project,
+        PROJECT_VARIABLE: header.project,
         "SELLER_AUTHORITY_IMAGE": image("inference-service"),
         "SELLER_METER_IMAGE": image("inference-meter"),
         "SELLER_STOREFRONT_IMAGE": image("inference-storefront"),
@@ -168,9 +225,13 @@ def _environment(directory: SellerDirectory, document: SellerDocument, contents:
     return ("\n".join(lines) + "\n").encode()
 
 
+def _holds(path: Path, content: bytes) -> bool:
+    return path.is_file() and path.read_bytes() == content
+
+
 def _write(path: Path, content: bytes) -> None:
     """Replace ``path`` whole where its content differs, readable to the containers whatever the umask."""
-    if not path.is_file() or path.read_bytes() != content:
+    if not _holds(path, content):
         path.parent.mkdir(parents=True, exist_ok=True)
         staged = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
         try:

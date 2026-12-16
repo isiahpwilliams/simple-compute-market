@@ -32,8 +32,8 @@ services:
       org.arkhai.seller.configuration-digest: ${SELLER_METER_DIGEST:?run arkhai-inference render}
     # The order of stopping, not of readiness: the meter retries an authority that
     # is not ready. Compose stops the meter before the authority it depends on, and
-    # `restart` has it do so when it replaces the authority too, so a request being
-    # served is charged before the authority goes.
+    # `restart` has it do so when it replaces the authority too, from Compose 2.29.4,
+    # so a request being served is charged before the authority goes.
     depends_on:
       inference-service:
         condition: service_started

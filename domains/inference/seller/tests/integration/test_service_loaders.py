@@ -223,3 +223,16 @@ def test_the_storefront_starts_from_its_document_and_overlay_and_reads_every_off
         "port": 8000,
         "offers": {NAME: terms, WITHDRAWN: terms},
     }
+
+
+def test_the_storefront_uses_the_node_address_its_overlay_states(tmp_path):
+    """A node address carrying a key is stated there, and no rendered file holds it."""
+    keyed = "https://rpc.example/v2/node-key-canary"
+    made = seller(tmp_path / "seller")
+    made.overlay.write_text(f'{made.overlay.read_text()}\n[chains.base_sepolia]\nrpc_url = "{keyed}"\n', encoding="utf-8")
+    render_stack(made)
+
+    read = _container(made, "inference-storefront", tmp_path / "container").read(STOREFRONT)
+
+    assert read["chains"] == {"base_sepolia": [keyed, 84532]}
+    assert not [path for path in made.rendered if "node-key-canary" in path.read_text()]

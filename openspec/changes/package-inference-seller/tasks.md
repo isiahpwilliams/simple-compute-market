@@ -447,7 +447,8 @@ Touches `src/arkhai_inference_seller/` (the check and its command) and `tests/un
       registry is a copy of the configuration kit's, held to it by a test, since the kit
       would bring a configuration loader to the seller's host (D1).
       Handoff: `check_stack` (`checking.py`) does the reads over the `Reads` it is given.
-      `check` reads `seller.toml` as it stands, not what was rendered from it. In section 5's
+      `check` judges the stack by `seller.toml` as it stands, and reports rendered files that
+      are not what it now renders to (10 F3, below). In section 5's
       target, `--allow-private-addresses` drops the one refusal a private network causes;
       just after `up`, expect `check` to fail until the meter has read its routes, the
       storefront has derived its listings and the registry has taken them, so the target
@@ -587,7 +588,7 @@ Touches the files each task names.
 
 - [x] 6.1 Write `docs/inference-seller-quickstart.md`, the seller's steps alone: what to
       bring — a host, a model server, a funded wallet, two public names with an ingress,
-      a registry — and Compose 2.17 or later (D4, D5, D8); installing the tool, from PyPI
+      a registry — and Compose 2.29.4 or later (D4, D5, D8); installing the tool, from PyPI
       once a release carries it and from a checkout's wheelhouse before (proposal,
       "Impact"); `init`, what it trusts and what it shows (D9); filling `seller.toml` and
       the secret overlay, whole-token prices and the cached rate among them (D2, D10),
@@ -673,6 +674,63 @@ Touches the files each task names.
       page links to no buyer's steps. The quickstart's `images` waits on the unowned row on
       the public image repository; when that is settled, its "Images" item and the sample
       change with the tool's default.
+
+### Implementation review 10's fixes
+
+Made against `d3ce316ad`, after the triage of sections 1–6.
+
+- **10 F1** (6.1, 6.4, 6.5): the quickstart, the runbook and D4 state Compose 2.29.4 as the
+  minimum, and the companion says why. The official releases were run on stand-in
+  containers, an authority whose label changed and a meter that takes four seconds to stop:
+  on 2.17.0 and 2.29.3 `up` stopped the authority first, on 2.29.4 and 5.5.0 the meter.
+- **10 F2** (4.2): `check` names each withdrawn model the storefront, the registry or the
+  meter still offers, and says that none is listed or served only where its reads show it.
+- **10 F3** (3.4, 4.1): `render_stack` computes the files apart from writing them, and `check`
+  names each rendered file that is not what `render` would write now (`unrendered_changes`),
+  beside the rest of what it finds. The running services' terms are not compared, which the
+  quickstart says.
+- **10 F4** (5.1, 5.3): the running-stack target applies `seller.changed.toml`, a committed
+  document that differs in its sales limit alone, and requires the stop order of that `up`, a
+  replaced authority container and the new limit, read from the authority through the
+  storefront's own signed client. It already printed the Compose version.
+- **10 F5** (2.2, 2.3, 6.1): `seller.toml`, the overlay and the quickstart say where a node
+  address that carries a key goes. A loader test holds that the storefront uses the overlay's
+  address and that no rendered file holds it; that was so before, and only undocumented.
+- **10 F6** (6.1): the quickstart says to keep other hosts out of a host model server's port.
+- **10 F7** (3.5): `render` refuses another `project` than the one in the `.env` last rendered.
+- **10 F8** (3.1): the pattern's invisible characters are escapes, the same characters.
+
+Verified:
+
+- The tool's suites: 325 passed, 321 unit and 4 library integration. Against `d3ce316ad`, with
+  `run test-before`, the new cases of `test_check.py`, `test_render.py`, `test_init.py` and
+  `test_inference_seller_stack.py` fail. F5's loader test passes there, as said above, and
+  `test_committed_stack_values.py` cannot be imported there, where no changed document is.
+- The static configuration and script tests of the stack, under `COMPOSE_REQUIRED=1`: 90
+  passed, none skipped.
+- `make test-inference-seller-stack`, system level, by hand on an arm64 macOS host with Docker
+  Compose 5.5.0, on the final code: passed, leaving no container or volume. The authority held
+  the new limit, and `check` passed again after the change.
+
+  | Where | The meter exited | The authority was told to stop |
+  |---|---|---|
+  | `up` replaces the authority | `2026-12-16T02:08:23.763001721Z` | `2026-12-16T02:08:23.882469554Z` |
+  | `stop` | `2026-12-16T02:08:39.277881672Z` | `2026-12-16T02:08:39.295249505Z` |
+
+  With the dependency cut as the change was brought up, the run failed at "apply a changed
+  sales limit": the authority was replaced and the meter never stopped. Cut at `render`
+  instead, `check` refused the edited `compose.yml`.
+- Fresh-context check: fixed a traceback of `check` on a rendered file it cannot read; a
+  withdrawn model the registry lists too, named at the storefront alone; no test that
+  `seller.toml` names the overlay for a keyed address; D12's order; the registry key's list in
+  `dev-env/identities/README.md`; and descriptions of the overlay and of `check` the fixes had
+  made incomplete. Nothing was declined.
+- `change-workflow run pre-commit package-inference-seller`: `after-functional-change`
+  passed. `pre-commit-functional` failed as the preamble says, `make validate-local`
+  stopping at the bare-metal IaC suite on macOS after `make check-packaging` passed.
+  `pre-commit` failed its skills check alone, the unowned row's. The scripts' suite, which it
+  does not reach on this host, passes: 1686 passed, 22 skipped.
+- End-to-end: none covers the tool, and none is owed (D15).
 
 ## 7. Closeout
 

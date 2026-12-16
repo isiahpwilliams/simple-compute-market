@@ -419,6 +419,18 @@ def test_the_generated_seller_settles_on_the_inference_stacks_chain_and_sells_it
     assert [model["served_model_name"] for model in document["models"]] == [stub]
 
 
+def test_the_generated_sellers_changed_document_raises_the_sales_limit_alone() -> None:
+    first, changed = (
+        _toml(SELLER_INPUTS / name) for name in ("seller.toml", inference_seller_stack.CHANGED)
+    )
+    before, after = (
+        [int(model.pop("sales_limit")) for model in document["models"]] for document in (first, changed)
+    )
+
+    assert changed == first
+    assert all(raised > limit for limit, raised in zip(before, after, strict=True))
+
+
 def test_the_generated_sellers_storefront_reads_the_address_book_its_override_mounts() -> None:
     books = _toml(SELLER_INPUTS / "storefront.secrets.toml")["settlement"]["alkahest"]["address_books"]
     (bind,) = SELLER_OVERRIDE["services"]["inference-storefront"]["volumes"]

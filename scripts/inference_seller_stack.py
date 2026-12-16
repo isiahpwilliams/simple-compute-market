@@ -2,8 +2,9 @@
 """Generate an inference seller with the tool a seller installs, and run its stack.
 
 `make test-inference-seller-stack` builds the wheels and images this needs, then runs
-it. It proves that a stack generated from one document starts, publishes its models
-and stops in order, against the development chain, registry and model stub:
+it. It proves that a stack generated from one document starts, publishes its models,
+takes a change and stops in order, against the development chain, registry and model
+stub:
 
 1. starts those three alone (`compose.inference.yml`, `compose.inference-seller.yml`);
 2. installs `arkhai-inference` from the wheelhouse in a container on their network, so
@@ -14,9 +15,15 @@ and stops in order, against the development chain, registry and model stub:
    in place, and runs `render`. Only the signing keys `init` made are not committed;
 4. starts the stack from this host, as a seller does, and repeats `check` until it
    passes, since a listing is published after the services are healthy;
-5. stops the stack and requires, from Docker's own record, that the meter had exited
-   before the authority was told to stop. An authority stopped first cannot take the
-   usage of the requests the meter is finishing.
+5. applies the committed document with a higher sales limit, as a seller applies a
+   change, and requires that the authority's container was replaced, that the new one
+   holds the new limit, and that the stack sells again;
+6. stops the stack.
+
+Where the authority is replaced and where the stack is stopped, it requires, from
+Docker's own record, that the meter had exited before the authority was told to stop.
+An authority stopped first cannot take the usage of the requests the meter is
+finishing.
 
 However it ends, both projects' containers, networks and volumes are removed. A
 failure names its step and leaves each project's logs, and the seller's directory, in
@@ -65,7 +72,18 @@ PLACES = {
     "compose.override.yml": "compose.override.yml",
     "storefront.secrets.toml": "secrets/storefront.secrets.toml",
 }
-METER, AUTHORITY = "inference-meter", "inference-service"
+#: The committed document with another sales limit, which replaces the first once the stack sells.
+CHANGED = "seller.changed.toml"
+METER, AUTHORITY, STOREFRONT = "inference-meter", "inference-service", "inference-storefront"
+#: Run in the storefront's container, which holds an identity the authority answers: each
+#: route's limit, in base units, as the authority holds it.
+HELD_LIMITS = """
+import asyncio, json
+from inference_storefront.services.credits_service_client import get_credits_service_client
+
+routes = asyncio.run(get_credits_service_client().list_routes())
+print(json.dumps({route.resource["served_model_name"]: int(route.capacity.units) for route in routes}))
+"""
 
 #: How long the stack has, once healthy, to read its routes and publish its listings.
 SELLING_SECONDS = 300
@@ -80,7 +98,7 @@ class Failed(RuntimeError):
 
 @dataclass(frozen=True)
 class Stop:
-    """When each service of a stopped stack did what the order rests on, in nanoseconds since the epoch."""
+    """When each service did what the order rests on as the authority stopped, in nanoseconds since the epoch."""
 
     meter_exited: int
     authority_told: int
@@ -116,6 +134,15 @@ def stop_order(events: Iterable[str]) -> Stop:
             f"{shown(stop.meter_exited)}"
         )
     return stop
+
+
+def stated_limits(document: str) -> dict[str, int]:
+    """Each model's sales limit in base units, as a seller's document states it."""
+    stated = tomllib.loads(document)
+    return {
+        model["served_model_name"]: int(model["sales_limit"]) * 10 ** stated["alkahest"]["decimals"]
+        for model in stated["models"]
+    }
 
 
 def shown(nanoseconds: int) -> str:
@@ -168,6 +195,7 @@ class Proof:
             ("render the stack", self._render),
             ("start the seller's stack", self._start_seller),
             ("wait until the stack sells", self._wait_until_selling),
+            ("apply a changed sales limit", self._apply_change),
             ("stop the stack in order", self._stop),
         )
         problems: list[str] = []
@@ -235,10 +263,34 @@ class Proof:
                 raise Failed(f"`check` still fails after {SELLING_SECONDS} seconds:\n{checked.stderr}{checked.stdout}")
             self._sleep(POLL_SECONDS)
 
+    def _apply_change(self) -> None:
+        document = (INPUTS / CHANGED).read_text(encoding="utf-8")
+        first = self._authority_container()
+        (self._seller / "seller.toml").write_text(document, encoding="utf-8")
+        self._render()
+        self._in_order("docker", "compose", "up", "-d", "--wait")
+        if self._authority_container() == first:
+            raise Failed("the authority's container was not replaced")
+        said = self._do(
+            "docker", "compose", "exec", "-T", STOREFRONT, "python", "-c", HELD_LIMITS, cwd=self._seller, capture=True
+        )
+        held, stated = json.loads(said.splitlines()[-1]), stated_limits(document)
+        if held != stated:
+            raise Failed(f"the authority holds the sales limits {held}, and the document states {stated}")
+        print(f"The authority holds the new limit: {held}")
+        self._wait_until_selling()
+
+    def _authority_container(self) -> str:
+        return self._do("docker", "compose", "ps", "--quiet", AUTHORITY, cwd=self._seller, capture=True).strip()
+
     def _stop(self) -> None:
+        self._in_order("docker", "compose", "stop")
+
+    def _in_order(self, *command: str) -> None:
+        """Run a command that stops the authority, and require that the meter exited first."""
         # Docker's own clock, which is not this host's where Docker runs in a virtual machine.
         since = self._daemon_time()
-        self._do("docker", "compose", "stop", cwd=self._seller)
+        self._do(*command, cwd=self._seller)
         recorded = self._do(
             "docker", "events", "--since", since, "--until", self._daemon_time(), "--format", "{{json .}}",
             "--filter", "type=container", "--filter", "event=die", "--filter", "event=kill",
@@ -305,7 +357,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"\nfailed: {problem}", file=sys.stderr)
     if problems:
         return 1
-    print("\nThe generated stack started, published its models and stopped in order.")
+    print("\nThe generated stack started, published its models, took a change and stopped in order.")
     return 0
 
 

@@ -466,6 +466,35 @@ def test_a_directory_with_no_document_is_refused(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
+# --- the project ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("also_wrong", [(), (('release = "1.2.3"', 'release = ""'),)], ids=["alone", "beside another"])
+def test_another_project_is_refused_and_changes_no_file(rendered, monkeypatch, also_wrong):
+    directory, _ = rendered
+    directory.document.write_text(replaced(DOCUMENT, ("my-seller-3f9a1c", "renamed"), *also_wrong))
+    before = _state(directory)
+
+    result = _render(monkeypatch, directory)
+
+    assert result.exit_code == 1
+    *rest, line = result.output.splitlines()
+    assert len(rest) == len(also_wrong)
+    assert line.startswith('project: is "renamed", and this stack was rendered as "my-seller-3f9a1c"')
+    assert "every key sold on it stops working" in line and "delete .env" in line
+    assert _state(directory) == before
+
+
+def test_another_project_is_rendered_once_the_environment_is_deleted(rendered, monkeypatch):
+    directory, _ = rendered
+    directory.document.write_text(replaced(DOCUMENT, ("my-seller-3f9a1c", "renamed")))
+    directory.environment.unlink()
+
+    assert _render(monkeypatch, directory).exit_code == 0
+
+    assert _environment(directory)["COMPOSE_PROJECT_NAME"] == "renamed"
+
+
 # --- models that stop being sold --------------------------------------------------------
 
 

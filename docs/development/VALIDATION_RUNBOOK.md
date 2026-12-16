@@ -238,8 +238,9 @@ repository. The supported release is the one CI pins
 ([`chart-render-tests.md`, "The supported Helm"](../guidance/repository/chart-render-tests.md#the-supported-helm));
 the render log records whichever version actually ran.
 
-The generated inference seller's stack needs Docker with Compose 2.17 or later, and
-Foundry's `anvil` on `PATH`, which the development chain's image build runs:
+The generated inference seller's stack needs Docker with Compose 2.29.4 or later, the
+first whose `up` stops the meter before it replaces the authority, and Foundry's `anvil` on
+`PATH`, which the development chain's image build runs:
 
 ```bash
 make test-inference-seller-stack

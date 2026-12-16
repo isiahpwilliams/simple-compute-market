@@ -3,7 +3,7 @@
 The pin, the order of the stop and the environment are unit tests. A whole run is an
 integration test of the script's steps, with Docker, behind its one process
 boundary, answered for by a double. What only a real run shows — that the stack
-starts, sells and stops — is `make test-inference-seller-stack`'s.
+starts, sells, takes a change and stops — is `make test-inference-seller-stack`'s.
 """
 
 from __future__ import annotations
@@ -84,6 +84,15 @@ def test_an_order_docker_did_not_record_is_not_taken_for_a_good_one(unrecorded: 
         stack.stop_order(event for index, event in enumerate(IN_ORDER) if index != unrecorded)
 
 
+def test_a_limit_is_stated_in_base_units_for_each_model() -> None:
+    document = (
+        '[alkahest]\ndecimals = 6\n[[models]]\nserved_model_name = "one"\nsales_limit = "5"\n'
+        '[[models]]\nserved_model_name = "two"\nsales_limit = "70"\n'
+    )
+
+    assert stack.stated_limits(document) == {"one": 5_000_000, "two": 70_000_000}
+
+
 def test_a_time_is_shown_to_the_nanosecond() -> None:
     assert stack.shown(1_700_000_000_000_000_007) == "2023-11-14T22:13:20.000000007Z"
 
@@ -95,15 +104,23 @@ class Docker:
     """Answers each command as a Docker that does what it is asked, but for one it is told to refuse.
 
     ``init`` writes the directory the command would, its pin the committed document's.
-    Each reading of Docker's clock is a second after the last.
+    Each ``up`` replaces the authority's container, unless ``replaces`` is false, and the
+    authority holds the limits ``held``, or those of the document in place. Each reading of
+    Docker's clock is a second after the last.
     """
 
-    def __init__(self, work: Path, *, refuse: str = "", events: list[str] = IN_ORDER, failed_checks: int = 0) -> None:
+    def __init__(
+        self, work: Path, *, refuse: str = "", events: list[str] = IN_ORDER, failed_checks: int = 0,
+        replaces: bool = True, held: dict[str, int] | None = None,
+    ) -> None:
         self.commands: list[str] = []
         self._work = work
         self._refuse = refuse
         self._events = events
         self._failed_checks = failed_checks
+        self._replaces = replaces
+        self._held = held
+        self._authority = 0
         self.times: list[str] = []
 
     def __call__(self, command: list[str], **options) -> subprocess.CompletedProcess:
@@ -118,6 +135,13 @@ class Docker:
         elif " check " in line and self._failed_checks:
             self._failed_checks -= 1
             return subprocess.CompletedProcess(command, 1, "", "nothing is listed yet")
+        elif command[:3] == ["docker", "compose", "up"]:
+            self._authority += self._replaces
+        elif command[:3] == ["docker", "compose", "ps"]:
+            said = f"container-{self._authority}\n"
+        elif command[:3] == ["docker", "compose", "exec"]:
+            document = (self._work / "seller/seller.toml").read_text(encoding="utf-8")
+            said = "a line the service logs\n" + json.dumps(self._held or stack.stated_limits(document)) + "\n"
         elif command[:2] == ["docker", "info"]:
             self.times.append(f"2023-11-14T22:13:{20 + len(self.times)}.000000007Z")
             said = self.times[-1] + "\n"
@@ -167,25 +191,56 @@ def test_a_run_waits_for_the_listings_and_puts_the_committed_inputs_in_place(tmp
 
     assert _proof(docker, work).prove() == []
 
-    assert sum(" check " in command for command in docker.commands) == 4
-    for name, place in stack.PLACES.items():
-        assert (work / "seller" / place).read_bytes() == (stack.INPUTS / name).read_bytes()
+    # Four until the stack first sells, and one once the change is applied.
+    assert sum(" check " in command for command in docker.commands) == 5
+    for name, place in (stack.PLACES | {stack.CHANGED: "seller.toml"}).items():
+        if name != "seller.toml":
+            assert (work / "seller" / place).read_bytes() == (stack.INPUTS / name).read_bytes()
     assert docker.index(" render") < docker.index("compose up") < docker.index("compose stop")
     _assert_removed(docker, docker.index("docker events"))
     assert not (work / "logs").exists()
 
 
-def test_the_stops_events_are_read_between_two_readings_of_dockers_own_clock(tmp_path) -> None:
+def test_a_change_is_rendered_and_brought_up_once_the_stack_sells(tmp_path) -> None:
     work = tmp_path / "work"
     docker = Docker(work)
 
     assert _proof(docker, work).prove() == []
 
-    before, after = docker.times
-    (events,) = [command for command in docker.commands if command.startswith("docker events")]
-    assert f"--since {before} --until {after} " in events
+    steps = [
+        next(part for part in (" render", "compose up", " check ") if part in command)
+        for command in docker.commands
+        if any(part in command for part in (" render", "compose up", " check "))
+    ]
+    # The market's own `up` names its project, so only the seller's are here.
+    assert steps == [" render", "compose up", " check "] * 2
+
+
+@pytest.mark.parametrize(("docker_options", "reason"), [
+    ({"replaces": False}, "the authority's container was not replaced"),
+    ({"held": {"stub-instruct": 5000 * 10**18}}, "the authority holds the sales limits"),
+])
+def test_a_change_that_did_not_reach_the_authority_fails_the_run(tmp_path, docker_options, reason: str) -> None:
+    work = tmp_path / "work"
+
+    (problem,) = _proof(Docker(work, **docker_options), work).prove()
+
+    assert problem.startswith(f"apply a changed sales limit: {reason}")
+
+
+def test_each_steps_events_are_read_between_two_readings_of_dockers_own_clock(tmp_path) -> None:
+    work = tmp_path / "work"
+    docker = Docker(work)
+
+    assert _proof(docker, work).prove() == []
+
+    events = [command for command in docker.commands if command.startswith("docker events")]
     reads = [index for index, command in enumerate(docker.commands) if command.startswith("docker info")]
-    assert reads[0] < docker.index("docker compose stop") < reads[1]
+    for step, acts in enumerate(("docker compose up", "docker compose stop")):
+        before, after = docker.times[2 * step:2 * step + 2]
+        assert f"--since {before} --until {after} " in events[step]
+        assert reads[2 * step] < docker.index(acts) < reads[2 * step + 1]
+    assert (len(events), len(reads)) == (2, 4)
 
 
 def test_a_run_starts_nothing_over_what_it_cannot_remove(tmp_path) -> None:
@@ -206,6 +261,7 @@ def test_a_run_starts_nothing_over_what_it_cannot_remove(tmp_path) -> None:
     (" render", "render the stack"),
     ("docker compose up", "start the seller's stack"),
     (" check ", "wait until the stack sells"),
+    ("docker compose exec", "apply a changed sales limit"),
     ("docker compose stop", "stop the stack in order"),
 ])
 def test_a_failed_step_is_named_keeps_the_logs_and_leaves_nothing_running(tmp_path, refuse: str, step: str) -> None:
@@ -221,11 +277,26 @@ def test_a_failed_step_is_named_keeps_the_logs_and_leaves_nothing_running(tmp_pa
     assert docker.index(" logs ") < docker.index(" down ")
 
 
-def test_a_stack_stopped_out_of_order_fails_the_run(tmp_path) -> None:
+def test_an_authority_replaced_out_of_order_fails_the_run(tmp_path) -> None:
     work = tmp_path / "work"
     events = [*IN_ORDER[:4], _event("inference-service", "kill", 1_100)]
 
     (problem,) = _proof(Docker(work, events=events), work).prove()
+
+    assert problem.startswith("apply a changed sales limit: the authority was told to stop at ")
+
+
+def test_a_stack_stopped_out_of_order_fails_the_run(tmp_path) -> None:
+    work = tmp_path / "work"
+    docker = Docker(work)
+
+    def stopped_together(command: list[str], **options) -> subprocess.CompletedProcess:
+        result = docker(command, **options)
+        if command[:2] == ["docker", "events"] and any("compose stop" in line for line in docker.commands):
+            result.stdout = "\n".join([*IN_ORDER[:4], _event("inference-service", "kill", 1_100)])
+        return result
+
+    (problem,) = _proof(stopped_together, work).prove()
 
     assert problem.startswith("stop the stack in order: the authority was told to stop at ")
 

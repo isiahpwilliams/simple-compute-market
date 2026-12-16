@@ -604,7 +604,7 @@ name on that stack's network;
 service, storefront and administrator identities and its site id;
 `dev-env/inference-meter/` for the metering service's profiles, which hold its
 authority, its routes, the storefront's and registry's addresses, and the lane's
-injected time and control token; and `dev-env/inference-seller/` for the document,
+injected time and control token; and `dev-env/inference-seller/` for the two documents,
 Compose override and secret overlay a generated seller's stack is rendered from and run
 with. Each
 provisioning service sets `CONFIG_DIRECTORY=/app/config` and binds single files
@@ -684,7 +684,7 @@ A seller of models runs a Compose stack generated outside any checkout by
 `arkhai-inference`, the command of the `arkhai-inference-seller` distribution
 (`domains/inference/seller`). `init` creates the seller's directory, its signing keys and
 a document to fill in; `render` writes the stack from that document; and `check` reads
-the running stack and changes nothing. The contract is the
+the running stack, compares the rendered files with the document, and changes nothing. The contract is the
 [`deployment-state` specification](../../openspec/specs/deployment-state/spec.md), and
 the seller's steps are the
 [inference seller quickstart](../inference-seller-quickstart.md).
@@ -712,7 +712,8 @@ without its `.env`.
 | `inference-storefront` | `127.0.0.1:8103`, or `[storefront].listen` | `<project>_inference-storefront-data` | nothing |
 
 - **Order.** No service waits for another to be ready. Compose stops the meter before the
-  authority, when the whole stack is stopped and when an `up` replaces the authority. The
+  authority, when the whole stack is stopped and, from Compose 2.29.4, the oldest the stack
+  supports, when an `up` replaces the authority. The
   meter's stop period is 660 seconds, as its chart's is, so that it finishes and reports
   the requests it is serving.
 - **Replacement.** Each service's digest, which `render` computes, covers every file the
@@ -720,7 +721,11 @@ without its `.env`.
   has run, `up` replaces a service one of whose files changed, as it does one whose image
   or listen address changed, and restarts the meter where it replaces the authority.
 - **Databases.** The volumes are named after the document's `project`, not after the
-  directory, so renaming the directory keeps them.
+  directory, so renaming the directory keeps them, and `render` refuses another `project`
+  than the one it last rendered.
+- **The node's address.** `storefront.json` is public, so a chain node's address that
+  carries a key is stated in the storefront's overlay, as `[chains.<name>].rpc_url`, which
+  outranks the public one.
 - **Images.** A service runs `<images>:<name>-<release>`, the document naming the
   repository and the release. Neither has a default.
 

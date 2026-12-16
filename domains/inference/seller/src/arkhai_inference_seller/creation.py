@@ -87,6 +87,12 @@ private_key = ""
 # it. Remove the two leading marks and state it.
 # [registry.auth]
 # {_quoted(pin.url)} = ""
+
+# Your chain node's address, where it carries a key. It is used in place of
+# `rpc_url` in seller.toml. Remove the two leading marks, and name the chain as
+# [alkahest] does there.
+# [chains.base_sepolia]
+# rpc_url = ""
 """
 
 
@@ -101,7 +107,8 @@ def _document(project: str, pin: RegistryPin) -> str:
 # problem, until it is complete.
 
 # Names the stack's containers and the volumes its databases are in. Keep it:
-# under another name the stack starts with empty databases.
+# under another name the stack would start with empty databases, so `render`
+# refuses to change it.
 project = {_quoted(project)}
 
 # The repository the marketplace's images are published in, and the marketplace
@@ -139,7 +146,8 @@ principals = [{principals}]
 chain = ""
 chain_id = ""
 # A node of that chain. This address is written into the storefront's public
-# configuration.
+# configuration, which every user of this host can read. Where it carries a key,
+# state it here without the key, and whole in secrets/storefront.secrets.toml.
 rpc_url = ""
 # The token's contract address, and the number of decimals it declares.
 token = ""

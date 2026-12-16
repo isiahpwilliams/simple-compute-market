@@ -79,7 +79,10 @@ development chain, registry and model stub. It proves that:
 - `init` pins the registry it read;
 - the three services start and report healthy;
 - `check` passes: the registry lists the model and the meter serves it;
-- the meter has exited before the authority is told to stop, by Docker's own record.
+- a raised sales limit, rendered and brought up, replaces the authority's container, and the
+  new one holds that limit;
+- the meter has exited before the authority is told to stop, by Docker's own record, both
+  where the authority is replaced and where the stack is stopped.
 
 It makes no purchase and asks the meter for no completion, so it does not show that a buyer can
 buy from a generated stack, or that a request in flight is charged as the stack stops.

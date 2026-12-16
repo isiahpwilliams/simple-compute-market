@@ -27,7 +27,7 @@ from arkhai_inference_seller.document import Model, http_address, registry_probl
 from arkhai_inference_seller.keys import read_storefront_credentials
 from arkhai_inference_seller.layout import SellerDirectory
 from arkhai_inference_seller.shown import printable
-from arkhai_inference_seller.stack import Unrenderable, read_stated, render_stack
+from arkhai_inference_seller.stack import Unrenderable, read_stated, render_stack, unrendered_changes
 
 DISTRIBUTION = "arkhai-inference-seller"
 #: The schema of a registry that lists inference models.
@@ -179,8 +179,9 @@ def check(
 ) -> None:
     """Say whether the running stack is selling, as this host sees it, in the directory `init` made.
 
-    It reads the stack through its public addresses and the registry, changes
-    nothing, and reports everything wrong together.
+    It reads the stack through its public addresses and the registry, compares
+    the rendered files with what `render` would write now, changes nothing, and
+    reports everything wrong together.
     """
     directory = SellerDirectory(Path())
     missing = [directory.named(path) for path in directory.rendered if not path.is_file()]
@@ -197,7 +198,10 @@ def check(
     if document is None or credentials is None:
         _refuse(map(str, problems))
     reads = Reads(storefront=storefront_client(), registry=registry_client(), addresses=resolver(), get=http_get())
-    found = check_stack(document, credentials, reads, allow_private_addresses=allow_private_addresses)
+    found = (
+        *unrendered_changes(directory),
+        *check_stack(document, credentials, reads, allow_private_addresses=allow_private_addresses),
+    )
     for problem in found:
         typer.echo(str(problem), err=True)
     enabled = [model.served_model_name for model in document.models if model.sale.enabled]
@@ -205,7 +209,7 @@ def check(
         typer.echo(
             f"Listed at {document.registry.url} and served by the meter: {', '.join(enabled)}"
             if enabled
-            else "Every model is withdrawn, so nothing is on sale."
+            else f"Every model is withdrawn: none is listed at {document.registry.url} or served by the meter."
         )
     typer.echo(
         "\nThis check ran on this host, which cannot show that another network reaches the stack. Open "

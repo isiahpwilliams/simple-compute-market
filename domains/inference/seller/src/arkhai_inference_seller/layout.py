@@ -41,7 +41,7 @@ class SellerDirectory:
 
     @property
     def overlay(self) -> Path:
-        """The storefront's secret settings: the wallet key and the registry's write token."""
+        """The storefront's secret settings: the wallet key, the registry's write token and a node's address that carries a key."""
         return self.secrets / OVERLAY_NAME
 
     @property

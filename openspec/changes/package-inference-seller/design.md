@@ -59,7 +59,8 @@ maintainers' review of 2026-11-11 keeps its Compose generation and drops the gat
 The design was settled by the orchestrating session's answer under the owner's standing
 delegation (workflow log seq 4), which accepted every decision as recommended. Design
 review 03's findings amended D2, D4, D10 to D13 and D15, under the same delegation
-(workflow log seq 9).
+(workflow log seq 9). Implementation review 10's amended D4, D6, D12, D13 and D15, under the
+same delegation (workflow log seq 26).
 
 ## Decisions
 
@@ -184,12 +185,16 @@ addresses and the configuration digests.
   before the authority on `stop` and `down`, and on an `up` that replaces the authority,
   so requests in flight settle first. It waits for no health and validates nothing: the
   meter still starts, and retries, while the authority is not ready. Triage confirmed each
-  order with stand-in containers under Compose 5.5.0. `restart` needs Compose 2.17, which
-  the quickstart states.
+  order with stand-in containers under Compose 5.5.0. On `up`, the order needs Compose
+  2.29.4, which the quickstart states as the minimum: 2.17 first accepts `restart`, and the
+  same trial on 2.17.0 and 2.29.3 stopped the authority first, on 2.29.4 the meter. Rejected:
+  keeping 2.17 and running `docker compose stop` before every `up`, which stops the storefront
+  and the meter for changes that need neither.
 - The project name comes from the document, as `COMPOSE_PROJECT_NAME`. `init` writes it
   from the directory's name and a random suffix. Compose names the volumes after it, so a
   seller who renames the directory keeps their databases, and two sellers on one host
-  never share them.
+  never share them. `render` refuses another project than the one in the `.env` it last
+  wrote, since the stack would start with empty databases; deleting that file allows it.
 - The meter's stop period is 660 seconds, the chart's
   (`helm/charts/inference-meter/values.yaml`), so a stopped meter finishes and settles its
   requests. Compose's default is ten seconds.
@@ -233,6 +238,11 @@ Containers set only the variables that select configuration, and the storefront 
 signing credential. No model's address enters the storefront's configuration. No service
 changes.
 
+`storefront.json` is readable by every user of the host, so a chain node's address that
+carries a key is stated in the secret overlay, which the storefront reads over the public
+value, and without the key in `seller.toml`. Rejected: an optional `rpc_url` that `render`
+takes from the overlay, which adds a rule to the document for what the overlay already does.
+
 Rejected: a variable per setting, which `service-configuration.md` rules out.
 
 ### D7 — One key per service, in a closed directory
@@ -255,7 +265,8 @@ volumes.
 ### D8 — The seller brings the wallet
 
 `init` writes `secrets/storefront.secrets.toml` with a blank `private_key` and a commented
-place for the registry's write token. `render` refuses a blank or malformed key, and
+place each for the registry's write token and a node's address that carries a key (D6).
+`render` refuses a blank or malformed key, and
 prints the address of the account to fund. It never prints a secret.
 
 Rejected: generating a wallet, a key that holds money and that the seller may never back
@@ -309,6 +320,8 @@ tool version, which would catch an older release and miss a newer one, the likel
 
 `check` runs on the seller's host and says so. In order, it:
 
+- renders in memory and names each rendered file that differs, so an edit that was never
+  rendered is a problem. It does not compare a running service's terms with the files;
 - refuses a public name that resolves to a private or loopback address;
 - reads the storefront's signed status through the storefront's public URL, which proves
   that the address reaches this storefront, and where the status is degraded names each
@@ -318,6 +331,8 @@ tool version, which would catch an older release and miss a newer one, the likel
   it gives the storefront's reason; where it holds one, it says the registry has not
   taken it, and points to the registry's write token and pin;
 - confirms that the meter's public `/v1/models` lists each enabled model;
+- names each withdrawn model the storefront, the registry or the meter still offers, and
+  says that none is offered only where those reads show it;
 - ends by asking the seller to open one URL from another network, since no host can prove
   that others reach it.
 
@@ -386,10 +401,13 @@ Provisional, for planning and review to place:
   `--allow-private-addresses`. The tool runs in a container on that network, so each
   address means the same to it and to the services. What only the development chain needs,
   its Alkahest address book, is the target's own `compose.override.yml` and secret
-  overlay, and no key of `seller.toml`. The target then stops the stack and requires that
-  the meter exited before the authority was stopped.
+  overlay, and no key of `seller.toml`. The target then applies a second committed document,
+  the first with a higher sales limit, and requires that the authority was replaced and holds
+  the new limit. It then stops the stack. At both it requires that the meter exited before the
+  authority was stopped.
 
-The target's inputs are committed: its `seller.toml`, its `compose.override.yml`, and its
+The target's inputs are committed: its `seller.toml`, the changed one, its
+`compose.override.yml`, and its
 secret overlay of public development values. It runs `init` into a directory Git ignores,
 requires the pin `init` wrote to equal the committed document's, and puts the committed
 files in place before `render`. Only the three signing keys are generated, by `init` as a
@@ -406,7 +424,7 @@ states the address its network uses.
 Rejected: an exception to the engineering rule in `AGENTS.md`, which would leave this
 stack's inputs unruled. Committed signing keys, which would leave `init`'s unproved.
 
-This proves that a generated stack starts, publishes, and stops in order. A purchase from
+This proves that a generated stack starts, publishes, takes a change, and stops in order. A purchase from
 one, and the settle of a request in flight as the stack stops, are
 `qualify-inference-market`'s, which depends on this change.
 

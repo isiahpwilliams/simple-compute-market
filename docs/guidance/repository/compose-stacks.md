@@ -20,8 +20,8 @@ files, a profile, and the provisioning mode, and the committed files are the ove
 profiles, and secret overlays `DEPLOYMENT_AND_CONFIG.md` lists.
 
 The stack `make test-inference-seller-stack` runs is generated, by the tool an inference
-seller installs, and only its inputs are committed: the document, Compose override and
-secret overlay in `dev-env/inference-seller/`. Every value it reads is in one of them or
+seller installs, and only its inputs are committed: the document, the changed document
+applied over it, the Compose override and the secret overlay in `dev-env/inference-seller/`. Every value it reads is in one of them or
 rendered by the tool from one. The signing keys the tool creates for each run are the one
 exception, since creating them is part of what the run proves.
 

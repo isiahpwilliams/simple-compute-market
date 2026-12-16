@@ -33,6 +33,8 @@ _STOREFRONT = "[storefront].public_url"
 _METER = "[meter].public_url"
 _REGISTRY = "[registry].url"
 
+_APPLY = "`arkhai-inference render`, then `docker compose up -d --wait`, applies the document as it stands"
+
 # No answer came, or the address names no host a request can be sent to.
 _UNANSWERED = (httpx.HTTPError, httpx.InvalidURL, UnicodeError)
 # An answer that is not in the form the client reads.
@@ -73,11 +75,13 @@ def check_stack(
     held = None if status is None else _storefront_listings(document, credentials, reads, problems)
     listed = _registry_listings(document, credentials, reads, problems)
     for model in document.models:
-        if not model.sale.enabled:
-            continue
-        unlisted = _unlisted(model, document, status, held, listed)
-        if unlisted is not None:
-            problems.append(Problem(_named(model), unlisted))
+        wrong = (
+            _unlisted(model, document, status, held, listed)
+            if model.sale.enabled
+            else _still_listed(model, document, held, listed)
+        )
+        if wrong is not None:
+            problems.append(Problem(_named(model), wrong))
     _check_meter(document, reads, problems)
     return tuple(problems)
 
@@ -294,6 +298,25 @@ def _unlisted(
     )
 
 
+def _still_listed(
+    model: Model, document: SellerDocument, held: list[ListingSummary] | None, listed: _Listed | None
+) -> str | None:
+    """Where a buyer can still find ``model``, which the document withdraws, or None where nothing read shows that."""
+    name = model.served_model_name
+    own = [listing for listing in held or () if listing.listing_resource.get("served_model_name") == name]
+    if own:
+        identifiers = ", ".join(printable(listing.listing_id) for listing in own)
+        where = "" if listed is None or name not in listed.models else f", which the registry at {document.registry.url} lists"
+        return f"the document withdraws it, and the storefront still holds its listing open ({identifiers}){where}; {_APPLY}"
+    if listed is None or name not in listed.models:
+        return None
+    return (
+        f"the document withdraws it, and the registry at {document.registry.url} still lists it. Where it still does a "
+        "minute after the change was applied, check the registry's write token in secrets/storefront.secrets.toml and its "
+        "pin in [registry]"
+    )
+
+
 def _stated_reasons(model: Model, status: HealthResponse | None) -> str:
     """Why the storefront derived no listing for ``model``, as its status states it."""
     if status is None:
@@ -343,11 +366,12 @@ def _check_meter(document: SellerDocument, reads: Reads, problems: list[Problem]
     problems += [
         Problem(
             _named(model),
-            f"the meter at {document.meter.public_url} does not serve it; `arkhai-inference render`, then "
-            "`docker compose up -d --wait`, applies the document as it stands",
+            f"the meter at {document.meter.public_url} does not serve it; {_APPLY}"
+            if model.sale.enabled
+            else f"the document withdraws it, and the meter at {document.meter.public_url} still serves it; {_APPLY}",
         )
         for model in document.models
-        if model.sale.enabled and model.served_model_name not in served
+        if model.sale.enabled != (model.served_model_name in served)
     ]
 
 

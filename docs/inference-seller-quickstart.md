@@ -23,8 +23,9 @@ the storefront's chart.
 
 ## What to bring
 
-- **A Linux host on amd64** with Docker and Compose 2.17 or later
-  (`docker compose version`).
+- **A Linux host on amd64** with Docker and Compose 2.29.4 or later
+  (`docker compose version`). An older Compose stops the authority before the meter when a
+  change replaces it, and the requests the meter is serving are then never charged.
 - **A model server** with an OpenAI-compatible API, such as vLLM. It can run on this
   host, on another machine, or [in the stack](#a-vllm-server-in-the-stack).
 - **Two public names with HTTPS**, one for the storefront and one for the meter, and an
@@ -72,7 +73,7 @@ Run every later command in this directory. `init` has written:
 | File | What it is |
 |---|---|
 | `seller.toml` | What you sell, for you to fill in |
-| `secrets/storefront.secrets.toml` | Your wallet key and registry token, for you to fill in |
+| `secrets/storefront.secrets.toml` | Your wallet key, registry token and any node address that carries a key, for you to fill in |
 | `secrets/`, the other three files | A signing key for each service, generated here |
 
 `init` trusts the registry's answer this once. It prints the registry's name, its
@@ -127,9 +128,21 @@ price = { prompt = "0.10", cached_prompt = "0.05", completion = "0.40" }
   dollar. `sales_limit` is in whole tokens too: the credit you put on sale.
 - **Cached prompt tokens** cost what `prompt` says unless you state `cached_prompt`. State
   `"0"` to give them away.
+- **The node's address** goes into a file every user of this host can read. If yours carries
+  an API key, state it in `seller.toml` without the key, and whole in
+  `secrets/storefront.secrets.toml`, which the storefront uses instead:
+
+  ```toml
+  [chains.base_sepolia]
+  rpc_url = "https://rpc.example.com/<your key>"
+  ```
+
 - **The model server's address** is the one the meter's container reaches, and buyers
   never see it. For a server on this host, use `http://host.docker.internal:8000/v1`, and
-  have it listen on more than `127.0.0.1`, which containers cannot reach.
+  have it listen on more than `127.0.0.1`, which containers cannot reach. **Keep every
+  other host out of that port**: whoever reaches the server directly pays nothing. Have it
+  listen on Docker's bridge address alone, which `ip -4 addr show docker0` prints, or close
+  the port to other hosts in your firewall; then confirm from another network that it does not answer.
 - **`continuous_usage`** is `true` for vLLM. State `false` for a server that does not
   report usage in every chunk of a stream, or that
   [counts several choices together](./operator-handbook.md#the-inference-meter).
@@ -230,17 +243,21 @@ arkhai-inference check
 models it lists. It passes once the storefront is healthy, the registry lists every model
 and the meter serves each one. Listings take a moment after the first start, so run it
 again after a minute before acting on a listing it misses. It names every problem it
-finds, and exits non-zero if there is any. For a stack on a private network, add
+finds, and exits non-zero if there is any: a model you withdrew that is still offered
+somewhere, and an edit you have not rendered, are among them. For a stack on a private network, add
 `--allow-private-addresses`: a public name that resolves to a private address is otherwise
 a problem.
 
-Two things it cannot show:
+Three things it cannot show:
 
 - **That another network reaches you.** It runs on your own host. Open the address it ends
   with from another network, such as a phone's own: it lists what you have on sale. Some
   routers do not carry a connection from inside back to their own public address. `check`
   then says that address is not confirmed, and names the page to open from another network
   to settle it.
+- **That the services run what you last rendered.** It compares your files with each other,
+  and not the prices or limits of the running services with them. After `render`, always run
+  `docker compose up -d --wait`.
 - **That your model server answers.** `check` sends it no request. Ask it for a completion
   yourself before you rely on the stack.
 
@@ -305,8 +322,8 @@ docker compose run --rm -T --no-deps inference-storefront tar -xC /app/data < ..
 docker compose up -d --wait
 ```
 
-You may rename or move the directory. Keep `project` as it is: under another name, the
-stack starts with empty databases.
+You may rename or move the directory. Keep `project` as it is: under another name the
+stack would start with empty databases, so `render` refuses to change it.
 
 ## Upgrade
 

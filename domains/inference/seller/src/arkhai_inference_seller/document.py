@@ -243,12 +243,14 @@ class Reading:
     ``document`` is None where there is a problem. ``served_model_names`` is
     every name the document states, whatever else is wrong with it, so a caller
     can still tell which models it dropped; it is None where the document's
-    models could not be read at all.
+    models could not be read at all. ``project`` is the name the document gives
+    the stack, None where it states none Compose would accept.
     """
 
     document: SellerDocument | None
     problems: tuple[Problem, ...] = ()
     served_model_names: frozenset[str] | None = None
+    project: str | None = None
 
 
 @dataclass(frozen=True)
@@ -310,12 +312,13 @@ def read_document(text: str) -> Reading:
                     )
                 )
     models, names = _models(entries, alkahest.sound.get("decimals"), problems)
+    project = header.sound.get("project")
     if problems:
-        return Reading(None, tuple(problems), names)
+        return Reading(None, tuple(problems), names, project)
     document = SellerDocument(
         header.table, storefront.table, meter.table, registry.table, alkahest.table, models
     )
-    return Reading(document, (), names)
+    return Reading(document, (), names, project)
 
 
 def _section[T: BaseModel](

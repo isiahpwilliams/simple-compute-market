@@ -13,6 +13,8 @@ use std::env;
 
 use serde_json::{Map, Value};
 
+use crate::client::U256;
+
 /// Where a client buys more credits, embedded in exhaustion bodies. All
 /// fields optional — a seller fills what it wants to expose.
 #[derive(Clone, Debug, Default)]
@@ -61,9 +63,9 @@ impl PurchasePointer {
 pub struct GateConfig {
     pub service_url: String,
     pub admin_key: String,
-    pub amount_per_request: u128,
+    pub amount_per_request: U256,
     pub verify_ttl_seconds: f64,
-    pub low_balance_threshold: u128,
+    pub low_balance_threshold: U256,
     pub flush_interval_seconds: f64,
     pub flush_max_batch: usize,
     pub request_timeout_seconds: f64,
@@ -75,9 +77,9 @@ impl Default for GateConfig {
         Self {
             service_url: "http://localhost:8082".to_string(),
             admin_key: String::new(),
-            amount_per_request: 1,
+            amount_per_request: U256::ONE,
             verify_ttl_seconds: 30.0,
-            low_balance_threshold: 0,
+            low_balance_threshold: U256::ZERO,
             flush_interval_seconds: 0.0,
             flush_max_batch: 256,
             request_timeout_seconds: 10.0,
@@ -108,11 +110,11 @@ impl GateConfig {
             }
         };
         // An amount is read exactly, never through a float.
-        let amount = |name: &str, default: u128| {
+        let amount = |name: &str, default: U256| {
             let raw = get(name);
             let raw = raw.trim();
             if !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()) {
-                raw.parse().unwrap_or(default)
+                U256::from_str_radix(raw, 10).unwrap_or(default)
             } else {
                 default
             }
@@ -139,9 +141,9 @@ impl GateConfig {
         GateConfig {
             service_url,
             admin_key: get("ADMIN_KEY"),
-            amount_per_request: amount("AMOUNT_PER_REQUEST", 1),
+            amount_per_request: amount("AMOUNT_PER_REQUEST", U256::ONE),
             verify_ttl_seconds: float("VERIFY_TTL_SECONDS", 30.0),
-            low_balance_threshold: amount("LOW_BALANCE_THRESHOLD", 0),
+            low_balance_threshold: amount("LOW_BALANCE_THRESHOLD", U256::ZERO),
             flush_interval_seconds: float("FLUSH_INTERVAL_SECONDS", 0.0),
             flush_max_batch: int("FLUSH_MAX_BATCH", 256) as usize,
             request_timeout_seconds: float("REQUEST_TIMEOUT_SECONDS", 10.0),
@@ -163,13 +165,11 @@ mod tests {
     fn the_environments_amounts_are_read_exactly() {
         let cfg = GateConfig::from_lookup("APICREDITS_MIDDLEWARE_", |name| match name {
             "APICREDITS_MIDDLEWARE_AMOUNT_PER_REQUEST" => Some("10000000000000000".to_string()),
-            "APICREDITS_MIDDLEWARE_LOW_BALANCE_THRESHOLD" => {
-                Some("340282366920938463463374607431768211455".to_string())
-            }
+            "APICREDITS_MIDDLEWARE_LOW_BALANCE_THRESHOLD" => Some(U256::MAX.to_string()),
             _ => None,
         });
 
-        assert_eq!(cfg.amount_per_request, 10_000_000_000_000_000);
-        assert_eq!(cfg.low_balance_threshold, u128::MAX);
+        assert_eq!(cfg.amount_per_request, U256::new(10_000_000_000_000_000));
+        assert_eq!(cfg.low_balance_threshold, U256::MAX);
     }
 }

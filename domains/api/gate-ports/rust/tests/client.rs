@@ -1,10 +1,10 @@
 //! The client's reading of a consume refusal's balance: carried when the
-//! service states an amount, as a JSON integer or as decimal-digit text,
-//! absent otherwise, through the real
+//! service states an amount, as a JSON integer or as decimal-digit text up
+//! to 2^256 - 1, absent otherwise, through the real
 //! `TokensClient` over HTTP, on both the single and the batched consume.
 
 use arkhai_apicredits_middleware::client::{ConsumeItem, TokensApi};
-use arkhai_apicredits_middleware::TokensClient;
+use arkhai_apicredits_middleware::{TokensClient, U256};
 use axum::http::StatusCode;
 use axum::{Json, Router};
 use serde_json::{json, Value};
@@ -25,13 +25,17 @@ async fn answering(status: u16, body: Value) -> String {
 
 #[tokio::test]
 async fn a_refusal_carries_its_balance_only_when_it_states_an_amount() {
+    let n = |value: u128| Some(U256::new(value));
     let cases = [
-        (json!({ "balance": 3 }), Some(3)),
-        (json!({ "balance": 0 }), Some(0)),
+        (json!({ "balance": 3 }), n(3)),
+        (json!({ "balance": 0 }), n(0)),
         (json!({}), None),
         (json!({ "balance": null }), None),
-        (json!({ "balance": "3" }), Some(3)),
-        (json!({ "balance": "9007199254740993" }), Some(9_007_199_254_740_993)),
+        (json!({ "balance": "3" }), n(3)),
+        (json!({ "balance": "9007199254740993" }), n(9_007_199_254_740_993)),
+        (json!({ "balance": "340282366920938463463374607431768211456" }), Some(U256::new(u128::MAX) + 1)),
+        (json!({ "balance": U256::MAX.to_string() }), Some(U256::MAX)),
+        (json!({ "balance": U256::MAX.to_string() + "0" }), None),
         (json!({ "balance": "x" }), None),
         (json!({ "balance": 2.5 }), None),
         (json!({ "balance": 3.0 }), None),
@@ -46,12 +50,12 @@ async fn a_refusal_carries_its_balance_only_when_it_states_an_amount() {
             item["balance"] = value.clone();
         }
         let single = TokensClient::new(&answering(402, refusal).await, "", 10.0)
-            .consume("ak_live", 1, Some("i-1"))
+            .consume("ak_live", U256::ONE, Some("i-1"))
             .await;
         let batched = TokensClient::new(&answering(200, json!({ "results": [item] })).await, "", 10.0)
             .consume_batch(&[ConsumeItem {
                 key_id: "ak_live".to_string(),
-                amount: 1,
+                amount: U256::ONE,
                 idempotency_key: "i-1".to_string(),
             }])
             .await;
@@ -73,7 +77,7 @@ async fn a_refusal_carries_its_balance_only_when_it_states_an_amount() {
 #[tokio::test]
 async fn an_answer_naming_no_reason_states_no_balance() {
     let single = TokensClient::new(&answering(500, json!({ "balance": 3 })).await, "", 10.0)
-        .consume("ak_live", 1, Some("i-1"))
+        .consume("ak_live", U256::ONE, Some("i-1"))
         .await;
     let batched = TokensClient::new(
         &answering(200, json!({ "results": [{ "ok": false, "balance": 3 }] })).await,
@@ -82,7 +86,7 @@ async fn an_answer_naming_no_reason_states_no_balance() {
     )
     .consume_batch(&[ConsumeItem {
         key_id: "ak_live".to_string(),
-        amount: 1,
+        amount: U256::ONE,
         idempotency_key: "i-1".to_string(),
     }])
     .await;

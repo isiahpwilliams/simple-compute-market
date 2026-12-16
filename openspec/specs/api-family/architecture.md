@@ -680,7 +680,7 @@ refuses a boolean, a fraction, a sign, an exponent or surrounding space. That is
 the family's permanent reading of the two forms its own rule writes, not a
 compatibility path, so no retirement is owed. The gates hold what they read
 exactly: the Python gate in integers, the TypeScript port as `bigint`, the Rust
-port as `u128` with no `i64` or `f64` path, each refusing a value it cannot
+port as a 256-bit unsigned integer (`ethnum::U256`) with no `i64` or `f64` path, each refusing a value it cannot
 carry rather than rounding it; the buying library and its Alkahest stage scale
 prices by the quantity in integer arithmetic, never through `float`.
 

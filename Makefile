@@ -35,7 +35,7 @@ DIST_DIR := ${CURDIR}/.dist
 .PHONY: dist-arkhai-core-registry dist-release-set dist-apicredits-sample-app
 .PHONY: build-market-binary build-bare-metal-storefront build-e2e-base build-e2e-vm build-e2e-bare-metal build-e2e-apicredits build-e2e-inference build-e2e-native-gate test-provisioning-iac-native test-bare-metal-iac-native
 .PHONY: run-e2e run-ci fetch-e2e-logs help
-.PHONY: test-inference-seller-stack
+.PHONY: test-inference-seller-stack test-inference-meter-vllm
 .PHONY: helm-topology-up helm-topology-down helm-topology-check helm-topology-secrets
 .PHONY: validate-local validate-ci validate-helm validate-parallel check-repository install-gitleaks check-public-content check-secrets audit-secrets check-history-wording check-version-bumps check-local-imports check-time-reads check-capability-index check-guidance record-capacity review-diff last-diff code-snapshot review-wheelhouse-prepare review-locks pre-push
 
@@ -353,7 +353,8 @@ test-kits:
 # target's prerequisites run concurrently, and the GNU Make the pipeline's
 # runners carry (4.3) has no `.WAIT` to order them, so these targets order
 # their steps as recipe lines of recursive calls instead. Only the images,
-# which share nothing but `.dist/`, are built in parallel.
+# which share nothing but `.dist/`, are built in parallel; the model stub's,
+# which builds its own wheel and its control contract's first, is not.
 #
 # IMAGE_SUFFIX, empty by default, is appended to every image tag a build target
 # writes, here and in each subproject the image targets delegate to, which is
@@ -372,7 +373,8 @@ build: ## Build the wheels, the release's market binary, and every runtime image
 	$(MAKE) build-market-binary
 	$(MAKE) -j4 build-registry build-storefront build-bare-metal-storefront build-provisioning
 	$(MAKE) -j4 build-apicredits-service build-apicredits-storefront build-apicredits-sample-app build-frp-grant-admission
-	$(MAKE) -j4 build-inference-service build-inference-storefront build-inference-meter build-inference-model-stub
+	$(MAKE) build-inference-model-stub
+	$(MAKE) -j3 build-inference-service build-inference-storefront build-inference-meter
 
 build-dev: ## Build everything `build` does, the dev chain image, the test image, and the lane doubles
 	$(MAKE) build
@@ -423,8 +425,14 @@ build-e2e-native-gate: ## Build the provisioning image the native Ansible gate r
 	$(MAKE) build-provisioning
 
 build-e2e-inference: build-e2e-base ## Build the inference end-to-end lane's images
+	$(MAKE) build-inference-model-stub IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
 	$(MAKE) -j5 $(call e2e_release_builds,build-registry build-inference-service build-inference-storefront build-inference-meter) \
-		build-inference-model-stub build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
+		build-tools IMAGE_SUFFIX=$(E2E_IMAGE_SUFFIX)
+
+# The meter's suite in front of the vLLM that compose.inference.yml's `vllm` profile
+# runs. Run by hand, like the target below.
+test-inference-meter-vllm: ## Verify the inference meter's reading of usage against a running vLLM, whose image and model it downloads. Run make dist first
+	$(MAKE) -C domains/inference/meter-service test-vllm
 
 # Generates an inference seller with the tool a seller installs, from the committed
 # inputs in dev-env/inference-seller, and runs its stack beside the development
@@ -438,7 +446,8 @@ test-inference-seller-stack: ## Run a generated inference seller's stack beside 
 	$(MAKE) init-prerequisites
 	$(MAKE) dist
 	$(MAKE) build-dev-env IMAGE_SUFFIX=
-	$(MAKE) -j2 build-registry build-inference-model-stub IMAGE_SUFFIX=
+	$(MAKE) build-inference-model-stub IMAGE_SUFFIX=
+	$(MAKE) build-registry IMAGE_SUFFIX=
 	DOCKER_DEFAULT_PLATFORM=linux/amd64 $(MAKE) -j3 \
 		build-inference-service build-inference-storefront build-inference-meter \
 		IMAGE_SUFFIX=$(INFERENCE_SELLER_IMAGE_SUFFIX)
@@ -600,8 +609,10 @@ build-inference-meter:
 	$(if $(IMAGE_SUFFIX),,docker tag arkhai:inference-meter arkhai:inference-meter-$(GIT_SUFFIX))
 
 # The inference lane's deterministic model server: test tooling, built into the
-# wheelhouse only for its image and never published.
-dist-inference-model-stub: ## Build arkhai-inference-model-stub wheel into .dist/
+# wheelhouse only for its image and never published. Its image installs the lane
+# doubles' control contract beside it, whose own internal dependencies `make dist`
+# builds.
+dist-inference-model-stub: dist-lane-double-controls ## Build arkhai-inference-model-stub wheel into .dist/
 	-mkdir -p $(DIST_DIR)
 	cd e2e-tests/model-stub && uv build --wheel --out-dir $(DIST_DIR)
 

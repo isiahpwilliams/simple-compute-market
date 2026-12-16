@@ -13,6 +13,7 @@ from lane_double_controls.models import (
     ControlError,
     FilingAnswer,
     Funding,
+    Journal,
     Reservation,
     Reserved,
     Rule,
@@ -184,6 +185,80 @@ def test_an_account_rule_matches_only_its_route_and_refuses_or_faults() -> None:
         with pytest.raises(ControlError) as refused:
             rule.check_supported("account")
         assert refused.value.code == "invalid_request"
+
+
+@pytest.mark.parametrize("rule", [
+    {"match": {}, "refusal": {"status": 500, "code": "server_error"}},
+    {"match": {"route": "chat", "model": "stub-instruct", "stream": "false"},
+     "refusal": {"status": 429, "code": "rate_limit_exceeded"}},
+    {"match": {"stream": "true"}, "hold_stream_after_chunks": 1},
+    {"match": {"route": "completions", "model": "any-model", "stream": "true"},
+     "hold_stream_after_chunks": 3},
+], ids=["refuse-every-call", "refuse-scoped", "hold-streams", "hold-scoped"])
+def test_a_model_stub_rule_refuses_or_holds_a_stream(rule: dict[str, Any]) -> None:
+    _rule(**rule).check_supported("model-stub")
+
+
+@pytest.mark.parametrize(("rule", "reason"), [
+    ({"match": {}, "hold_stream_after_chunks": 1}, 'stream: "true"'),
+    ({"match": {"stream": "false"}, "hold_stream_after_chunks": 1}, 'stream: "true"'),
+    ({"match": {"route": "chat"}, "hold_stream_after_chunks": 1}, 'stream: "true"'),
+    ({"match": {}, "unavailable": True}, "cannot take unavailable"),
+    ({"match": {"stream": "true"}, "drop_response_after_commit": True},
+     "cannot take drop_response_after_commit"),
+    ({"match": {}, "filing_answer": {"status": "pending"}}, "cannot take filing_answer"),
+    ({"match": {}, "ruling": {"basis": "operator", "delivery_end": False, "effects": [],
+                              "close": True}}, "cannot take ruling"),
+    ({"match": {"account": "a"}, "refusal": {"status": 500, "code": "x"}},
+     "cannot match on account"),
+], ids=["hold-every-call", "hold-unstreamed", "hold-either", "unavailable", "drop",
+        "filing-answer", "ruling", "unknown-key"])
+def test_a_rule_the_model_stub_cannot_evaluate_is_refused(
+        rule: dict[str, Any], reason: str) -> None:
+    with pytest.raises(ControlError) as refused:
+        _rule(**rule).check_supported("model-stub")
+
+    assert (refused.value.status, refused.value.code) == (422, "invalid_request")
+    assert reason in refused.value.message
+
+
+@pytest.mark.parametrize("chunks", [0, -1, 1.0, "1", True])
+def test_a_hold_counts_whole_chunks_from_one(chunks: Any) -> None:
+    with pytest.raises(ValidationError):
+        _rule(match={"stream": "true"}, hold_stream_after_chunks=chunks)
+
+
+@pytest.mark.parametrize("double", ["payments", "mediation", "account"])
+def test_only_the_model_stub_holds_a_stream(double: Any) -> None:
+    with pytest.raises(ControlError) as refused:
+        _rule(match={}, hold_stream_after_chunks=1).check_supported(double)
+
+    assert refused.value.code == "invalid_request"
+
+
+_ENTRY = {"seq": 7, "path": "/v1/chat/completions", "body": {"model": "stub-instruct"},
+          "authorization": False}
+
+
+@pytest.mark.parametrize("journal", [
+    {"entries": [], "last": 0},
+    {"entries": [_ENTRY, {**_ENTRY, "seq": 8, "body": None, "authorization": True}], "last": 8},
+    {"entries": [{**_ENTRY, "body": ["not", {"an": "object"}]}], "last": 7},
+], ids=["empty", "a-body-that-is-not-json", "a-body-that-is-no-object"])
+def test_a_journal_holds_each_request_as_received(journal: dict[str, Any]) -> None:
+    assert Journal.model_validate(journal).model_dump(mode="json") == journal
+
+
+@pytest.mark.parametrize("journal", [
+    {"entries": []},
+    {"entries": [], "last": -1},
+    {"entries": [{k: v for k, v in _ENTRY.items() if k != "body"}], "last": 7},
+    {"entries": [{**_ENTRY, "seq": 0}], "last": 7},
+    {"entries": [{**_ENTRY, "authorization": "Bearer x"}], "last": 7},
+], ids=["no-last", "negative-last", "no-body", "seq-from-one", "a-recorded-credential"])
+def test_a_malformed_journal_is_refused(journal: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        Journal.model_validate(journal)
 
 
 _SUBJECT = "7f3c2b9e-4d1a-4c8e-9a52-3e8b6d0f1a77"

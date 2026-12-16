@@ -21,9 +21,11 @@ profiles, and secret overlays `DEPLOYMENT_AND_CONFIG.md` lists.
 
 The stack `make test-inference-seller-stack` runs is generated, by the tool an inference
 seller installs, and only its inputs are committed: the document, the changed document
-applied over it, the Compose override and the secret overlay in `dev-env/inference-seller/`. Every value it reads is in one of them or
-rendered by the tool from one. The signing keys the tool creates for each run are the one
-exception, since creating them is part of what the run proves.
+applied over it, the Compose override and the secret overlay in
+`dev-env/inference-seller/`, and, beside them, the configuration of the buyer that buys
+from it. Every value it reads is in one of them or rendered by the tool from one. The
+signing keys the tool creates for each run are the one exception, since creating them is
+part of what the run proves.
 
 Each base file — the domain files and `compose.bare-metal.yml` — composes topology
 only: images, ports, volumes, health checks, the database paths, `REDIS_URL`, a

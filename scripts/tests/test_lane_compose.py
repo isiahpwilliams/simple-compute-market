@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tomllib
 
 import pytest
 import yaml
+
+import inference_seller_stack
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -94,6 +97,14 @@ INFERENCE_SERVICES = {
     "inference-buyer-cli",
 }
 
+# The second inference seller, which the inference lane alone runs, each service
+# beside the first seller's of the same role.
+SECOND_INFERENCE_SELLER = {
+    "second-inference-service": "inference-service",
+    "second-inference-meter": "inference-meter",
+    "second-inference-storefront": "inference-storefront",
+}
+
 VM_SERVICES = {"registry", "registry-b", "bob-storefront", "alice-storefront", "provisioning"}
 
 # Names a storefront would read a provisioning mode under; none may reach one.
@@ -122,8 +133,9 @@ def _render_files(
     """Render ``files`` from the repository root with no environment file; of the
     variables choosing a stack's profile, PROVISIONING_MODE is ``mode`` or unset
     and INFERENCE_MODEL_PROFILE is unset unless ``environment``, which adds a
-    run's own variables, sets it."""
-    env = dict(os.environ)
+    run's own variables, sets it. No VLLM_ variable names another model server
+    than the committed one."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("VLLM_")}
     env.pop("PROVISIONING_MODE", None)
     env.pop("INFERENCE_MODEL_PROFILE", None)
     if mode is not None:
@@ -192,7 +204,7 @@ def test_the_api_credit_lane_composes_its_own_compute_registry() -> None:
 
 def test_the_inference_lane_composes_its_own_compute_and_api_credit_registries() -> None:
     services = _render("inference")["services"]
-    assert set(services) == INFERENCE_SERVICES | {
+    assert set(services) == INFERENCE_SERVICES | set(SECOND_INFERENCE_SELLER) | {
         "anvil", "compute-registry", "api-credits-registry", "payments-double", "mediation-double",
     }
     assert not set(services) & (VM_SERVICES | API_CREDIT_SERVICES - {"api-credits-registry"})
@@ -229,6 +241,50 @@ def test_the_inference_lane_composes_its_own_compute_and_api_credit_registries()
     )
 
 
+@pytest.mark.parametrize(("second", "first"), sorted(SECOND_INFERENCE_SELLER.items()))
+def test_the_second_inference_seller_runs_as_the_first_does_on_no_host_port(second: str, first: str) -> None:
+    services = _render("inference")["services"]
+    ours, theirs = services[second], services[first]
+
+    assert not ours.get("ports")
+    for key in ("image", "healthcheck", "deploy", "restart", "platform"):
+        assert ours.get(key) == theirs.get(key), key
+    # It starts after what the first does, its own seller's service in the first's place.
+    own = {theirs: ours for ours, theirs in SECOND_INFERENCE_SELLER.items()}
+    assert ours.get("depends_on", {}) == {
+        own.get(name, name): condition for name, condition in theirs.get("depends_on", {}).items()
+    }
+
+
+def test_the_two_inference_sellers_share_no_volume_and_no_credential() -> None:
+    """What both mount is public: the meters' profile directory, of which each
+    loads its own, and the chain's contract addresses."""
+    services = _render("inference")["services"]
+    second, first = (
+        {(name, volume["type"], volume["source"]) for name in names for volume in services[name]["volumes"]}
+        for names in (SECOND_INFERENCE_SELLER, SECOND_INFERENCE_SELLER.values())
+    )
+    stores = {source for _, kind, source in second if kind == "volume"}
+
+    assert stores == {"second-inference-service-data", "second-inference-storefront-data"}
+    assert {source for *_, source in second} & {source for *_, source in first} == {
+        str(REPO_ROOT / "dev-env/inference-meter"),
+        str(REPO_ROOT / "kit/alkahest/src/market_alkahest/data/alkahest_anvil_addresses.json"),
+    }
+    credentials = [
+        services[name]["environment"]["ARKHAI_IDENTITY_CREDENTIAL"]
+        for name in ("inference-storefront", "second-inference-storefront")
+    ]
+    assert len(set(credentials)) == 2
+
+
+def test_only_the_inference_lane_runs_the_second_inference_seller() -> None:
+    for stack in sorted(set(STACKS) - {"inference"}):
+        assert not set(_render(stack)["services"]) & set(SECOND_INFERENCE_SELLER), stack
+    market = _render_files("simple-market-inference-seller", inference_seller_stack.MARKET_FILES)
+    assert not set(market["services"]) & set(SECOND_INFERENCE_SELLER)
+
+
 def _meter_profiles(meter: dict) -> dict[str, dict]:
     """The profiles a rendered meter loads, in order: those its ACTIVE_PROFILES
     name, read from the directory bound at its image's CONFIG_DIRECTORY."""
@@ -258,9 +314,13 @@ def test_the_meter_forwards_to_the_stub_unless_the_model_server_profile_is_named
         project, files, profiles=("vllm",),
         environment={"INFERENCE_MODEL_PROFILE": "model-server"},
     )["services"]
-    command = vllm.pop("model-server")["command"]
+    server = vllm.pop("model-server")
+    command = server["command"]
     # Served under the seeded card's model name, so the listing still describes it.
     assert command[command.index("--served-model-name") + 1] == "stub-instruct"
+    # Both pinned by content, so what the meter is verified against is what the stack runs.
+    assert re.fullmatch(r"[^@]+:[^@:]+@sha256:[0-9a-f]{64}", server["image"])
+    assert re.fullmatch(r"[0-9a-f]{40}", command[command.index("--revision") + 1])
     assert _metered_upstreams(vllm.pop("inference-meter")) == ["http://model-server:8000/v1"]
     default.pop("inference-meter")
     assert vllm == default
@@ -273,6 +333,46 @@ def test_the_inference_meter_s_credential_is_bound_where_its_profile_reads_it() 
         assert _mounts(meter)[path] == str(REPO_ROOT / "dev-env/identities/inference-meter.ed25519")
         # Only the variable choosing its profiles: every setting is in them.
         assert set(meter["environment"]) == {"ACTIVE_PROFILES"}
+
+
+def test_the_inference_meter_runs_its_deployed_gate_settings_and_sends_no_upstream_credential() -> None:
+    """The stack's profiles state only what the meter needs to reach its
+    authority, so every setting of its gate — its verify cache among them — is
+    the service's own default, in the lane as in the full local stack."""
+    for stack in ("inference", "full"):
+        meter = _render(stack)["services"]["inference-meter"]
+        for name, profile in _meter_profiles(meter).items():
+            assert set(profile) <= {"authority", "market", "routes", "time"}, (stack, name)
+            assert set(profile.get("authority", {})) <= {
+                "service_url", "identity_credential_file", "principals"}, (stack, name)
+            for route in profile.get("routes", []):
+                assert "upstream_credential_file" not in route, (stack, name)
+
+
+def test_the_second_inference_meter_loads_its_own_seller_s_profile_and_the_lane_s() -> None:
+    meter = _render("inference")["services"]["second-inference-meter"]
+    profiles = _meter_profiles(meter)
+
+    assert list(profiles) == ["second-seller", "lane-time", "lane-control"]
+    assert set(meter["environment"]) == {"ACTIVE_PROFILES"}
+    assert set(profiles["second-seller"]) == {"authority", "market", "routes"}
+    # In front of the first seller's model server, with no upstream credential.
+    assert profiles["second-seller"]["routes"] == [
+        {"route_id": "stub-instruct-int8-quota", "upstream_base_url": "http://model-stub:8000/v1"},
+    ]
+
+
+def test_only_the_inference_lane_gives_the_model_stub_a_control_token() -> None:
+    """The stub serves its controls where its environment names a token file, and
+    a stack states nothing else of it but its model."""
+    lane = _render("inference")["services"]["model-stub"]
+    full = _render("full")["services"]["model-stub"]
+
+    token_file = lane["environment"]["MODEL_STUB_CONTROL_TOKEN_FILE"]
+    assert _mounts(lane) == {token_file: str(REPO_ROOT / "dev-env/identities/model-stub-control-token")}
+    assert set(lane["environment"]) == {"MODEL_STUB_MODEL", "MODEL_STUB_CONTROL_TOKEN_FILE"}
+    assert set(full["environment"]) == {"MODEL_STUB_MODEL"}
+    assert not full.get("volumes")
 
 
 def test_only_the_inference_lane_runs_its_service_meter_and_storefront_on_injected_time() -> None:
@@ -606,6 +706,7 @@ def test_the_vm_lane_buyer_trusts_the_account_double_under_the_lane_ca_the_runne
     ("stack", "authority", "variable", "document"),
     [
         ("inference", "inference-service", "INFERENCE_ROUTE_DEFINITIONS_PATH", "domains/inference/routes.inference.lane.yaml"),
+        ("inference", "second-inference-service", "INFERENCE_ROUTE_DEFINITIONS_PATH", "domains/inference/routes.inference.lane-second.yaml"),
         ("full", "inference-service", "INFERENCE_ROUTE_DEFINITIONS_PATH", "domains/inference/routes.inference.yaml"),
         ("apicredits", "credits-service", "APICREDITS_ROUTE_DEFINITIONS_PATH", "domains/apicredits/routes.credits.yaml"),
         ("full", "credits-service", "APICREDITS_ROUTE_DEFINITIONS_PATH", "domains/apicredits/routes.credits.yaml"),

@@ -47,6 +47,7 @@ from tests.e2e.roles.helpers.lane_time import (
     parties_from,
     poll_until,
     registry_admins_from,
+    storefront_admins_from,
     wait_until,
 )
 
@@ -702,3 +703,31 @@ def test_the_lane_s_registries_are_its_registry_parties_with_their_administrator
     assert registry_admins_from(None) == []
     with pytest.raises(LaneTimeError, match="'registry-a' names no admin_key"):
         registry_admins_from({"parties": [{**registry, "name": "registry-a"}]})
+
+
+def test_the_lane_s_storefronts_are_its_storefront_parties_in_either_form_of_the_section() -> None:
+    storefront = {
+        "kind": "storefront", "url": "http://storefront:8000",
+        "admin_scheme": "eip191", "publisher_scheme": "eip191",
+        "publisher_identifier": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+    }
+    credential = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+    keyed = {"parties": {
+        "first": {**storefront, "admin_credential": credential},
+        "second": {**storefront, "admin_credential_setting": "secrets.storefront_admin"},
+        "anvil": {"kind": "chain", "url": "http://anvil:8545"},
+    }}
+    listed = {"parties": [
+        {"name": "anvil", "kind": "chain", "url": "http://anvil:8545"},
+        {**storefront, "name": "first", "admin_credential": credential},
+        {**storefront, "name": "second", "admin_credential": credential},
+    ]}
+
+    for section in (keyed, listed):
+        admins = storefront_admins_from(section, setting={"secrets.storefront_admin": credential}.get)
+        assert [admin.name for admin in admins] == ["first", "second"]
+        for admin in admins:
+            assert admin.client._signer.identity.identifier == storefront["publisher_identifier"]
+    assert storefront_admins_from(None) == []
+    with pytest.raises(LaneTimeError, match="'first' names no admin_credential"):
+        storefront_admins_from({"parties": [{**storefront, "name": "first"}]})

@@ -238,9 +238,31 @@ repository. The supported release is the one CI pins
 ([`chart-render-tests.md`, "The supported Helm"](../guidance/repository/chart-render-tests.md#the-supported-helm));
 the render log records whichever version actually ran.
 
+The inference meter's reading of vLLM's usage needs Docker with Compose, and the network:
+
+```bash
+make dist
+make test-inference-meter-vllm
+```
+
+It starts the CPU model server of the development stack's `vllm` profile in a container of
+its own on a free loopback port, so a development stack may stay up, and removes it when
+the run passes, fails or is interrupted; a killed run leaves `arkhai-meter-vllm-<id>` to
+remove with `docker rm -f`. The image is a 1.4 GB download on arm64, kept for the next run,
+and the model some 270 MB, downloaded by each. The server takes some 3.3 GB of Docker's
+memory. The image has builds for amd64 and arm64. vLLM's CPU build uses
+vector instructions that not every amd64 processor has, so a server that exits as it starts
+on one may need another machine.
+
+The run's last lines give the image, the architecture and the model's revision it ran, and
+each request's token counts and charge. A failed run names what is missing: Docker, the
+image, or the model with vLLM's last log lines. What it shows is
+[inference's testing, "The meter's reading of vLLM's usage"](../../openspec/specs/inference/testing.md#the-meters-reading-of-vllms-usage).
+
 The generated inference seller's stack needs Docker with Compose 2.29.4 or later, the
 first whose `up` stops the meter before it replaces the authority, and Foundry's `anvil` on
-`PATH`, which the development chain's image build runs:
+`PATH`, which the development chain's image build runs. Its buyer's container is amd64,
+which a host of another architecture emulates:
 
 ```bash
 make test-inference-seller-stack
@@ -251,8 +273,12 @@ It builds the wheels and images it runs, then starts two Compose projects,
 container name, `anvil`, and the host ports 8545, 8100, 8103 and 8105, as the development
 stacks do, so none of those may be up. Take the full local stack down as section 14 does,
 an end-to-end lane's with its `-down` target in `e2e-tests/`, and any other with `docker
-compose down` and the files it was started with. However the run ends, it
-removes both projects' containers, networks and volumes. A failed run names its step and
+compose down` and the files it was started with. The tool and the buyer each run in a
+container beside them, `inference-seller-tool` and `inference-seller-buyer`. However the run
+ends, it removes those two, and both projects' containers, networks and volumes.
+
+A run that passes prints the key's balance after each charge, and when the meter was told to
+stop, when it exited, and when the authority was told to stop. A failed run names its step and
 leaves the services' logs in `.inference-seller/logs` and the generated directory in
 `.inference-seller/seller`, until the next run replaces them. What it proves is
 [`TESTING.md`, "Smoke Tests"](TESTING.md#3-smoke-tests-deployment-validation).
@@ -448,6 +474,52 @@ Full-deal scenarios:
 make test-module MODULE=e2e_deal ACTIVE_PROFILES=local
 make test-module MODULE=e2e_deal_buyer_cli ACTIVE_PROFILES=local
 make test-module MODULE=multi_registry ACTIVE_PROFILES=local
+```
+
+### Run one pipeline lane locally
+
+A pipeline lane runs from the checkout with one target, as
+[`TESTING.md`, "One part, zoomed in"](TESTING.md#one-part-zoomed-in) describes each. The
+target takes down that lane's own stack, builds the images it runs, brings the stack up
+and runs the lane's scenarios. Its stack and section 8's publish the same host ports and
+both name a container `anvil`, so take section 8's down first (section 14). From the
+repository root, for the inference lane:
+
+```bash
+make -C e2e-tests test-e2e-inference
+```
+
+The build generates the development chain's state by running Foundry's `anvil` on the
+host, so `anvil` must be on `PATH`.
+
+On Apple silicon, set the platform for the whole run as well:
+
+```bash
+export DOCKER_DEFAULT_PLATFORM=linux/amd64
+```
+
+The inference lane's Compose files pin both storefronts to `linux/amd64`. Without the
+variable their image is built for the host's own platform, so Compose does not find the
+pinned one and tries to pull it. The other lanes pin services of their own to the same
+platform and need the variable for the same reason: the VM lane its two storefronts and
+its provisioning services, the bare-metal lane its provisioning service, and the
+API-credit lane its storefront.
+
+The stack stays up when the scenarios end. To run them again against it, without
+rebuilding:
+
+```bash
+make -C e2e-tests test-buyer-machine \
+  NETWORK=simple-market-inference_default \
+  BUYER_MODULE="e2e_inference_deal or e2e_inference_two_sellers" \
+  RUNNER_PROFILES=docker,payments-lane,inference-lane
+```
+
+The runner mounts the checkout's tests, so a rerun takes an edit to a scenario; an edit
+to a service needs the lane target again. Take the stack down with:
+
+```bash
+make -C e2e-tests e2e-inference-down
 ```
 
 ## 13. Optional Single-Pass Integration-Test Sweep

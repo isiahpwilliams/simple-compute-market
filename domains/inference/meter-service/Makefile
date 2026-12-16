@@ -2,7 +2,7 @@
 export UV_PYTHON := $(or $(shell cat ../../../.python-version 2>/dev/null),$(error ../../../.python-version not found))
 export UV_BUILD_CONSTRAINT := $(or $(wildcard $(abspath ../../../build-constraints.txt)),$(error ../../../build-constraints.txt not found))
 
-.PHONY: help install reinit test serve build clean
+.PHONY: help install reinit test test-vllm serve build clean
 
 .DEFAULT_GOAL := help
 
@@ -17,8 +17,11 @@ install: reinit ## Install dependencies using uv
 reinit: ## Sync this environment, refreshing the internal wheels its lock installs. Run make dist first.
 	python3 ../../../scripts/uv_project.py reinit
 
-test: reinit ## Run the test suite: unit, and application integration against the in-process authority
-	uv run --find-links $(DIST_DIR) pytest tests -q
+test: reinit ## Run the test suite: unit, and application integration against the in-process authority; the running-vLLM tests skip
+	uv run --find-links $(DIST_DIR) pytest tests -q -rs
+
+test-vllm: reinit ## Run the development stack's vLLM and verify the meter's reading of its usage; downloads its image and model, and fails if any test skips or none runs
+	VLLM_GATE=1 uv run --find-links $(DIST_DIR) pytest tests/vllm -q -rs
 
 serve: ## Run the meter locally
 	uv run --find-links $(DIST_DIR) uvicorn --factory inference_meter_service.main:configured_app --port 8090

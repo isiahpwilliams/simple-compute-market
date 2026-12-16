@@ -6,9 +6,9 @@ mapping keyed by name: in a Compose lane every party it runs — each service wi
 its typed client and administrator credential, the lane doubles, the sample
 app and the inference metering service with their control tokens, the chain,
 and the buyer's lane-time file; in the local Helm release's validation each
-storefront and registry it runs and its provisioning service. A party the
-profile names but the run cannot reach fails the setup by name; nothing is
-skipped.
+storefront and registry it runs, its provisioning service and its inference
+authority. A party the profile names but the run cannot reach fails the setup by
+name; nothing is skipped.
 
 In an injected run the harness installs an injected source in its own process,
 so its signing clients sign at lane time, and ``LaneTime.set(T)`` moves, in
@@ -459,10 +459,24 @@ def _pinned(entry: Mapping[str, Any], prefix: str) -> TrustedIdentitySet:
         identifier=str(_required(entry, f"{prefix}_identifier"))),))
 
 
-def _storefront(entry: Mapping[str, Any]) -> TimeParty:
+@dataclass(frozen=True)
+class StorefrontAdmin:
+    """A storefront the lane runs, over its administrator's client, which its
+    time and its lifecycle loops answer to."""
+
+    name: str
+    client: SyncStorefrontClient
+
+
+def _storefront_admin(entry: Mapping[str, Any]) -> StorefrontAdmin:
     client = SyncStorefrontClient(_required(entry, "url"), _signer(entry, "admin"),
                                   caller_role="admin",
                                   expected_publishers=_pinned(entry, "publisher"))
+    return StorefrontAdmin(entry["name"], client)
+
+
+def _storefront(entry: Mapping[str, Any]) -> TimeParty:
+    client = _storefront_admin(entry).client
     return ClientParty(entry["name"], "storefront", client.set_time,
                        lambda: client.get_system_status().time)
 
@@ -603,20 +617,33 @@ def parties_from(section: Mapping[str, Any], *,
     return parties
 
 
-def registry_admins_from(section: Mapping[str, Any] | None, *,
-                         setting: Callable[[str], Any] = _setting) -> list[RegistryAdmin]:
-    """Every registry the ``lane_time`` section names, with its administrator
-    key; none for a run whose profile has no section, whose registries are not
-    the lane's to administer."""
+def _admins_from(section: Mapping[str, Any] | None, kind: str,
+                 build: Callable[[Mapping[str, Any]], T],
+                 setting: Callable[[str], Any]) -> list[T]:
+    """``build`` of every party of ``kind`` the ``lane_time`` section names; none
+    for a run whose profile has no section, whose services are not the lane's to
+    administer."""
     if not section:
         return []
-    registries = []
+    admins = []
     for entry in _entries(section):
         entry = _resolved({str(key).lower(): value for key, value in entry.items()}, setting)
-        if entry.get("kind") == "registry":
+        if entry.get("kind") == kind:
             _required(entry, "name")
-            registries.append(_registry_admin(entry))
-    return registries
+            admins.append(build(entry))
+    return admins
+
+
+def registry_admins_from(section: Mapping[str, Any] | None, *,
+                         setting: Callable[[str], Any] = _setting) -> list[RegistryAdmin]:
+    """Every registry the ``lane_time`` section names, with its administrator key."""
+    return _admins_from(section, "registry", _registry_admin, setting)
+
+
+def storefront_admins_from(section: Mapping[str, Any] | None, *,
+                           setting: Callable[[str], Any] = _setting) -> list[StorefrontAdmin]:
+    """Every storefront the ``lane_time`` section names, over its administrator's client."""
+    return _admins_from(section, "storefront", _storefront_admin, setting)
 
 
 def buyer_time_file(section: Mapping[str, Any] | None) -> str | None:
@@ -684,6 +711,7 @@ __all__ = [
     "PollBoundPassed",
     "RegistryAdmin",
     "SET_ORDER",
+    "StorefrontAdmin",
     "TimeParty",
     "TimeReading",
     "buyer_time_file",
@@ -693,6 +721,7 @@ __all__ = [
     "parties_from",
     "poll_until",
     "registry_admins_from",
+    "storefront_admins_from",
     "wait_until",
     "wall_instant",
 ]

@@ -6,6 +6,9 @@ it here beside a stand-in `.env`; nothing is started. The file is held to the
 domain's own stack where the two name one thing, and to the order of stopping,
 the bindings, the environments and the volumes a seller's running stack rests
 on. See openspec/specs/deployment-state/spec.md.
+
+The market a generated stack is proved in, `compose.inference-seller.yml` over the
+domain's stack, is read here too, for the model stub's controls.
 """
 
 from __future__ import annotations
@@ -262,3 +265,20 @@ def test_the_databases_are_the_projects_and_not_the_directorys(stack, tmp_path) 
 
     assert volumes(renamed) == volumes(stack)
     assert volumes(another).isdisjoint(volumes(stack))
+
+
+# --- the market it is proved in ----------------------------------------------------------
+
+
+def test_the_market_gives_the_model_stub_the_committed_control_token() -> None:
+    """The stub serves the controls that hold a stream only where it is given their token."""
+    rendered = _compose(
+        REPO_ROOT, "-f", "compose.inference.yml", "-f", "compose.inference-seller.yml", "config", "--format", "json",
+    )
+    stub = json.loads(_ok(rendered))["services"]["model-stub"]
+
+    assert set(stub["environment"]) == {"MODEL_STUB_MODEL", "MODEL_STUB_CONTROL_TOKEN_FILE"}
+    (bind,) = stub["volumes"]
+    assert bind["target"] == stub["environment"]["MODEL_STUB_CONTROL_TOKEN_FILE"]
+    assert bind["source"] == str(REPO_ROOT / "dev-env/identities/model-stub-control-token")
+    assert bind["read_only"] is True

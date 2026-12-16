@@ -2,7 +2,8 @@
 The stub's settings, which its container reads through envFrom: the stub reads
 its configuration only from its environment. A values file's `null` removes what
 it names whether or not Helm's merge removed it, since the umbrella or an
-overlay supplies the entries.
+overlay supplies the entries. The control token is a mounted file, which the last
+setting names.
 */}}
 apiVersion: v1
 kind: ConfigMap
@@ -15,4 +16,7 @@ data:
   {{- if not (kindIs "invalid" $value) }}
   {{ $name }}: {{ $value | quote }}
   {{- end }}
+  {{- end }}
+  {{- if .Values.controlTokenSecret.name }}
+  MODEL_STUB_CONTROL_TOKEN_FILE: {{ include "inference-model-stub.controlTokenFile" . | quote }}
   {{- end }}

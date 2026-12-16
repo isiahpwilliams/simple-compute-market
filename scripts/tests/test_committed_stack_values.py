@@ -7,7 +7,8 @@ key that signs as it; a storefront's payments key, the payments double's
 fixtures; the lanes' recommended dispute authority and each compute lane
 storefront's credential toward it, the mediation double's fixture; the VM lane
 registries' account issuer, the account double's fixture; a CA bundle path, where its overlay binds
-the lane CA; the generated inference seller's document, the registry, chain, token
+the lane CA; each inference seller's service, meter and storefront, one another's
+identities; the generated inference seller's document, the registry, chain, token
 and model the inference stack has. Each test here fails naming both sides when one drifts. Every value
 involved is a public development value, never for a public network.
 """
@@ -385,6 +386,98 @@ def test_each_lane_ca_bundle_path_is_where_its_overlay_binds_the_lane_ca(stack: 
     assert "api_key" not in payments
 
 
+# --- the inference sellers --------------------------------------------------------
+
+METER_PROFILES = REPO_ROOT / "dev-env/inference-meter"
+# Each stack's inference sellers, by the prefix of their services' names.
+_INFERENCE_SELLERS = [("full", ""), ("inference", ""), ("inference", "second-")]
+
+
+def _trusted(service: dict) -> dict[str, list[dict]]:
+    """The principals a rendered inference service trusts, by role."""
+    return json.loads(service["environment"]["INFERENCE_TRUSTED_PRINCIPALS"].removeprefix("@json "))
+
+
+def _mounted_credential(service: dict, path: str) -> dict[str, str]:
+    """The ed25519 identity a service signs as, from the credential mounted at ``path``."""
+    return _identity("ed25519", Path(_mounts(service)[path]).read_text(encoding="utf-8"))
+
+
+def _meter_authority(meter: dict) -> dict:
+    """The authority section of a rendered meter's profiles, which one of them states."""
+    (authority,) = [
+        profile["authority"]
+        for name in meter["environment"]["ACTIVE_PROFILES"].split(",")
+        if "authority" in (profile := yaml.safe_load(
+            (METER_PROFILES / f"config-{name}.yml").read_text(encoding="utf-8")))
+    ]
+    return authority
+
+
+@pytest.mark.parametrize(("stack", "prefix"), _INFERENCE_SELLERS)
+def test_each_inference_seller_pins_its_own_service_meter_and_storefront(stack: str, prefix: str) -> None:
+    """Each of a seller's three parties signs with the credential its stack binds
+    and is pinned by the two that call it or that it answers, so a pin naming
+    another seller's party fails here."""
+    services = _render(stack)
+    service, meter, storefront = (
+        services[f"{prefix}inference-{role}"] for role in ("service", "meter", "storefront")
+    )
+    authority = _mounted_credential(service, service["environment"]["INFERENCE_SITE_SIGNING_KEY_FILE"])
+    metering = _meter_authority(meter)
+    trusted = _trusted(service)
+    configuration = _toml(Path(_mounts(storefront)["/etc/arkhai/storefront.toml"]))
+    seller = _identity("eip191", storefront["environment"]["ARKHAI_IDENTITY_CREDENTIAL"])
+
+    assert metering["principals"] == [authority]
+    assert configuration["credits"]["expected_authorities"]["identities"] == [authority]
+    (site,) = configuration["capacity"]["sites"].values()
+    assert site["expected_authorities"]["identities"] == [authority]
+    assert trusted["service"] == [_mounted_credential(meter, metering["identity_credential_file"])]
+    assert len(trusted["seller"]) == 1 and _same_identity(trusted["seller"][0], seller)
+    assert _same_identity(configuration["identity"], seller)
+    # The storefront's own principal is its one administrator.
+    (administrator,) = configuration["identity"]["admin_principals"]["identities"]
+    assert _same_identity(administrator, seller)
+    # Each is called at the address of the seller's own service.
+    address = f"http://{prefix}inference-service:8086"
+    assert {metering["service_url"], configuration["credits"]["service_url"], site["url"]} == {address}
+
+
+def _signing_identities(services: dict) -> list[dict[str, str]]:
+    """Every identity the rendered services sign or send as: each mounted credential
+    file's, each signing credential's in a service's environment, and each wallet's
+    in a mounted configuration."""
+    signed = []
+    for service in services.values():
+        for source in _mounts(service).values():
+            if (scheme := Path(source).suffix.removeprefix(".")) in {"ed25519", "eip191"}:
+                signed.append(_identity(scheme, Path(source).read_text(encoding="utf-8")))
+            elif scheme == "toml" and (key := _toml(Path(source)).get("wallet", {}).get("private_key")):
+                signed.append(_identity("eip191", key))
+        if credential := (service.get("environment") or {}).get("ARKHAI_IDENTITY_CREDENTIAL"):
+            signed.append(_identity("eip191", credential))
+    return signed
+
+
+def test_the_second_inference_seller_signs_as_no_other_party_of_the_lane() -> None:
+    """A credential shared with the first seller, the buyer, the operator or a
+    registry would let one party of the lane stand in for another. The lane
+    doubles' identities are in their images, which no stack's files state."""
+    services = _render("inference")
+    second = _signing_identities({
+        name: service for name, service in services.items() if name.startswith("second-")
+    })
+    others = _signing_identities({
+        name: service for name, service in services.items() if not name.startswith("second-")
+    })
+    (operator,) = _trusted(services["second-inference-service"])["admin"]
+
+    # Its service's, its meter's, and its storefront's, whose wallet is the same account.
+    assert len(second) == 4 and len({identity["identifier"] for identity in second}) == 3
+    assert not [identity for identity in second if identity in [*others, operator]]
+
+
 # --- the generated inference seller ----------------------------------------------
 
 SELLER_INPUTS = inference_seller_stack.INPUTS
@@ -443,6 +536,35 @@ def test_the_generated_sellers_storefront_reads_the_address_book_its_override_mo
     book = Path(os.path.normpath(generated / source))
     assert book == REPO_ROOT / "kit/alkahest/src/market_alkahest/data/alkahest_anvil_addresses.json"
     assert book.is_file()
+
+
+def test_the_generated_sellers_buyer_pins_its_registry_and_settles_on_its_chain() -> None:
+    seller = _toml(SELLER_INPUTS / "seller.toml")
+    buyer = _toml(SELLER_INPUTS / "buyer.config.toml")
+
+    assert buyer["registry"]["urls"] == [seller["registry"]["url"]]
+    assert buyer["registry"]["authorities"] == {
+        seller["registry"]["url"]: {
+            "authority": seller["registry"]["authority"], "identities": seller["registry"]["principals"],
+        }
+    }
+    assert buyer["chains"] == {
+        seller["alkahest"]["chain"]: {key: seller["alkahest"][key] for key in ("rpc_url", "chain_id")}
+    }
+
+
+def test_the_generated_sellers_buyer_pays_and_signs_as_one_account_from_the_files_it_is_given() -> None:
+    buyer = _toml(SELLER_INPUTS / "buyer.config.toml")
+    places = inference_seller_stack.BUYER_FILES
+    (book,) = buyer["Settlement"]["alkahest"]["address_books"].values()
+    credential = (IDENTITIES / "buyer.eip191").read_text(encoding="utf-8")
+
+    assert all(source.is_file() for source in places)
+    assert book == places[REPO_ROOT / "kit/alkahest/src/market_alkahest/data/alkahest_anvil_addresses.json"]
+    assert IDENTITIES / "buyer.eip191" in places
+    wallet = _identity("eip191", buyer["wallet"]["private_key"])
+    assert _same_identity(wallet, _identity("eip191", credential))
+    assert wallet["identifier"].lower() == buyer["wallet"]["address"].lower()
 
 
 def test_the_generated_seller_joins_the_network_its_market_names() -> None:

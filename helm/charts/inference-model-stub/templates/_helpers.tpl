@@ -39,6 +39,14 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 {{- end -}}
 
+{{/*
+Where the control token is mounted; the setting naming it is derived from this,
+so the two cannot disagree.
+*/}}
+{{- define "inference-model-stub.controlTokenFile" -}}
+{{- printf "/run/secrets/arkhai/%s/control-token" .Chart.Name -}}
+{{- end -}}
+
 {{- define "inference-model-stub.configMapName" -}}
 {{- printf "%s-settings" (include "inference-model-stub.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

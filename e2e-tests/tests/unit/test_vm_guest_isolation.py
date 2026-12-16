@@ -750,7 +750,8 @@ def test_the_egress_watch_binds_every_protocol():
     """The choice the watch rests on: Linux hands a transmitted frame only to a
     packet socket bound to every protocol. That the kernel does so is the
     real-host run's to show."""
-    assert probe.EGRESS_SOCKET == (probe.socket.AF_PACKET, probe.socket.SOCK_DGRAM,
+    linux_af_packet = 17
+    assert probe.EGRESS_SOCKET == (linux_af_packet, probe.socket.SOCK_DGRAM,
                                    probe.socket.htons(probe.ETH_P_ALL))
 
 

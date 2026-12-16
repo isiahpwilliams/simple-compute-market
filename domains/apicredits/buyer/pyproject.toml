@@ -29,6 +29,8 @@ apicredits = "arkhai_apicredits_buyer.cli:domain"
 [dependency-groups]
 dev = [
   "pytest>=8.0.0",
+  # The version shipping core_buyer.profile_conformance, which the profile tests run.
+  "arkhai-core-buyer>=0.13.0",
   # The configuration, identity, mechanism, and policy types the CLI tests build. Test-only.
   "arkhai-kit-alkahest>=0.8.0",
   "arkhai-kit-config>=0.4.0",

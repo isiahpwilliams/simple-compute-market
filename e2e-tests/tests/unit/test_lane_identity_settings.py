@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import importlib
+import json
 import shutil
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -181,3 +182,44 @@ def test_registry_smoke_keeps_the_scheme_a_profile_states(tmp_path, monkeypatch)
     ))
     settings = _settings(tmp_path, "local,stated-scheme")
     assert _smoke_registry_trust(monkeypatch, settings) == (authority,)
+
+
+def test_the_inference_lane_signs_as_the_meter_and_the_operator_the_authority_trusts():
+    """The lane's runner holds the credential the stack's meter signs with, and
+    its principal is the one `service` principal the lane's authority trusts; the
+    operator credential it reads usage reports with is the one `admin`'s."""
+    lane = settings_module._load_bootstrap({
+        "CONFIG_DIRECTORY": str(CONFIG), "ACTIVE_PROFILES": "docker,payments-lane,inference-lane",
+    }).settings.INFERENCE
+    repository = CONFIG.parents[1]
+    committed = (repository / "dev-env/identities/inference-meter.ed25519").read_text().strip()
+    overlay = yaml.safe_load((repository / "compose.inference-lane.yml").read_text())
+    [trusted] = [
+        json.loads(entry.removeprefix("INFERENCE_TRUSTED_PRINCIPALS=@json "))
+        for entry in overlay["services"]["inference-service"]["environment"]
+        if entry.startswith("INFERENCE_TRUSTED_PRINCIPALS=")
+    ]
+
+    assert lane.METER_MARKETPLACE_CREDENTIAL == committed
+    meter = create_signer("ed25519", lane.METER_MARKETPLACE_CREDENTIAL).identity
+    assert trusted["service"] == [{"scheme": meter.scheme.value, "identifier": meter.identifier}]
+    operator = create_signer("eip191", lane.SERVICE_ADMIN_CREDENTIAL).identity
+    assert trusted["admin"] == [{"scheme": operator.scheme.value, "identifier": operator.identifier}]
+    # The authority both call, and the identity its answers are pinned to.
+    assert lane.SERVICE_URL and lane.SERVICE_AUTHORITY_IDENTIFIER
+
+
+def test_the_inference_lane_s_second_seller_signs_as_its_own_storefront():
+    """The credential the runner steps the second storefront's loops with is the
+    one that storefront signs with, and neither the first seller's nor the buyer's."""
+    settings = settings_module._load_bootstrap({
+        "CONFIG_DIRECTORY": str(CONFIG), "ACTIVE_PROFILES": "docker,payments-lane,inference-lane",
+    }).settings
+    identity = CONFIG.parents[1] / "dev-env/identities/second-inference.identity.env"
+    second = settings.INFERENCE_SECOND.SELLER_MARKETPLACE_CREDENTIAL
+
+    assert f"ARKHAI_IDENTITY_CREDENTIAL={second}" in identity.read_text().splitlines()
+    assert second not in {
+        settings.INFERENCE.SELLER_MARKETPLACE_CREDENTIAL, settings.BUYER.MARKETPLACE_CREDENTIAL,
+    }
+    assert settings.INFERENCE_SECOND.SERVICE_AUTHORITY_IDENTIFIER != settings.INFERENCE.SERVICE_AUTHORITY_IDENTIFIER

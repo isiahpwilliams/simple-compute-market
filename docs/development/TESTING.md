@@ -55,6 +55,16 @@ neither a URL nor Docker is available; `make test` runs it, and the `tests.yml` 
 `test-registry-postgres` job runs it against a PostgreSQL service container
 ([buyer compute RFQs' testing, "Races on both databases"](../../openspec/specs/buyer-compute-rfqs/testing.md#races-on-both-databases)).
 
+The inference meter's suite has an external-process part,
+`domains/inference/meter-service/tests/vllm/`, which runs the meter and the real inference
+service in process in front of the CPU model server of the development stack's `vllm`
+profile, to verify how the meter reads a running vLLM's usage
+([inference's testing, "The meter's reading of vLLM's usage"](../../openspec/specs/inference/testing.md#the-meters-reading-of-vllms-usage)).
+The default suite skips it, naming `make test-inference-meter-vllm`, which fails rather
+than skips where Docker, the image or the model cannot be had. A developer runs that by
+hand, since it downloads the image and the model, and no scheduled run does
+([`VALIDATION_RUNBOOK.md`, section 5](VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests)).
+
 ### 3. Smoke Tests (Deployment Validation)
 
 **Current location:** `e2e-tests/tests/smoke/`, run as Helm test hooks
@@ -81,12 +91,17 @@ development chain, registry and model stub. It proves that:
 - `check` passes: the registry lists the model and the meter serves it;
 - a raised sales limit, rendered and brought up, replaces the authority's container, and the
   new one holds that limit;
+- a buyer, its `market` command installed from the wheelhouse in a container of its own, buys
+  a key and calls the model with it at the delivered address, and the key's balance, read
+  through the stack's storefront, falls by the call's literal charge;
+- a stream the model stub holds as `docker compose stop` begins, released once Docker records
+  that the meter was told to stop, reaches the buyer whole, and once the stack is started again
+  on its volumes the balance has fallen by the stream's literal charge;
 - the meter has exited before the authority is told to stop, by Docker's own record, both
   where the authority is replaced and where the stack is stopped.
 
-It makes no purchase and asks the meter for no completion, so it does not show that a buyer can
-buy from a generated stack, or that a request in flight is charged as the stack stops.
-Nor does it show that another network reaches one. A person runs it
+It does not show that another network reaches a generated stack, or that one runs on
+published images or from a published tool. A person runs it
 ([validation runbook, section 5](VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests));
 no lane, suite or scheduled run does.
 
@@ -533,33 +548,93 @@ project of its own:
   `e2e_credits_deal` also steps the storefront's derivation and reads that the
   listing states no address.
 - **Inference lane** (`make -C e2e-tests test-e2e-inference`): the inference registry,
-  service, metering service, model stub, and storefront, compute-schema and
-  API-credit-schema registries of the lane's own that discovery is routed away from,
-  and the dev chain. Its `e2e_inference_deal` scenario buys credits through the buyer
-  CLI and calls the model through the meter with the delivered key. The stub reports
-  12 prompt and 5 completion tokens on every answer, and the lane's offer is priced by
-  the token with no request rate, at 10^20 base units a million prompt tokens and
-  2·10^21 a million completion tokens, so one request's charge and the key's balances
-  lie beyond 2^53, and the scenario asserts each such balance to the unit. Four
-  answered requests are charged that usage; an unlisted model is refused `404`
-  uncharged; a request whose bound exceeds the free allowance is refused `402`,
-  stating the balance, what is available and what is required; the next request after
-  a top-up is admitted; a completion is streamed, without the usage the meter asked
-  for and the client did not; a key bought under another listing is refused `403`; and
-  a request answered after an hour of lane time is charged once. The stub answers with
-  a digest of the prompt, so the scenario asserts exact responses. No step reads a
-  usage report or the storefront's ledger. The gate operations the meter admits and
-  settles through are pinned apart from the lane, by the metered conformance trace the
-  Python gate's own suite replays
+  two sellers, each an inference service, a metering service and a storefront, in front
+  of one model stub, compute-schema and API-credit-schema registries of the lane's own
+  that discovery is routed away from, and the dev chain. The second seller offers the
+  first's model in the same asset at another quantization and higher token rates, and
+  only this lane runs it. Every module selected here
+  [holds both storefronts' and the registries' loops](../guidance/repository/deterministic-tests.md#pause-the-loop-then-advance-it-explicitly),
+  whichever seller it deals with.
+
+  Its `e2e_inference_deal` scenario deals with the first seller alone. It buys credits
+  through the buyer CLI and calls the model through the meter with the delivered key.
+  Every balance it asserts is the buyer's own read of its keys through the storefront's
+  key route, and every charge a literal the scenario works out from the stub's token
+  table and the seller's rates, never read from an answer. The stub reports 12 prompt and
+  5 completion tokens for one of the scenario's prompts, 11 and 7 for the other, and 16
+  and 8 for any prompt its table does not hold; the first seller's offer is priced by the
+  token with no request rate, at 100000000000000.25 base units a prompt token and 2·10^15
+  a completion token. So a request's charge and the balance it leaves lie beyond 2^53, each asserted
+  to the unit, and one of the charges is a fractional sum rounded up. The meter runs the
+  gate settings a deployment runs, the lane overriding none.
+
+  Its `test_inference_full_deal` is the complete deal. The purchase adds exactly one key
+  to the buyer's, holding the quantity bought, and each answered request lowers the
+  balance by its literal charge. An unlisted model is refused `404`, a key bought under
+  another listing `403`, and a request whose bound exceeds the free allowance `402`,
+  stating the balance, what is available and what is required: each answer is asserted
+  whole, with the balance unchanged and nothing added to the stub's journal of the
+  requests it received. The next request after a top-up is admitted, since the meter asks
+  the authority of every bound. A completion is streamed while the stub holds it after
+  its first chunk, so the first event's arrival shows the meter relaying as it receives;
+  the journal shows the meter asked for the usage, which the client did not and is not
+  sent, and passed the model server no `Authorization` header. The storefront's
+  `usage-ledger` loop is then stepped once, and its ledger charges the key the sum of
+  those literals and states the same amount remaining as the balance. Last, a request
+  answered after an hour of lane time is charged once.
+
+  Its `test_inference_metering` takes the deal's key. With the stub programmed to answer
+  `500`, the failure reaches the client as the stub sent it and costs nothing, in the
+  balance or in the ledger once its loop is stepped again. The streamed request's settle,
+  found by its usage report, is then sent again as the meter sends its own: the recorded
+  usage answers the recorded outcome, other usage is refused `request_mismatch`, and
+  neither changes the balance or the ledger. The harness reads the reports as the
+  authority's operator, whose read, unlike the storefront's, acknowledges none of them.
+
+  The module steps the three loops the deal needs, at the first seller's storefront:
+  `alkahest-chain-probe` and `listing-derivation` before discovery, and `usage-ledger`
+  before each read of the ledger. No stage waits for a duration: its bounded waits are for its own purchases and for the streamed
+  request's report, since the meter settles a stream once it has ended. The stub answers
+  with a digest of the prompt, so the scenario asserts exact responses.
+
+  The first seller's inference service applies the route-definitions document
+  `domains/inference/routes.inference.lane.yaml`, mounted by `compose.inference-lane.yml`
+  over the development stack's: two routes with their own served names, both at that
+  seller's meter's address, the second of them absent from the meter's own configuration.
+  Its storefront's lane configuration states a configured offer for each, so both
+  listings are derived from one derivation pass `e2e_inference_deal` steps before
+  discovery; it asserts the delivered base URL is the meter's, and the key bought under
+  the other route is the one refused there.
+
+  Its `e2e_inference_two_sellers` scenario deals with both. It steps `alkahest-chain-probe`
+  and `listing-derivation` at each storefront, then searches through the buyer CLI: by
+  `model_id` it finds both sellers' listings, by a bound at the first seller's prompt rate
+  the first's alone, by the second's quantization the second's alone, and by the deal
+  scenario's own query the first's alone. The registry's filters are the whole
+  comparison, since nothing ranks sellers. It then buys a key from each, each delivered
+  with its own seller's meter's address; presents the first seller's key at the second's
+  meter, which refuses it `401` with nothing added to the stub's journal and both balances
+  unchanged; and sends one request at each, each charged that seller's literal while the
+  other's key keeps its balance. Each balance is read at the storefront that sold the key.
+  The Helm release runs one inference seller, so validation reports this scenario as not
+  run there.
+
+  The gate operations the meter admits and settles through are pinned apart from the
+  lane, by the metered conformance trace the Python gate's own suite replays
   ([`contract-conformance.md`](../guidance/repository/contract-conformance.md#cross-language-contract-conformance)).
-  The inference service applies the lane's
-  route-definitions document, `domains/inference/routes.inference.lane.yaml`, mounted
-  by `compose.inference-lane.yml` over the development stack's: two routes with their
-  own served names, both at the meter's address, the second of them absent from the
-  meter's own configuration. The storefront's lane configuration states a configured
-  offer for each, so both listings are derived from one derivation pass the scenario
-  steps before discovery; it asserts the delivered base URL is the meter's, and the
-  key bought under the other route is the one refused there.
+  No other gate replays it: the TypeScript and Rust gates verify a key and consume its
+  credits, and offer no reserve or settle, so neither can stand in front of a metered
+  service.
+
+  Beside `make test`'s suites, these runs exercise the inference market. The last two are
+  no lane's, and nothing else exercises what they do:
+
+  | Run | What it exercises |
+  |---|---|
+  | The nightly E2E workflow, and the same workflow dispatched by a change's validation | the lane, with `e2e_inference_deal` and `e2e_inference_two_sellers` |
+  | Validation's Helm release | `e2e_inference_deal` with its lane-time stage blocked; `e2e_inference_two_sellers` is not run |
+  | `make test-inference-seller-stack`, by hand | a stack the seller's tool generates: a sale, and a charge through its stop ([Smoke Tests](#3-smoke-tests-deployment-validation)) |
+  | `make test-inference-meter-vllm`, by hand | the meter's reading of a running vLLM's usage ([Integration Tests](#2-integration-tests)) |
 
 Each lane also runs the payments double and the mediation double
 (`compose.payments-double.yml`): its payment storefront — Bob, the bare-metal
@@ -591,7 +666,7 @@ shared `/test/jobs/*` routes. None of them is mounted outside the mock profile.
 What a mock prints by default is
 [`lane-doubles.md`, "A mock's default output"](../guidance/repository/lane-doubles.md#a-mocks-default-output).
 
-`make -C e2e-tests test-e2e` runs the three in turn, taking each stack down
+`make -C e2e-tests test-e2e` runs the four in turn, taking each stack down
 before the next, because every stack names its chain container `anvil` and
 publishes fixed host ports.
 
@@ -619,10 +694,12 @@ pins its components sign as, and the storefront administrator's credential is th
 key up and consumes again, then reports its lane-time stage, an hour forward,
 blocked: the release runs on wall time. It serves the inference deal,
 `e2e_inference_deal`, against its inference domain the same way, its settings the
-profile's `inference` section and the seller's credential the `e2e-secret` profile's: it
-discovers, buys a key, calls through the metering service, is refused a request past the
-free allowance, tops the key up and calls again, and reports its own lane-time stage
-blocked.
+profile's `inference` section and its credentials — the seller's, the authority's
+operator's, the meter's and the model stub's control token — the `e2e-secret`
+profile's: it discovers, buys a key, calls through the metering service, is refused a
+request past the free allowance, tops the key up and calls again, reads a stream the
+stub holds, and reports its own lane-time stage blocked; then a request the stub fails
+costs nothing and a settle sent twice is debited once.
 
 After the scenario pod, validation runs every storefront payments-check test pod
 the release's hooks render (`helm get hooks`, each pod named
@@ -700,7 +777,8 @@ the provisioning services and the sites they host, the registries, the API-credi
 service and the inference service and the site ledger each hosts, the sample app and
 the inference metering service and the gates each hosts, the lane doubles, the chain,
 the buyer and the harness's own signing clients. The inference lane's model stub is
-not among them: it signs nothing and reads no time a party checks. Each service's time
+not among them: it signs nothing and reads no time a party checks, so it serves no
+time control. Each service's time
 source is configuration (`[Time] source`, `time.source` or `TIME_SOURCE`, `"wall"` by
 default), and every Compose lane states `"injected"` for each of its parties in
 configuration only the lanes load: the registries' lane profile
@@ -708,7 +786,7 @@ configuration only the lanes load: the registries' lane profile
 (`dev-env/provisioning/config-lane-time.yml`, layered through `ACTIVE_PROFILES`), the
 inference metering service's (`dev-env/inference-meter/config-lane-time.yml`, its
 control token in `config-lane-control.yml` beside it), each storefront's lane
-configuration (`storefront.*.lane.toml`, and the bare-metal lane's
+configuration (`storefront.*.lane*.toml`, and the bare-metal lane's
 `storefront.dev.toml`), and the environment of the services configured by it — the
 credits service, the inference service, the sample app and the doubles — in the lanes'
 own overlays. The full local stack stays on wall time, as does the local Helm release.
@@ -746,11 +824,12 @@ buyer watches its deal — has no `[time]` table and reads the harness's own sou
 
 A run is on injected or wall time throughout, and the session reads the status of
 every party its profile names and fails naming one on the other. The local Helm
-release's validation names its compute storefront, provisioning service and registry, and
-its API-credits and inference storefronts and registries, on wall time (not the doubles,
-the sample app or the inference meter, whose control token no Secret its pods mount
-carries, nor the API-credits and inference authorities, whose configurations there name
-no administrator):
+release's validation names its compute storefront, provisioning service and registry, its
+API-credits and inference storefronts and registries, and its inference authority, on
+wall time (not the payments and mediation doubles or the sample app, whose control tokens
+no Secret its pods mount carries, the model stub, which keeps no time, the inference
+meter, which serves no time control on wall time, nor the API-credits authority, whose
+configuration there names no administrator):
 `helm/local-values.yaml` states a `lane_time` section under `e2e-tests.config`,
 which the e2e-tests chart passes through whole as the `e2e-tests` profile its deal
 and scenarios pods layer, its parties keyed by name. A party field written
@@ -1115,8 +1194,9 @@ two, the payments double and the mediation double, and the VM lane a third, the
 account double.
 
 **The lane doubles' controls.** The lane doubles serve one typed control
-contract, `tools/lane-double-controls`, which the doubles, the API-credit sample
-app's time control and the end-to-end harness import; its
+contract, `tools/lane-double-controls`, which the doubles, the inference lane's
+model stub, the API-credit sample app's time control and the end-to-end harness
+import; its
 [README](../../tools/lane-double-controls/README.md) lists
 the rules, routes and refusals. Its controls are deterministic steps
 ([`test-doubles.md`, "Controls are deterministic steps"](../guidance/engineering/test-doubles.md#controls-are-deterministic-steps)).
@@ -1124,7 +1204,10 @@ A transport fault abandons a started response, so SCM's clients see a transport
 error, as they would a lost response, never an HTTP error status. A scenario
 installs its rules through the `lane_double_rules` fixture
 (`e2e-tests/tests/e2e/roles/helpers/lane_doubles.py`), whose finaliser deletes
-them and fails naming any rule a case still waited on. A control no scenario
+them and fails naming any rule a case still waited on. The model stub's rules, which
+match any chat request, are installed through `programmed`
+(`e2e-tests/tests/e2e/roles/helpers/inference_lane.py`) instead, which deletes each as
+its stage ends, whatever the outcome. A control no scenario
 exercises is proven by its double's own suite through the typed client.
 
 The payments double also serves a reservation control,
@@ -1152,7 +1235,9 @@ double's target, receipt identity, fee policy, CA bundle path, accounts and the
 buyer's credentials, and `config-<lane>-lane.yml` what differs by lane — the
 seller's marketplace credential, in the bare-metal lane its price and dispute
 window, and in the inference lane, which has no payment scenario, the compute and
-API-credit registries and the stream pause its overlay declares — Dynaconf merging
+API-credit registries, the model stub's address and control token, the
+credentials of the meter and of the authority's operator, and the second seller's own
+section, `inference_second` — Dynaconf merging
 each section key by key, and the lane's `lane_time` section: the run's time mode
 and every party the lane runs, with what the lane-time fixture reaches each by
 (`e2e-tests/tests/e2e/roles/helpers/lane_time.py`). Unset, the runner runs under `docker` alone and

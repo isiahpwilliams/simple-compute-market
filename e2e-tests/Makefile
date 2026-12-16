@@ -156,8 +156,9 @@ E2E_MODULE ?= e2e_vm_payment_deal or e2e_vm_payment_purchase or e2e_vm_recurring
 # The API-credit lane's scenarios. The payment deal runs against the lane's
 # payments double.
 E2E_APICREDITS_MODULE ?= e2e_credits_deal or e2e_credits_payment_deal
-# The inference lane's scenario.
-E2E_INFERENCE_MODULE ?= e2e_inference_deal
+# The inference lane's scenarios: the deal at one seller, and the one between two
+# sellers of one model.
+E2E_INFERENCE_MODULE ?= e2e_inference_deal or e2e_inference_two_sellers
 # The bare-metal lane's scenarios. `e2e_bare_metal_deal` is in neither lane: it
 # needs a real whole host to SSH into, which the pipeline never has.
 # `e2e_bare_metal_rate_dispute`'s six rows each file a case on a whole-host
@@ -392,9 +393,9 @@ e2e-apicredits-down:
 e2e-apicredits-logs:
 	@cd .. && docker compose $(E2E_APICREDITS_COMPOSE) logs --no-color
 
-# Inference lane: the inference registry, service, meter, model stub, and
-# storefront, the lane's own compute and API-credit registries, the lane doubles,
-# and the dev chain; see compose.inference-lane.yml. Inference settles through
+# Inference lane: the inference registry, two sellers' services, meters and
+# storefronts in front of one model stub, the lane's own compute and API-credit
+# registries, the lane doubles, and the dev chain; see compose.inference-lane.yml. Inference settles through
 # Alkahest alone, so no scenario pays through the payments double; the lane runs
 # both doubles so its registries recommend the dispute authority every lane does.
 E2E_INFERENCE_PROJECT := simple-market-inference

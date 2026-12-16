@@ -1,11 +1,12 @@
-"""What the meter settles for each way a response ends, and where it cuts one off.
+"""What the meter settles for each way a response ends, where it cuts one off, and a key changed while one runs.
 
 Application integration: the meter composed by its own ``create_app`` and
 started through its lifespan, against the real inference service in process
 with metering composed, the model server stepping its events as the test
 releases them. The meter's deadline is its ``expire`` seam, passed by the test,
 so no test waits on time; each settle is read as the meter sent it, beside the
-key's balance at the authority.
+key's balance at the authority, or, for a key revoked or topped up mid-stream,
+from the authority's own usage reports.
 """
 
 from __future__ import annotations
@@ -17,7 +18,17 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.integration.authority import WatchedAuthority, balance, issue, load_authority, register_route, unload_authority
+from tests.integration.authority import (
+    WatchedAuthority,
+    balance,
+    issue,
+    load_authority,
+    register_route,
+    revoke,
+    top_up,
+    unload_authority,
+    usage_reports,
+)
 from tests.integration.meter import (
     bounded,
     DONE,
@@ -197,6 +208,75 @@ async def test_a_client_leaving_a_route_reporting_usage_at_the_end_is_read_to_it
     assert streamed.stream.sent == 4
     assert streamed.watched.settled == [_settled(prompt_tokens=1203, completion_tokens=311, outcome="cancelled")]
     assert await balance(authority, issued, **STUB) == 97
+
+
+async def test_a_key_revoked_mid_stream_is_charged_for_the_stream_and_refused_its_next_request(
+    authority, tmp_path: Path,
+):
+    issued = await issue(authority, quantity=100, **STUB)
+    streamed = Streamed(
+        tmp_path, authority, [delta("one"), delta("two"), usage_chunk(), DONE], continuous_usage=False,
+    )
+
+    async with running(streamed.service) as client:
+        exchange = await streamed.ask(issued.secret)
+        streamed.stream.release()
+        try:
+            assert await exchange.status() == 200
+            first = await exchange.part()
+            await revoke(authority, issued)
+        finally:
+            streamed.stream.release_all()
+        rest = await exchange.rest()
+        await bounded(streamed.service.meter.idle())
+        # Were the next request admitted, it would be answered rather than wait on the stream's steps.
+        streamed.server.answer = lambda _: completion()
+        after = await bounded(client.post("/v1/chat/completions", **asked(issued.secret, STUB_MODEL)))
+
+    assert (after.status_code, after.json()["error"]) == (403, "key_revoked")
+    assert first + rest == delta("one") + delta("two") + DONE
+    (report,) = await usage_reports(authority, issued)
+    assert (report.record.outcome, report.record.prompt_tokens, report.record.completion_tokens) == (
+        "completed", 1203, 311,
+    )
+    assert int(report.debited) == 3
+    assert len(streamed.server.received) == 1
+
+
+async def test_a_top_up_while_a_request_runs_admits_the_key_s_next_and_each_is_settled_once(
+    authority, tmp_path: Path,
+):
+    # The route's context bounds a request stating no limit: 14 held of 17.
+    issued = await issue(authority, quantity=17, **STUB)
+    streamed = Streamed(tmp_path, authority, [delta("one"), usage_chunk(), DONE], continuous_usage=False)
+
+    async with running(streamed.service) as client:
+        exchange = await streamed.ask(issued.secret)
+        streamed.stream.release()
+        try:
+            assert await exchange.status() == 200
+            await exchange.part()
+            streamed.server.answer = lambda _: completion()
+            refused = await bounded(client.post("/v1/chat/completions", **asked(issued.secret, STUB_MODEL)))
+            # With the 3 free, exactly the bound.
+            await top_up(authority, issued, quantity=11, **STUB)
+            admitted = await bounded(client.post("/v1/chat/completions", **asked(issued.secret, STUB_MODEL)))
+            settled_when_admitted = await usage_reports(authority, issued)
+        finally:
+            streamed.stream.release_all()
+        await exchange.rest()
+        await bounded(streamed.service.meter.idle())
+
+    assert (refused.status_code, refused.json()["error"]) == (402, "insufficient_credits")
+    assert (refused.json()["available"], refused.json()["required"]) == (3, 14)
+    assert admitted.status_code == 200
+    # The admitted request's own settle: the stream, still held, had none yet.
+    assert len(settled_when_admitted) == 1
+    reports = await usage_reports(authority, issued)
+    assert len({report.record.request_id for report in reports}) == len(reports) == 2
+    assert [int(report.debited) for report in reports] == [3, 3]
+    assert len(streamed.server.received) == 2
+    assert await balance(authority, issued, **STUB) == 17 + 11 - 3 - 3
 
 
 async def test_a_stream_outliving_the_deadline_is_cut_off_at_its_last_usage_before_the_hold_lapses(

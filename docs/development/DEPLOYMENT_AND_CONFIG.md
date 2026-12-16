@@ -577,10 +577,10 @@ of whose headers gives the command it belongs to:
 | `compose.bare-metal-local.yml` | the bare-metal registry's and site's profiles, identities and definition documents; the storefront's development `storefront.toml`, secret overlay, address book and lane CA; the buyer service and Mailpit |
 | `compose.inference-local.yml` | the inference services' identities; the inference service's route-definitions document, `domains/inference/routes.inference.yaml`, whose route is the meter's address; the storefront's `storefront.toml` and secret overlay; the inference registry's profile; the meter's signing credential and its profiles, `dev-env/inference-meter/`, of which it layers `inference-stack`, then the one naming the model server it forwards to; the inference buyer service |
 | `compose.payments-double.yml` | the payments lane double, run by every end-to-end lane and never by the full local stack; both lane doubles on injected time (`PAYMENTS_LANE_DOUBLE_TIME_SOURCE`, `MEDIATION_LANE_DOUBLE_TIME_SOURCE`) |
-| `compose.inference-lane.yml` | the inference lane's own bindings: its route-definitions document, `domains/inference/routes.inference.lane.yaml`, over the development stack's; a compute-schema and an API-credit-schema registry of the lane's own, which its schema-filter scenario routes discovery away from; the lane profile on all three registries; the model stub's streaming pace |
-| `compose.inference-seller.yml` | the inference registry's credential and its profiles, for the market a generated seller's stack is run against ([below](#the-generated-inference-seller-stack)), and that market's network name, which the generated stack joins |
+| `compose.inference-lane.yml` | the inference lane's own bindings: its route-definitions document, `domains/inference/routes.inference.lane.yaml`, over the development stack's; a second inference seller, which no other stack runs — `second-inference-service`, `second-inference-meter` and `second-inference-storefront`, with identities, route-definitions document (`domains/inference/routes.inference.lane-second.yaml`), meter profile (`second-seller`), storefront configuration and volumes of their own and no host port, beside the one registry, chain and model stub — selling the first seller's model at another quantization and higher token rates; a compute-schema and an API-credit-schema registry of the lane's own, which its schema-filter scenario routes discovery away from; the lane profile on all three registries; the model stub's control token |
+| `compose.inference-seller.yml` | the inference registry's credential and its profiles, for the market a generated seller's stack is run against ([below](#the-generated-inference-seller-stack)); the model stub's control token; and that market's network name, which the generated stack joins |
 | `compose.vms-lane.yml`, `compose.apicredits-lane.yml` | each lane's own bindings: its payment storefront's lane configuration and the lane CA, and the registry profile recommending the double's pinned dispute authority; the VM lane also runs the account lane double, `account-double`, on injected time (`ACCOUNT_LANE_DOUBLE_TIME_SOURCE`) with no host port, and layers the registry profile pinning it as an account issuer, `config-account-lane.env`, on both its registries; the API-credit lane also runs a compute-schema registry of its own, which the credits scenario routes discovery away from and the full local stack never runs, since VM's registry fills that role there |
-| the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, the inference service's `INFERENCE_TIME__SOURCE`, its lane `admin` principal, and the meter's profiles `lane-time` and `lane-control`, its `time.source` and its control token. The full local stack stays on wall time |
+| the lanes' time settings | every party of a lane on injected time, in configuration only the lanes load: the registries' lane profile `dev-env/registry/config-payments-lane.env`; the provisioning services' `dev-env/provisioning/config-lane-time.yml`, layered as the `lane-time` profile through `ACTIVE_PROFILES` by `compose.vms-lane.yml` and `compose.bare-metal-local.yml`; each storefront's lane configuration (`storefront.bob.lane.toml`, `storefront.alice.lane.toml`, `storefront.credits.lane.toml`, `storefront.inference.lane.toml`, `storefront.inference.lane-second.toml`, and the bare-metal lane's `storefront.dev.toml`); in `compose.vms-lane.yml`, the account double's `ACCOUNT_LANE_DOUBLE_TIME_SOURCE`; in `compose.apicredits-lane.yml`, the credits service's `APICREDITS_TIME__SOURCE`, its lane `admin` principal, the sample app's `APICREDITS_SAMPLE_APP_TIME_SOURCE` and control token; and, in `compose.inference-lane.yml`, each seller's inference service's `INFERENCE_TIME__SOURCE` and lane `admin` principal, and each meter's profiles `lane-time` and `lane-control`, its `time.source` and its control token. The full local stack stays on wall time |
 
 Each buyer service is a one-shot container in the `buyer` Compose profile, run by
 hand; no stack needs a long-running buyer.
@@ -606,7 +606,7 @@ service, storefront and administrator identities and its site id;
 authority, its routes, the storefront's and registry's addresses, and the lane's
 injected time and control token; and `dev-env/inference-seller/` for the two documents,
 Compose override and secret overlay a generated seller's stack is rendered from and run
-with. Each
+with, and the configuration of the buyer its proof runs. Each
 provisioning service sets `CONFIG_DIRECTORY=/app/config` and binds single files
 into it, the packaged `config.yml` and `config-docker.yml` from their source and
 its site profile, the mount shape the provisioning chart uses. A lane's payment
@@ -844,8 +844,14 @@ The storefront settles through Alkahest alone on `dev-env`'s chain, so it has no
 section, CA bundle or payments check and takes no part in the payments rehearsal below.
 It signs and settles as Anvil account 7, not the account 0 its Compose stacks pin, which
 sends other transactions in this release, and two senders on one account race on its
-nonces. The stub reads its settings only from its environment, as the sample app does,
-so its chart too delivers them through `envFrom`.
+nonces. The authority trusts an operator of its own as `admin`, account 10 of
+Foundry's default development mnemonic, as which the end-to-end session reads its status
+and usage reports. The stub reads its settings only from its environment, as the sample
+app does, so its chart too delivers them through `envFrom`. It serves the controls the
+inference deal programs it through, behind the bearer token the Secret
+`arkhai-inference-model-stub` holds, which its chart mounts as a file where a release
+names such a Secret (`controlTokenSecret`); a release naming none gets a stub with no
+controls.
 
 Release 2 layers the same local values, so `helm/bare-metal-release-values.yaml`
 switches both domains' components off, as it does the lane doubles.
@@ -877,8 +883,8 @@ The local release runs on wall time, every party in both releases with no time
 source set: it serves interactive use, where a frozen release would sit still, and
 pre-review validation, whose scenarios set no time. The end-to-end session reads
 the time section of release 1's compute storefront, provisioning service and registry,
-and of its API-credits and inference storefronts and registries, through the `lane_time`
-section of the e2e-tests profile, and fails naming any
+of its API-credits and inference storefronts and registries, and of its inference
+authority, through the `lane_time` section of the e2e-tests profile, and fails naming any
 that reports injected time before a scenario runs; a stage needing an instant the
 Agreement does not fix is a blocked skip there.
 
@@ -918,9 +924,11 @@ Agreement does not fix is a blocked skip there.
   `dev-env/identities/` for the Compose stacks, and it adds the storefront
   administrator's credential to `arkhai-e2e-credentials` for the API-credit deal. For
   the inference domain it writes the storefront's signer (Anvil account 7) and its
-  overlay, which holds the wallet key alone, and the registry alias's, the authority's
-  and the meter's committed Ed25519 credentials, and it adds the storefront's credential
-  to `arkhai-e2e-credentials` for the inference deal.
+  overlay, which holds the wallet key alone, the registry alias's, the authority's
+  and the meter's committed Ed25519 credentials, and the model stub's committed control
+  token, in `arkhai-inference-model-stub`, and it adds to `arkhai-e2e-credentials`, for
+  the inference deal, the storefront's credential, the authority's operator's (account
+  10), the meter's and the stub's control token.
   `helm/scripts/topology-secrets.sh` says what each Secret holds. It also
   creates, if absent, the deal test's buyer-profile volume, `arkhai-buyer-profiles`,
   which no chart creates, and leaves an existing claim as it is.

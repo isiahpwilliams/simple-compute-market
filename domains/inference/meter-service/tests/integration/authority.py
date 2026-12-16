@@ -7,10 +7,12 @@ authentication, and a usage hold of ``hold_seconds``.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import json
 import sys
 from base64 import urlsafe_b64encode
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +21,11 @@ from arkhai_api.issuance import KeyDisposition, accepted_terms_digest, issuance_
 from arkhai_api_authority import create_db_engine, migrate_database
 from arkhai_api_client import AuthorityClient
 from arkhai_api_contracts.models import RouteDocument
-from arkhai_api_contracts.routes import ADMIN_ROLE
+from arkhai_api_contracts.routes import ADMIN_ROLE, SELLER_ROLE
 from arkhai_api_gate import TokensClient
 from arkhai_api_gate.signing import AuthoritySigning, build_trusted_authorities
 from arkhai_inference.label import INFERENCE_LABEL
+from arkhai_inference.usage import InferenceUsageEvidenceBodyV1, decode_signed_usage_evidence
 from market_identity import Ed25519Signer, Identity, TrustedIdentitySet
 
 from inference_meter_service.config import AUTHORITY_LABEL
@@ -84,25 +87,32 @@ def unload_authority() -> None:
         sys.modules.pop(name, None)
 
 
+@contextlib.asynccontextmanager
+async def _calling(app: Any, signer: Ed25519Signer, role: str) -> AsyncIterator[AuthorityClient]:
+    """The authority's typed client over ``app``, signing as ``signer`` in ``role``."""
+    client = AuthorityClient(
+        AUTHORITY_URL, label=INFERENCE_LABEL, transport=httpx.ASGITransport(app=app),
+        signer=signer, expected_authorities=TRUSTED, caller_role=role,
+    )
+    try:
+        yield client
+    finally:
+        await client.close()
+
+
 async def register_route(app: Any, route_id: str, document: RouteDocument) -> None:
     """Register ``route_id`` as the operator does, which declares its quota."""
-    operator = AuthorityClient(
-        AUTHORITY_URL, label=INFERENCE_LABEL, transport=httpx.ASGITransport(app=app),
-        signer=OPERATOR_SIGNER, expected_authorities=TRUSTED, caller_role=ADMIN_ROLE,
-    )
-    try:
+    async with _calling(app, OPERATOR_SIGNER, ADMIN_ROLE) as operator:
         await operator.register_route(route_id, document)
-    finally:
-        await operator.close()
 
 
-async def issue(app: Any, *, quantity: int, service: str, resource_id: str, negotiation_id: str = "neg-1"):
-    """A new key for ``quantity`` credits, its grant pinning ``TERMS`` and no request charge, as the storefront issues it."""
-    storefront = AuthorityClient(
-        AUTHORITY_URL, label=INFERENCE_LABEL, transport=httpx.ASGITransport(app=app),
-        signer=STOREFRONT_SIGNER, expected_authorities=TRUSTED,
-    )
-    try:
+async def issue(
+    app: Any, *, quantity: int, service: str, resource_id: str, negotiation_id: str = "neg-1",
+    key: KeyDisposition = KeyDisposition(mode="new"), terms: dict[str, Any] = TERMS,
+):
+    """A key for ``quantity`` credits, a new one unless ``key`` names another, its grant pinning
+    ``terms`` and no request charge, as the storefront issues it."""
+    async with _calling(app, STOREFRONT_SIGNER, SELLER_ROLE) as storefront:
         return await storefront.submit_issuance(issuance_request(
             INFERENCE_LABEL,
             negotiation_id=negotiation_id,
@@ -110,12 +120,33 @@ async def issue(app: Any, *, quantity: int, service: str, resource_id: str, nego
             service=service,
             resource_id=resource_id,
             quantity=quantity,
-            key=KeyDisposition(mode="new"),
-            accepted_terms=TERMS,
-            terms_digest=accepted_terms_digest(TERMS),
+            key=key,
+            accepted_terms=terms,
+            terms_digest=accepted_terms_digest(terms),
         ))
-    finally:
-        await storefront.close()
+
+
+async def top_up(app: Any, issued, *, quantity: int, service: str, resource_id: str) -> None:
+    """``quantity`` further credits on the issued key, as the storefront issues a purchase into it."""
+    await issue(
+        app, quantity=quantity, service=service, resource_id=resource_id, negotiation_id="neg-top-up",
+        key=KeyDisposition(mode="existing", key_id=issued.key_id),
+    )
+
+
+async def revoke(app: Any, issued) -> None:
+    """Revoke the issued key as the storefront does."""
+    async with _calling(app, STOREFRONT_SIGNER, SELLER_ROLE) as storefront:
+        await storefront.revoke_key(issued.key_id)
+
+
+async def usage_reports(app: Any, issued) -> list[InferenceUsageEvidenceBodyV1]:
+    """What the authority's signed usage reports state of the issued key's requests, in the order
+    it settled them, read as the operator."""
+    async with _calling(app, OPERATOR_SIGNER, ADMIN_ROLE) as operator:
+        reports = (await operator.list_usage_reports()).reports
+    bodies = [decode_signed_usage_evidence(report.evidence).body for report in reports]
+    return [body for body in bodies if body.record.key_id == issued.key_id]
 
 
 async def balance(app: Any, issued, *, service: str, resource_id: str) -> int:

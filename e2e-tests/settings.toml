@@ -128,7 +128,9 @@ service_url                     = ""   # inference service (keys/credits/quota)
 storefront_url                  = ""   # inference seller storefront
 meter_url                       = ""   # metering service in front of the model server
 served_model_name               = ""   # the seeded listing's model
-stub_chunk_delay_seconds        = ""   # the stub's pause between streamed chunks
+stub_url                        = ""   # the model stub, where the lane serves its controls
+stub_control_token              = ""   # the bearer token the stub's controls take
+meter_marketplace_credential    = ""   # the metering service's signer, the authority's `service` principal
 registry_authority_id           = ""
 registry_scheme                 = ""
 registry_identifier             = ""
@@ -141,7 +143,16 @@ api_credits_registry_authority_id = ""
 api_credits_registry_scheme     = ""
 api_credits_registry_identifier = ""
 service_authority_identifier    = ""   # the inference service's ed25519 principal
+service_admin_credential        = ""   # the inference service's operator, its `admin` principal
 seller_marketplace_credential   = ""   # the storefront's seller signer, for a second listing
+
+# The inference lane's second seller, which shares the first's registry and stub.
+[default.inference_second]
+storefront_url                  = ""   # its storefront
+service_url                     = ""   # its inference service
+meter_url                       = ""   # its metering service
+service_authority_identifier    = ""   # its inference service's ed25519 principal
+seller_marketplace_credential   = ""   # its storefront's seller signer and administrator
 
 # ---------------------------------------------------------------------------
 # Arkhai payments target shared by the payment scenarios. A blank service_url

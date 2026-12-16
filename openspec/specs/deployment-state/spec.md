@@ -1724,7 +1724,7 @@ A static check MUST refuse `"injected"` as any party's time source in committed 
 #### Scenario: The local release is validated
 
 - **WHEN** pre-review validation runs its scenarios against the local Helm release
-- **THEN** the session reads the status of every storefront, provisioning service and registry the release runs and finds each on wall time, and the scenarios set no time
+- **THEN** the session reads the status of every party the run's profile names, as `test-compatibility`'s "A run uses one time source throughout" lists them, and finds each on wall time, and the scenarios set no time
 
 ### Requirement: The VM storefront chart ships a production example offering on-demand and spot
 
@@ -2038,11 +2038,14 @@ inference aliases deploy.
 
 #### Scenario: The local release completes an inference deal
 
-- **WHEN** the local release runs inference with its meter in front of a model stub and the
-  inference deal scenario runs against it
+- **WHEN** the local release runs inference with its meter in front of a model stub, which
+  serves its controls behind the token of a Secret the release names, and the inference deal
+  scenario runs against it
 - **THEN** a buyer discovers the listing, buys a key and calls the model through the meter,
   a request bounded past the key's allowance is refused, the buyer tops the key up and
-  calls again, and the stage needing injected time reports blocked on the wall-time release
+  calls again, reads a stream the stub held, and the stage needing injected time reports
+  blocked on the wall-time release
+- **AND** a request the stub fails is charged nothing, and a settle sent twice is debited once
 
 ### Requirement: An api-family authority chart registers routes from its values
 
@@ -2498,7 +2501,7 @@ host, and MUST NOT report the stack as reachable from other networks.
 - The api-family domains' charts and aliases: the two family charts' `test_render.py`, each reading its rendered configuration with both domains' own loaders; `helm/tests/test_api_credit_aliases.py` and `helm/tests/test_inference_aliases.py`; and both local releases in `helm/tests/test_release_topology.py`, which also holds each registry's smoke test to its own instance.
 - The inference meter's chart — its profile, routes, credentials, probes, drain and grace period, refusals and Helm test, and its profile read with the meter's own loader: `helm/charts/inference-meter/tests/test_render.py`.
 - The inference seller's generated stack — the document, its refusals and conversions, the keys and their modes, the rendered files, and the check over its clients' own models: `domains/inference/seller/tests/unit/`; each rendered file read by its service's own loader: `domains/inference/seller/tests/integration/test_service_loaders.py`; the packaged Compose file's order, stop period, ports, environments, replacement and volumes: `scripts/tests/test_inference_seller_compose.py`.
-- A generated seller stack running on committed inputs: `make test-inference-seller-stack`, run by hand, which starts one, requires its check to pass, applies a changed sales limit and requires the order of both stops, with the meter idle; its script's own tests, `scripts/tests/test_inference_seller_stack.py`; and its inputs held to the development stack's, `scripts/tests/test_committed_stack_values.py`.
+- A generated seller stack running on committed inputs: `make test-inference-seller-stack`, run by hand, which starts one, requires its check to pass, applies a changed sales limit, sells a key to a buyer and requires the charge of its request, stops the stack while its meter serves a stream and requires that stream whole and charged, and requires the order of both stops; its script's own tests, `scripts/tests/test_inference_seller_stack.py`; and its inputs held to the development stack's, `scripts/tests/test_committed_stack_values.py`.
 - A stopped meter finishing the stream it serves and settling it, and a meter starting unready and recovering while its authority is away: `domains/inference/meter-service/tests/integration/test_shutdown.py` and `test_readiness.py`.
 - Migration reading no operational configuration, the same database migrated under two configurations to equal schema and rows: `provisioning/compute/service/tests/integration/test_migration_reads_no_configuration.py`, `domains/apicredits/service/tests/integration/test_migrations.py`, each storefront's `test_migrate_command.py`, and `core/registry/tests/integration/test_migrations.py`.
 - The provisioning chart's `configFiles` rendered, mounted, and named in the profile, exact content and names, and refused names: `helm/charts/provisioning/tests/test_render.py`.

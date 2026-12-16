@@ -1,7 +1,8 @@
 {{/*
 One model stub. Its settings come from the chart's ConfigMap through envFrom, and
 checksum/config rolls the pod when they change, since the environment is read
-only at the container's start. Service links are off because Kubernetes would
+only at the container's start. Its control token, where a release names its
+Secret, is a file that ConfigMap names. Service links are off because Kubernetes would
 otherwise inject variables for every Service in the namespace, and those of a
 Service whose name begins `model-stub` carry the stub's own prefix.
 */}}
@@ -35,6 +36,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "inference-model-stub.configMapName" . }}
+          {{- if .Values.controlTokenSecret.name }}
+          volumeMounts:
+            - name: control-token
+              mountPath: {{ include "inference-model-stub.controlTokenFile" . | dir | quote }}
+              readOnly: true
+          {{- end }}
           startupProbe:
             httpGet:
               path: /health
@@ -55,6 +62,17 @@ spec:
             timeoutSeconds: 3
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      {{- with .Values.controlTokenSecret }}
+      {{- if .name }}
+      volumes:
+        - name: control-token
+          secret:
+            secretName: {{ .name | quote }}
+            items:
+              - key: {{ .key | quote }}
+                path: {{ include "inference-model-stub.controlTokenFile" $ | base | quote }}
+      {{- end }}
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

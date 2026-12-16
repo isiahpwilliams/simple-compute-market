@@ -386,12 +386,13 @@ def test_a_lane_runner_loads_a_complete_payments_section(lane):
 
 
 def test_the_inference_lane_profile_adds_only_inference_settings():
-    """The inference lane's profile states what its overlay alone declares, the
-    lane's time and no payments setting, and the runner merges it into the
-    `inference` section."""
+    """The inference lane's profile states what its overlay alone declares, its
+    second seller in a section of its own, the lane's time and no payments
+    setting, and the runner merges the first seller's into the `inference`
+    section."""
     config = _REPO_ROOT / "e2e-tests/config"
     profile = yaml.safe_load((config / "config-inference-lane.yml").read_text(encoding="utf-8"))
-    assert set(profile) == {"inference", "lane_time"}
+    assert set(profile) == {"inference", "inference_second", "lane_time"}
     assert _runner_payments("docker,payments-lane,inference-lane") == _runner_payments(
         "docker,payments-lane"
     )
@@ -401,9 +402,10 @@ def test_the_inference_lane_profile_adds_only_inference_settings():
     resolved = {str(key).lower(): value for key, value in loaded.items()}
     assert profile["inference"].items() <= resolved.items()
     assert resolved["registry_url"] and resolved["meter_url"]
-    overlay = (_REPO_ROOT / "compose.inference-lane.yml").read_text(encoding="utf-8")
-    delay = profile["inference"]["stub_chunk_delay_seconds"]
-    assert f"MODEL_STUB_CHUNK_DELAY_SECONDS={delay}\n" in overlay
+    # The stub's controls take the token the lane's overlay mounts into it.
+    token_file = _REPO_ROOT / "dev-env/identities/model-stub-control-token"
+    assert profile["inference"]["stub_control_token"] == token_file.read_text(encoding="utf-8").strip()
+    assert profile["inference"]["stub_url"] == "http://model-stub:8000"
     for prefix, registry in (
         ("compute_registry", "compute-registry"),
         ("api_credits_registry", "api-credits-registry"),
@@ -544,3 +546,69 @@ def test_the_inference_lane_registers_a_second_model_the_meter_does_not_serve():
     assert {route["endpoint"]["base_url"] for route in lane} == {"http://inference-meter:8090/v1"}
     metered = {entry["route_id"] for entry in _compose("dev-env/inference-meter/config-model-stub.yml")["routes"]}
     assert metered == {served["stub-instruct"]["route_id"]}
+
+
+_FIRST_SELLER = "domains/inference/storefront/storefront.inference.lane.toml"
+_SECOND_SELLER = "domains/inference/storefront/storefront.inference.lane-second.toml"
+
+
+def _routes(document: str) -> list[dict]:
+    return yaml.safe_load((_REPO_ROOT / document).read_text(encoding="utf-8"))["routes"]
+
+
+def test_the_inference_lane_s_second_seller_serves_the_first_s_model_at_another_quantization():
+    """A search by model finds both, and a filter on the quantization tells them apart."""
+    first, _other = _routes("domains/inference/routes.inference.lane.yaml")
+    (second,) = _routes("domains/inference/routes.inference.lane-second.yaml")
+
+    assert second["enabled"] and second["capacity"] == first["capacity"]
+    differing = {
+        name for name in first["resource"] if first["resource"][name] != second["resource"][name]
+    }
+    assert set(first["resource"]) == set(second["resource"])
+    assert differing == {"quantization", "artifact_ref"}
+    # The route is its own meter's: registered at that meter's address, and the one its profile serves.
+    settings = yaml.safe_load(
+        (_REPO_ROOT / "e2e-tests/config/config-inference-lane.yml").read_text(encoding="utf-8")
+    )["inference_second"]
+    assert second["endpoint"]["base_url"] == f"{settings['meter_url']}/v1"
+    metered = _compose("dev-env/inference-meter/config-second-seller.yml")["routes"]
+    assert [entry["route_id"] for entry in metered] == [second["route_id"]]
+    assert second["route_id"] != first["route_id"]
+
+
+def test_the_inference_lane_s_second_seller_sells_in_the_first_s_asset_at_higher_token_rates():
+    """The deal's query, bounded by the first seller's rates in its asset, leaves the second's listing out."""
+    (route,) = _routes("domains/inference/routes.inference.lane-second.yaml")
+    (offer,) = _toml(_SECOND_SELLER)["offers"]
+    assert offer["served_model_name"] == route["resource"]["served_model_name"]
+    (second,), (first,) = (
+        config["offers"][0]["settlement_clauses"] for config in (_toml(_SECOND_SELLER), _toml(_FIRST_SELLER))
+    )
+    rates, bounds = (
+        {rate["per"]: int(rate["value"]) for rate in clause.pop("usage")} for clause in (second, first)
+    )
+
+    assert second == first
+    assert rates["request"] == bounds["request"] == 0
+    for per in ("million_prompt_tokens", "million_completion_tokens"):
+        assert rates[per] > bounds[per], per
+
+
+def test_the_inference_lane_s_second_storefront_is_configured_as_the_first_but_for_its_seller():
+    """Beside its offer, the two files differ in the seller's own addresses and
+    identities alone, so a setting added to one is added to both."""
+    first, second = _toml(_FIRST_SELLER), _toml(_SECOND_SELLER)
+    for config in (first, second):
+        config.pop("offers")
+        config.pop("agent_id")
+        config.pop("base_url")
+        config["identity"].pop("identifier")
+        config["identity"].pop("admin_principals")
+        config["wallet"].pop("address")
+        config["credits"] = sorted(config["credits"])
+        site = config["capacity"]["sites"]["default"]
+        config["capacity"]["sites"]["default"] = sorted(site)
+
+    assert second == first
+    assert second["Time"] == {"source": "injected"}

@@ -147,8 +147,10 @@ gives obtaining one).
   release running it, the bare-metal release not.
 - `helm/charts/inference-model-stub/tests/test_render.py` asserts the model stub off by
   default; enabled, one pod behind its Service; its settings in a ConfigMap read through
-  `envFrom`, a change to one rolling the pod and a `null` removing one; and a setting
-  outside the stub's prefix refused.
+  `envFrom`, a change to one rolling the pod and a `null` removing one; the control token's
+  setting, mount and Secret volume, all present where a release names the Secret and all
+  absent where it names none; and a setting outside the stub's prefix, the one the chart
+  derives, and a value the chart does not read each refused, naming it.
 - `helm/tests/test_release_topology.py` asserts, over both topology releases,
   that no Pod annotated `helm.sh/hook: test` carries all of any Deployment's
   `matchLabels` or any Service's selector — every test pod carries
@@ -207,12 +209,15 @@ gives obtaining one).
 - `helm/tests/test_release_topology.py` asserts the same of the inference domain in
   release 1: its components and test pods, none in release 2; each Service name and
   pinned principal; the inference deal's settings, every `INFERENCE` setting its
-  scenario reads; and its storefront and registry among the `lane_time` parties. Beyond
-  that it holds the routes and offers equal to the inference lane's files but for
+  scenario reads; and its storefront, registry and authority among the `lane_time`
+  parties. Beyond that it holds the routes and offers equal to the inference lane's files but for
   addresses, the meter serving the first route alone; the storefront to Alkahest alone,
-  with no payments section, CA bundle or payments check; and the storefront's account
-  named by no component but the storefront, its authority and the end-to-end tests. Through the three inference interpreters above
-  it derives the Ed25519 pins and loads release 1's rendered configuration with each
+  with no payments section, CA bundle or payments check; the storefront's account
+  named by no component but the storefront, its authority and the end-to-end tests; the
+  authority's one `admin` the operator whose credential `topology-secrets` derives, an
+  account nothing else signs as; and the model stub's control token read from the Secret
+  `topology-secrets` writes. Through the three inference interpreters above
+  it derives the Ed25519 pins and the operator's address, and loads release 1's rendered configuration with each
   service's own loader; without one its checks report a skip.
 - Release tooling (`make test-release-tooling`) reads back the secret overlays
   `topology-secrets` writes: the seller payments key in the
@@ -222,8 +227,10 @@ gives obtaining one).
   the registry's secret profile carrying the Compose stacks' custody keyset line
   beside its administrator key, the API-credits signers and committed Ed25519
   credentials, the inference storefront's signer and its overlay, which holds the
-  wallet key alone, with the domain's committed Ed25519 credentials, and the end-to-end
-  secret's API-credits storefront administrator and inference seller credentials
+  wallet key alone, with the domain's committed Ed25519 credentials and the model stub's
+  control token, and the end-to-end secret's API-credits storefront administrator
+  credential and its inference section, the seller's, operator's and meter's credentials
+  and the stub's control token
   (`scripts/tests/test_change_build_and_helm_targets.py`).
 
 ## Writing one here

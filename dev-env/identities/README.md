@@ -15,7 +15,7 @@ Beside it, `dev-env/registry/` holds the registries' profiles and
 `dev-env/provisioning/` the provisioning services' site profiles and
 `dev-env/inference-meter/` the inference metering service's, and
 `dev-env/inference-seller/` a generated inference seller's two documents, Compose
-override and secret overlay, public development values of the same kind, each
+override and secret overlay and its buyer's configuration, public development values of the same kind, each
 labelled inline.
 
 ## Why the credential files carry no comment
@@ -27,7 +27,8 @@ fail the signer construction. The fixture statement `AGENTS.md` requires
 therefore lives here, and in the shell-format `*.env` files where a comment is
 syntactically allowed. `api-credits-admin-key` is bare for the same reason:
 `arkhai_api_gate/config.py` reads it with `read_text().strip()` and
-compares the whole value.
+compares the whole value; and so is `model-stub-control-token`, which the
+model stub reads the same way.
 
 So the rule for this directory is: if a file is consumed as a single opaque
 value, it holds only that value and its provenance is documented here; if it
@@ -51,7 +52,7 @@ names the model server the metering service forwards to.
 |---|---|---|---|---|
 | VM lane | `compose.vms.yml` (with `compose.dev.yml` and `domains/vms/compose.yml`), `compose.vms-local.yml`, `compose.payments-double.yml`, `compose.vms-lane.yml` | `registry-a`, `registry-b`, each with `payments-lane` | `vms-bob-site`, `vms-alice-site` | `bob.storefront.secrets.toml`, `alice.storefront.secrets.toml` |
 | API-credit lane | `compose.apicredits.yml` (with `compose.dev.yml` and `domains/apicredits/compose.yml`), `compose.apicredits-local.yml`, `compose.payments-double.yml`, `compose.apicredits-lane.yml` | `api-credits-registry`, `compute-registry`, each with `payments-lane` | — | `api-credits.storefront.secrets.toml` |
-| Inference lane | `compose.inference.yml` (with `compose.dev.yml` and `domains/inference/compose.yml`), `compose.inference-local.yml`, `compose.inference-lane.yml` | `inference-registry`, `compute-registry`, `api-credits-registry` | — | `inference.storefront.secrets.toml` |
+| Inference lane | `compose.inference.yml` (with `compose.dev.yml` and `domains/inference/compose.yml`), `compose.inference-local.yml`, `compose.inference-lane.yml` | `inference-registry`, `compute-registry`, `api-credits-registry` | — | `inference.storefront.secrets.toml`, `second-inference.storefront.secrets.toml` |
 | Bare-metal lane | `compose.bare-metal.yml`, `compose.dev.yml`, `compose.payments-double.yml`, `compose.bare-metal-local.yml` | `bare-metal-registry` with `payments-lane` | `bare-metal-site` | `bare-metal.storefront.secrets.toml` |
 | Generated inference seller | `compose.inference.yml`, `compose.inference-seller.yml`, of which only the chain, the registry and the model stub start; then the stack `arkhai-inference` renders from `dev-env/inference-seller/seller.toml`, then from `seller.changed.toml` beside it, with that directory's `compose.override.yml` | `inference-registry` with `inference-seller` | — | `dev-env/inference-seller/storefront.secrets.toml` |
 | Full local stack | `docker-compose.yml`, `compose.vms-local.yml`, `compose.apicredits-local.yml`, `compose.inference-local.yml` | `registry-a`, `registry-b`, `api-credits-registry`, `inference-registry` | `vms-bob-site`, `vms-alice-site` | `bob.storefront.secrets.toml`, `alice.storefront.secrets.toml`, `api-credits.storefront.secrets.toml`, `inference.storefront.secrets.toml` |
@@ -59,7 +60,9 @@ names the model server the metering service forwards to.
 The generated inference seller (`make test-inference-seller-stack`) is the one stack
 whose signing keys are not here: `arkhai-inference init` creates its authority's,
 meter's and storefront's for each run, in a directory Git ignores, as it creates a
-seller's.
+seller's. The buyer that run makes is not generated: it signs with `buyer.eip191`, and its
+configuration, `dev-env/inference-seller/buyer.config.toml`, holds the same account's key
+as its wallet's.
 
 Not every value is a file. `registry-b` runs with read and write gates both on,
 and its admin and bootstrap bearer tokens are in its profile,
@@ -96,6 +99,7 @@ credential its stack binds:
 | `bob.identity.env` | 2 (`0x3c44cddd…`) | `storefront.bob.toml`, and `storefront_identity` in `config-vms-bob-site.yml` |
 | `alice.identity.env` | 4 (`0x15d34aaf…`) | `storefront.alice.toml`, and `storefront_identity` in `config-vms-alice-site.yml` |
 | `buyer.eip191` | 1 (`0x70997970…`) | not pinned; the buyer declares its own profile |
+| `dev-env/inference-seller/buyer.config.toml` | 1 (`0x70997970…`) | `[wallet].address` beside it; the generated seller's buyer |
 | `provisioning-admin.eip191` | 5 (`0x9965507d…`) | `admin_identity` in each site profile |
 | `storefront-bob-admin.eip191` | 6 (`0x976ea740…`) | `storefront.bob.toml` `[Identity.administrators.operator]` |
 | `storefront-alice-admin.eip191` | 7 (`0x14dc7996…`) | `storefront.alice.toml` `[Identity.administrators.operator]` |
@@ -106,6 +110,8 @@ credential its stack binds:
 | `bare-metal.storefront.secrets.toml` | 2 (`0x3C44CdDd…`) | `[Wallet].address` in `domains/bare_metal/storefront/storefront.dev.toml` |
 | `inference.identity.env` | 0 (`0xf39fd6e5…`) | `[identity]` in `storefront.inference.toml` |
 | `inference.storefront.secrets.toml` | 0 (`0xf39Fd6e5…`) | `[wallet].address` in `storefront.inference.toml` |
+| `second-inference.identity.env` | 7 (`0x14dc7996…`) | `[identity]` in `storefront.inference.lane-second.toml` |
+| `second-inference.storefront.secrets.toml` | 7 (`0x14dC7996…`) | `[wallet].address` in `storefront.inference.lane-second.toml` |
 | `dev-env/inference-seller/storefront.secrets.toml` | 0 (`0xf39Fd6e5…`) | not pinned; the generated seller's wallet alone, since its storefront signs with the key `init` creates |
 
 The three administrator credentials are separate principals from the sellers
@@ -296,8 +302,8 @@ beginning with `-`:
 The registry's identifier is pinned in its profile,
 `dev-env/registry/config-inference-registry.env`,
 `storefront.inference.toml`'s registry authority,
-`dev-env/inference-seller/seller.toml` and `seller.changed.toml` beside it, and
-`inference-buyer.config.toml`; the
+`dev-env/inference-seller/seller.toml`, `seller.changed.toml` and `buyer.config.toml`
+beside it, and `inference-buyer.config.toml`; the
 authority's in
 `dev-env/inference-meter/config-inference-stack.yml` (the meter's trust set) and
 in `storefront.inference.toml`'s `[credits.expected_authorities]` and capacity
@@ -309,6 +315,26 @@ storefront uses; it is also the VM site authority's signer in the full stack,
 which authenticates a different role, so sharing the development key lets
 neither stand in for the other. It signs toward the inference authority as
 `seller`, so the stack has no admin key.
+
+The inference lane alone runs a second seller, whose service and meter are ed25519
+identities derived the same way, from the labels
+`arkhai-development-second-inference-service-v1` and
+`arkhai-development-second-inference-meter-v1`:
+
+| Credential | Public identifier | Role |
+|---|---|---|
+| `second-inference-service.ed25519` | `tLfbmT9kW2eoAQ747qWcDXIkEEAXesNXSypy_Gvefr8` | the second seller's inference authority — signs every response |
+| `second-inference-meter.ed25519` | `KNwnTJwx89_pNk0CkMXGNMi1sNZ0Yd8uzvP2fGW7Nlk` | `service` at that authority alone — the second seller's metering service |
+
+The second authority's identifier is pinned in
+`dev-env/inference-meter/config-second-seller.yml` and in
+`storefront.inference.lane-second.toml`'s `[credits.expected_authorities]` and
+capacity site; the second meter's in the second authority's `service` trust set in
+`compose.inference-lane.yml`. The second seller's **storefront** is Anvil 7, which no
+other party of the lane signs or sends as; that authority alone trusts it as `seller`.
+In other stacks the same account is Alice's storefront administrator and the local Helm
+release's inference storefront. Neither seller's authority trusts a party of the
+other's, and each keeps its keys in a database of its own.
 
 The inference lane (`compose.inference-lane.yml`) runs a compute registry and an
 API-credit registry of its own for the schema-filter scenario, under the
@@ -323,16 +349,30 @@ authority.
 
 The lane runs every party on injected lane time, which the lane-time fixture
 sets, so the fixture needs a credential at each. `compose.inference-lane.yml`
-adds the lane's operator, Anvil 9, to the inference authority's trusted
+adds the lane's operator, Anvil 9, to each inference authority's trusted
 principals as `admin`, the role its time route takes; the full local stack
-trusts no `admin`. The storefront's time route takes its administrator, the
-storefront's own Anvil 0 principal. The meter's time control takes the bearer
-token `inference-meter-lane-control-public-development-token`, which its secret
+trusts no `admin`. Each storefront's time route takes its administrator, the
+storefront's own principal, Anvil 0 or Anvil 7. Both meters' time control takes the
+lane's one bearer token,
+`inference-meter-lane-control-public-development-token`, which the secret
 profile `dev-env/inference-meter/config-lane-control.yml` holds and the same
 overlay selects, and each registry's administrator route takes the
 `REGISTRY_ADMIN_API_KEY` of its profile under `dev-env/registry/`.
 `e2e-tests/config/config-inference-lane.yml` restates each in its `lane_time`
 section. All are public development values, never for a public network.
+
+The lane's model stub reads no time a party checks, so it is not among those
+parties. Its controls, which program its answers and read the journal of the
+requests it received, take the bearer token
+`model-stub-lane-control-public-development-token`, which
+`model-stub-control-token` here holds, `compose.inference-lane.yml` mounts, as
+`compose.inference-seller.yml` does for the generated seller's market, and
+which `make -C helm topology-secrets` copies into the local Helm release's
+`arkhai-inference-model-stub`; the full local stack mounts no token, so its stub
+serves no control. The runner's
+lane profile restates that token, the meter's credential,
+`inference-meter.ed25519`, and the operator's, Anvil 9, as which the scenario reads
+the authority's usage reports.
 
 ## The payments lane double
 

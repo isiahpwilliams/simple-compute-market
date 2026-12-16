@@ -2,4 +2,4 @@ apiVersion: v2
 name: inference-model-stub
 description: A stand-in for a seller's OpenAI-style model server, for local releases only (dev / CI)
 type: application
-version: 0.1.0
+version: 0.2.0

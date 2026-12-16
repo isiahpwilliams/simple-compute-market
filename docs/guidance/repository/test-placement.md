@@ -40,6 +40,14 @@ the setup in [`testing-python.md`, "Integration test setup"](../engineering/test
 A kit library's are library integration, in its `tests/integration`
 ([`test-levels.md`, "Integration tests"](../engineering/test-levels.md#integration-tests)).
 
+A new test of a buyer command whose module has no factories runs the command whole,
+its configuration a real file and its registry and storefront core's loopback market
+(`core/buyer/src/core_buyer/fixtures/loopback_market.py`), which admits each request,
+signs each answer, and records whom each request was signed as. The VM, API-credit and
+inference buyers' `tests/test_profile_conformance.py` are written so, over the cases
+`core_buyer.profile_conformance` ships; bare metal's runs the same cases against the same
+market and replaces one factory, `payment_approval`.
+
 ## Registration and traffic are different proofs
 
 **Registration and traffic are different proofs**
@@ -66,6 +74,9 @@ is `core/storefront-client/src/storefront_client/fixtures/escrow.py`, imported a
 
 A service's and a kit library's tests split into `unit/` and `integration/`
 ([`testing-python.md`, "Test layout"](../engineering/testing-python.md#test-layout)).
+External-process integration tests sit in a directory of their own beside those two, named
+for the process they run, as the frps admission plugin's `tests/frp/` and the inference
+meter's `tests/vllm/` do, so that their gate runs the directory whole.
 System-level tests live in the separate `e2e-tests` package, itself
 split into `unit/` (its own helper logic), `integration/` (its own helpers across a
 real boundary, such as a loopback HTTP or TLS server, with no stack), `smoke/`, and

@@ -8,7 +8,7 @@ What this repository's end-to-end scenarios must hold, as instances of
 [`system-tests.md`](../engineering/system-tests.md). The lanes, the canonical compute
 deal, and the doubles they run against are
 [`TESTING.md`, "System Integration Tests (End-to-End)"](../../development/TESTING.md#4-system-integration-tests-end-to-end);
-the holds a compute-lane scenario takes are
+the holds a compute-lane or inference-lane scenario takes are
 [`deterministic-tests.md`](deterministic-tests.md#pause-the-loop-then-advance-it-explicitly).
 
 ## A complete deal per domain

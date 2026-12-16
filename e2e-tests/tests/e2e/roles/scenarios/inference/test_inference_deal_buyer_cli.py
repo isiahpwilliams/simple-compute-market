@@ -23,7 +23,6 @@ delivered key, exactly as a client of the served model would.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import time
@@ -35,14 +34,24 @@ from arkhai_inference.listings import COMPLETION_RATE, PROMPT_RATE, usage_rates
 from arkhai_inference.schema import InferenceMaterialization
 
 from tests.e2e.roles.buyer_cli import BuyerCli
-from tests.e2e.roles.helpers.compute_deal import advance_storefront
 from tests.e2e.roles.helpers.domain_deal import (
     DealStage,
     DomainDealState,
-    assert_market_run_succeeded,
     ordered_events,
 )
-from tests.e2e.roles.scenarios.inference.conftest import lane_setting
+from tests.e2e.roles.scenarios.inference.conftest import (
+    MAX_TOKENS,
+    OTHER_MODEL,
+    PROMPT,
+    STUB_USAGE,
+    assert_answered,
+    buy_credits,
+    chat,
+    chat_body,
+    derive_lane_listings,
+    lane_setting,
+    stub_reply,
+)
 
 log = logging.getLogger(__name__)
 
@@ -61,19 +70,8 @@ MODEL_QUERY = (
     f'model_id="arkhai/stub-instruct" option_asset in [{LANE_TOKEN}] '
     f"prompt_rate<={PROMPT_TOKEN * 10**6} completion_rate<={COMPLETION_TOKEN * 10**6}"
 )
-OTHER_MODEL = "other-instruct"
-PROMPT = "hello"
-MAX_TOKENS = 8
-#: What the model stub reports every answer used, and so what each is charged.
-STUB_USAGE = {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17}
-REQUEST_CHARGE = 12 * PROMPT_TOKEN + 5 * COMPLETION_TOKEN
-
-
-def _body(model: str, *, stream: bool = False) -> bytes:
-    return json.dumps({
-        "model": model, "stream": stream, "max_tokens": MAX_TOKENS,
-        "messages": [{"role": "user", "content": PROMPT}],
-    }).encode()
+#: What each answer is charged: the usage the model stub reports, at those rates.
+REQUEST_CHARGE = STUB_USAGE["prompt_tokens"] * PROMPT_TOKEN + STUB_USAGE["completion_tokens"] * COMPLETION_TOKEN
 
 
 def _bound(body: bytes) -> int:
@@ -85,45 +83,6 @@ def _bound(body: bytes) -> int:
 #: own step, one for the stream, one for the hour's advance.
 REQUESTS = 4
 TOPUP_REQUESTS = 3
-
-
-def _stub_reply(prompt: str) -> str:
-    """The model stub's reply to ``prompt``: a digest of it, so any change shows."""
-    digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
-    return f"Stub reply {digest[:8]} {digest[8:16]} {digest[16:24]}."
-
-
-def _buy(cli: BuyerCli, *key: str, quantity: int, query: str = MODEL_QUERY) -> Any:
-    run = cli.run([
-        "inference", "buy",
-        "--quantity", str(quantity),
-        *key,
-        "--resource", query,
-        "--max-matches", "5",
-        "--max-rounds", "10",
-        "--poll-interval", "1.0",
-        "--settlement-timeout", "300",
-        "--expiration", "3600",
-        "--yes",
-    ], timeout=320.0)
-    assert_market_run_succeeded(run, command=f"market inference buy {' '.join(key)}")
-    return run
-
-
-def _chat(base_url: str, secret: str, *, model: str) -> httpx.Response:
-    with httpx.Client(timeout=15) as client:
-        return client.post(
-            f"{base_url.rstrip('/')}/chat/completions",
-            headers={"Authorization": f"Bearer {secret}", "Content-Type": "application/json"},
-            content=_body(model),
-        )
-
-
-def _assert_answered(response: httpx.Response) -> None:
-    assert response.status_code == 200, f"{response.status_code}: {response.text}"
-    answer = response.json()
-    assert answer["choices"][0]["message"]["content"] == _stub_reply(PROMPT)
-    assert answer["usage"] == STUB_USAGE
 
 
 def _assert_refused_for_credit(response: httpx.Response, *, balance: int, required: int) -> dict[str, Any]:
@@ -139,18 +98,6 @@ def _assert_refused_for_credit(response: httpx.Response, *, balance: int, requir
     return body
 
 
-def _listings_derived(inference_storefront_admin) -> None:
-    """Step the storefront's chain probe and then a derivation pass, so discovery
-    reads the listings derived from the lane's two routes instead of racing the
-    derivation's timer."""
-    advance_storefront(inference_storefront_admin, "alkahest-chain-probe")
-    advance_storefront(inference_storefront_admin, "listing-derivation")
-    listings = inference_storefront_admin.list_listings(status="open").listings
-    served = sorted(listing.listing_resource.get("served_model_name") for listing in listings)
-    assert served == [OTHER_MODEL, lane_setting("INFERENCE.SERVED_MODEL_NAME")], listings
-    assert not any("endpoint" in listing.listing_resource for listing in listings)
-
-
 @pytest.fixture(scope="module")
 def inference_deal_state() -> DomainDealState:
     return DomainDealState(domain_identity="inference.v1")
@@ -164,7 +111,7 @@ def test_inference_full_deal(
     inference_storefront_admin,
 ) -> None:
     served_model = lane_setting("INFERENCE.SERVED_MODEL_NAME")
-    bound = _bound(_body(served_model))
+    bound = _bound(chat_body(served_model))
     # Admitted while the free allowance covers the bound, so a key bought for
     # the last request's bound and the others' charges answers REQUESTS. The
     # one credit more keeps its balance odd past 2^53: arithmetic through a
@@ -176,7 +123,7 @@ def test_inference_full_deal(
     # the one the meter serves, and the storefront offers both: a stepped
     # derivation pass publishes both listings, so the model filter has one to
     # leave out, and step (i) buys it.
-    _listings_derived(inference_storefront_admin)
+    derive_lane_listings(inference_storefront_admin)
 
     # --- a. The schema filter routes discovery to the inference registry -----
     # Wide enough that the table prints the model id whole.
@@ -197,7 +144,7 @@ def test_inference_full_deal(
         assert f"skipping {registry.rstrip('/')}: serves schema '{schema}'" in listed.stderr(), listed.stderr()
 
     # --- b. Buy credits into a new key ----------------------------------------
-    buy = _buy(inference_buyer_cli, "--new-key", quantity=quantity)
+    buy = buy_credits(inference_buyer_cli, "--new-key", quantity=quantity, query=MODEL_QUERY)
     events = buy.read_events()
     lifecycle = ordered_events(
         events,
@@ -248,19 +195,19 @@ def test_inference_full_deal(
     assert materialization.key_id == key_id
 
     # --- d. The model answers through the meter ------------------------------
-    _assert_answered(_chat(base_url, secret, model=served_model))
+    assert_answered(chat(base_url, secret, model=served_model))
 
     # --- e. An unlisted model is refused before anything is charged ----------
-    unlisted = _chat(base_url, secret, model="not-a-listed-model")
+    unlisted = chat(base_url, secret, model="not-a-listed-model")
     assert unlisted.status_code == 404, unlisted.text
     for _ in range(REQUESTS - 1):
-        _assert_answered(_chat(base_url, secret, model=served_model))
+        assert_answered(chat(base_url, secret, model=served_model))
 
     # --- f. A bound past the free allowance is refused, pointing at more -----
     # What is left is exact, so each of the REQUESTS took its usage's charge
     # alone and the unlisted model's took nothing.
     body = _assert_refused_for_credit(
-        _chat(base_url, secret, model=served_model), balance=left, required=bound,
+        chat(base_url, secret, model=served_model), balance=left, required=bound,
     )
     assert body["purchase"]["storefront_url"] == lane_setting("INFERENCE.STOREFRONT_URL").rstrip("/")
     assert body["purchase"]["registry_url"] == lane_setting("INFERENCE.REGISTRY_URL").rstrip("/")
@@ -272,11 +219,11 @@ def test_inference_full_deal(
     # --- g. A top-up into the same key is admitted at the next request -------
     # The meter asks the authority of every bound, so nothing it remembers of
     # the refusal outlives the top-up.
-    topup = _buy(inference_buyer_cli, "--key-id", key_id, quantity=TOPUP_REQUESTS * REQUEST_CHARGE)
+    topup = buy_credits(inference_buyer_cli, "--key-id", key_id, quantity=TOPUP_REQUESTS * REQUEST_CHARGE, query=MODEL_QUERY)
     topped = topup.wait_for_event("credentials_delivered", timeout=10.0)
     assert (topped["key_id"], int(topped["balance"])) == (key_id, left + TOPUP_REQUESTS * REQUEST_CHARGE), topped
     topup.wait_for_event("run_ended", predicate=lambda e: e.get("status") == "ready", timeout=10.0)
-    _assert_answered(_chat(base_url, secret, model=served_model))
+    assert_answered(chat(base_url, secret, model=served_model))
 
     # --- h. A streamed completion is relayed as it is produced ---------------
     arrivals: list[tuple[float, str]] = []
@@ -284,7 +231,7 @@ def test_inference_full_deal(
         "POST",
         f"{base_url.rstrip('/')}/chat/completions",
         headers={"Authorization": f"Bearer {secret}", "Content-Type": "application/json"},
-        content=_body(served_model, stream=True),
+        content=chat_body(served_model, stream=True),
     ) as response:
         assert response.status_code == 200
         for line in response.iter_lines():
@@ -294,7 +241,7 @@ def test_inference_full_deal(
     # Every event but the last carries a piece of the reply: the usage the meter
     # asked the model for is not relayed to a client that did not ask.
     pieces = [json.loads(data)["choices"][0]["delta"]["content"] for _, data in arrivals[:-1]]
-    assert "".join(pieces) == _stub_reply(PROMPT)
+    assert "".join(pieces) == stub_reply(PROMPT)
     # The stub pauses after every chunk, so a relayed stream spreads its events
     # over at least that long; a buffered one delivers them all at once.
     pause = float(lane_setting("INFERENCE.STUB_CHUNK_DELAY_SECONDS"))
@@ -302,21 +249,21 @@ def test_inference_full_deal(
 
     # --- i. A key bought under another listing is refused here ---------------
     other_query = f'model_id="arkhai/{OTHER_MODEL}"'
-    other = _buy(inference_buyer_cli, "--new-key", quantity=2, query=other_query)
+    other = buy_credits(inference_buyer_cli, "--new-key", quantity=2, query=other_query)
     other.wait_for_event("credentials_delivered", timeout=10.0)
     other_creds = inference_buyer_cli.credentials("inference", other.run_id)
     assert other_creds["key_id"] != key_id
     assert other_creds["balance"] == 2
     # Its route shares the meter's address, and the meter serves only the other's.
     assert other_creds["base_url"].rstrip("/") == route_address
-    refused = _chat(base_url, other_creds["secret"], model=served_model)
+    refused = chat(base_url, other_creds["secret"], model=served_model)
     assert refused.status_code == 403, refused.text
     assert refused.json()["error"] == "key_out_of_scope"
-    unserved = _chat(base_url, other_creds["secret"], model=OTHER_MODEL)
+    unserved = chat(base_url, other_creds["secret"], model=OTHER_MODEL)
     assert unserved.status_code == 404, unserved.text
     # The uncharged proof: a top-up reports the authority's balance, which
     # still holds both credits the key was bought with.
-    other_topup = _buy(inference_buyer_cli, "--key-id", other_creds["key_id"], quantity=1, query=other_query)
+    other_topup = buy_credits(inference_buyer_cli, "--key-id", other_creds["key_id"], quantity=1, query=other_query)
     delivered = other_topup.wait_for_event("credentials_delivered", timeout=10.0)
     assert (delivered["key_id"], delivered["balance"]) == (other_creds["key_id"], 3), delivered
 
@@ -326,9 +273,9 @@ def test_inference_full_deal(
     if lane_time is None:
         pytest.skip("blocked: an hour forward needs lane time, and the run has none")
     lane_time.reach(lane_time.now() + 3600, fixed_by_agreement=False)
-    _assert_answered(_chat(base_url, secret, model=served_model))
+    assert_answered(chat(base_url, secret, model=served_model))
     # The top-up's three requests, the streamed one among them, each took the
     # same charge, so the key holds what it did before the top-up.
     _assert_refused_for_credit(
-        _chat(base_url, secret, model=served_model), balance=left, required=bound,
+        chat(base_url, secret, model=served_model), balance=left, required=bound,
     )

@@ -178,7 +178,7 @@ async def test_a_report_the_storefront_does_not_accept_is_refused_and_charges_no
     assert (entry.position, entry.status, entry.charged) == (1, "refused", 0)
     assert reason in entry.reason
     assert (entry.request_id, entry.report) == ("req-1", report.evidence)
-    assert ledger.repository().figures(KEY) == LedgerFigures(purchased=PURCHASED, charged=0)
+    assert ledger.repository().figures(KEY) == LedgerFigures(purchased=PURCHASED, charged=0, cancelled=0)
 
 
 async def test_a_malformed_report_is_refused_naming_no_request(db_path):
@@ -330,7 +330,7 @@ async def test_a_keys_purchases_count_each_delivery_but_a_failed_one(db_path):
 
     await ledger.step()
 
-    assert ledger.repository().figures(KEY) == LedgerFigures(purchased=PURCHASED + 500, charged=10)
+    assert ledger.repository().figures(KEY) == LedgerFigures(purchased=PURCHASED + 500, charged=10, cancelled=0)
 
 
 async def test_nothing_remains_of_a_key_charged_past_its_purchases(db_path):
@@ -341,7 +341,72 @@ async def test_nothing_remains_of_a_key_charged_past_its_purchases(db_path):
 
     figures = (await ledger.figures([KEY, "ek_unsold"]))
     assert (figures[KEY].charged, figures[KEY].remaining) == (PURCHASED + 10, 0)
-    assert figures["ek_unsold"] == LedgerFigures(purchased=0, charged=0)
+    assert figures["ek_unsold"] == LedgerFigures(purchased=0, charged=0, cancelled=0)
+
+
+def _cancel(db_path: str, negotiation_id: str, amount: int) -> None:
+    """Record a whole reversal of one purchase, and what the authority answered it cancelled of it."""
+    repository = SettlementRepository(db_path, METERED)
+    repository.record_reversal(negotiation_id, reference="events:7")
+    repository.record_cancellation(negotiation_id, cancelled=amount, answer_record=None, answer_body=None)
+
+
+async def test_a_reversed_purchases_cancellation_is_taken_from_what_remains(db_path):
+    """Spec scenario "A metered key's purchase is reversed"."""
+    ledger = _ledger(db_path, StubbedReports(_report(1, "req-1", charge=1_700_000)))
+    await ledger.step()
+
+    _cancel(db_path, "neg-1", 300_000)
+
+    figures = ledger.repository().figures(KEY)
+    assert figures == LedgerFigures(purchased=PURCHASED, charged=1_700_000, cancelled=300_000)
+    assert figures.remaining == 0
+
+
+async def test_each_purchase_is_cancelled_apart_and_one_only_observed_cancels_nothing(db_path):
+    _deliver(db_path, "neg-2", quantity=2**200, key_mode="existing")
+    _deliver(db_path, "neg-3", quantity=500, key_mode="existing")
+    _cancel(db_path, "neg-1", 7)
+    _cancel(db_path, "neg-2", 2**200)
+    SettlementRepository(db_path, METERED).record_reversal("neg-3", reference="events:9")
+
+    figures = _ledger(db_path, StubbedReports()).repository().figures(KEY)
+
+    assert figures == LedgerFigures(
+        purchased=PURCHASED + 2**200 + 500, charged=0, cancelled=2**200 + 7
+    )
+    assert figures.remaining == PURCHASED + 500 - 7
+
+
+async def test_a_keys_reports_are_read_by_position_with_every_entry_that_may_be_its(db_path):
+    """Another key's entries are passed over; a gap and a report naming no key are not."""
+    unreadable = UsageReport(position=4, evidence="not a report")
+    other = _report(5, "req-5", charge=2, key="ek_other")
+    ledger = _ledger(db_path, StubbedReports(
+        _report(1, "req-1", charge=2), unreadable, other, _report(6, "req-6", charge=4, price=3),
+    ))
+    await ledger.step()
+
+    first = await ledger.reports(KEY, after=0, limit=3)
+    rest = await ledger.reports(KEY, after=first.next, limit=3)
+    again = await ledger.reports(KEY, after=rest.next, limit=3)
+
+    assert [(entry.position, entry.last_position, entry.status) for entry in first.entries] == [
+        (1, 1, "charged"), (2, 3, "gap"), (4, 4, "refused"),
+    ]
+    assert first.next == 4
+    assert [(entry.position, entry.status) for entry in rest.entries] == [(6, "refused")]
+    assert (rest.next, again.entries, again.next) == (6, (), 6)
+
+
+async def test_a_page_holding_nothing_more_of_a_key_answers_the_ledgers_position(db_path):
+    ledger = _ledger(db_path, StubbedReports(
+        _report(1, "req-1", charge=2), _report(2, "req-2", charge=2, key="ek_other"),
+    ))
+    await ledger.step()
+
+    assert (await ledger.reports(KEY, after=0, limit=10)).next == 2
+    assert (await ledger.reports(KEY, after=0, limit=1)).next == 1
 
 
 async def test_amounts_past_64_bits_are_summed_exactly(db_path):

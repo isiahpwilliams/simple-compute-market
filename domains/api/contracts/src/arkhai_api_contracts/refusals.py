@@ -1,4 +1,4 @@
-"""The machine-readable reasons the authority refuses a consumption, a reserve or settle, an issuance's result version or route, a route's registration, or an owner's read with."""
+"""The machine-readable reasons the authority refuses a consumption, a reserve or settle, an issuance's result version or route, a grant's cancellation, a route's registration, or an owner's read with."""
 
 KEY_NOT_FOUND = "key_not_found"
 KEY_REVOKED = "key_revoked"
@@ -40,6 +40,10 @@ ROUTE_UNAVAILABLE = "route_unavailable"
 ROUTE_SERVICE_MISMATCH = "route_service_mismatch"
 
 ISSUANCE_ROUTE_REFUSALS = (ROUTE_NOT_REGISTERED, ROUTE_UNAVAILABLE, ROUTE_SERVICE_MISMATCH)
+
+# A cancellation naming no grant the authority issued. A purchase whose issuance
+# is still in flight is refused so until its grant commits.
+GRANT_NOT_FOUND = "grant_not_found"
 
 # A route's registration. The block is refused by its domain, another domain's
 # kind included.

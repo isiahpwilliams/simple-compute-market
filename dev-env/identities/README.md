@@ -49,7 +49,7 @@ names the model server the metering service forwards to.
 |---|---|---|---|---|
 | VM lane | `compose.vms.yml` (with `compose.dev.yml` and `domains/vms/compose.yml`), `compose.vms-local.yml`, `compose.payments-double.yml`, `compose.vms-lane.yml` | `registry-a`, `registry-b`, each with `payments-lane` | `vms-bob-site`, `vms-alice-site` | `bob.storefront.secrets.toml`, `alice.storefront.secrets.toml` |
 | API-credit lane | `compose.apicredits.yml` (with `compose.dev.yml` and `domains/apicredits/compose.yml`), `compose.apicredits-local.yml`, `compose.payments-double.yml`, `compose.apicredits-lane.yml` | `api-credits-registry`, `compute-registry`, each with `payments-lane` | — | `api-credits.storefront.secrets.toml` |
-| Inference lane | `compose.inference.yml` (with `compose.dev.yml` and `domains/inference/compose.yml`), `compose.inference-local.yml`, `compose.inference-lane.yml` | `inference-registry`, `compute-registry`, `api-credits-registry` | — | `inference.storefront.secrets.toml` |
+| Inference lane | `compose.inference.yml` (with `compose.dev.yml` and `domains/inference/compose.yml`), `compose.inference-local.yml`, `compose.payments-double.yml`, `compose.inference-lane.yml` | `inference-registry`, `compute-registry`, `api-credits-registry`, each with `payments-lane` | — | `inference.storefront.secrets.toml` |
 | Bare-metal lane | `compose.bare-metal.yml`, `compose.dev.yml`, `compose.payments-double.yml`, `compose.bare-metal-local.yml` | `bare-metal-registry` with `payments-lane` | `bare-metal-site` | `bare-metal.storefront.secrets.toml` |
 | Full local stack | `docker-compose.yml`, `compose.vms-local.yml`, `compose.apicredits-local.yml`, `compose.inference-local.yml` | `registry-a`, `registry-b`, `api-credits-registry`, `inference-registry` | `vms-bob-site`, `vms-alice-site` | `bob.storefront.secrets.toml`, `alice.storefront.secrets.toml`, `api-credits.storefront.secrets.toml`, `inference.storefront.secrets.toml` |
 
@@ -304,11 +304,10 @@ API-credit registry of its own for the schema-filter scenario, under the
 `compute-registry` and `api-credits-registry` profiles with each descriptor
 pointed at its address on the lane's network, and reusing `registry-a.eip191`
 and `api-credits-registry.ed25519` as the API-credit lane does; the full local
-stack has VM's and API credits' and never layers it. Inference settles through
-Alkahest alone, so no scenario pays through the payments double; the lane runs
-both lane doubles, as every lane does, and its three registries layer the
-`payments-lane` profile so they recommend the mediation double as the dispute
-authority.
+stack has VM's and API credits' and never layers it. The lane's storefront
+settles card purchases against the payments double ("The payments lane double"
+below), and its three registries layer the `payments-lane` profile so they
+recommend the mediation double as the dispute authority.
 
 The lane runs every party on injected lane time, which the lane-time fixture
 sets, so the fixture needs a credential at each. `compose.inference-lane.yml`
@@ -327,23 +326,24 @@ section. All are public development values, never for a public network.
 
 Each lane runs the payments and mediation lane doubles
 (`compose.payments-double.yml`). Its payment storefront — Bob's VM storefront,
-the bare-metal storefront, the credits storefront — settles against the payments
-double, and its registries recommend the mediation double as the dispute
-authority. Each double's own values live with it, in
-`tools/payments-lane-double/fixtures/` and `tools/mediation-lane-double/fixtures/`,
-documented in their READMEs ([payments](../../tools/payments-lane-double/README.md),
-[mediation](../../tools/mediation-lane-double/README.md)): the receipt-signing seed
-and identity, the payments accounts and bearer tokens, the dispute authority's
-identity and record key, and each party's mediation token. The lane CA both serve
-under is generated in
-`tools/lane-double-controls/tls/` ([README](../../tools/lane-double-controls/README.md#tls)).
-Where a stack needs one of them, a
-committed file here or beside a stack restates it, and repository tests hold
-each restatement to its fixture:
+the bare-metal storefront, the credits storefront, the inference storefront —
+settles against the payments double, and its registries recommend the mediation
+double as the dispute authority. Each double's own values live with it, in
+`tools/payments-lane-double/fixtures/` and
+`tools/mediation-lane-double/fixtures/`, documented in their READMEs
+([payments](../../tools/payments-lane-double/README.md),
+[mediation](../../tools/mediation-lane-double/README.md)): the receipt-signing
+seed and identity, the payments accounts and bearer tokens, the dispute
+authority's identity and record key, and each party's mediation token. The lane
+CA both serve under is generated in `tools/lane-double-controls/tls/`
+([README](../../tools/lane-double-controls/README.md#tls)). Where a stack needs
+one of them, a committed file here or beside a stack restates it, and repository
+tests hold each restatement to its fixture:
 
 | Restated value | Where | Role |
 |---|---|---|
-| the seller's bearer token | `[Settlement.arkhai_payments].api_key` in `bob.storefront.secrets.toml`, `bare-metal.storefront.secrets.toml` and `api-credits.storefront.secrets.toml` | each lane storefront's payments key at the payments double |
+| the seller's bearer token | `[Settlement.arkhai_payments].api_key` in `bob.storefront.secrets.toml`, `bare-metal.storefront.secrets.toml`, `api-credits.storefront.secrets.toml` and `inference.storefront.secrets.toml` | each lane storefront's payments key at the payments double |
+| the buyer's account | `[inference].payer_account` in `inference-buyer.config.toml` | the account a card purchase is paid from, where that buyer's configuration enables payments |
 | the dispute authority | `dev-env/registry/config-payments-lane.env` | the lanes' registries' recommended dispute authorities, one JSON line, the mediation double's identity |
 | the account double's issuer and signing key | `dev-env/registry/config-account-lane.env` | the account issuer the VM lane's registries pin, one JSON line, from `tools/account-lane-double/fixtures/service.toml` |
 | the dispute authority's payments token | `[accounts.dispute_authority].token` in `tools/payments-lane-double/fixtures/accounts.toml` | the token the mediation double extends, stops, reverses and lifts with at the payments double |
@@ -356,7 +356,8 @@ profiles, which restate the doubles' values too:
 control token, the payments accounts and the buyer's payments token, and the
 dispute authority's account and record key and the buyer's mediation token; and
 each `config-<lane>-lane.yml` the seller credential of the lane's storefront, its
-key in `bob.identity.env` or `api-credits.identity.env`; `config-vms-lane.yml` also
+key in `bob.identity.env`, `api-credits.identity.env` or `inference.identity.env`;
+`config-vms-lane.yml` also
 the account double's issuer, client and control token, from which the VM lane's
 buyer writes its `[Account]`.
 `tools/payments-lane-double/tests/integration/test_lane_env.py`,
@@ -368,7 +369,7 @@ The lane values that are not the double's:
 | Value | Where | Role |
 |---|---|---|
 | 32 bytes of `0xb1`, as unpadded base64url | `buyer_marketplace_credential` in `e2e-tests/config/config-payments-lane.yml` | the payment scenarios' wallet-free Ed25519 buyer marketplace seed |
-| `bob.identity.env`, `api-credits.identity.env` | this directory, restated in each `config-<lane>-lane.yml` | the seller credential a payment scenario refunds with: each lane storefront's own key, in its own scheme |
+| `bob.identity.env`, `api-credits.identity.env`, `inference.identity.env` | this directory, restated in each `config-<lane>-lane.yml` | the seller credential each lane's payments settings hold, which a payment scenario that refunds signs with: each lane storefront's own key, in its own scheme |
 
 The full local stack mounts the same secret overlays. There the storefront
 configurations leave payments off, and its registries recommend no dispute

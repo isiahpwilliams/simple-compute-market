@@ -10,14 +10,16 @@ and consume-batch carry a required idempotency key, a recorded key answered as
 a duplicate before the key's status; issuance is keyed by its fulfillment and
 request digest, a re-run superseding an unused key's secret rather than
 recording it; reserve and settle are keyed by their request identity on the
-key, a repeat answered from the hold or the report it recorded; revoke only
-moves forward, as the time-set does; the rest are reads. Each of those is
+key, a repeat answered from the hold or the report it recorded; a grant's
+cancellation is keyed by the grant, a repeat answered from the cancellation it
+recorded; revoke only moves forward, as the time-set does; the rest are reads. Each of those is
 ``rerun``. Registering a route, alone or by a
 route-definitions document, replaces the route whole, so a repeat after a
 later registration would restore the earlier one; both are ``recorded``.
 
 Two caller roles: ``seller`` is the storefront, which issues against settled
-deals, administers keys and reads the usage reports; ``service`` is the gated
+deals, cancels what a reversed deal left unspent, administers keys and reads the
+usage reports; ``service`` is the gated
 application, or whatever admits its requests for it, which only spends and
 checks, so a compromised one cannot mint grants or revoke keys.
 Request authentication admits ``admin``, the operator, on every route whatever
@@ -125,6 +127,14 @@ AUTHORITY_ROUTES: tuple[dict, ...] = (
         "roles": _SELLER,
         "path_resource": "key_id",
         "exact_retry": _RECORDED,
+    },
+    {
+        "method": "POST",
+        "path": r"/api/v1/grants/(?P<fulfillment_id>[^/]+)/cancel",
+        "operation": operations.GRANT_CANCEL,
+        "roles": _SELLER,
+        "path_resource": "fulfillment_id",
+        "exact_retry": _RERUN,
     },
     {
         "method": "GET",

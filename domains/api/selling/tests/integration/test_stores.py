@@ -5,11 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
+import injected_time
 import pytest
 from arkhai_api.evidence import IssuanceEvidenceBodyV1
 from arkhai_api.issuance import issuance_result_model
+from injected_time import InjectedTime
 from market_core import SettlementEvidence
 from market_identity import TrustedIdentitySet
 
@@ -194,6 +198,194 @@ def test_unsettled_negotiations_are_the_open_deals_of_one_mechanism_oldest_first
     # neg-4 is verified and still delivering.
     assert repository.unsettled_negotiations(mechanism="opaque.future.v1", limit=10) == ["neg-2", "neg-4"]
     assert repository.unsettled_negotiations(mechanism="opaque.future.v1", limit=1) == ["neg-2"]
+
+
+MECHANISM = "opaque.future.v1"
+
+
+@pytest.fixture
+def repository(db_path) -> SettlementRepository:
+    return SettlementRepository(str(db_path), EXAMPLE)
+
+
+@pytest.fixture
+def time():
+    """The process's injected source, at a fixed instant; the one before is restored."""
+    before = injected_time.installed()
+    source = InjectedTime(2_000_000_000)
+    injected_time.install(source)
+    yield source
+    injected_time.install(before)
+
+
+def _delivering(repository: SettlementRepository, negotiation_id: str = "neg-1") -> None:
+    """A verified purchase whose delivery has started."""
+    repository.store(_evidence(negotiation_id=negotiation_id))
+    repository.checkpoint(negotiation_id, public_ref=negotiation_id, status="provisioning")
+    assert repository.claim_delivery_start(negotiation_id)
+
+
+def _open(repository: SettlementRepository, limit: int = 10) -> list[str]:
+    return repository.open_purchases(mechanism=MECHANISM, limit=limit)
+
+
+def test_open_purchases_are_read_least_recently_read_first(repository, time):
+    """Of five open under a limit of two, every one is read within three passes, the newest included."""
+    names = [f"neg-{n}" for n in range(5)]
+    for name in names:
+        repository.store(_evidence(negotiation_id=name))
+    passes = []
+    for _ in range(4):
+        passes.append(_open(repository, limit=2))
+        time.set(time.now() + 1)
+        for name in passes[-1]:
+            repository.record_reversals_read(name)
+
+    assert passes == [["neg-0", "neg-1"], ["neg-2", "neg-3"], ["neg-4", "neg-0"], ["neg-1", "neg-2"]]
+
+
+def test_a_purchase_leaves_the_open_list_once_paid_out_or_resolved(repository):
+    for name in ("neg-observed", "neg-cancelled", "neg-refunded", "neg-paid-out"):
+        _delivering(repository, name)
+    for name in ("neg-blocked", "neg-open"):
+        repository.store(_evidence(negotiation_id=name))
+    repository.store(_evidence(status="pending", negotiation_id="neg-pending"))
+    repository.record_refund_intent("neg-refunded")
+    repository.complete_refund("neg-refunded")
+    repository.close_reversals("neg-paid-out")
+    for name in ("neg-blocked", "neg-cancelled", "neg-observed"):
+        repository.record_reversal(name, reference="tx:events:3")
+    repository.record_cancellation("neg-cancelled", cancelled=5, answer_record=None, answer_body=None)
+
+    assert _open(repository) == ["neg-observed", "neg-open", "neg-refunded"]
+    assert repository.open_purchases(mechanism="other.v1", limit=10) == []
+
+
+def test_a_reversal_is_observed_then_cancelled_with_the_authoritys_answer(repository, time):
+    _delivering(repository)
+
+    observed = repository.record_reversal("neg-1", reference="tx:events:3")
+    again = repository.record_reversal("neg-1", reference="tx:events:4")
+    time.set(time.now() + 60)
+    # Past SQLite's integers, and bytes JSON would not give back as they are.
+    repository.record_cancellation(
+        "neg-1", cancelled=2**70, answer_record={"nonce": "n-1"}, answer_body=b'{"cancelled": 1 }'
+    )
+    repository.record_cancellation("neg-1", cancelled=7, answer_record=None, answer_body=None)
+
+    assert (observed["state"], observed["reference"], observed["resolved_at"]) == ("observed", "tx:events:3", None)
+    assert again == observed
+    recorded = repository.reversal("neg-1")
+    assert (recorded["state"], recorded["cancelled"]) == ("cancelled", 2**70)
+    assert (recorded["answer_record"], recorded["answer_body"]) == ({"nonce": "n-1"}, b'{"cancelled": 1 }')
+    assert recorded["observed_at"] == observed["observed_at"] < recorded["resolved_at"]
+
+
+def test_only_a_failed_issuances_reversal_resolves_with_nothing_issued(repository):
+    """One read after the failure is observed as one read before it: the authority, not the failure, says no grant stands."""
+    for name in ("neg-before", "neg-after", "neg-in-flight", "neg-issued"):
+        _delivering(repository, name)
+    repository.checkpoint("neg-after", public_ref="neg-after", status="failed")
+    for name in ("neg-before", "neg-after", "neg-in-flight", "neg-issued"):
+        assert repository.record_reversal(name, reference="tx:events:3")["state"] == "observed"
+    repository.checkpoint("neg-before", public_ref="neg-before", status="failed")
+    repository.checkpoint("neg-issued", public_ref="neg-issued", status="ready")
+
+    for name in ("neg-before", "neg-after", "neg-in-flight", "neg-issued"):
+        repository.record_nothing_issued(name)
+
+    assert [repository.reversal(name)["state"] for name in ("neg-before", "neg-after")] == ["nothing_issued"] * 2
+    assert sorted(_open(repository)) == ["neg-in-flight", "neg-issued"]
+
+
+def test_a_closed_purchase_records_no_reversal_and_an_unverified_one_is_refused(repository):
+    _delivering(repository)
+    repository.close_reversals("neg-1")
+    assert repository.record_reversal("neg-1", reference="tx:events:3") is None
+    assert repository.reversal("neg-1") is None
+
+    repository.store(_evidence(status="pending", negotiation_id="neg-2"))
+    for name in ("neg-2", "neg-unknown"):
+        with pytest.raises(ValueError, match="verified settlement evidence"):
+            repository.record_reversal(name, reference="tx:events:3")
+
+
+def test_a_reversal_before_delivery_blocks_it_and_one_after_leaves_it_to_finish(db_path, repository):
+    """Only the delivery that started stays unsettled, and it still resumes."""
+    for name in ("neg-blocked", "neg-started"):
+        _accept(db_path, name, MECHANISM, "2026-01-01T00:00:00Z")
+        repository.store(_evidence(negotiation_id=name))
+        repository.checkpoint(name, public_ref=name, status="provisioning")
+    assert repository.claim_delivery_start("neg-started")
+
+    blocked = repository.record_reversal("neg-blocked", reference="tx:events:3")
+    followed = repository.record_reversal("neg-started", reference="tx:events:3")
+
+    assert (blocked["state"], followed["state"]) == ("nothing_issued", "observed")
+    assert not repository.claim_delivery_start("neg-blocked")
+    assert repository.claim_delivery_start("neg-started")
+    assert repository.unsettled_negotiations(mechanism=MECHANISM, limit=10) == ["neg-started"]
+
+
+class _CompetingOnce(InjectedTime):
+    """A time source whose next read runs ``compete`` first.
+
+    Each store reads the time once per write, at a fixed point of it, so the
+    interleaving is the test's and never the scheduler's.
+    """
+
+    def __init__(self, compete: Callable[[], object]) -> None:
+        super().__init__(2_000_000_000)
+        self._compete: Callable[[], object] | None = compete
+
+    def now(self) -> int:
+        compete, self._compete = self._compete, None
+        if compete is not None:
+            compete()
+        return super().now()
+
+
+def _undelivered(db_path) -> SettlementRepository:
+    repository = SettlementRepository(str(db_path), EXAMPLE)
+    repository.store(_evidence())
+    repository.checkpoint("neg-1", public_ref="neg-1", status="provisioning")
+    return repository
+
+
+def test_a_delivery_starting_while_a_reversal_is_being_recorded_is_refused(db_path, time):
+    """The reversal owns the write lock from before it reads until it commits, so the start waits for it and loses."""
+    repository = _undelivered(db_path)
+    started: list[Future[bool]] = []
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def start() -> None:
+            probe = sqlite3.connect(db_path, timeout=0)
+            try:
+                with pytest.raises(sqlite3.OperationalError, match="locked"):
+                    probe.execute("BEGIN IMMEDIATE")
+            finally:
+                probe.close()
+            rival = SettlementRepository(str(db_path), EXAMPLE)
+            started.append(pool.submit(rival.claim_delivery_start, "neg-1"))
+
+        injected_time.install(_CompetingOnce(start))
+        recorded = repository.record_reversal("neg-1", reference="tx:events:3")
+        claimed = started[0].result(timeout=60)
+
+    assert (recorded["state"], claimed) == ("nothing_issued", False)
+    assert repository.progress("neg-1")["delivery_started_at"] is None
+
+
+def test_a_reversal_recorded_as_a_delivery_is_starting_blocks_it(db_path, time):
+    """The start decides in its own write, so a reversal recorded just before that write is seen."""
+    repository = _undelivered(db_path)
+    rival = SettlementRepository(str(db_path), EXAMPLE)
+    injected_time.install(_CompetingOnce(lambda: rival.record_reversal("neg-1", reference="tx:events:3")))
+
+    assert repository.claim_delivery_start("neg-1") is False
+    assert repository.reversal("neg-1")["state"] == "nothing_issued"
+    assert repository.progress("neg-1")["delivery_started_at"] is None
 
 
 @pytest.mark.parametrize("terminal", ["ready", "failed"])

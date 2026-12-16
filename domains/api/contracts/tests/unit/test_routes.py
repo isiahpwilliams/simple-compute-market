@@ -13,7 +13,7 @@ from arkhai_api_contracts.routes import AUTHORITY_ROUTES, route
 BASELINE = Path(__file__).resolve().parents[1] / "fixtures" / "baseline"
 ROUTE_CONTRACTS = json.loads((BASELINE / "route_contracts.json").read_text(encoding="utf-8"))
 MOUNTED = json.loads((BASELINE / "routes.json").read_text(encoding="utf-8"))
-AUTHORITY_PATHS = ("/api/v1/issuance", "/api/v1/keys", "/api/v1/owners", "/api/v1/routes", "/api/v1/system/status")
+AUTHORITY_PATHS = ("/api/v1/grants", "/api/v1/issuance", "/api/v1/keys", "/api/v1/owners", "/api/v1/routes", "/api/v1/system/status")
 # Declared, and mounted only under injected time, which the recorded service does not run,
 # or only by a root composing metering, which API credits does not.
 UNMOUNTED = {operations.SYSTEM_TIME, *operations.METERED_OPERATIONS}

@@ -81,6 +81,11 @@
   },
   {
     "method": "POST",
+    "name": "cancel_grant",
+    "path": "/api/v1/grants/{fulfillment_id}/cancel"
+  },
+  {
+    "method": "POST",
     "name": "issue",
     "path": "/api/v1/issuance"
   },

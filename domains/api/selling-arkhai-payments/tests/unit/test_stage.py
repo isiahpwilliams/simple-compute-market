@@ -9,7 +9,7 @@ from arkhai_api.labels import IssuanceLabel
 from arkhai_api.purchase import credit_claim
 from arkhai_api_selling.contributions import IssuanceSubject, SellingContributions
 from arkhai_api_selling.issuance import SettlementRefusal
-from market_arkhai_payments import ARKHAI_PAYMENTS_MECHANISM, ArkhaiPaymentsConfig
+from market_arkhai_payments import ARKHAI_PAYMENTS_CONFIG_KEY, ARKHAI_PAYMENTS_MECHANISM, ArkhaiPaymentsConfig
 from market_identity import Ed25519Signer
 from market_negotiation_runtime import OfferUnfulfillableError
 from market_storefront_kit import LifecycleRouteError
@@ -46,6 +46,7 @@ EXAMPLE = SellingContributions(
 def _stage(**collaborators) -> ArkhaiPaymentsSellerStage:
     defaults = {
         "fulfils_through_capacity": True,
+        "offered_clauses": lambda: (),
         "capacity": None,
         "hold_ttl_seconds": lambda: 0,
         "composition": lambda: None,
@@ -79,6 +80,17 @@ def test_a_publication_clause_states_an_integer_rate_per_credit():
 
     with pytest.raises(ValueError, match="^Example payment rate must be integer base units per credit$"):
         validate_payment_publication_clause({**clause, "rate": "1.5"}, noun="Example")
+
+
+@pytest.mark.parametrize("mechanism", [ARKHAI_PAYMENTS_MECHANISM, ARKHAI_PAYMENTS_CONFIG_KEY])
+def test_a_configuration_offering_a_payment_billed_by_the_period_is_refused(mechanism):
+    """Under either name a clause may give the mechanism; another fault, or another mechanism's clause, is not startup's."""
+    periodic = {"mechanism": mechanism, "mechanism_input": {"period": "PT1H"}}
+    others = [{"mechanism": "other.v1", "recurring": {"period": "PT1H"}}, {"mechanism": mechanism, "rate": "1.5"}, {}]
+
+    _stage(offered_clauses=lambda: others).validate_configuration(_config(enabled=True))
+    with pytest.raises(ValueError, match="^Example payment clause states mechanism_input.period: "):
+        _stage(offered_clauses=lambda: [*others, periodic]).validate_configuration(_config(enabled=False))
 
 
 def test_a_selection_states_exactly_a_valid_payer_account():
@@ -118,6 +130,7 @@ async def test_reconciliation_before_persistence_refuses_and_without_payments_at
         _stage(composition=lambda: composition).contributed_loops()
     assert await _stage().reconciliation_step() == {
         "loop": PAYMENT_RECONCILIATION, "attempted": 0, "failed": 0,
+        "reversals_attempted": 0, "reversals_failed": 0,
     }
 
 

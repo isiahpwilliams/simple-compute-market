@@ -2,7 +2,7 @@
 name = "arkhai-inference-storefront"
 version = "0.3.0"
 license = "MIT"
-description = "Seller-side storefront for the inference domain: quota-backed model-card listings, sync negotiation, Alkahest-settled issuance pinned to the accepted terms."
+description = "Seller-side storefront for the inference domain: quota-backed model-card listings, sync negotiation, issuance pinned to the accepted terms and settled through Alkahest or Arkhai payments."
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "arkhai-core>=0.9.0",
@@ -12,6 +12,7 @@ dependencies = [
     "arkhai-api-contracts>=0.7.0",
     "arkhai-api-selling>=0.9.0",
     "arkhai-api-selling-alkahest>=0.4.0",
+    "arkhai-api-selling-arkhai-payments>=0.2.0",
     # The projection state and derivation log the storefront composes its listing derivation over.
     "arkhai-kit-capacity-publication>=0.11.0",
     "arkhai-inference-domain>=0.4.0",
@@ -19,6 +20,8 @@ dependencies = [
     "arkhai-kit-authenticated-requests>=0.2.0",
     "arkhai-injected-time>=0.1.0",
     "arkhai-kit-alkahest>=0.11.0",
+    "arkhai-kit-arkhai-mediation>=0.1.0",
+    "arkhai-kit-arkhai-payments>=0.9.0",
     "arkhai-kit-config>=0.4.0",
     "arkhai-kit-identity==0.8.0",
     "arkhai-kit-schema-migrations>=0.2.0",

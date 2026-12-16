@@ -58,7 +58,7 @@ from arkhai_api_authority import (
 )
 from arkhai_api_authority import check_database as check_against
 from arkhai_api_authority import migrate_database as migrate_against
-from arkhai_api_authority.migrations import EXACT_AMOUNTS
+from arkhai_api_authority.migrations import EXACT_AMOUNTS, GRANT_CANCELLATIONS
 from arkhai_api_authority.models import ApiKey, Base, ConsumptionEvent, CreditGrant, GrantTerms
 
 from apicredits_service import migrate as migrate_command
@@ -89,7 +89,10 @@ _SERVICE_TABLES = (
     "usage_reports",
     "usage_report_reads",
     "settled_requests",
+    "grant_cancellations",
 )
+#: What the service marketplace-v0.4.0 released applied after its baselines.
+_V0_4_0_LATER = ("20261106_002_reservation_placement_key",)
 _UNKNOWN_ID = "20991231_001_from_a_newer_image"
 _FLOOR = Path(__file__).resolve().parents[1] / "fixtures" / "v0_3_0_floor"
 #: The index the site ledger's baseline names, which the v0.3.0 service's
@@ -549,6 +552,105 @@ class TestTheReleasedQuotaRows:
         assert (committed["state"], committed["dimensions"]) == ("leased", {"units": 50})
 
 
+class TestTheGrantCancellations:
+    """The grants' cancellations, created over a database marketplace-v0.4.0 ran on."""
+
+    _ROWS = {
+        "api_keys": "SELECT key_id, secret_hash, status, balance, created_at, updated_at FROM api_keys",
+        "credit_grants": "SELECT id, key_id, fulfillment_id, quantity, result_balance, reason, granted_at FROM credit_grants ORDER BY id",
+        "consumption_events": "SELECT key_id, amount, idempotency_key, occurred_at FROM consumption_events",
+    }
+
+    def _released(self, path: Path) -> Path:
+        """The floor's database as v0.4.0's service migrated it, holding a key bought, topped up, adjusted and spent."""
+        _floor_database(path)
+        through = tuple(m for m in CHAIN.migrations if m.id in _V0_4_0_LATER)
+        assert len(through) == len(_V0_4_0_LATER)
+        engine = _engine(path)
+        try:
+            with engine.connect() as connection:
+                migrate(replace(CHAIN, migrations=through), SqlAlchemyMigrationConnection(connection))
+        finally:
+            engine.dispose()
+        _execute(
+            path,
+            "INSERT INTO api_keys VALUES ('k1', 'hash', 'eip191', '0xbuyer', 'active', 11, "
+            "'2026-11-01 00:00:00', '2026-11-02 00:00:00')",
+            "INSERT INTO credit_grants VALUES "
+            "(1, 'k1', 'f1', 'n1', 'svc', 'svc-quota', 'new', NULL, 'eip191', '0xbuyer', 'sha256:1', 'r1', 10, 10, "
+            "'issuance', '2026-11-01 00:00:00'), "
+            "(2, 'k1', 'f2', 'n2', 'svc', 'svc-quota', 'existing', 'k1', 'eip191', '0xbuyer', 'sha256:2', 'r2', 12, 5, "
+            "'issuance', '2026-11-02 00:00:00'), "
+            "(3, 'k1', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1, "
+            "'admin_adjustment', '2026-11-02 00:00:00')",
+            "INSERT INTO consumption_events (key_id, amount, idempotency_key, occurred_at) "
+            "VALUES ('k1', 3, 'i-1', '2026-11-01 12:00:00')",
+        )
+        return path
+
+    def _rows(self, path: Path, columns: dict[str, list[str]]) -> dict[str, list[tuple]]:
+        """Every row of ``columns``' tables over those columns, each integer as its decimal text."""
+        connection = sqlite3.connect(path)
+        try:
+            return {
+                table: sorted(
+                    (
+                        tuple(str(value) if isinstance(value, int) else value for value in row)
+                        for row in connection.execute(f"SELECT {', '.join(names)} FROM {table}")
+                    ),
+                    key=repr,
+                )
+                for table, names in columns.items()
+            }
+        finally:
+            connection.close()
+
+    def _columns(self, path: Path) -> dict[str, list[str]]:
+        connection = sqlite3.connect(path)
+        try:
+            tables = [name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+            return {
+                table: [row[1] for row in connection.execute(f"PRAGMA table_info({table})")]
+                for table in tables
+                if table != "schema_migrations"
+            }
+        finally:
+            connection.close()
+
+    def test_a_released_database_keeps_every_row_and_its_grants_are_cancelled_first_in_first_out(self, tmp_path):
+        path = self._released(tmp_path / "credits.db")
+        columns = self._columns(path)
+        released = self._rows(path, columns)
+
+        engine = _engine(path)
+        try:
+            report = migrate_database(engine)
+            assert check_database(engine).compatible
+            migrated = self._rows(path, columns)
+            session_factory = create_session_factory(engine)
+            keys = KeysService(
+                session_factory=session_factory,
+                capacity_ledger=build_capacity_ledger(session_factory),
+                config=authority_config,
+            )
+            cancelled = {
+                grant: keys.cancel_grant(grant, reason="payment_reversed", reference="tx:events:1")["cancelled"]
+                for grant in ("f1", "f2")
+            }
+        finally:
+            engine.dispose()
+
+        assert GRANT_CANCELLATIONS.id in report.applied
+        assert not set(_V0_4_0_LATER) & set(report.applied)
+        # An amount the chain rebuilds as decimal text keeps its value, which is how both sides are read.
+        assert migrated == released
+        assert {table: len(released[table]) for table in ("api_keys", "credit_grants", "consumption_events")} == {
+            "api_keys": 1, "credit_grants": 3, "consumption_events": 1,
+        }
+        # 11 remain of 10 and 5: the top-up whole, and 6 of the first purchase.
+        assert cancelled == {"f1": 6, "f2": 5}
+
+
 class TestTheReleaseDatabase:
     """A database the v0.3.0 release's service built is adopted."""
 
@@ -632,8 +734,14 @@ class TestTheReleaseDatabase:
             assert connection.execute(
                 "SELECT key_id, request_digest FROM credit_grants"
             ).fetchall() == [("k1", "digest")]
-            # Metering's tables are created, and empty: API credits meters nothing.
-            for table in ("usage_holds", "usage_reports", "usage_report_reads", "settled_requests"):
+            # Metering's tables are created, and empty: API credits meters nothing. Nor is any grant cancelled.
+            for table in (
+                "usage_holds",
+                "usage_reports",
+                "usage_report_reads",
+                "settled_requests",
+                "grant_cancellations",
+            ):
                 assert connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
         finally:
             connection.close()

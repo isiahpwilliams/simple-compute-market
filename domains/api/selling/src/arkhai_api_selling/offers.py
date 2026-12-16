@@ -92,6 +92,22 @@ def _tables(value: Any) -> tuple[dict[str, Any], ...]:
     return tuple(dict(item) for item in value)
 
 
+def stated_clauses(offers: Any, defaults: Any) -> tuple[Mapping[str, Any], ...]:
+    """Every settlement clause the configuration's ``offers`` and ``defaults`` values state, as stated.
+
+    An offer refused for another reason has its clauses here too. What is no
+    table is left out: reading the offers, or compiling the defaults, refuses it.
+    """
+
+    def tables(value: Any) -> tuple[Mapping[str, Any], ...]:
+        return tuple(item for item in value if isinstance(item, Mapping)) if isinstance(value, (list, tuple)) else ()
+
+    return (
+        *(clause for offer in tables(offers) for clause in tables(offer.get("settlement_clauses"))),
+        *tables(defaults),
+    )
+
+
 def read_offers(raw: Any, route_publication: RoutePublication) -> Offers:
     """The configuration's ``offers`` value as validated offers; refused by key, never by value."""
     if raw is None:
@@ -167,4 +183,5 @@ __all__ = [
     "OfferProblem",
     "Offers",
     "read_offers",
+    "stated_clauses",
 ]

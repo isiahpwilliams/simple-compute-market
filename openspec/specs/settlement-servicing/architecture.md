@@ -172,10 +172,10 @@ lifecycle and the chain evidence. None of these records is financial authority.
 
 The seller derives the mandate at acceptance from exact Agreement bytes, the selected option, and buyer `settlement_params.payer_account`. The mandate lives in shared `negotiation_threads.settlement_data` next to `agreement_bytes`, not a per-domain mandate table. Transaction identity is `sha256(JCS(mandate))`; deal identity is `sha256(JCS(agreement))`. Whole-second hold intervals round up and approval expiry rounds down, without changing accepted timestamps.
 
-Buyer approval validates both the mandate and local policy. After approval a compute buyer sends the canonical `commit`, and an API-credits buyer keeps `settle`. Buyer and seller poll the same deterministic transaction ID; seller settlement reloads accepted state by negotiation ID and verifies the signed receipt against it. A pending transaction authorizes no domain effect. Retries return completed state or re-drive nonterminal provisioning or issuance with the same durable identity.
+Buyer approval validates both the mandate and local policy. After approval a compute buyer sends the canonical `commit`, and an API-credits or inference buyer sends `settle`. Buyer and seller poll the same deterministic transaction ID; seller settlement reloads accepted state by negotiation ID and verifies the signed receipt against it. A pending transaction authorizes no domain effect. Retries return completed state or re-drive nonterminal provisioning or issuance with the same durable identity.
 
 VM and bare metal retain selected-site physical authority and teardown; API credits
-retains its grant and credential authority. Those journals are not ledger state.
+and inference each retain their grant and credential authority. Those journals are not ledger state.
 Voluntary refund uses payment `reverse`; exceptional delivery ends use the
 Agreement-named dispute authority, not a local stop/refund calculation. Payments
 owns hold release/extensions, fees and cash; the dispute authority owns cases,

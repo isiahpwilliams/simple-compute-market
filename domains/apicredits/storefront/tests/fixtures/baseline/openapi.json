@@ -686,8 +686,22 @@
       },
       "KeyLedger": {
         "additionalProperties": false,
-        "description": "What a metered key's purchases and reported usage come to in its storefront's commercial ledger.\n\n``charged`` sums what the authority reported it debited, and ``remaining``\nis what the purchases leave after it, or zero where more was charged than\npurchased.",
+        "description": "What a metered key's purchases and reported usage come to in its storefront's commercial ledger.\n\n``charged`` sums what the authority reported it debited, ``cancelled`` what\nit answered it cancelled of the key's reversed purchases, and ``remaining``\nis what the purchases leave after both, or zero where they leave less.",
         "properties": {
+          "cancelled": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Cancelled"
+          },
           "charged": {
             "anyOf": [
               {
@@ -734,6 +748,7 @@
         "required": [
           "purchased",
           "charged",
+          "cancelled",
           "remaining"
         ],
         "title": "KeyLedger",
@@ -3527,7 +3542,7 @@
     },
     "/api/v1/settlements/{negotiation_id}/refund": {
       "post": {
-        "description": "Seller-facing. Requires the storefront's own seller signature. A mechanism with seller refunds reverses the deal's still-held payment and records it refunded so issuance cannot start; credits already issued are left in place. Other mechanisms refund through their own path (409).",
+        "description": "Seller-facing. Requires the storefront's own seller signature. A mechanism with seller refunds reverses the deal's still-held payment and records it refunded, so issuance that has not started cannot start; the unused allowance of credits already issued is cancelled. Other mechanisms refund through their own path (409).",
         "operationId": "refund_settlement_api_v1_settlements__negotiation_id__refund_post",
         "parameters": [
           {

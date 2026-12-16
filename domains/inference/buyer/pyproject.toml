@@ -9,9 +9,13 @@ dependencies = [
   # The command group with `keys`, the current balance of each key.
   "arkhai-api-buying>=0.5.0",
   "arkhai-api-buying-alkahest>=0.3.0",
+  "arkhai-api-buying-arkhai-payments>=0.2.0",
   "arkhai-inference-domain>=0.4.0",
   "arkhai-core-buyer>=0.5.0",
   "arkhai-core>=0.9.0",
+  # `dispute` files through the mediation kit's adapter.
+  "arkhai-kit-arkhai-mediation>=0.5.0",
+  "arkhai-kit-identity==0.8.0",
   "pydantic>=2",
 ]
 
@@ -24,7 +28,7 @@ inference = "arkhai_inference_buyer.cli:domain"
 dev = [
   "pytest>=8.0.0",
   # Test-only: types the tests build and the filter-spec reader.
-  "arkhai-kit-identity==0.8.0",
+  "arkhai-kit-arkhai-payments>=0.9.0",
   "arkhai-core-registry-client>=0.12.0",
   "arkhai-kit-settlement-runtime>=0.4.0",
   "pyyaml>=6",

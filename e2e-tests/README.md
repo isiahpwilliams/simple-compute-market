@@ -58,8 +58,8 @@ ACTIVE_PROFILES=staging,staging-secrets
 
 ### Shared payment-scenario configuration
 
-The payment scenarios — `e2e_credits_payment_deal`, `e2e_bare_metal_payment_deal`,
-`e2e_vm_payment_deal`, `e2e_vm_activation_lapse`, `e2e_vm_payment_purchase`, `e2e_vm_recurring_purchase`,
+The payment scenarios — `e2e_credits_payment_deal`, `e2e_inference_payment_deal`,
+`e2e_bare_metal_payment_deal`, `e2e_vm_payment_deal`, `e2e_vm_activation_lapse`, `e2e_vm_payment_purchase`, `e2e_vm_recurring_purchase`,
 `e2e_bare_metal_recurring_purchase`, `e2e_vm_rate_servicing`,
 `e2e_bare_metal_rate_servicing`, `e2e_vm_rate_watchdog`,
 `e2e_bare_metal_rate_watchdog`, `e2e_vm_rate_dispute`, `e2e_bare_metal_rate_dispute`

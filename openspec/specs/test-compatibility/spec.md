@@ -1156,12 +1156,17 @@ The VM lane MUST run exactly six controls scenarios, each a module of its own on
 
 ### Requirement: The in-lane payments double mirrors the service and proves its engine's surface
 
-The VM, bare-metal and API-credit lanes MUST each run a payments double that wraps the payments kit's `PaymentsAuthority` engine and mirrors the payments service's HTTP API: its routes, bearer authentication, approval admission, read authorization, idempotency and error codes. The double MUST always sign `livemode: false`, MUST be reached over HTTPS under a lane CA the lane's callers trust through their configured CA bundle paths, and MUST hold only labelled public development fixtures. Its suite MUST prove the rate and hold surface its engine serves through the kit's real client. A lane result MUST be labelled lane-double evidence, never hosted-ledger, funding or live evidence.
+The VM, bare-metal, API-credit and inference lanes MUST each run a payments double that wraps the payments kit's `PaymentsAuthority` engine and mirrors the payments service's HTTP API: its routes, bearer authentication, approval admission, read authorization, idempotency and error codes. The double MUST always sign `livemode: false`, MUST be reached over HTTPS under a lane CA the lane's callers trust through their configured CA bundle paths, and MUST hold only labelled public development fixtures. Its suite MUST prove the rate and hold surface its engine serves through the kit's real client. A lane result MUST be labelled lane-double evidence, never hosted-ledger, funding or live evidence.
 
 #### Scenario: A lane's once-only payment scenario runs
 
 - **WHEN** the bare-metal or API-credit lane runs its payment scenario
 - **THEN** the scenario approves, receives a verified receipt and is refunded through the double, and does not skip
+
+#### Scenario: The inference payment scenario runs
+
+- **WHEN** the inference lane runs its payment scenario
+- **THEN** it approves two purchases of one key, receives a verified receipt for each, and files a case whose ruling at the lane's mediation double reverses the first through the payments double, without skipping
 
 #### Scenario: The VM payment scenario runs
 

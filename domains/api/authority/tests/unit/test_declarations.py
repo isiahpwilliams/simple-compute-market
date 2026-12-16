@@ -66,7 +66,8 @@ def test_the_contracts_naming_no_role_admit_the_administrator_alone():
 #: repeat as applied. So is a route's registration, alone or by document, which
 #: would restore the route over a later one. Consume and consume-batch are keyed by their
 #: required idempotency key, issuance by its fulfillment and request digest,
-#: reserve and settle by their request identity, revoke and the time-set only
+#: reserve and settle by their request identity, a grant's cancellation by the
+#: grant, revoke and the time-set only
 #: move forward, and the rest are reads.
 DESIGNED = {
     operations.KEY_ADJUST: (ExactRetry.RECORDED, True),
@@ -80,6 +81,7 @@ DESIGNED = {
     operations.KEY_SETTLE: (ExactRetry.RERUN, True),
     operations.USAGE_REPORTS_LIST: (ExactRetry.RERUN, False),
     operations.ISSUANCE_GET: (ExactRetry.RERUN, True),
+    operations.GRANT_CANCEL: (ExactRetry.RERUN, True),
     operations.KEY_GRANTS_LIST: (ExactRetry.RERUN, True),
     operations.KEY_USAGE_LIST: (ExactRetry.RERUN, True),
     operations.KEYS_LIST: (ExactRetry.RERUN, False),

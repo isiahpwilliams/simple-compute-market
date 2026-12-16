@@ -1,9 +1,10 @@
-"""KeysService: issuance idempotency, ownership re-check, consume/verify."""
+"""KeysService: issuance idempotency, ownership re-check, consume/verify, a grant's cancellation."""
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from itertools import permutations
 from unittest.mock import MagicMock
 
 import pytest
@@ -26,6 +27,7 @@ from arkhai_api_authority import (
     initialize,
     migrate_database,
 )
+from arkhai_api_authority.models import GrantCancellationRecord
 from market_identity import Identity, IdentityScheme
 from market_resource_pools import ResourcePoolFacts
 from market_site.db import CapacityBucket, CapacityReservation
@@ -521,6 +523,136 @@ def test_adjust_records_grant_and_refuses_negative_balance(service):
         (5, "goodwill"),
     ]
     assert grants[0]["negotiation_id"] == "0xa1" and grants[1]["negotiation_id"] is None
+
+
+def _two_purchases(service, *, spent: int = 0) -> tuple[str, str, str]:
+    """A key bought with 600 and topped up with 300, ``spent`` of it consumed: the key, and each grant's identity."""
+    first = _issue(service, negotiation_id="0xlot-a", quantity=600, key_mode="new", **BUYER)
+    key_id = first["key_id"]
+    second = _issue(service, negotiation_id="0xlot-b", quantity=300, key_mode="existing", key_id=key_id, **BUYER)
+    if spent:
+        assert service.consume(key_id=key_id, amount=spent, idempotency_key="spent")["ok"]
+    return key_id, first["fulfillment_id"], second["fulfillment_id"]
+
+
+def _cancel(service, fulfillment_id: str, reference: str = "tx-1:events:7") -> dict:
+    return service.cancel_grant(fulfillment_id, reason="payment_reversed", reference=reference)
+
+
+@pytest.mark.parametrize(("cancelled", "unused"), [("first", 0), ("second", 300)])
+def test_the_newest_purchase_holds_what_is_unspent(cancelled, unused):
+    """The specification's figures: of 1000 bought, then 500 topped up, 1200 are spent."""
+    _, service, _ = _composed(credits=2000)
+    first = _issue(service, negotiation_id="0xlot-a", quantity=1000, key_mode="new", **BUYER)
+    key_id = first["key_id"]
+    second = _issue(service, negotiation_id="0xlot-b", quantity=500, key_mode="existing", key_id=key_id, **BUYER)
+    service.consume(key_id=key_id, amount=1200, idempotency_key="spent")
+
+    grant = {"first": first, "second": second}[cancelled]["fulfillment_id"]
+    assert _cancel(service, grant) == {
+        "key_id": key_id, "fulfillment_id": grant, "cancelled": unused, "balance": 300 - unused,
+    }
+
+
+def test_a_spent_purchase_is_cancelled(service):
+    key_id, first, _ = _two_purchases(service, spent=700)
+
+    assert _cancel(service, first) == {"key_id": key_id, "fulfillment_id": first, "cancelled": 0, "balance": 200}
+    assert service.get_key(key_id)["balance"] == 200
+
+
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_cancelling_one_purchase_leaves_the_others_figure_as_it_was(service, order):
+    """Of 600 then 300 then 100, with 450 spent, the oldest has 150 left and each newer its whole quantity.
+
+    Whichever is cancelled first, every other purchase still has what it had.
+    """
+    key_id, first, second = _two_purchases(service, spent=450)
+    third = _issue(service, negotiation_id="0xlot-c", quantity=100, key_mode="existing", key_id=key_id, **BUYER)
+    figures = {first: 150, second: 300, third["fulfillment_id"]: 100}
+
+    fulfillments = list(figures)
+
+    assert {fulfillments[i]: _cancel(service, fulfillments[i])["cancelled"] for i in order} == figures
+    assert service.get_key(key_id)["balance"] == 0
+
+
+def test_a_negative_adjustment_is_spending_and_a_positive_one_a_lot_of_its_own(service):
+    key_id, first, second = _two_purchases(service)
+    service.adjust(key_id=key_id, delta=-650, reason="correction")
+    service.adjust(key_id=key_id, delta=40, reason="goodwill")
+
+    # 290 remain: the adjustment's 40 and 250 of the top-up.
+    assert _cancel(service, first)["cancelled"] == 0
+    assert _cancel(service, second) == {
+        "key_id": key_id, "fulfillment_id": second, "cancelled": 250, "balance": 40,
+    }
+
+
+def test_a_cancellation_leaves_quota_committed_and_the_keys_status(service, ledger):
+    key_id, _, second = _two_purchases(service)
+    before = ledger.snapshot()[0]["available"]
+
+    _cancel(service, second)
+
+    assert before == ledger.snapshot()[0]["available"] == {"units": 100}
+    assert service.get_key(key_id)["status"] == "active"
+
+
+def test_a_cancellation_is_repeated(ledger_and_service):
+    """A repeat after a top-up, naming another reference, answers what was first cancelled and changes nothing."""
+    _, service, engine = ledger_and_service
+    key_id, _, second = _two_purchases(service, spent=100)
+    assert _cancel(service, second)["cancelled"] == 300
+    _issue(service, negotiation_id="0xlot-c", quantity=50, key_mode="existing", key_id=key_id, **BUYER)
+
+    repeated = _cancel(service, second, reference="tx-1:events:9")
+
+    assert repeated == {"key_id": key_id, "fulfillment_id": second, "cancelled": 300, "balance": 550}
+    assert service.get_key(key_id)["balance"] == 550
+    with Session(engine) as db:
+        (row,) = db.query(GrantCancellationRecord).all()
+        assert (row.reason, row.reference, row.cancelled) == ("payment_reversed", "tx-1:events:7", 300)
+
+
+def test_a_cancelled_key_is_topped_up(service):
+    issued = _issue(service, negotiation_id="0xonly", quantity=20, key_mode="new", **BUYER)
+    key_id = issued["key_id"]
+    assert _cancel(service, issued["fulfillment_id"])["balance"] == 0
+    assert service.consume(key_id=key_id, amount=1, idempotency_key="c1")["reason"] == "insufficient_credits"
+
+    _issue(service, negotiation_id="0xagain", quantity=5, key_mode="existing", key_id=key_id, **BUYER)
+
+    assert service.consume(key_id=key_id, amount=1, idempotency_key="c2") == {"ok": True, "consumed": 1, "balance": 4}
+
+
+def test_a_revoked_keys_purchase_is_cancelled_and_the_key_stays_revoked(service):
+    issued = _issue(service, negotiation_id="0xrevoked", quantity=20, key_mode="new", **BUYER)
+    service.revoke(issued["key_id"])
+
+    assert _cancel(service, issued["fulfillment_id"])["cancelled"] == 20
+    assert service.get_key(issued["key_id"])["status"] == "revoked"
+
+
+def test_a_grant_never_issued_is_not_cancelled(service):
+    key_id, _, _ = _two_purchases(service)
+
+    assert _cancel(service, "f-unknown") is None
+    assert service.get_key(key_id)["balance"] == 900
+
+
+def test_a_purchase_beyond_2_63_is_cancelled_exactly():
+    quantity = 10**20
+    _, service, _ = _composed(credits=2 * quantity)
+    issued = _issue(service, negotiation_id="0xwhole", quantity=quantity, key_mode="new", **BUYER)
+    service.consume(key_id=issued["key_id"], amount=1, idempotency_key="c1")
+
+    assert AuthorityRouteService(service).cancel_grant(
+        issued["fulfillment_id"], reason="payment_reversed", reference="tx-1:events:7"
+    ) == {
+        "key_id": issued["key_id"], "fulfillment_id": issued["fulfillment_id"],
+        "cancelled": str(quantity - 1), "balance": 0,
+    }
 
 
 def test_a_balance_past_2_63_is_consumed_exactly_and_answered_as_text():

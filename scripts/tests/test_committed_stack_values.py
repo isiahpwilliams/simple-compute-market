@@ -55,7 +55,7 @@ STACKS = {
     "bare-metal": ("compose.bare-metal.yml", "compose.dev.yml", "compose.payments-double.yml",
                    "compose.bare-metal-local.yml"),
     "inference": ("compose.inference.yml", "compose.inference-local.yml",
-                  "compose.inference-lane.yml"),
+                  "compose.payments-double.yml", "compose.inference-lane.yml"),
     "full": ("docker-compose.yml", "compose.vms-local.yml", "compose.apicredits-local.yml",
              "compose.inference-local.yml"),
 }
@@ -292,6 +292,7 @@ _PAYMENTS_KEYS = {
     "bob.storefront.secrets.toml": "Settlement",
     "bare-metal.storefront.secrets.toml": "Settlement",
     "api-credits.storefront.secrets.toml": "settlement",
+    "inference.storefront.secrets.toml": "settlement",
 }
 
 
@@ -301,6 +302,12 @@ def test_each_secret_overlay_holds_the_double_seller_token(overlay: str, settlem
     assert _toml(IDENTITIES / overlay)[settlement]["arkhai_payments"] == {
         "api_key": seller["token"]
     }
+
+
+def test_the_inference_buyer_pays_from_the_double_s_buyer_account() -> None:
+    buyer = _toml(DOUBLE_FIXTURES / "accounts.toml")["accounts"]["buyer"]
+    configured = _toml(IDENTITIES / "inference-buyer.config.toml")["inference"]
+    assert configured == {"payer_account": buyer["account"]}
 
 
 @pytest.mark.parametrize("stack", sorted(STACKS))

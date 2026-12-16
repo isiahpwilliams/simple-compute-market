@@ -217,15 +217,21 @@ def test_alice_s_lane_configuration_is_her_full_stack_one_with_the_lane_s_time()
 
 
 def test_the_inference_lane_configuration_is_its_full_stack_one_with_the_lane_s_time() -> None:
-    """The lane's file adds its time, its first offer's usage rates and its second route's offer alone."""
+    """The lane's file adds its time, its payments, its first offer's usage rates and payment
+    clause, and its second route's offer alone."""
     storefront = REPO / "domains/inference/storefront"
     lane = tomllib.loads((storefront / "storefront.inference.lane.toml").read_text())
     full = tomllib.loads((storefront / "storefront.inference.toml").read_text())
 
     assert lane.pop("Time") == {"source": "injected"}
+    assert lane["settlement"].pop("arkhai_payments")["enabled"] is True
+    assert full["settlement"].pop("arkhai_payments") == {"enabled": False}
+    lane["settlement"]["priority"].remove("arkhai.payments.v1")
     offers = lane.pop("offers")
-    [lane_clause], [full_clause] = (
+    [lane_clause, payment], [full_clause] = (
         offer["settlement_clauses"] for offer in (offers[0], full["offers"][0]))
+    assert payment["mechanism"] == "arkhai.payments.v1"
+    offers[0]["settlement_clauses"] = [lane_clause]
     # Priced by the token alone, so the lane's deal is charged what it used.
     assert {rate["per"]: rate["value"] for rate in lane_clause["usage"]} == {
         "million_prompt_tokens": str(10**20), "million_completion_tokens": str(2 * 10**21), "request": "0",

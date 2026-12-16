@@ -1,7 +1,7 @@
 """A quota-backed storefront's persistence: the core market-state client plus the family's tables.
 
-The settlement-evidence, issuance-progress, issuance-evidence, and private-result
-tables are named from the bundle's prefix. The purchase terms a thread records
+The settlement-evidence, payment-reversal, issuance-progress, issuance-evidence, and
+private-result tables are named from the bundle's prefix. The purchase terms a thread records
 are the vocabulary's shape, the same for every domain, so their table carries
 no prefix. The client issues no DDL: ``arkhai_api_selling.migrations`` owns the
 schema, which the storefront's migration command builds before it serves.
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+from collections.abc import Mapping
 from typing import Any
 
 from core_storefront.sqlite_client import SQLiteClient as CoreSQLiteClient
@@ -123,6 +124,34 @@ class StorefrontSQLiteClient(CoreSQLiteClient):
         """Accepted deals of ``mechanism`` with no verified receipt, open credit issuance, or a refund left `refunding`."""
         return await asyncio.to_thread(
             self._settlement().unsettled_negotiations, mechanism=mechanism, limit=limit,
+        )
+
+    async def list_open_payment_purchases(self, *, mechanism: str, limit: int) -> list[str]:
+        """Purchases of ``mechanism`` whose reversals are still to be read, least recently read first."""
+        return await asyncio.to_thread(self._settlement().open_purchases, mechanism=mechanism, limit=limit)
+
+    async def record_payment_reversals_read(self, *, negotiation_id: str) -> None:
+        await asyncio.to_thread(self._settlement().record_reversals_read, negotiation_id)
+
+    async def close_payment_reversals(self, *, negotiation_id: str) -> None:
+        await asyncio.to_thread(self._settlement().close_reversals, negotiation_id)
+
+    async def load_payment_reversal(self, *, negotiation_id: str) -> dict[str, Any] | None:
+        return await asyncio.to_thread(self._settlement().reversal, negotiation_id)
+
+    async def record_payment_reversal(self, *, negotiation_id: str, reference: str) -> dict[str, Any] | None:
+        return await asyncio.to_thread(self._settlement().record_reversal, negotiation_id, reference=reference)
+
+    async def record_payment_nothing_issued(self, *, negotiation_id: str) -> None:
+        await asyncio.to_thread(self._settlement().record_nothing_issued, negotiation_id)
+
+    async def record_payment_cancellation(
+        self, *, negotiation_id: str, cancelled: int,
+        answer_record: Mapping[str, Any] | None, answer_body: bytes | None,
+    ) -> None:
+        await asyncio.to_thread(
+            self._settlement().record_cancellation, negotiation_id, cancelled=cancelled,
+            answer_record=answer_record, answer_body=answer_body,
         )
 
     async def save_credit_terms(

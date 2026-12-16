@@ -307,6 +307,78 @@
         "title": "ConsumeRequest",
         "type": "object"
       },
+      "GrantCancelRequest": {
+        "additionalProperties": false,
+        "description": "Why a grant's unused allowance is cancelled, and the record that says so.\n\n``reference`` names the caller's evidence for the reason: for\n``payment_reversed``, the payment authority's record of the reversal.",
+        "properties": {
+          "reason": {
+            "const": "payment_reversed",
+            "title": "Reason",
+            "type": "string"
+          },
+          "reference": {
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "reference"
+        ],
+        "title": "GrantCancelRequest",
+        "type": "object"
+      },
+      "GrantCancellation": {
+        "additionalProperties": false,
+        "description": "What a grant's cancellation removed from its key, and the key's balance now.\n\n``cancelled`` is the grant's unused allowance when it was cancelled. A\ngrant is cancelled once, so a repeat answers the same ``cancelled``.",
+        "properties": {
+          "balance": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Balance"
+          },
+          "cancelled": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Cancelled"
+          },
+          "fulfillment_id": {
+            "title": "Fulfillment Id",
+            "type": "string"
+          },
+          "key_id": {
+            "title": "Key Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "fulfillment_id",
+          "cancelled",
+          "balance"
+        ],
+        "title": "GrantCancellation",
+        "type": "object"
+      },
       "GrantListResponse": {
         "properties": {
           "grants": {
@@ -688,8 +760,22 @@
       },
       "KeyLedger": {
         "additionalProperties": false,
-        "description": "What a metered key's purchases and reported usage come to in its storefront's commercial ledger.\n\n``charged`` sums what the authority reported it debited, and ``remaining``\nis what the purchases leave after it, or zero where more was charged than\npurchased.",
+        "description": "What a metered key's purchases and reported usage come to in its storefront's commercial ledger.\n\n``charged`` sums what the authority reported it debited, ``cancelled`` what\nit answered it cancelled of the key's reversed purchases, and ``remaining``\nis what the purchases leave after both, or zero where they leave less.",
         "properties": {
+          "cancelled": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "maxLength": 78,
+                "pattern": "^[0-9]+$",
+                "type": "string"
+              }
+            ],
+            "title": "Cancelled"
+          },
           "charged": {
             "anyOf": [
               {
@@ -736,6 +822,7 @@
         "required": [
           "purchased",
           "charged",
+          "cancelled",
           "remaining"
         ],
         "title": "KeyLedger",
@@ -2289,6 +2376,58 @@
         "summary": "Advisory availability snapshot",
         "tags": [
           "capacity"
+        ]
+      }
+    },
+    "/api/v1/grants/{fulfillment_id}/cancel": {
+      "post": {
+        "operationId": "cancel_grant_api_v1_grants__fulfillment_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fulfillment_id",
+            "required": true,
+            "schema": {
+              "title": "Fulfillment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantCancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantCancellation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel a grant's unused allowance, once",
+        "tags": [
+          "keys"
         ]
       }
     },

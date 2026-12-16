@@ -141,6 +141,14 @@ def test_an_adjustment_below_zero_is_the_recorded_409():
     assert {"status": status, "body": body} == REFUSALS["adjust_below_zero"]
 
 
+def test_a_cancellation_of_no_grant_is_a_404_naming_its_fulfillment():
+    service = AuthorityRouteService(_Keys(cancel_grant=None))
+
+    assert _refusal(lambda: service.cancel_grant("f-1", reason="payment_reversed", reference="tx:events:7")) == (
+        404, {"error": refusals.GRANT_NOT_FOUND, "detail": "no grant was issued under 'f-1'"},
+    )
+
+
 def test_an_owner_not_written_as_a_principal_is_a_400_naming_it():
     owner = "eip191:0xABCDEF0000000000000000000000000000000001"
     keys = _Keys(list_owner_keys=InvalidOwner(owner, f"owner {owner!r} is not a marketplace principal"))

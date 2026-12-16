@@ -59,7 +59,9 @@ env -u ALL_PROXY -u all_proxy NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,12
       )
   ```
 - Construct `MediationAdapter(binding, exact_agreement, client)`, then inject it
-  into the neutral dispute table. The binding must match the Agreement's authority.
+  into the neutral dispute table. A role that needs the adapter for one operation
+  opens it with `async with open_mediation(binding, exact_agreement, credential)`,
+  which builds the client above from its `DisputeCredential` and closes it. The binding must match the Agreement's authority.
   `effects_request` builds validated free-form requests. `delivery_end` maps the
   neutral intent without sending seller payment stops or reversals. Supply the
   buyer's kept `SignedDeliveryEndClaim` as `concurrence=` on the adapter (or on

@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 import pytest
-from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST, BUYER_USAGE_REPORTS_LIST
 from market_identity import EMPTY_BODY, TrustedIdentitySet
 from storefront_client.auth import build_authenticated_request, verify_authenticated_response
 from storefront_client.client import StorefrontClientError
@@ -254,6 +254,10 @@ PARTY_ROUTES = (
         BUYER_KEYS_LIST.operation, None,
     ),
     PartyRoute(
+        BUYER_USAGE_REPORTS_LIST.method, BUYER_USAGE_REPORTS_LIST.path, BUYER_USAGE_REPORTS_LIST.role,
+        BUYER_USAGE_REPORTS_LIST.operation, _THREAD,
+    ),
+    PartyRoute(
         "POST", "/api/v1/settlements/{negotiation_id}/refund", "seller",
         "refund_settlement", _THREAD,
     ),
@@ -347,6 +351,7 @@ async def test_a_party_route_refuses_the_administrator(storefront, registries, m
             .replace("{neg_id}", thread)
             .replace("{escrow_uid}", thread)
             .replace("{negotiation_id}", thread)
+            .replace("{key_id}", thread)
         )
         before = await _threads(listing)
         with pytest.raises(StorefrontClientError) as refused:

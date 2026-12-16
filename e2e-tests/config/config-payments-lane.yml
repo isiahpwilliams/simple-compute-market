@@ -3,7 +3,7 @@
 #
 # The payments and mediation targets every end-to-end lane runs, the payments
 # and mediation lane doubles, and what the payment scenarios need of them,
-# shared by the three lanes. A lane target runs the runner with
+# shared by them all. A lane target runs the runner with
 # ACTIVE_PROFILES=docker,payments-lane,<lane>-lane, and the lane's own profile
 # adds only what differs by lane; Dynaconf merges the `payments` section key by
 # key.

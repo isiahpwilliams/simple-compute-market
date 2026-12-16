@@ -98,8 +98,9 @@ class AdminSettleController:
     description=(
         "Seller-facing. Requires the storefront's own seller signature. A "
         "mechanism with seller refunds reverses the deal's still-held payment and "
-        "records it refunded so issuance cannot start; credits already issued are "
-        "left in place. Other mechanisms refund through their own path (409)."
+        "records it refunded, so issuance that has not started cannot start; the "
+        "unused allowance of credits already issued is cancelled. Other mechanisms "
+        "refund through their own path (409)."
     ),
 )
 async def refund_settlement(

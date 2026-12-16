@@ -13,6 +13,7 @@ from arkhai_inference.usage.evidence import (
     sign_inference_usage_evidence,
     usage_evidence_digest,
     verify_inference_usage_evidence,
+    verify_signed_usage_evidence,
 )
 from arkhai_inference.usage.metering import (
     MeasuredUsage,
@@ -56,4 +57,5 @@ __all__ = [
     "usage_evidence_digest",
     "usage_record",
     "verify_inference_usage_evidence",
+    "verify_signed_usage_evidence",
 ]

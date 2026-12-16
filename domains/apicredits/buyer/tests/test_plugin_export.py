@@ -37,7 +37,7 @@ def test_assembled_app_exposes_credits_group_only():
     # alongside can claim them without collision.
     result = runner.invoke(app, ["credits", "--help"])
     assert result.exit_code == 0, result.output
-    for name in ("buy", "negotiate", "settle", "listing", "credentials", "keys"):
+    for name in ("buy", "negotiate", "settle", "listing", "credentials", "keys", "dispute"):
         assert name in result.output, f"missing credits command {name!r}"
     assert "profile" in result.output
     result = runner.invoke(app, ["credits", "keys", "--help"])

@@ -71,7 +71,7 @@ async def test_a_buyer_reads_its_key_after_a_purchase_and_the_authoritys_balance
     # The ledger counts this storefront's purchases and the usage reported to
     # it; the balance moved at the authority alone, with no report.
     assert [k.ledger for k in topped_up.keys] == [
-        KeyLedger(purchased=QUANTITY, charged=0, remaining=QUANTITY)
+        KeyLedger(purchased=QUANTITY, charged=0, cancelled=0, remaining=QUANTITY)
     ]
     # Each read asked the authority for the signer's own principal, as written.
     assert authority.owners_read == [principal_text(BUYER_SIGNER.identity)] * 3

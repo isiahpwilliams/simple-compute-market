@@ -2,7 +2,7 @@
 
 from arkhai_api_contracts import operations
 from arkhai_api_contracts.routes import AUTHORITY_ROUTES
-from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST, STOREFRONT_ROUTES
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST, BUYER_USAGE_REPORTS_LIST, STOREFRONT_ROUTES
 
 
 def test_the_buyer_key_read_is_declared_field_for_field():
@@ -10,6 +10,16 @@ def test_the_buyer_key_read_is_declared_field_for_field():
         "GET",
         "/api/v1/keys",
         "buyer_keys_list",
+        "buyer",
+    )
+
+
+def test_the_buyer_usage_reports_read_is_declared_field_for_field():
+    read = BUYER_USAGE_REPORTS_LIST
+    assert (read.method, read.path, read.operation, read.role) == (
+        "GET",
+        "/api/v1/keys/{key_id}/usage-reports",
+        "buyer_usage_reports_list",
         "buyer",
     )
 

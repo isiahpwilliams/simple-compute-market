@@ -1,13 +1,17 @@
 """Lifecycle dispute adapter; only the named authority decides and applies remedies."""
 
 import base64
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
 import hashlib
 import json
+from typing import Any
 
+import httpx
 import injected_time
 from jsonschema.exceptions import ValidationError as SchemaValidationError
 from market_deal_lifecycle.adapters import DeliveryEndIntent, DisputeBinding, InterfaceRequest
+from market_deal_lifecycle.configuration import DisputeCredential
 from market_deal_lifecycle.respondent import RespondentCase, RespondentPage
 from market_deal_lifecycle.operations import OperationKeys, OperationStore
 from market_deal_lifecycle.terms import DisputeAuthority
@@ -20,7 +24,7 @@ from market_identity import Identity, Signer, canonical_json
 from pydantic import JsonValue, ValidationError
 
 from .client import (
-    MediationAPIError, MediationClient, MediationError, MediationProtocolError,
+    MediationAPIError, MediationClient, MediationCredential, MediationError, MediationProtocolError,
     MediationTransportError,
 )
 from .claims import sign_claim, verify_claim
@@ -460,6 +464,28 @@ async def _earlier_claim_unresolved(
         if not any(held):
             return True
         slot += 1
+
+
+@asynccontextmanager
+async def open_mediation(
+    binding: DisputeBinding,
+    agreement: dict[str, Any],
+    credential: DisputeCredential,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> AsyncIterator[MediationAdapter]:
+    """The Agreement's adapter under a role's credential for its authority; its client closes with the context.
+
+    Raises ``ValueError`` for a credential whose token cannot be resolved and
+    ``OSError`` for a CA bundle that cannot be loaded, before any request.
+    """
+    async with MediationClient(
+        binding.authority,
+        MediationCredential(binding.authority.identity, token=credential.resolve()),
+        transport=transport,
+        ca_bundle=credential.ca_bundle_path,
+    ) as client:
+        yield MediationAdapter(binding, agreement, client)
 
 
 def _check_items(items: list) -> None:

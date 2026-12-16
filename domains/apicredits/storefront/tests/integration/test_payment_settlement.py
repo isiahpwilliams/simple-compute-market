@@ -4,21 +4,26 @@ Routes, the admission core, SQLite persistence, the
 payment settlement service and the failure policy are real. The credits issuance
 authority is a controlled fake, and the payments service is the kit's fake
 injected at ``PaymentsClient`` through the seller stage. Payment deals keep
-their state in the domain's settlement-evidence and issuance-progress tables and
-create no escrow rows.
+their state in the domain's settlement-evidence, issuance-progress and
+payment-reversal tables and create no escrow rows.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from arkhai_api.issuance import fulfillment_id
+from arkhai_api_client import AuthorityError, CancelledGrant
+from arkhai_api_contracts.models import GrantCancellation
 from arkhai_api_selling.quota_listing import record_accepted_listing
+from core_storefront.stage_log import set_stage_event_db_path
 from fastapi import FastAPI
 from market_arkhai_payments import (
     ARKHAI_PAYMENTS_MECHANISM,
@@ -42,6 +47,7 @@ from apicredits_storefront.container import storefront_sqlite_client
 from arkhai_api_selling.migrations import migrate_storefront_database
 from apicredits_storefront.migrate import CHAIN
 from arkhai_api_selling.persistence import StorefrontSQLiteClient
+from arkhai_apicredits.label import API_CREDITS_LABEL
 from arkhai_apicredits.negotiation.terms import make_api_credits_provision_terms
 from tests._settings_overrides import settings_overrides
 from tests.listing_bindings import upsert_bound_listing
@@ -54,16 +60,19 @@ IMPOSTOR = Ed25519Signer(b"\x08" * 32)
 BUYER = Ed25519Signer(b"\x41" * 32)
 SELLER = Ed25519Signer(b"\x42" * 32)
 NEGOTIATION = "credits-payment-1"
+GRANT = fulfillment_id(API_CREDITS_LABEL, NEGOTIATION)
 LISTING = "credits-listing"
 
 
 class Issuer:
-    """Controlled credits authority: issues once, or fails through the failure policy."""
+    """Controlled credits authority: issues once, or fails through the failure policy, and cancels what it issued."""
 
     def __init__(self, db) -> None:
         self.db = db
         self.issued: list[str] = []
         self.fail = False
+        self.unreachable = False
+        self.cancellations: list[tuple[str, str, str]] = []
         # When set, issuance pauses after starting until ``release`` is set.
         self.started: asyncio.Event | None = None
         self.release: asyncio.Event | None = None
@@ -85,6 +94,18 @@ class Issuer:
             "connection_details": "credits issued",
             "tenant_credentials": {"api_key": "k-1"},
         }
+
+
+    async def cancel_grant(self, fulfillment_id: str, *, reason: str, reference: str) -> CancelledGrant:
+        if self.unreachable:
+            raise httpx.ConnectError("the credits authority did not answer")
+        self.cancellations.append((fulfillment_id, reason, reference))
+        if self.issued != [NEGOTIATION] or fulfillment_id != GRANT:
+            raise AuthorityError("grant_not_found", "no such grant", status_code=404)
+        return CancelledGrant(
+            cancellation=GrantCancellation(key_id="k-1", fulfillment_id=fulfillment_id, cancelled=2, balance=0),
+            answer=None,
+        )
 
 
 def _option() -> SettlementOption:
@@ -174,8 +195,9 @@ async def harness(tmp_path):
         issuer = Issuer(db)
         composition = SimpleNamespace(
             domain=SimpleNamespace(fulfillment=issuer), servicing={ARKHAI_PAYMENTS_MECHANISM: stage},
-            contributions=_container.SELLING_CONTRIBUTIONS, stages=SELLER_STAGES,
+            contributions=_container.SELLING_CONTRIBUTIONS, stages=SELLER_STAGES, credits_client=issuer,
         )
+        set_stage_event_db_path(db.db_path)
         _container.resolved_sqlite_client = db
         _container.resolved_marketplace_signer = SELLER
         _container.resolved_settlement_composition = composition
@@ -195,7 +217,7 @@ async def harness(tmp_path):
                                     expected_publishers=publishers, transport=transport),
         )
         built.serve = lambda signer=SERVICE: payments.serve(
-            build_signed_receipt(signer=signer, mandate=data.mandate)
+            build_signed_receipt(signer=signer, mandate=data.mandate), mandate=data.mandate
         )
         built.actions = list(actions)
         made.append(built)
@@ -212,9 +234,23 @@ async def harness(tmp_path):
     for built in made:
         await built.buyer.close()
         await built.seller.close()
+    set_stage_event_db_path(None)
     _container.resolved_sqlite_client = None
     _container.resolved_marketplace_signer = None
     _container.resolved_settlement_composition = None
+
+
+@asynccontextmanager
+async def _issuing(h):
+    """The buyer's settle held inside its issuance; released and finished whatever the test finds meanwhile."""
+    h.issuer.started, h.issuer.release = asyncio.Event(), asyncio.Event()
+    settling = asyncio.create_task(h.buyer.settle_agreement(NEGOTIATION))
+    try:
+        await asyncio.wait_for(h.issuer.started.wait(), timeout=5)
+        yield settling
+    finally:
+        h.issuer.release.set()
+        await settling
 
 
 async def _status_code(call) -> int:
@@ -326,6 +362,70 @@ async def test_the_refund_action_reverses_a_failed_issuance(harness):
     assert result.status == "refunded"
     assert h.payments.count("reverse") == 1
 
+    # The authority knows no grant, so the refund's reversal is resolved with nothing to cancel.
+    await _container.PAYMENTS_STAGE.reconciliation_step()
+    assert (await h.db.load_payment_reversal(negotiation_id=NEGOTIATION))["state"] == "nothing_issued"
+    assert [grant for grant, _, _ in h.issuer.cancellations] == [GRANT]
+
+
+async def test_a_seller_refunds_after_issuance_and_the_unused_credits_are_cancelled(harness):
+    """The deal records the delivery, the refund and the cancellation, sent once."""
+    h = await harness()
+    h.serve()
+    assert (await h.buyer.settle_agreement(NEGOTIATION)).status == "ready"
+
+    assert (await h.seller.refund_settlement(NEGOTIATION)).status == "refunded"
+    assert (await h.seller.refund_settlement(NEGOTIATION)).status == "refunded"
+    done = await _container.PAYMENTS_STAGE.reconciliation_step()
+
+    progress = await h.db.load_issuance_progress(reference=NEGOTIATION)
+    evidence = await h.db.load_settlement_evidence(negotiation_id=NEGOTIATION)
+    reversal = await h.db.load_payment_reversal(negotiation_id=NEGOTIATION)
+    assert (progress["status"], evidence.status) == ("ready", "refunded")
+    assert (reversal["state"], reversal["cancelled"]) == ("cancelled", 2)
+    assert h.issuer.cancellations == [(GRANT, "payment_reversed", reversal["reference"])]
+    assert reversal["reference"].startswith(f"{h.data.transaction_id}:events:")
+    assert done["reversals_attempted"] == 0
+    # The log the administrator's event read serves, which says what the refund cancelled.
+    logged = await h.db.list_stage_events(negotiation_id=NEGOTIATION, stage="settlement")
+    assert [(row["event"], row["data"]["cancelled"]) for row in logged] == [("reversal_cancelled", 2)]
+
+
+async def test_a_refund_stands_while_the_credits_authority_is_unreachable(harness):
+    """The next pass finishes the cancellation the refund could not send."""
+    h = await harness()
+    h.serve()
+    await h.buyer.settle_agreement(NEGOTIATION)
+    h.issuer.unreachable = True
+
+    assert (await h.seller.refund_settlement(NEGOTIATION)).status == "refunded"
+    assert (await h.db.load_payment_reversal(negotiation_id=NEGOTIATION))["state"] == "observed"
+    h.issuer.unreachable = False
+    done = await _container.PAYMENTS_STAGE.reconciliation_step()
+
+    assert (done["reversals_attempted"], done["reversals_failed"]) == (1, 0)
+    assert (await h.db.load_payment_reversal(negotiation_id=NEGOTIATION))["state"] == "cancelled"
+
+
+async def test_a_rulings_whole_reverse_of_an_issued_purchase_cancels_it_once(harness):
+    h = await harness()
+    h.serve()
+    await h.buyer.settle_agreement(NEGOTIATION)
+    h.payments.submit(h.data.transaction_id, {
+        "account": DISPUTE, "requestId": "ruling-1",
+        "event": {"kind": "reverse", "part": 0, "amount": "300", "payload": {"case_ref": "case-1"}},
+    })
+
+    first = await _container.PAYMENTS_STAGE.reconciliation_step()
+    second = await _container.PAYMENTS_STAGE.reconciliation_step()
+
+    assert [done["reversals_attempted"] for done in (first, second)] == [1, 0]
+    assert len(h.issuer.cancellations) == 1
+    assert (await h.db.load_payment_reversal(negotiation_id=NEGOTIATION))["state"] == "cancelled"
+    # The ruling set the money: the storefront reversed nothing of its own.
+    assert h.payments.count("reverse") == 0
+    assert (await h.buyer.settle_agreement(NEGOTIATION)).status == "ready"
+
 
 async def test_an_accepted_deal_issues_and_refunds_after_payments_is_disabled(harness):
     h = await harness(enabled=False)
@@ -354,19 +454,51 @@ async def test_a_refund_recorded_before_issuance_start_stops_issuance(harness):
 
 
 async def test_a_refund_after_issuance_start_records_both(harness):
+    """The refund overtakes an issuance in flight; once its grant is known, what it left unused is cancelled."""
     h = await harness()
-    h.issuer.started, h.issuer.release = asyncio.Event(), asyncio.Event()
     h.serve()
-    settling = asyncio.create_task(h.buyer.settle_agreement(NEGOTIATION))
-    await h.issuer.started.wait()
-    assert (await h.seller.refund_settlement(NEGOTIATION)).status == "refunded"
-    h.issuer.release.set()
-    assert (await settling).status == "refunded"
+    async with _issuing(h) as settling:
+        assert (await h.seller.refund_settlement(NEGOTIATION)).status == "refunded"
+        assert (await h.db.load_payment_reversal(negotiation_id=NEGOTIATION))["state"] == "observed"
+    assert settling.result().status == "refunded"
     evidence = await h.db.load_settlement_evidence(negotiation_id=NEGOTIATION)
     progress = await h.db.load_issuance_progress(reference=NEGOTIATION)
     assert h.issuer.issued == [NEGOTIATION]
     assert evidence.status == "refunded"
     assert progress["status"] == "ready" and progress["fulfillment_uid"] == "grant-1"
+
+    await _container.PAYMENTS_STAGE.reconciliation_step()
+    reversal = await h.db.load_payment_reversal(negotiation_id=NEGOTIATION)
+    assert (reversal["state"], reversal["cancelled"]) == ("cancelled", 2)
+
+
+async def test_a_refund_overtaking_an_issuance_that_fails_resolves_with_nothing_issued(harness):
+    h = await harness()
+    h.issuer.fail = True
+    h.serve()
+    with settings_overrides(**{"fulfillment.failure_policy.actions": ["emit_event"]}):
+        async with _issuing(h) as settling:
+            assert (await h.seller.refund_settlement(NEGOTIATION)).status == "refunded"
+    assert settling.result().status == "refunded"
+
+    await _container.PAYMENTS_STAGE.reconciliation_step()
+
+    assert (await h.db.load_issuance_progress(reference=NEGOTIATION))["status"] == "failed"
+    assert (await h.db.load_payment_reversal(negotiation_id=NEGOTIATION))["state"] == "nothing_issued"
+
+
+async def test_a_payment_reversed_before_the_deal_is_settled_issues_nothing(harness):
+    h = await harness()
+    h.serve()
+    h.payments.submit(h.data.transaction_id, {
+        "account": DISPUTE, "requestId": "ruling-1",
+        "event": {"kind": "reverse", "part": 0, "amount": "300", "payload": {"case_ref": "case-1"}},
+    })
+
+    await _container.PAYMENTS_STAGE.reconciliation_step()
+
+    assert (await h.buyer.settle_agreement(NEGOTIATION)).status == "refunded"
+    assert (h.issuer.issued, h.issuer.cancellations) == ([], [])
 
 
 def _restart(tmp_path, h, *, approved: bool):
@@ -387,7 +519,7 @@ def _restart(tmp_path, h, *, approved: bool):
     issuer = Issuer(db)
     composition = SimpleNamespace(
         domain=SimpleNamespace(fulfillment=issuer), servicing={ARKHAI_PAYMENTS_MECHANISM: stage},
-        contributions=_container.SELLING_CONTRIBUTIONS,
+        contributions=_container.SELLING_CONTRIBUTIONS, credits_client=issuer,
     )
     _container.resolved_sqlite_client = db
     _container.resolved_settlement_composition = composition

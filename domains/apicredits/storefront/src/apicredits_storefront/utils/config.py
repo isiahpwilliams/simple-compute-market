@@ -111,12 +111,18 @@ def configured_time_source(source: Dynaconf | None = None) -> Any:
     return kit_configured_time_source(source or settings)
 
 
+def publication_defaults_settings(source: Dynaconf | None = None) -> Any:
+    """``pricing.settlements`` as plain data: the clauses an offer stating none publishes under."""
+    active = source or settings
+    return _plain_config_value(active.get("pricing.settlements", []) or [])
+
+
 def settlement_publication_defaults(
     source: Dynaconf | None = None,
 ) -> tuple[Any, ...]:
     """Validate configured API-credit settlement publication clauses."""
     active = source or settings
-    raw = _plain_config_value(active.get("pricing.settlements", []) or [])
+    raw = publication_defaults_settings(active)
     if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
         raise ValueError("pricing.settlements must be a list of complete clauses")
     if not raw:

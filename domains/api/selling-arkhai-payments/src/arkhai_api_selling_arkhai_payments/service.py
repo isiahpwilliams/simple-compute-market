@@ -5,25 +5,33 @@ receipt. The normal deal flow never refunds: a failed issuance is recorded as
 failed, and a refund happens only on the seller's request or through the
 seller's opt-in ``refund`` failure action.
 
-State lives in the domain's settlement-evidence and issuance-progress tables.
+State lives in the domain's settlement-evidence, issuance-progress and
+payment-reversal tables.
 The verified receipt is recorded once as immutable evidence; later settle
 calls re-verify that stored receipt rather than polling again, so recovery
 survives an unavailable payments service. Issuance start and refund intent are
 durable transitions on those tables, each one serialized write, so exactly one
 decides whether issuance precedes a refund, across processes.
+
+A payment reversed whole, by a ruling or by the seller's refund, cancels what
+its purchase left unspent. The payment authority's signed record says what was
+reversed and the credits authority what is cancelled; this service records both
+and computes neither. A partial reverse is the ruling setting the money, and
+leaves the credits as they are.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from arkhai_api_selling.issuance import (
     SettlementRefusal,
     SettleResult,
     accepted_agreement,
+    cancel_unused_allowance,
     persist_delivery,
     project_progress,
     settlement_evidence,
@@ -62,15 +70,24 @@ class PaymentSettlementService:
 
     ``mechanism`` is the key the payment entry is registered under in the
     seller stage table; reconciliation selects accepted deals by it.
+    ``stage_event`` writes the storefront's stage event log, where its operator
+    reads what became of a reversal.
     """
 
     def __init__(
-        self, *, db: Any, composition: SellingSettlementComposition, stage: PaymentSellerStage, mechanism: str
+        self,
+        *,
+        db: Any,
+        composition: SellingSettlementComposition,
+        stage: PaymentSellerStage,
+        mechanism: str,
+        stage_event: Callable[..., Any],
     ) -> None:
         self.db = db
         self.composition = composition
         self.stage = stage
         self.mechanism = mechanism
+        self._stage_event = stage_event
 
     def _accepted(
         self, negotiation_id: str, thread: Mapping[str, Any] | None
@@ -139,6 +156,117 @@ class PaymentSettlementService:
             )
 
         return await reconcile_accepted_payments(candidates, settle, logger=logger)
+
+    async def reconcile_reversals_once(self, *, limit: int = 100) -> ReconciliationPass:
+        """Read open purchases' reversals, least recently read first, and act on each whole one.
+
+        A purchase is marked read before it is, so one whose read fails waits
+        its turn behind the rest. Nothing is delivered here, and no secret sent.
+        """
+        candidates = await self.db.list_open_payment_purchases(mechanism=self.mechanism, limit=limit)
+
+        async def read(negotiation_id: str) -> None:
+            await self.db.record_payment_reversals_read(negotiation_id=negotiation_id)
+            await self._act_on_reversal(negotiation_id)
+
+        return await reconcile_accepted_payments(candidates, read, logger=logger)
+
+    async def _act_on_reversal(self, negotiation_id: str) -> None:
+        """Record the purchase's whole reversal, where there is one, and cancel what it left unspent.
+
+        The reversal is recorded before the cancellation is sent, and a
+        recorded one is sent again without reading the payment authority: the
+        credits authority cancels a grant once, whatever repeats.
+        """
+        recorded = await self.db.load_payment_reversal(negotiation_id=negotiation_id)
+        reference = recorded["reference"] if recorded else await self._whole_reversal(negotiation_id)
+        if reference is None:
+            return
+        reversal = await self.db.record_payment_reversal(negotiation_id=negotiation_id, reference=reference)
+        if reversal is None:
+            return
+        if reversal["state"] != "observed":
+            if recorded is None and reversal["state"] == "nothing_issued":
+                await self._report_reversal("reversal_nothing_issued", reversal)
+            return
+        # Read before the authority is asked: an issuance that had failed by then
+        # sends no request that could still commit the grant it does not know.
+        progress = await self.db.load_issuance_progress(reference=negotiation_id)
+        issuance_failed = progress is not None and progress["status"] == "failed"
+        answered = await cancel_unused_allowance(
+            self.composition.contributions, self.composition.credits_client,
+            negotiation_id=negotiation_id, reference=reversal["reference"],
+        )
+        if answered is None and issuance_failed:
+            await self.db.record_payment_nothing_issued(negotiation_id=negotiation_id)
+            await self._report_reversal("reversal_nothing_issued", reversal)
+            return
+        if answered is None:
+            # Issuance is still in flight, and its grant may yet commit: the
+            # reversal stays observed, and a later pass asks again.
+            logger.info("no grant is issued yet for the reversed payment %s", negotiation_id)
+            return
+        answer = answered.answer
+        await self.db.record_payment_cancellation(
+            negotiation_id=negotiation_id,
+            cancelled=answered.cancellation.cancelled,
+            answer_record=None if answer is None else answer.record.model_dump(mode="json"),
+            answer_body=None if answer is None else answer.body,
+        )
+        await self._report_reversal(
+            "reversal_cancelled", reversal, cancelled=answered.cancellation.cancelled
+        )
+
+    async def _report_reversal(self, event: str, reversal: Mapping[str, Any], **fields: Any) -> None:
+        """Report what a recorded reversal came to, once that is recorded."""
+        negotiation_id = reversal["negotiation_id"]
+        evidence = await self.db.load_settlement_evidence(negotiation_id=negotiation_id)
+        self._stage_event(
+            "settlement",
+            event,
+            negotiation_id=negotiation_id,
+            settlement_ref=evidence.settlement_ref,
+            reference=reversal["reference"],
+            **fields,
+        )
+
+    async def _reversed_before_delivery(self, negotiation_id: str) -> bool:
+        """Whether a whole reversal stops issuance before it starts, reading the payment's record now.
+
+        A failure here, such as a record that cannot be read, holds no delivery
+        up: the stored receipt proves the payment, and the reversal pass reads
+        the record later and cancels what was issued.
+        """
+        try:
+            await self._act_on_reversal(negotiation_id)
+        except Exception:
+            logger.warning(
+                "reading reversals of %s before its issuance failed; the next pass reads them",
+                negotiation_id, exc_info=True,
+            )
+        reversal = await self.db.load_payment_reversal(negotiation_id=negotiation_id)
+        return reversal is not None and reversal["state"] == "nothing_issued"
+
+    async def _whole_reversal(self, negotiation_id: str) -> str | None:
+        """The payment authority's record that completed the purchase's whole reversal, or None.
+
+        A purchase that paid out can be reversed no further, and is closed.
+        """
+        thread = await self.db.load_negotiation_thread_row(negotiation_id=negotiation_id)
+        _agreement, _raw, agreement_json, data, _buyer, _seller = self._accepted(negotiation_id, thread)
+        view = await self.stage.payment_adapter(agreement_json, data).read()
+        if view.outcome.status != "accepted":
+            raise RuntimeError(f"the payment's record cannot be read: {view.outcome.reason}")
+        reverses = [event for event in view.events if event.kind == "reverse"]
+        if reverses and all(
+            part.root.kind == "once"
+            and sum(int(event.amount) for event in reverses if event.part == str(index)) == int(part.root.amount.root)
+            for index, part in enumerate(data.mandate.parts)
+        ):
+            return max(reverses, key=lambda event: event.sequence).authority_record_ref
+        if view.payouts and None not in view.payouts.values() and not view.extensions:
+            await self.db.close_payment_reversals(negotiation_id=negotiation_id)
+        return None
 
     async def _verified_evidence(
         self,
@@ -258,6 +386,9 @@ class PaymentSettlementService:
         )
         if evidence is None:
             return SettleResult(202, await payload(status="pending", retryable=True))
+        started = progress is not None and progress["delivery_started_at"] is not None
+        if not started and await self._reversed_before_delivery(negotiation_id):
+            return SettleResult(200, await payload(progress, status="refunded"))
         try:
             await self.stage.deposit_if_advertised(agreement_json, data)
         except PaymentsUnavailable as exc:
@@ -276,7 +407,7 @@ class PaymentSettlementService:
                 negotiation_id=negotiation_id, public_ref=negotiation_id, status="provisioning",
             )
         if not await self.db.claim_credit_delivery_start(negotiation_id=negotiation_id):
-            # Refund intent was recorded first; issuance must not start.
+            # Refund intent or a whole reversal was recorded first; issuance must not start.
             return SettleResult(200, await payload(progress, status="refunded"))
         try:
             result = await fulfillment.fulfill(
@@ -297,8 +428,9 @@ class PaymentSettlementService:
 
         current = await self.db.load_settlement_evidence(negotiation_id=negotiation_id)
         refunded = current is not None and current.status in _REFUND_STATES
-        if result.get("status") == "fulfilled" or not refunded:
-            # Credits issued before a refund are recorded beside it.
+        if result.get("status") != "pending" or not refunded:
+            # What issuance came to is recorded beside a refund that overtook it,
+            # since the refund's reversal is resolved by it.
             progress = await persist_delivery(
                 self.composition.contributions, self.db, evidence, result, public_ref=negotiation_id
             )
@@ -353,9 +485,18 @@ class PaymentSettlementService:
         )
 
     async def refund(self, negotiation_id: str) -> SettleResult:
-        """Reverse the deal's held payment at the seller operator's request."""
+        """Reverse the deal's held payment at the seller operator's request, and cancel what it left unspent.
 
-        return await self._refund(negotiation_id, require_undelivered=False)
+        The refund stands whatever the cancellation meets: the reconciliation's
+        reversal pass finishes it.
+        """
+
+        result = await self._refund(negotiation_id, require_undelivered=False)
+        try:
+            await self._act_on_reversal(negotiation_id)
+        except Exception:
+            logger.exception("cancelling the refunded purchase %s failed; retrying next pass", negotiation_id)
+        return result
 
     async def refund_before_delivery(self, negotiation_id: str) -> dict[str, Any]:
         """Reverse a payment deal that failed before any issuance, for the refund failure action."""

@@ -7,7 +7,12 @@ debited, never more. The domain's own derived charge is recorded beside it:
 where it exceeds the debit, the difference is the provider's loss, charged to
 no one. A report it does not accept is recorded as refused with its reason, and
 a position missing from the run as a gap, each charging nothing. Every entry is
-kept.
+kept, its report exactly as the authority signed it, so a key's owner can be
+given what was read of its usage.
+
+What a key's purchases and their cancellations came to is read from the
+settlement records that hold them: each delivery's quantity, and the amount the
+authority answered it cancelled of a reversed purchase.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ import injected_time
 from arkhai_api.issuance import fulfillment_id
 from arkhai_api_client import AuthorityClient
 from arkhai_api_contracts.models import UsageReport
-from market_identity import TrustedIdentitySet
+from market_identity import Identity, TrustedIdentitySet
 from market_storefront_kit import LifecycleRouteError
 
 from arkhai_api_selling.contributions import (
@@ -71,7 +76,8 @@ class LedgerEntry:
 
 @dataclass(frozen=True)
 class LedgerFigures:
-    """One key's figures in base units: what its purchases placed on it and what reported usage was charged.
+    """One key's figures in base units: what its purchases placed on it, what reported usage was charged,
+    and what the authority cancelled of its reversed purchases.
 
     Nothing remains of a key charged more than it was sold, as one an operator
     raised the balance of can be: an adjustment is no purchase.
@@ -79,10 +85,19 @@ class LedgerFigures:
 
     purchased: int
     charged: int
+    cancelled: int
 
     @property
     def remaining(self) -> int:
-        return max(self.purchased - self.charged, 0)
+        return max(self.purchased - self.charged - self.cancelled, 0)
+
+
+@dataclass(frozen=True)
+class KeyReports:
+    """One page of a key's entries, and the position the next page reads after."""
+
+    entries: tuple[LedgerEntry, ...]
+    next: int
 
 
 class UsageLedgerRepository:
@@ -127,7 +142,7 @@ class UsageLedgerRepository:
         return None
 
     def figures(self, key_id: str) -> LedgerFigures:
-        """``key_id``'s purchases and charges, summed exactly outside SQLite, whose integers hold 64 bits."""
+        """``key_id``'s purchases, charges and cancellations, summed exactly outside SQLite, whose integers hold 64 bits."""
         conn = sqlite3.connect(self._db_path, timeout=30)
         try:
             charges = conn.execute(
@@ -135,24 +150,51 @@ class UsageLedgerRepository:
             ).fetchall()
         finally:
             conn.close()
+        deliveries = self._deliveries(key_id)
         return LedgerFigures(
-            purchased=sum(accepted.quantity for _, accepted in self._deliveries(key_id)),
+            purchased=sum(accepted.quantity for _, accepted in deliveries),
             charged=sum(int(charged) for (charged,) in charges),
+            cancelled=sum(self._cancelled(negotiation_id) for negotiation_id, _ in deliveries),
         )
+
+    def _cancelled(self, negotiation_id: str) -> int:
+        """What the authority answered it cancelled of one purchase; 0 where nothing of it is cancelled."""
+        reversal = self._settlement.reversal(negotiation_id)
+        return 0 if reversal is None or reversal["cancelled"] is None else reversal["cancelled"]
 
     def entries(self) -> list[LedgerEntry]:
         """Every entry, in order of position."""
         conn = sqlite3.connect(self._db_path, timeout=30)
         try:
-            rows = conn.execute(
-                "SELECT position, last_position, status, key_id, request_id, grant_id, charged, "
-                f"derived_charge, provider_loss, reason, report FROM {self._table} ORDER BY position"
-            ).fetchall()
+            rows = conn.execute(f"SELECT {_ENTRY_COLUMNS} FROM {self._table} ORDER BY position").fetchall()
         finally:
             conn.close()
-        return [
-            LedgerEntry(*row[:6], int(row[6]), _amount(row[7]), _amount(row[8]), *row[9:]) for row in rows
-        ]
+        return [_entry_of(row) for row in rows]
+
+    def reports(self, key_id: str, *, after: int, limit: int) -> KeyReports:
+        """``key_id``'s entries after a position an earlier page answered, or 0, at most ``limit`` of them.
+
+        An entry that names no key, a gap or a report that could not be read,
+        may be any key's and is among them. A page that holds every entry there
+        is answers the ledger's own position, so the next one reads past the
+        entries of other keys.
+        """
+        conn = sqlite3.connect(self._db_path, timeout=30)
+        try:
+            # One snapshot, so no entry recorded between the two reads is passed over.
+            conn.execute("BEGIN")
+            rows = conn.execute(
+                f"SELECT {_ENTRY_COLUMNS} FROM {self._table} "
+                "WHERE position > ? AND (key_id = ? OR key_id IS NULL) ORDER BY position LIMIT ?",
+                (after, key_id, limit),
+            ).fetchall()
+            position = self._position(conn)
+        finally:
+            conn.close()
+        entries = tuple(_entry_of(row) for row in rows)
+        if len(entries) == limit:
+            return KeyReports(entries, entries[-1].last_position)
+        return KeyReports(entries, max(after, position))
 
     def record(self, entries: Sequence[LedgerEntry]) -> list[LedgerEntry]:
         """Record, in one transaction, the entries past the ledger's position; return those recorded.
@@ -216,6 +258,16 @@ class UsageLedgerRepository:
         ]
 
 
+_ENTRY_COLUMNS = (
+    "position, last_position, status, key_id, request_id, grant_id, charged, "
+    "derived_charge, provider_loss, reason, report"
+)
+
+
+def _entry_of(row: Sequence[Any]) -> LedgerEntry:
+    return LedgerEntry(*row[:6], int(row[6]), _amount(row[7]), _amount(row[8]), *row[9:])
+
+
 def _text(amount: int | None) -> str | None:
     return None if amount is None else str(amount)
 
@@ -274,6 +326,17 @@ class UsageLedger:
         """Each key's figures as the ledger stands, read without asking the authority."""
         repository = self.repository()
         return await asyncio.to_thread(lambda: {key_id: repository.figures(key_id) for key_id in key_ids})
+
+    async def reports(self, key_id: str, *, after: int, limit: int) -> KeyReports:
+        """One page of a key's entries as the ledger stands, read without asking the authority."""
+        return await asyncio.to_thread(self.repository().reports, key_id, after=after, limit=limit)
+
+    def authority_principals(self) -> tuple[Identity, ...]:
+        """The principals this ledger verifies the authority's reports against."""
+        trusted = self._trusted_issuers()
+        if trusted is None:
+            raise LifecycleRouteError(503, "the authority client is not composed")
+        return trusted.identities
 
     async def step(self) -> Mapping[str, Any]:
         """Read every report after the ledger's position and record each, a page at a time.

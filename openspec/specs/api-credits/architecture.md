@@ -275,9 +275,18 @@ checks validate the full accepted dispute identity and interface params against
 registry-specific preferences; matching account text alone is insufficient.
 Local preferences/vetoes precede opt-in registry recommendations and credentials
 bind separately by full identity. These checks do not introduce lifecycle
-servicing: API-credit roles compose no seller evidence/watch/respondent or buyer
-case-filing path. Consequences of reversing already-issued credits are unspecified.
-See [lifecycle limits](../deal-lifecycle/architecture.md#current-limits).
+servicing: API-credit roles compose no seller evidence/watch/respondent
+([lifecycle limits](../deal-lifecycle/architecture.md#current-limits)).
+
+What follows a payment once credits are issued is the API family's. The storefront reads
+each purchase's reversals from the payment authority's record, and one reversed whole, by
+a ruling or by the seller's refund, has its unused credits cancelled at the credits
+service, once; a partial reverse leaves the credits standing, the ruling having set the
+money ([API family, "Reversals of a payment
+purchase"](../api-family/architecture.md#reversals-of-a-payment-purchase)). A buyer files
+its own case with `market credits dispute` ([API family, "The buyer's case about a payment
+purchase"](../api-family/architecture.md#the-buyers-case-about-a-payment-purchase)); API
+credits meters nothing, so the case carries no usage reports.
 
 ### Explicit database reset
 

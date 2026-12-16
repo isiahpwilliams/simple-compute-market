@@ -62,6 +62,7 @@ class World:
     service: Service
     key_id: str = "key-unissued"
     secret: str = "key-unissued.secret"
+    grant_id: str = "grant-unissued"
     reservation_id: str = "reservation-unheld"
 
     @property
@@ -73,7 +74,7 @@ class World:
 
     async def issue(self, negotiation_id: str) -> None:
         issued = await seller_client(self.app).submit_issuance(credit_request(negotiation_id, 5))
-        self.key_id, self.secret = issued.key_id, str(issued.secret)
+        self.key_id, self.secret, self.grant_id = issued.key_id, str(issued.secret), issued.fulfillment_id
 
     async def reserve(self, placement_key: str) -> str:
         reservation = await self.capacity().reserve(placement_key=placement_key, claim=CLAIM)
@@ -197,6 +198,24 @@ def _revoke_case(world: World) -> DoubleDispatchCase:
         return await seller.adjust_key_balance(world.key_id, delta=3, reason="after-revoke")
 
     return _case("credits_key_revoke", revoke, later_write, "dd-revoke-1")
+
+
+def _cancel_grant_case(world: World) -> DoubleDispatchCase:
+    """A grant is cancelled once: retried after a top-up, it answers the amount
+    first cancelled beside the balance now, and takes nothing from the top-up."""
+    seller = seller_client(world.app)
+
+    async def cancel(request_id: str | None) -> Any:
+        answered = await seller.cancel_grant(
+            world.grant_id, reason="payment_reversed", reference="tx-1:events:7", request_id=request_id
+        )
+        # The answer's signature states its own request, so it differs under another request ID.
+        return answered.cancellation
+
+    async def later_write() -> Any:
+        return await seller.submit_issuance(credit_request("neg-dd-cancel-later", 3, existing_key=world.key_id))
+
+    return _case("credits_grant_cancel", cancel, later_write, "dd-cancel-1")
 
 
 def _time_case(world: World) -> DoubleDispatchCase:
@@ -360,6 +379,7 @@ CASES: dict[str, tuple[Callable[[World], DoubleDispatchCase], bool]] = {
     "consume-batch": (_consume_batch_case, True),
     "verify": (_verify_case, True),
     "revoke": (_revoke_case, True),
+    "cancel-grant": (_cancel_grant_case, True),
     "time": (_time_case, False),
     "probe": (_probe_case, False),
     "reserve": (_reserve_case, False),
@@ -415,6 +435,7 @@ def test_every_rerun_mutation_has_a_double_dispatch_case(service: Service) -> No
         "credits_key_consume_batch",
         "credits_key_verify",
         "credits_key_revoke",
+        "credits_grant_cancel",
         "credits_system_time",
         "capacity_probe",
         "capacity_reserve",

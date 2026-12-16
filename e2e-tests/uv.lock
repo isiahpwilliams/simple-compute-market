@@ -187,21 +187,24 @@ wheels = [
 
 [[package]]
 name = "arkhai-api-buying-arkhai-payments"
-version = "0.1.2"
+version = "0.2.0"
 source = { registry = "../.dist" }
 dependencies = [
     { name = "arkhai-api-buying" },
     { name = "arkhai-core" },
     { name = "arkhai-core-buyer" },
+    { name = "arkhai-injected-time" },
     { name = "arkhai-kit-arkhai-payments" },
     { name = "arkhai-kit-config" },
     { name = "arkhai-kit-deal-lifecycle" },
+    { name = "arkhai-kit-deal-lifecycle-contracts" },
+    { name = "arkhai-kit-identity" },
     { name = "arkhai-kit-settlement-runtime" },
     { name = "rich" },
     { name = "typer" },
 ]
 wheels = [
-    { path = "arkhai_api_buying_arkhai_payments-0.1.2-py3-none-any.whl" },
+    { path = "arkhai_api_buying_arkhai_payments-0.2.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -646,9 +649,12 @@ source = { registry = "../.dist" }
 dependencies = [
     { name = "arkhai-api-buying" },
     { name = "arkhai-api-buying-alkahest" },
+    { name = "arkhai-api-buying-arkhai-payments" },
     { name = "arkhai-core" },
     { name = "arkhai-core-buyer" },
     { name = "arkhai-inference-domain" },
+    { name = "arkhai-kit-arkhai-mediation" },
+    { name = "arkhai-kit-identity" },
     { name = "pydantic" },
     { name = "typer" },
 ]
@@ -711,7 +717,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-kit-arkhai-mediation"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "../.dist" }
 dependencies = [
     { name = "arkhai-injected-time" },
@@ -723,7 +729,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { path = "arkhai_kit_arkhai_mediation-0.4.0-py3-none-any.whl" },
+    { path = "arkhai_kit_arkhai_mediation-0.5.0-py3-none-any.whl" },
 ]
 
 [[package]]

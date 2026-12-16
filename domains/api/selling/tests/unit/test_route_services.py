@@ -10,7 +10,7 @@ import httpx
 import pytest
 from arkhai_api_client import AuthorityAuthenticationError, AuthorityError
 from arkhai_api_contracts.models import OwnerKeysResponse
-from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST, BUYER_USAGE_REPORTS_LIST
 from core_storefront.models.negotiation_models import (
     AdvanceRequest,
     NegotiateContinueRequest,
@@ -31,6 +31,7 @@ from arkhai_api_selling.admission import ROUTES
 from arkhai_api_selling.issuance import SettlementRefusal, SettleResult
 from arkhai_api_selling.route_services import (
     KeyRoutes,
+    KeyUsageReportRoutes,
     ListingRoutes,
     NegotiateRoutes,
     NegotiationRoutes,
@@ -40,7 +41,7 @@ from arkhai_api_selling.route_services import (
     SystemRoutes,
 )
 from arkhai_api_selling.publication import ResumeRefused
-from arkhai_api_selling.usage_ledger import LedgerFigures, UsageLedger
+from arkhai_api_selling.usage_ledger import KeyReports, LedgerEntry, LedgerFigures, UsageLedger
 from tests.bundles import BUYER, CLAIMANT, EXAMPLE, STRANGER, accepted_agreement
 
 CLAIMANT_SIGNER = Ed25519Signer(bytes(range(2, 34)))
@@ -780,14 +781,14 @@ async def test_a_buyers_read_answers_the_authoritys_keys_for_the_signer_unchange
 
 async def test_a_metering_storefront_adds_each_keys_ledger_beside_the_balance_it_relays():
     ledger = AsyncMock(spec=UsageLedger)
-    ledger.figures.return_value = {"inf_7Qx2mL": LedgerFigures(purchased=2_000_000, charged=762)}
+    ledger.figures.return_value = {"inf_7Qx2mL": LedgerFigures(purchased=2_000_000, charged=762, cancelled=300)}
     answered = _owner_keys(1_999_000)
 
     answer = await KeyRoutes(authority=lambda: _Authority(answered), usage_ledger=ledger).list(BUYER)
 
     (key,) = answered["keys"]
     assert answer.model_dump(mode="json") == {
-        "keys": [{**key, "ledger": {"purchased": 2_000_000, "charged": 762, "remaining": 1_999_238}}]
+        "keys": [{**key, "ledger": {"purchased": 2_000_000, "charged": 762, "cancelled": 300, "remaining": 1_998_938}}]
     }
     ledger.figures.assert_awaited_once_with(["inf_7Qx2mL"])
 
@@ -860,6 +861,77 @@ async def test_an_uninitialized_storefront_refuses_the_read():
     refused = await _refused(KeyRoutes(authority=lambda: None).list(BUYER))
 
     assert (refused.status_code, refused.detail) == (503, "storefront is not initialized")
+
+
+# A deterministic development key for this test only; never used on any network.
+AUTHORITY_IDENTITY = Ed25519Signer(bytes(range(3, 35))).identity
+
+
+def _reports_ledger(*entries: LedgerEntry, next: int = 9) -> AsyncMock:
+    ledger = AsyncMock(spec=UsageLedger)
+    ledger.reports.return_value = KeyReports(entries, next)
+    ledger.authority_principals = lambda: (AUTHORITY_IDENTITY,)
+    return ledger
+
+
+async def test_a_keys_owner_is_relayed_its_reports_as_signed_and_the_rest_marked():
+    ledger = _reports_ledger(
+        LedgerEntry(3, 3, "charged", key_id="inf_7Qx2mL", charged=2, report='{"signed": 3}'),
+        LedgerEntry(4, 6, "gap", reason="the authority holds no report at these positions"),
+        LedgerEntry(7, 7, "refused", key_id="inf_7Qx2mL", reason="mispriced", report='{"signed": 7}'),
+        LedgerEntry(8, 8, "refused", reason="unreadable: secret-of-another", report="another's"),
+    )
+    routes = KeyUsageReportRoutes(authority=lambda: _Authority(_owner_keys(10)), usage_ledger=ledger)
+
+    answer = await routes.list(BUYER, "inf_7Qx2mL", after=2, limit=4)
+
+    assert (answer.key_id, answer.authority, answer.next) == ("inf_7Qx2mL", [AUTHORITY_IDENTITY], 9)
+    assert [
+        (held.position, held.last_position, held.status, held.evidence) for held in answer.reports
+    ] == [
+        (3, 3, "charged", '{"signed": 3}'),
+        (4, 6, "missing", None),
+        (7, 7, "refused", '{"signed": 7}'),
+        # A report naming no key may be another buyer's, so none of it is shown.
+        (8, 8, "refused", None),
+    ]
+    assert answer.reports[2].reason == "mispriced"
+    assert "another" not in answer.reports[3].reason
+    ledger.reports.assert_awaited_once_with("inf_7Qx2mL", after=2, limit=4)
+
+
+async def test_a_key_the_signer_does_not_own_is_refused_as_one_that_does_not_exist():
+    ledger = _reports_ledger()
+    routes = KeyUsageReportRoutes(authority=lambda: _Authority(_owner_keys(10)), usage_ledger=ledger)
+
+    refused = await _refused(routes.list(BUYER, "inf_another", after=0, limit=10))
+
+    assert (refused.status_code, refused.detail["error"]) == (404, "key_not_found")
+    ledger.reports.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "error"),
+    [
+        (httpx.ConnectError("refused"), 503, "key_authority_unavailable"),
+        (AuthorityError("forbidden", "role not admitted", status_code=403), 502, "key_authority_refused"),
+    ],
+)
+async def test_the_reports_read_is_refused_as_the_key_read_is(failure, status, error):
+    routes = KeyUsageReportRoutes(
+        authority=lambda: _Authority(failure=failure), usage_ledger=_reports_ledger()
+    )
+
+    refused = await _refused(routes.list(BUYER, "inf_7Qx2mL", after=0, limit=10))
+
+    assert (refused.status_code, refused.detail["error"]) == (status, error)
+
+
+def test_the_reports_reads_admission_binds_the_key_it_reads():
+    declaration = ROUTES[BUYER_USAGE_REPORTS_LIST.operation]
+
+    assert declaration.roles == {BUYER_USAGE_REPORTS_LIST.role}
+    assert declaration.target == "key_id"
 
 
 def test_the_key_reads_admission_is_the_shared_declarations_role_with_no_target():

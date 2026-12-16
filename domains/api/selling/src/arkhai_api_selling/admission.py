@@ -13,7 +13,7 @@ resolves its signer and opens its database, so each collaborator the storefront
 injects is read per request. The administrators are its configured set, the
 seller its own configured principal, and a buyer anyone whose signature
 verifies: each buyer route checks the principal against what the buyer owns and
-refuses another with 403 after admission.
+refuses another after admission.
 
 This module binds to the web framework the storefront kit builds the
 application with; the route services stay framework-free.
@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST
+from arkhai_api_contracts.storefront_routes import BUYER_KEYS_LIST, BUYER_USAGE_REPORTS_LIST
 from core_storefront.admission import (
     ADMIN_ROLE,
     ADMIN_TIME_OPERATION,
@@ -93,6 +93,9 @@ ROUTES: Mapping[str, Declaration] = {
     # The signer is the owner whose keys are read, so there is no target and
     # no other principal to refuse; the answer is the authority's at each read.
     BUYER_KEYS_LIST.operation: Declaration(_BUYER, RERUN),
+    # A principal that does not own the key is answered as for a key that does
+    # not exist. Only a storefront whose domain meters usage mounts it.
+    BUYER_USAGE_REPORTS_LIST.operation: Declaration(_BUYER, RERUN, "key_id"),
     "admin_settle_wait": Declaration(_ADMIN, RERUN, "escrow_uid"),
     "admin_pause": Declaration(_ADMIN, RECORDED),
     "admin_resume": Declaration(_ADMIN, RECORDED),

@@ -14,7 +14,8 @@
     "20261214_001_metering",
     "20261214_002_optional_request_charge",
     "20261214_003_usage_report_reads",
-    "20261214_004_settled_requests"
+    "20261214_004_settled_requests",
+    "20261215_001_grant_cancellations"
   ],
   "tables": {
     "api_keys": {
@@ -993,6 +994,55 @@
       ],
       "indexes": [],
       "sql": "CREATE TABLE grant_addresses (\n        grant_id INTEGER NOT NULL,\n        base_url VARCHAR NOT NULL,\n        PRIMARY KEY (grant_id),\n        FOREIGN KEY(grant_id) REFERENCES credit_grants (id)\n    )",
+      "triggers": []
+    },
+    "grant_cancellations": {
+      "columns": [
+        {
+          "default": null,
+          "name": "grant_id",
+          "not_null": true,
+          "primary_key": 1,
+          "type": "INTEGER"
+        },
+        {
+          "default": null,
+          "name": "reason",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "reference",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "VARCHAR"
+        },
+        {
+          "default": null,
+          "name": "cancelled",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "cancelled_at",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "DATETIME"
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from": "grant_id",
+          "table": "credit_grants",
+          "to": "id"
+        }
+      ],
+      "indexes": [],
+      "sql": "CREATE TABLE grant_cancellations (\n        grant_id INTEGER NOT NULL,\n        reason VARCHAR NOT NULL,\n        reference VARCHAR NOT NULL,\n        cancelled TEXT NOT NULL,\n        cancelled_at DATETIME NOT NULL,\n        PRIMARY KEY (grant_id),\n        FOREIGN KEY(grant_id) REFERENCES credit_grants (id)\n    )",
       "triggers": []
     },
     "grant_terms": {

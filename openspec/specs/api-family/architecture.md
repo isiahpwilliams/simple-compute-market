@@ -15,6 +15,39 @@ top-up's grant raises it. Everything in that flow that does not depend on what t
 service is lives once, in the family; a domain contributes its listing schema, its
 route's resource block, its label, and a handful of values.
 
+A key holds one balance, and one of its purchases may be reversed after some of that
+balance is spent, so the authority can say what a single grant left unspent. A key's
+*lots* are its grants of positive quantity, purchases and an operator's positive
+adjustments alike, in grant order, less those cancelled. Its *free allowance* is its
+balance less its live usage holds, since what a hold keeps is spending in flight.
+Spending drains the oldest lot first, so the free allowance belongs to the newest lots,
+and a grant's *unused allowance* is what remains of the free allowance after every later
+uncancelled lot, between zero and the grant's own quantity:
+
+```text
+unused(i) = clamp(free allowance − Σ quantity(j) over uncancelled lots j after i, 0, quantity(i))
+```
+
+A key bought with 1000 credits and topped up with 500 that has spent 1200 holds 300:
+all of it is the top-up's, and the first purchase has none. The figure is derived when a
+grant is cancelled and no debit states the lot it came from. A remaining amount kept per
+grant would put an attribution into every debit path, the meter's settle included, that
+could disagree with the balance.
+
+*Cancelling* a grant (`KeysService.cancel_grant`, `POST
+/api/v1/grants/{fulfillment_id}/cancel`, the `seller` role) takes its unused allowance
+off the key's balance and records the amount in `grant_cancellations`, in one
+transaction under the key service's lock. It is keyed by the grant's fulfillment
+identity and happens once: a repeat answers the recorded amount beside the key's balance
+at that moment, whatever was bought since, and an identity no grant was issued under is
+refused `grant_not_found`. It never takes held credit, so a request in flight settles
+from its hold. It leaves the other lots' figures as they were, since a lot partly spent
+has every older lot spent and every newer one whole. It leaves the key's status, so a
+later top-up funds the key, and the quota the grant committed. An operator's `adjust`
+could not stand in for it: it is not idempotent, and its caller would have to know the
+figure only the authority can derive. Revoking the key would take every other purchase's
+allowance with it.
+
 The domain's authority holds the provider's routes. It is already the
 provider's site: it serializes admission for the quota a route caps, and
 [`ARCHITECTURE.md`, "Authority boundaries"](../../../docs/development/ARCHITECTURE.md#authority-boundaries)
@@ -64,7 +97,7 @@ for tidiness. The family is named among the repository's family kits in
 
 | Distribution | Holds | Installed by | Exists because |
 |---|---|---|---|
-| `domains/api/contracts` | the authority's wire models, its route declarations as plain data, the negotiation and delivery carriers each domain binds, and the storefront routes both sides share with the buyer's key-listing model, `OwnerKeysResponse` | every side: the authority, the storefront, and the buyer through its domain's codecs and its `keys` command | the route-contract pattern, the carriers below, and the buyer key route's one declaration |
+| `domains/api/contracts` | the authority's wire models, its route declarations as plain data, the negotiation and delivery carriers each domain binds, and the storefront routes both sides share, the buyer's key read and its usage-report read, with their models, `OwnerKeysResponse` and `KeyUsageReportsResponse` | every side: the authority, the storefront, and the buyer through its domain's codecs and its `keys` command | the route-contract pattern, the carriers below, and the buyer key routes' one declaration |
 | `domains/api/client` | the typed authority client, signing from the declarations | the storefront, to call the authority | a thin client, so the server never depends on its own client |
 | `domains/api/authority` | the key service, the prepaid ledger, usage holds and signed usage reports for a domain that meters, quota as capacity over the site and pool kits, the provider's routes and their publication views, migrations, route services, the admission core a service root installs, and the adapter from the declarations to the site kit's contracts | a domain's service root | dependency weight: SQLAlchemy and the site kits |
 | `domains/api/selling` | issuance and settlement composition, negotiation, listing derivation from routes and configured offers, lifecycle, route services, the commercial ledger of reported usage, the storefront's route admission and persistence, and `SellingContributions` | a domain's storefront | dependency weight: the storefront runtimes |
@@ -106,6 +139,7 @@ valid, so a domain supplies no placeholder.
 | `publication_guards`, `acceptance_hook`, `public_result_extension` | one guard refusing a listing that states `base_url`; no acceptance hook; no extension | no guard, its refusals of an option being made as its options are compiled; no acceptance hook; an extension placing the contract's materialization in the public result |
 | `usage_reporting` | none, and so no ledger and no loop | the reading and the verifying of inference's signed usage evidence |
 | `refusal_noun` | `API-credit` | `inference` |
+| buying `verify_usage_report` | none, and so no report is read or kept | the verifying of a signed usage report against the principals its storefront names |
 | buying `schema_id`, `command`, `noun` | `api_credits`, `credits`, `API-credit` | `inference`, `inference`, `inference` |
 | buying `rendering` | the service name, description, and OpenAPI URL | the model identity, with quantization, context length, and provenance |
 
@@ -296,13 +330,17 @@ no readable answer, `502` for a refusal of the caller's own call.
 
 **The ledger beside the balance.** A storefront whose domain meters usage adds to each
 key a `ledger` of its own: `purchased`, the credits it sold onto the key, `charged`,
-what its [commercial ledger](#usage-reports-and-the-commercial-ledger) charged, and
-`remaining`, the difference. It has names of its own because it is another party's
-figure: `balance` stays the authority's. The two agree once the storefront has read
-every report, unless it refused a report or found one missing, which leaves `remaining`
-above the balance by that debit, or an operator adjusted the key's balance, which is no
-purchase; a key charged past its purchases has `remaining` 0. A storefront that meters
-nothing leaves the field out. The authority answers the same model and never fills it.
+what its [commercial ledger](#usage-reports-and-the-commercial-ledger) charged,
+`cancelled`, what the authority answered it took off the key for purchases [reversed
+whole](#reversals-of-a-payment-purchase), and `remaining`, the purchases less the other
+two and never below zero. The cancelled amount is read from the storefront's record of
+each reversal, so the ledger keeps no second copy of it. The ledger has names of its own
+because it is another party's figure: `balance` stays the authority's. The two agree
+once the storefront has read every report, unless it refused a report or found one
+missing, which leaves `remaining` above the balance by that debit, or an operator
+adjusted the key's balance, which is no purchase; a key charged past its purchases has
+`remaining` 0. A storefront that meters nothing leaves the field out. The authority
+answers the same model and never fills it.
 
 **The `keys` command.** The buying library registers `keys` in every domain's
 command group beside `credentials` (`market inference keys`, `market credits
@@ -338,6 +376,34 @@ balance where the storefront states one; `--json` carries,
 per storefront and principal, the answer or the refusal and record, each
 naming its `buyer_principal`. A run log that cannot be read is skipped with a
 warning, and the others are still read.
+
+**A key's usage reports.** A storefront whose domain meters usage also serves a key's
+owner `GET /api/v1/keys/{key_id}/usage-reports`, after a position and a page at a time,
+under the operation `buyer_usage_reports_list`, declared beside `BUYER_KEYS_LIST` and
+authenticated and refused as it is. The authority says at each read who owns the key, and
+a key the signer does not own is refused `404` as one that does not exist, so the two are
+not told apart. Each entry of the [commercial
+ledger](#usage-reports-and-the-commercial-ledger) is relayed as the ledger holds it:
+`charged` or `refused`, with the report's bytes exactly as the authority signed them, or
+`missing`, for a run of positions the authority held no report at. A refused report that
+names no key the storefront can read is marked without its bytes, since it may be another
+buyer's. The answer names the principals the storefront verifies the authority's reports
+against, so the buyer checks the bytes itself.
+
+**The buyer's copy.** `keys` keeps the reports as it reads a metered key
+(`arkhai_api_buying.usage_reports`), past the last position kept, in the run log of its
+latest delivery from that storefront. It verifies each against the named principals
+through the domain's `verify_usage_report`. The buyer's evidence therefore does not wait
+on a dispute: a storefront that later refuses to relay reports costs the buyer only
+those it had not read. A report that does not verify is kept and marked unverified,
+since it is the storefront's word and not the authority's. The command names the
+positions the storefront refused and those it says are missing, because a missing run's
+end is the storefront's word too and the next read starts after it. A page out of order,
+or holding a value canonical JSON cannot carry, is not kept, since a case states every
+position kept and one such entry would stop every case about the key. One read takes at
+most 100 pages (`PAGES_PER_SYNC`) and waits at most 60 seconds on the storefront, which
+decides how many pages there are. A failure to keep reports is noted and the keys are
+shown all the same.
 
 ## Negotiation, publication, and lifecycle
 
@@ -639,6 +705,113 @@ escrow may already have funded one, so unless `settle` recorded that creation
 ending before funding — no escrow it could derive, or none to create — it
 creates none and refuses before any chain call.
 
+### A payment purchase is once only
+
+Every `arkhai.payments.v1` option of the family derives one `once` part, paid whole at
+approval and held through the option's dispute window. No stage of the family starts,
+refills or stops a period, so a configured clause that bills by one — a `recurring`
+preset, or `period`, `reserve_ahead_seconds` or `setup_amount` in its `mechanism_input` —
+is refused when configuration is validated, naming each such term
+(`refuse_periodic_terms` in `arkhai_api_selling_arkhai_payments.validators`). Startup
+checks every clause the storefront states, whether or not payments is enabled, and the
+same check runs as a clause compiles. Without it such a clause would surface only as an
+option missing from publication.
+
+### Reversals of a payment purchase
+
+The seller's earnings are held at the payment authority after the credits are issued, so
+the payment can be reversed while the key still holds an allowance. A purchase reversed
+whole must not go on being spent, and only the authorities know the two facts this needs:
+the payment authority's signed record says what was reversed, and the credits authority
+what the purchase left unspent. The storefront acts between them and computes neither
+figure ([`ARCHITECTURE.md`, "Authority
+boundaries"](../../../docs/development/ARCHITECTURE.md#authority-boundaries)).
+
+**Whole or partial.** Once the recorded reverses of a purchase's part add up to its whole
+amount — a ruling's, the seller's refund, or several together — the storefront cancels
+the purchase's unused allowance, once. A partial reverse is the ruling setting the money,
+as a partial reverse of a compute deal is a discount that leaves its term running:
+cancelling the remainder as well would add a remedy no authority ruled, so the storefront
+leaves the credits and records nothing. A refund reverses every part still held, so only
+a ruling is ever partial.
+
+**The reversal pass.** The stage's `payment_reconciliation` loop first advances the deals
+its buyers have not settled, then reads open purchases' records through the payments
+kit's `PaymentAdapter.read()`, which verifies each signed snapshot. A purchase is open
+from its verified receipt until every part has paid out with no open extension, after
+which nothing can be reversed, or until its reversal is handled. Purchases stay open for
+a whole dispute window, so an oldest-first pass would let the first hundred starve the
+rest. The pass therefore takes the least recently read first, at most 100, and records
+the read before it makes it, so every open purchase is read within as many passes as the
+open ones fill and one whose read fails waits its turn. Each is read in its own error
+handler. The pass delivers nothing and sends no secret. The payments service's published
+contract carries no notification of a reverse, so the storefront reads; `kit/deal-servicing`'s
+watch would bring a compute deal's cursors, end service and respondent for one kind of
+event on a once-only part.
+
+**Before a delivery starts.** A settle reads the purchase's record just before an issuance
+that has not started, so a purchase already reversed whole is not issued. The reversal is
+recorded by the same serialized write as refund intent, which the claim of delivery start
+also passes through: exactly one of them wins, and a reversal that wins blocks issuance
+with nothing to cancel. A record that cannot be read holds no delivery up. The stored
+signed receipt already proves the payment, as it does for recovery while the payments
+service is down, and the next pass cancels what was issued. An option that advertises an
+Agreement deposit still waits for the payments service, since the deposit precedes
+delivery.
+
+**The record.** Each whole reversal is one row of `<prefix>_payment_reversals`, naming
+the payment authority's record. It is `observed` before the cancellation is sent, then
+`cancelled`, with the amount and the authority's signed answer, or `nothing_issued`. A
+storefront that stops between the two sends the same cancellation again, which the
+authority answers from its own record. While issuance is in flight the authority's
+`grant_not_found` proves nothing, as the grant may yet commit, so the row stays
+`observed` and a later pass asks again; once issuance has failed, the same answer
+resolves it as `nothing_issued`. Whether issuance has failed is read before the authority
+is asked, so no request still under way can commit the grant afterwards. A purchase whose
+evidence recorded a refund before the table existed is closed by the migration, so an
+upgrade takes no credits a seller left standing.
+
+As a reversal resolves, the stage writes `reversal_cancelled`, with the amount, or
+`reversal_nothing_issued` to the storefront's stage event log, where an administrator
+asked why a key stopped working reads it ([operator handbook, "A reversed API-family
+purchase"](../../../docs/operator-handbook.md#a-reversed-api-family-purchase)). The log is
+best effort; the row is the record.
+
+**A refund.** The seller's refund acts on its reversal within the request, so a refunded
+purchase's credits are normally gone when it answers. The refund stands whatever the
+cancellation meets, and the pass finishes one that failed.
+
+### The buyer's case about a payment purchase
+
+A buyer's remedy is its own case at the dispute authority its Agreement names, with the
+evidence it holds ([`adversarial-design.md`, "No party's protection depends on its
+counterparty"](../../../docs/guidance/engineering/adversarial-design.md#no-partys-protection-depends-on-its-counterparty)).
+`dispute` (`arkhai_api_buying_arkhai_payments.dispute`), which each domain's buyer mounts
+in its command group, files it for one negotiation with the claim and the outcome the
+buyer states. A buyer's claim has no mechanical ruling, so the authority's operator rules
+it. The command knows no dispute interface: the composing buyer hands it one filer per
+interface, and both domains hand it the mediation kit's `open_mediation`.
+
+The case carries the exact Agreement bytes, the payment authority's signed receipt, the
+delivery's public fields, and the key's usage reports: each report the authority signed,
+byte for byte, then the buyer's account of every position it kept, refused, missing and
+unverified ones included. Evidence stays in the dispute authority's record, so the
+delivery item is built from named public fields and can never carry the key's secret. An
+API-credits key has no reports, and its case carries the rest.
+
+A purchase has one case and no later way to add to it, so a metered key's newest reports
+are synced once more before a new filing. The seller is the other party to the case, so
+its answer never decides whether the case is filed: the key read and the sync are each
+bounded at 60 seconds, and a storefront that is unreachable, refuses, or answers what no
+case could state costs the case only the reports the buyer had not yet kept. The command
+says what it could not read and how many signed reports the filing carries.
+
+The exact filing is recorded in the purchase's run log before it is sent. A repeat after a
+lost answer sends the same bytes under the same operation key and asks the storefront
+nothing, so the authority answers with the case it holds. Only a filing that was refused
+is replaced, and the authority's own record is read before any new filing, since an
+earlier answer may have been lost.
+
 ## The gate
 
 `domains/api/gate` (`arkhai_api_gate`) is embedded in third-party applications,
@@ -855,12 +1028,11 @@ highest entry, so the two cannot disagree, and every entry is kept.
 - A buyer reads its keys' balances from its storefront's account of the
   authority's answer, not from the authority, which departs from
   [`adversarial-design.md`, "An authority speaks for its own records and nothing else"](../../../docs/guidance/engineering/adversarial-design.md#an-authority-speaks-for-its-own-records-and-nothing-else):
-  the storefront keeps no copy of the authority's signed answer and does not
-  name the authority's principal. The storefront passing the authority's
-  signed owner read through verbatim, naming its principal, would remedy it,
-  and is unowned work in
-  [`openspec/changes/README.md`](../../changes/README.md) under the inference
-  campaign.
+  the storefront keeps no copy of the authority's signed answer, and the key
+  read names no principal to check a balance against; only a metering
+  storefront's [usage-report read](#a-buyers-key-reads) names the authority's.
+  The storefront passing the authority's signed owner read through verbatim,
+  naming its principal, would remedy it.
 - A buyer that keeps no run log has no record of its keys while its
   storefront cannot read its authority: the `keys` command's fallback is the
   buyer's own delivery records. The run log lives under the buyer's state
@@ -887,9 +1059,18 @@ highest entry, so the two cannot disagree, and every entry is kept.
   identity and one rotation of it, and the usage reports it serves are every key's. A
   second storefront would read the first's buyers' usage and record it as refused, so it
   needs grants that record who issued them and a read filtered by it.
-- A buyer holds no signed usage report. Its storefront's key read states what the ledger
-  charged and not why, so a dispute over a metered charge has no evidence of the buyer's
-  own.
+- A cancelled grant's quota stays committed. Cancelling lowers the key's balance and
+  releases none of the capacity its issuance committed, since a release would need to give
+  back part of a committed reservation in the site ledger, so the seller sells those
+  credits again only by raising the route's capacity.
+- A case carries every report the buyer keeps of the key, whichever purchase on it the
+  request was paid from, and the mediation contract states no size limit. The sync before
+  a filing reads at most 100 pages, oldest first, so a buyer with more unread reports than
+  that files without the newest; running `keys` until it reports none left unread avoids
+  it.
+- A purchase refunded while its issuance's outcome is unknown, and whose grant the
+  authority never commits, is asked about at every reversal pass, since an unknown grant
+  is also the answer for one still committing. Nothing is cancelled wrongly.
 - No route lists the ledger's entries: an operator learns of a refused report or a gap
   from the storefront's log.
 - A key read sums every charge the ledger holds for the key, so its cost grows with the

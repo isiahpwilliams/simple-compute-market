@@ -22,11 +22,12 @@ from arkhai_api.issuance import (
     IssuanceRequest,
     IssuanceResult,
     KeyDisposition,
+    fulfillment_id,
     issuance_request,
 )
 from arkhai_api.purchase import provision_terms_model
-from arkhai_api_client import AuthorityClient, AuthorityError
-from arkhai_api_contracts.refusals import ROUTE_NOT_REGISTERED
+from arkhai_api_client import AuthorityClient, AuthorityError, CancelledGrant
+from arkhai_api_contracts.refusals import GRANT_NOT_FOUND, ROUTE_NOT_REGISTERED
 from market_core import SettlementEvidence
 from market_core.schemas import Agreement, SettlementOption
 from market_identity import Identity
@@ -564,6 +565,28 @@ def _carries(value: Any, secret: str) -> bool:
     if isinstance(value, list):
         return any(_carries(item, secret) for item in value)
     return False
+
+
+async def cancel_unused_allowance(
+    contributions: SellingContributions,
+    credits_client: AuthorityClient,
+    *,
+    negotiation_id: str,
+    reference: str,
+) -> CancelledGrant | None:
+    """Cancel at the authority what the purchase's grant has left, ``reference`` naming its payment's reversal.
+
+    None where the authority has issued no such grant, as while its issuance is
+    in flight. A repeat answers the amount first cancelled.
+    """
+    try:
+        return await credits_client.cancel_grant(
+            fulfillment_id(contributions.label, negotiation_id), reason="payment_reversed", reference=reference
+        )
+    except AuthorityError as refusal:
+        if refusal.reason != GRANT_NOT_FOUND:
+            raise
+        return None
 
 
 async def persist_delivery(

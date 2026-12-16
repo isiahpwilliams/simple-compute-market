@@ -2,13 +2,14 @@
 
 Receipt checks and reversal are the payments kit's; settlement, status, refund,
 and reconciliation run through ``PaymentSettlementService``, which records state
-in the family's evidence and issuance-progress tables rather than in escrow rows.
+in the family's evidence, issuance-progress and payment-reversal tables rather
+than in escrow rows.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
 
 from arkhai_api.purchase import credit_claim, provision_quantity
@@ -23,6 +24,7 @@ from market_arkhai_payments import (
     ARKHAI_PAYMENTS_MECHANISM,
     ClientForOwner,
     PaymentSellerStage,
+    ReconciliationPass,
     create_arkhai_payments_registration,
     servicing_stage,
 )
@@ -31,6 +33,7 @@ from market_storefront_kit import LifecycleRouteError
 
 from arkhai_api_selling_arkhai_payments.service import PaymentSettlementService
 from arkhai_api_selling_arkhai_payments.validators import (
+    refuse_periodic_terms,
     validate_payer_account,
     validate_payment_publication_clause,
 )
@@ -42,9 +45,22 @@ StageEventFn = Callable[..., Any]
 PAYMENT_RECONCILIATION = "payment_reconciliation"
 
 
+def _reconciled(settled: ReconciliationPass, reversals: ReconciliationPass) -> dict[str, Any]:
+    """What one pass did: the deals it advanced, then the purchases whose reversals it read."""
+    return {
+        "loop": PAYMENT_RECONCILIATION,
+        "attempted": settled.attempted,
+        "failed": settled.failed,
+        "reversals_attempted": reversals.attempted,
+        "reversals_failed": reversals.failed,
+    }
+
+
 class ArkhaiPaymentsSellerStage:
     """The seller's Arkhai payments entry, over the collaborators its storefront injects.
 
+    ``offered_clauses`` reads every settlement clause the storefront's
+    configuration states, as it states them, for the check startup makes;
     ``capacity`` and ``hold_ttl_seconds`` place the acceptance's quota hold;
     ``composition`` and ``sqlite_client`` are the storefront lifespan's
     settlement composition, the selling library's ``SellingSettlementComposition``,
@@ -62,6 +78,7 @@ class ArkhaiPaymentsSellerStage:
         contributions: SellingContributions,
         *,
         fulfils_through_capacity: bool,
+        offered_clauses: Callable[[], Iterable[Mapping[str, Any]]],
         capacity: QuotaCapacity,
         hold_ttl_seconds: Callable[[], float],
         composition: Callable[[], SellingSettlementComposition | None],
@@ -75,6 +92,7 @@ class ArkhaiPaymentsSellerStage:
         # Required, with no default, because publication drops such a stage's
         # options from a listing no admission authority backs.
         self.fulfils_through_capacity = fulfils_through_capacity
+        self._offered_clauses = offered_clauses
         self._capacity = capacity
         self._hold_ttl_seconds = hold_ttl_seconds
         self._composition = composition
@@ -97,7 +115,14 @@ class ArkhaiPaymentsSellerStage:
         )
 
     def validate_configuration(self, settlement_config: Any) -> None:
-        pass
+        """Refuse an offered payment clause that bills by the period, whether or not payments is enabled.
+
+        Every other fault of a clause is the listing derivation's to refuse, as
+        it compiles the clause.
+        """
+        for clause in self._offered_clauses():
+            if clause.get("mechanism") in (ARKHAI_PAYMENTS_MECHANISM, ARKHAI_PAYMENTS_CONFIG_KEY):
+                refuse_periodic_terms(clause, noun=self._contributions.refusal_noun)
 
     def service(self, db: Any, composition: SellingSettlementComposition | None) -> PaymentSettlementService | None:
         """The deal-scoped payment settlement service, or None when payments is not serviced."""
@@ -105,7 +130,8 @@ class ArkhaiPaymentsSellerStage:
         if servicing is None:
             return None
         return PaymentSettlementService(
-            db=db, composition=composition, stage=servicing, mechanism=self.mechanism
+            db=db, composition=composition, stage=servicing, mechanism=self.mechanism,
+            stage_event=self._stage_event,
         )
 
     def contributed_loops(self) -> tuple[ContributedLoop, ...]:
@@ -139,9 +165,9 @@ class ArkhaiPaymentsSellerStage:
     async def reconciliation_step(self) -> Mapping[str, Any]:
         service = self._reconciling_service()
         if service is None:
-            return {"loop": PAYMENT_RECONCILIATION, "attempted": 0, "failed": 0}
-        done = await service.reconcile_once()
-        return {"loop": PAYMENT_RECONCILIATION, "attempted": done.attempted, "failed": done.failed}
+            return _reconciled(ReconciliationPass(0, 0), ReconciliationPass(0, 0))
+        settled = await service.reconcile_once()
+        return _reconciled(settled, await service.reconcile_reversals_once())
 
     # The stage table's entry.
 

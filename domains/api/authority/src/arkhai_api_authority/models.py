@@ -8,7 +8,8 @@ grant table's columns stay those every authority image checks. A route's
 address is an endpoint record keyed by the route, which is the site ledger's
 resource; the ledger holds everything else a route states. A grant issued
 over a route has one ``grant_addresses`` row: the address its result carried,
-which a repeat returns whatever the route's has become.
+which a repeat returns whatever the route's has become. A cancelled grant has
+one ``grant_cancellations`` row: what was taken from its key, and why.
 
 A metering domain's admission keeps two more tables. ``usage_holds`` keeps
 the open usage holds alone: a settle deletes the usage hold it closes, and a
@@ -220,6 +221,23 @@ class GrantAddress(Base):
 
     grant_id = Column(Integer, ForeignKey("credit_grants.id"), primary_key=True)
     base_url = Column(String, nullable=False)
+
+
+class GrantCancellationRecord(Base):
+    """The one cancellation of a grant's unused allowance.
+
+    ``cancelled`` is what the key's balance was lowered by, zero where the
+    grant was already spent. A row leaves its grant
+    out of the key's lots, which ``KeysService.cancel_grant`` defines.
+    """
+
+    __tablename__ = "grant_cancellations"
+
+    grant_id = Column(Integer, ForeignKey("credit_grants.id"), primary_key=True)
+    reason = Column(String, nullable=False)
+    reference = Column(String, nullable=False)
+    cancelled = Column(ExactInteger, nullable=False)
+    cancelled_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
 class RouteEndpointRecord(Base):

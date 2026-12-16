@@ -135,5 +135,5 @@ def test_consume_and_verify_are_reachable_by_the_gated_service_only() -> None:
     by_operation = {contract.operation: contract for contract in CREDITS_ROUTE_CONTRACTS}
     for operation in ("credits_key_consume", "credits_key_consume_batch"):
         assert by_operation[operation].roles == {"service", "admin"}, operation
-    for operation in ("credits_issue", "credits_key_revoke", "credits_key_adjust"):
+    for operation in ("credits_issue", "credits_grant_cancel", "credits_key_revoke", "credits_key_adjust"):
         assert by_operation[operation].roles == {"seller", "admin"}, operation

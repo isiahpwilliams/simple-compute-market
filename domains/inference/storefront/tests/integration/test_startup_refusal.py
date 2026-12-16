@@ -12,20 +12,24 @@ from inference_storefront.startup_refusal import (
     MECHANISM_HEADING,
     StorefrontStartupError,
 )
+from tests.cards import payment_clause
 from tests.integration.conftest import (
     ADMIN_SIGNER,
     AUTHORITY_SIGNER,
     SITE,
     AUTHORITY_URL,
     app,
+    offer,
+    payments_settlement,
     replaced,
+    running,
     settlement,
 )
 
 
-async def _refused(storefront) -> str:
+async def _refused(storefront, error: type[Exception] = StorefrontStartupError) -> str:
     served = app()
-    with pytest.raises(StorefrontStartupError) as refused:
+    with pytest.raises(error) as refused:
         async with served.router.lifespan_context(served):
             pass
     # Refused before the storefront opened its database.
@@ -34,12 +38,51 @@ async def _refused(storefront) -> str:
     return str(refused.value)
 
 
-async def test_a_second_mechanism_fails_startup_before_anything_is_served(storefront):
-    with replaced(settlement=settlement("alkahest.v1", "arkhai.payments.v1")):
+async def test_a_mechanism_the_storefront_does_not_compose_fails_startup_naming_it(storefront):
+    with replaced(settlement=settlement("alkahest.v1", "contact")):
         refusal = await _refused(storefront)
 
     assert MECHANISM_HEADING in refusal
-    assert "'arkhai.payments.v1'" in refusal
+    assert "names 'contact'" in refusal
+    assert "settles only through alkahest.v1, arkhai.payments.v1" in refusal
+
+
+async def test_arkhai_payments_starts_beside_alkahest(storefront, quota_site, monkeypatch):
+    with replaced(settlement=payments_settlement()):
+        async with running(monkeypatch) as clients:
+            status = await clients.admin.get_system_status()
+
+    assert {item["mechanism"] for item in status.settlement if item["enabled"]} == {
+        "alkahest.v1", "arkhai.payments.v1",
+    }
+
+
+@pytest.mark.parametrize("stated_in", ["offer", "defaults"])
+@pytest.mark.parametrize(
+    "clause,term",
+    [
+        (payment_clause(recurring={"period": "P30D", "reserve_ahead_seconds": 1_800}), "recurring"),
+        (
+            payment_clause(
+                mechanism_input={**payment_clause()["mechanism_input"], "period": "P30D"}
+            ),
+            "mechanism_input.period",
+        ),
+    ],
+    ids=["recurring", "period"],
+)
+async def test_a_payment_clause_billing_by_the_period_fails_startup_naming_the_term(
+    storefront, clause, term, stated_in
+):
+    stated = (
+        {"offers": [offer(settlement_clauses=[clause])]}
+        if stated_in == "offer"
+        else {"pricing": {"settlements": [clause]}}
+    )
+    with replaced(settlement=payments_settlement(), **stated):
+        refusal = await _refused(storefront, ValueError)
+
+    assert f"inference payment clause states {term}: a payment is a once-only purchase" in refusal
 
 
 async def test_a_storefront_without_its_signing_credential_fails_startup(storefront, monkeypatch):
@@ -61,7 +104,7 @@ async def test_a_storefront_without_the_authority_trust_set_fails_startup(storef
 
 async def test_every_problem_is_reported_together(storefront, monkeypatch):
     monkeypatch.delenv("ARKHAI_IDENTITY_CREDENTIAL")
-    with replaced(settlement=settlement("alkahest.v1", "arkhai.payments.v1")):
+    with replaced(settlement=settlement("alkahest.v1", "contact")):
         refusal = await _refused(storefront)
 
     assert MECHANISM_HEADING in refusal

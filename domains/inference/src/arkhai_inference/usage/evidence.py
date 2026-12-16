@@ -154,7 +154,11 @@ def usage_evidence_digest(evidence: SignedInferenceUsageEvidenceV1) -> str:
 
 
 def decode_signed_usage_evidence(value: str | bytes) -> SignedInferenceUsageEvidenceV1:
-    """Decode bounded canonical evidence and reject alternate JSON encodings."""
+    """Decode bounded canonical evidence and reject alternate JSON encodings.
+
+    Evidence within the size limit can still nest deeper than the parser
+    recurses, which is refused as any other text that is no evidence.
+    """
 
     raw = value.encode("utf-8") if isinstance(value, str) else value
     if len(raw) > _MAX_EVIDENCE_BYTES:
@@ -162,11 +166,34 @@ def decode_signed_usage_evidence(value: str | bytes) -> SignedInferenceUsageEvid
     try:
         decoded = json.loads(raw)
         evidence = SignedInferenceUsageEvidenceV1.model_validate(decoded)
-    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise UsageEvidenceError("invalid signed usage evidence") from exc
     if canonical_signed_usage_evidence(evidence).encode("utf-8") != raw:
         raise UsageEvidenceError("usage evidence must use canonical JSON")
     return evidence
+
+
+def verify_signed_usage_evidence(
+    evidence: SignedInferenceUsageEvidenceV1, *, trusted_issuers: TrustedIdentitySet
+) -> InferenceUsageEvidenceBodyV1:
+    """The body, once its issuer is trusted and its signature holds.
+
+    For a reader holding no grant to compare the body with, such as the key's
+    owner: what the body states is then its issuer's word. The attestation is
+    ignored.
+    """
+
+    body = evidence.body
+    if body.issuer not in trusted_issuers:
+        raise UsageEvidenceError("usage evidence issuer is not trusted")
+    verifier = get_identity_verifier(body.issuer.scheme)
+    if not verifier.verify_signature(
+        body.issuer,
+        _evidence_signing_bytes(body),
+        evidence.proof.to_bytes(),
+    ):
+        raise UsageEvidenceError("usage evidence signature is invalid")
+    return body
 
 
 def verify_inference_usage_evidence(
@@ -182,17 +209,9 @@ def verify_inference_usage_evidence(
     is ignored.
     """
 
-    body = evidence.body
-    if body.issuer not in trusted_issuers or body.issuer != expected.issuer:
+    body = verify_signed_usage_evidence(evidence, trusted_issuers=trusted_issuers)
+    if body.issuer != expected.issuer:
         raise UsageEvidenceError("usage evidence issuer is not trusted")
-    verifier = get_identity_verifier(body.issuer.scheme)
-    if not verifier.verify_signature(
-        body.issuer,
-        _evidence_signing_bytes(body),
-        evidence.proof.to_bytes(),
-    ):
-        raise UsageEvidenceError("usage evidence signature is invalid")
-
     facts = (
         ("grant_id", body.grant_id, expected.grant_id),
         ("fulfillment_id", body.fulfillment_id, expected.fulfillment_id),

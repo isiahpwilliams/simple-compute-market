@@ -1,4 +1,4 @@
-"""Metered admission: reserve and settle against a key's allowance, and the signed usage reports.
+"""Metered admission: reserve and settle against a key's allowance, the signed usage reports, and a grant cancelled while usage is held.
 
 External boundary: a SQLite database the authority's chain built — in memory,
 or a file whose sessions hold connections of their own where requests run
@@ -13,13 +13,11 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
 import injected_time
 import pytest
-from arkhai_api.amounts import canonical_amounts
 from arkhai_api.issuance import KeyDisposition, accepted_terms_digest, issuance_request
 from arkhai_api_authority import (
     AuthorityRouteService,
@@ -31,7 +29,7 @@ from arkhai_api_authority import (
     migrate_database,
 )
 from injected_time import InjectedTime
-from market_identity import Identity, IdentityScheme, canonical_json
+from market_identity import Identity, IdentityScheme
 from market_resource_pools import ResourcePoolFacts
 from arkhai_api_authority.keys_service import MUTATION_LOCK
 from arkhai_api_authority.models import UsageHold
@@ -40,7 +38,7 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from tests.integration.profiles import CHAIN, CONFIG, LABEL
+from tests.integration.profiles import CHAIN, CONFIG, LABEL, UnitPricing
 from tests.integration.route_authority import ReportingLock
 
 T = 1_794_822_300
@@ -49,44 +47,6 @@ OWNER = Identity(scheme=IdentityScheme("eip191"), identifier="0xabcd000000000000
 SERVICE = "example-model"
 RESOURCE = "svc-quota"
 SCOPE = {"service": SERVICE, "resource_id": RESOURCE}
-
-
-class UnitPricing:
-    """A metering domain of the test's own: a bound or usage of ``units``, each at the pinned ``unit_price``.
-
-    A ``failed`` usage costs nothing. Its report is the settled facts as
-    canonical JSON, unsigned: the authority stores and serves a report unread.
-    """
-
-    def price_bound(self, bound: Mapping[str, Any], accepted_terms: Mapping[str, Any]) -> int:
-        return self._units(bound) * self._price(accepted_terms)
-
-    def price_usage(
-        self, usage: Mapping[str, Any], accepted_terms: Mapping[str, Any], *, model_id: str, key_id: str, request_id: str
-    ) -> int:
-        units = self._units(usage)
-        if usage.get("outcome") not in ("completed", "failed"):
-            raise ValueError("a usage states its outcome")
-        return 0 if usage["outcome"] == "failed" else units * self._price(accepted_terms)
-
-    def signed_report(self, usage: Mapping[str, Any], accepted_terms: Mapping[str, Any], **facts: Any) -> str:
-        charge = self.price_usage(
-            usage, accepted_terms, model_id=facts["model_id"], key_id=facts["key_id"], request_id=facts["request_id"]
-        )
-        return canonical_json(canonical_amounts({"usage": dict(usage), "charge": charge, **facts})).decode("utf-8")
-
-    @staticmethod
-    def _units(value: Mapping[str, Any]) -> int:
-        units = value.get("units")
-        if isinstance(units, bool) or not isinstance(units, int) or units < 0:
-            raise ValueError("units is a whole count")
-        return units
-
-    @staticmethod
-    def _price(accepted_terms: Mapping[str, Any]) -> int:
-        if "unit_price" not in accepted_terms:
-            raise ValueError("the terms pin no price")
-        return int(accepted_terms["unit_price"])
 
 
 @pytest.fixture
@@ -390,6 +350,54 @@ def test_a_charge_overruns_beside_another_live_hold(keys):
     assert (b["charge"], b["debited"]) == (1, 1)
     assert (_report(keys, 1)["charge"], _report(keys, 1)["debited"]) == (5, 3)
     assert _balance(keys, key_id) == 1
+
+
+def _cancel(keys: KeysService, fulfillment_id: str) -> dict:
+    return keys.cancel_grant(fulfillment_id, reason="payment_reversed", reference="tx-1:events:7")
+
+
+def test_a_purchase_is_cancelled_while_a_request_is_in_flight(keys):
+    """1000 bought and 500 topped up, 900 spent and 100 held: the hold is the first purchase's last credit."""
+    first = _issue(keys, negotiation_id="0xlot-a", quantity=1000)
+    key_id = first["key_id"]
+    second = _issue(keys, negotiation_id="0xlot-b", quantity=500, key_mode="existing", key_id=key_id)
+    _settle(keys, key_id, "req-1", 900)
+    _reserve(keys, key_id, "req-2", 100)
+
+    assert _cancel(keys, first["fulfillment_id"]) == {
+        "key_id": key_id, "fulfillment_id": first["fulfillment_id"], "cancelled": 0, "balance": 600,
+    }
+    assert _settle(keys, key_id, "req-2", 100)["debited"] == 100
+    assert _cancel(keys, second["fulfillment_id"])["cancelled"] == 500
+
+
+def test_a_cancellation_leaves_what_the_live_holds_need(keys):
+    issued = _issue(keys, negotiation_id="0xheld", quantity=10)
+    key_id = issued["key_id"]
+    _reserve(keys, key_id, "req-1", 4)
+
+    assert _cancel(keys, issued["fulfillment_id"])["balance"] == 4
+    # The charge beyond the hold has no free allowance left to debit.
+    settled = _settle(keys, key_id, "req-1", 6)
+    assert (settled["charge"], settled["debited"], settled["balance"]) == (6, 4, 0)
+
+
+def test_a_hold_that_lapsed_is_cancelled_with_the_rest(keys, clock):
+    issued = _issue(keys, negotiation_id="0xlapsed", quantity=10)
+    _reserve(keys, issued["key_id"], "req-1", 4)
+    clock.set(T + HOLD_SECONDS)
+
+    assert _cancel(keys, issued["fulfillment_id"])["cancelled"] == 10
+
+
+def test_a_balance_adjusted_below_the_holds_has_nothing_unused(keys):
+    issued = _issue(keys, negotiation_id="0xadjusted", quantity=10)
+    _reserve(keys, issued["key_id"], "req-1", 6)
+    keys.adjust(key_id=issued["key_id"], delta=-7)
+
+    assert _cancel(keys, issued["fulfillment_id"]) == {
+        "key_id": issued["key_id"], "fulfillment_id": issued["fulfillment_id"], "cancelled": 0, "balance": 3,
+    }
 
 
 def test_a_key_is_revoked_while_its_request_runs(keys):

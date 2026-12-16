@@ -34,10 +34,9 @@ permissions:
 # its output is the job log.
 #
 # Every lane's stack also runs the lane doubles (`tools/payments-lane-double`,
-# `tools/mediation-lane-double`): the stand-in Arkhai Payments service the VM,
-# bare-metal and API-credit payment scenarios settle against, and the dispute
-# authority each lane's registries recommend. The inference lane settles
-# through Alkahest alone.
+# `tools/mediation-lane-double`): the stand-in Arkhai Payments service each
+# lane's payment storefront settles against, and the dispute authority each
+# lane's registries recommend.
 #
 # Each lane's targets name its compose project and files; the log collection
 # and teardown below go through the same targets, so a job names none of them
@@ -166,7 +165,7 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.5.1   # matches FOUNDRY_VERSION in the Makefile
-      - name: Build inference stack + run the inference e2e scenario
+      - name: Build inference stack + run the inference e2e scenarios
         run: make -C e2e-tests test-e2e-inference
       - name: Collect compose logs
         if: always()

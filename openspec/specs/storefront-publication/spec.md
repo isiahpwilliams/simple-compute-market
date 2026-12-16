@@ -639,7 +639,7 @@ A capacity-backed listing with a durable site mapping MUST route all capacity cl
 
 ### Requirement: Payment publication discloses mandate policy
 
-VM, bare-metal, and API-credit storefronts supporting `arkhai.payments.v1` MUST publish ready payment clauses as independent `settlement_options` beside supported Alkahest alternatives. Every option MUST bind asset, rates, payee account, approval window, `adjudication` with its dispute window, and agreement-deposit setting. No Stripe funding profile or provider object MAY enter an option.
+VM, bare-metal, API-credit, and inference storefronts supporting `arkhai.payments.v1` MUST publish ready payment clauses as independent `settlement_options` beside supported Alkahest alternatives. Every option MUST bind asset, rates, payee account, approval window, `adjudication` with its dispute window, and agreement-deposit setting. No Stripe funding profile or provider object MAY enter an option.
 
 #### Scenario: A payment clause is ready
 
@@ -653,7 +653,7 @@ VM, bare-metal, and API-credit storefronts supporting `arkhai.payments.v1` MUST 
 
 ### Requirement: Domain payment publication respects domain capacity
 
-Bare-metal payment publication MUST require a non-stale selected-site projection with exclusive allocation and supported SSH access; API-credit publication MUST use sellable quota for the named service. Pending payment MUST NOT renew an accepted capacity hold or select another site.
+Bare-metal payment publication MUST require a non-stale selected-site projection with exclusive allocation and supported SSH access; API-credit and inference publication MUST use the sellable quota of the offer's route. Pending payment MUST NOT renew an accepted capacity hold or select another site.
 
 #### Scenario: A bare-metal site projection is stale
 

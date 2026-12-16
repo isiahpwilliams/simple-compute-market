@@ -12,12 +12,14 @@ from arkhai_api_buying.contributions import BuyingContributions, ListingRenderin
 from arkhai_api_buying.listing import shorten
 from arkhai_api_buying.settlement_composition import BuyerSettlementComposition
 from arkhai_api_buying_alkahest.stage import AlkahestBuyerStage
+from arkhai_api_buying_arkhai_payments import dispute
 from arkhai_api_buying_arkhai_payments.stage import PaymentBuyerStage
 from arkhai_apicredits.domain_runtime import market_domain
 from arkhai_apicredits.listings import coerce_resource_dict
 from arkhai_apicredits.negotiation import ApiCreditsProvisionTerms, make_api_credits_provision_terms
 from core_buyer.cli import build_app
 from core_buyer.policy_surface import configured_buyer_policy
+from market_arkhai_mediation.adapter import open_mediation
 from market_arkhai_mediation.contract import INTERFACE as MEDIATION_INTERFACE
 from market_core import (
     BUYER_IDENTITY_INJECTION_CONTRACT,
@@ -77,6 +79,7 @@ SETTLEMENT = BuyerSettlementComposition(
 )
 
 credits_app = command_group(SETTLEMENT)
+dispute.register(credits_app, settlement=SETTLEMENT, filers={MEDIATION_INTERFACE: open_mediation})
 
 
 def register(app: typer.Typer) -> None:

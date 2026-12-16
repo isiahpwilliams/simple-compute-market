@@ -1,7 +1,9 @@
 # Inference seller in the inference end-to-end lane: storefront.inference.toml
-# plus the lane's injected time, its first offer's usage rates and its second
-# route's offer, which a unit test holds the two files to.
-# Deterministic local chain; DO NOT use these values on any public network.
+# plus payments settled against the lane's payments double, the lane's injected
+# time, its first offer's usage rates and payment clause, and its second route's
+# offer, which a unit test holds the two files to.
+# Deterministic local chain and public development payments values; DO NOT use
+# these values on any public network.
 # See dev-env/identities/README.md for the identities.
 
 agent_id      = "inferenceseller"
@@ -26,17 +28,32 @@ identities = [
 address     = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 private_key = "" # stated in the secret overlay, storefront.secrets.toml
 
-# Alkahest is the only mechanism this storefront composes; naming another
+# This storefront composes alkahest.v1 and arkhai.payments.v1; naming another
 # here refuses startup.
 [settlement]
 schema_version = 1
-priority = ["alkahest.v1"]
+priority = ["alkahest.v1", "arkhai.payments.v1"]
 
 [settlement.alkahest]
 enabled = true
 address_books = { anvil = "/app/alkahest_anvil_addresses.json" }
 release_models = ["recipient"]
 trusted_oracle_addresses = []
+
+# Payments, settled against the lane's payments double over HTTPS, trusting the
+# lane CA alone, which compose.inference-lane.yml mounts at ca_bundle_path. The
+# receipt identity is the double's, from
+# tools/payments-lane-double/fixtures/accounts.toml, and the double signs test
+# receipts only, so livemode stays false. The seller's token at the double is
+# api_key in the secret overlay, dev-env/identities/inference.storefront.secrets.toml.
+# The dispute authority comes from the lane registry's recommendation.
+[settlement.arkhai_payments]
+enabled = true
+service_url = "https://payments-double:8443"
+service_identity = { scheme = "ed25519", identifier = "kaKKC3Q4FZOk2UaVeSCJJq_IrYLIg5t2RDWbnrqaSzo" }
+fee_bps = 250
+livemode = false
+ca_bundle_path = "/run/lane-doubles/lane-ca.pem"
 
 [chains.anvil]
 rpc_url  = "ws://anvil:8545"
@@ -99,8 +116,14 @@ display_name      = "Arkhai stub instruct"
 # completion token, so a request of the model stub's fixed usage is charged
 # beyond 2^53: each charge, the balance it leaves and the purchase that covers
 # it cross the range a JSON number holds exactly.
+#
+# The second sells the same model by card in USD/6, the asset the payments
+# double admits: one base unit a credit, $0.075 a million prompt tokens and
+# $0.30 a million completion tokens, paid to the double's seller account
+# (tools/payments-lane-double/fixtures/accounts.toml).
 settlement_clauses = [
   { mechanism = "alkahest.v1", asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", rate = "0.000000000000000001", per = "credit", usage = [{ per = "million_prompt_tokens", value = "100000000000000000000" }, { per = "million_completion_tokens", value = "2000000000000000000000" }, { per = "request", value = "0" }], mechanism_input = { chain = "anvil", escrow_kind = "erc20_escrow_obligation_default" } },
+  { mechanism = "arkhai.payments.v1", asset = "USD/6", rate = "1", per = "credit", usage = [{ per = "million_prompt_tokens", value = "75000" }, { per = "million_completion_tokens", value = "300000" }], mechanism_input = { payee_account = "00000000-0000-4000-8000-0000000000b2", asset = "USD/6", window = "P7D", dispute_window_seconds = 1296000 } },
 ]
 
 # The lane's second route's model (domains/inference/routes.inference.lane.yaml),

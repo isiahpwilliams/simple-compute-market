@@ -152,7 +152,7 @@ livemode = true                          # false against the public test-mode se
 
 [pricing]
 settlements = [
-  { mechanism = "arkhai.payments.v1", asset = "USD/2", rate = "200", per = "hour", mechanism_input = { payee_account = "<YOUR_PAYEE_ACCOUNT>", asset = "USD/2", delivery_deadline_seconds = 1800, dispute_window_seconds = 1296000 } },
+  { mechanism = "arkhai.payments.v1", asset = "USD/6", rate = "2", per = "hour", mechanism_input = { payee_account = "<YOUR_PAYEE_ACCOUNT>", asset = "USD/6", delivery_deadline_seconds = 1800, dispute_window_seconds = 1296000 } },
 ]
 ```
 

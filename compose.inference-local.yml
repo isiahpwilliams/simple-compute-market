@@ -45,7 +45,7 @@ services:
       - ./dev-env/identities/inference.identity.env
     volumes:
       - ./domains/inference/storefront/storefront.inference.toml:/etc/arkhai/storefront.toml:ro
-      # The wallet key.
+      # The wallet key and the seller's key at the payments lane double.
       - ./dev-env/identities/inference.storefront.secrets.toml:/etc/arkhai/storefront.secrets.toml:ro
       # The dev chain's deployed Alkahest contract addresses, shipped with the
       # Alkahest kit. A non-Anvil deployment supplies its own address book here.

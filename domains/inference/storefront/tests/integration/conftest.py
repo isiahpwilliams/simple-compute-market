@@ -29,6 +29,8 @@ from core_storefront.aggregation import AggregateCapacityClient
 from core_storefront.multi_registry_client import RegistryListings
 from market_capacity_publication import CapacityProjection
 from market_alkahest.dev_chain import anvil_address_book_path
+from market_arkhai_mediation.contract import INTERFACE as MEDIATION_INTERFACE
+from market_arkhai_payments.fixtures import dispute_lifecycle
 from market_config.config_loader import ChainConfig
 from market_identity import Ed25519Signer, TrustedIdentitySet
 from market_site_client.fixtures.resource_pools import (
@@ -43,7 +45,15 @@ from inference_storefront import container, server
 from inference_storefront.domain_runtime import get_market_domain_contract
 from inference_storefront.migrate import CHAIN
 from inference_storefront.utils import config as storefront_config
-from tests.cards import ASSET, CHAIN_ID, DECIMALS, OTHER_ASSET, clause, route_view
+from tests.cards import (
+    ASSET,
+    CHAIN_ID,
+    DECIMALS,
+    DISPUTE_ACCOUNT,
+    OTHER_ASSET,
+    clause,
+    route_view,
+)
 
 SEED = b"\x22" * 32
 SELLER_SIGNER = Ed25519Signer(SEED)
@@ -82,6 +92,37 @@ def settlement(*priority: str) -> dict[str, Any]:
         "alkahest": {
             "enabled": True,
             "address_books": {"anvil": str(anvil_address_book_path())},
+        },
+    }
+
+
+#: The payments service's receipt-signing identity.
+PAYMENTS_SIGNER = Ed25519Signer(b"\x07" * 32)
+
+
+def payments_settlement() -> dict[str, Any]:
+    """``settlement`` with Arkhai payments beside Alkahest, its service at an address nothing serves."""
+    return {
+        **settlement("alkahest.v1", "arkhai.payments.v1"),
+        "arkhai_payments": {
+            "enabled": True,
+            "service_url": "http://127.0.0.1:9",
+            "service_identity": PAYMENTS_SIGNER.identity.model_dump(mode="json"),
+            "fee_bps": 250,
+            "development_auth": True,
+        },
+    }
+
+
+def dispute_authority() -> dict[str, Any]:
+    """A root ``[[Dispute]]`` entry: the mediation authority a payment option names."""
+    return {
+        **dispute_lifecycle(DISPUTE_ACCOUNT)["adjudication"]["dispute"],
+        "interface": MEDIATION_INTERFACE,
+        "advertisement": {
+            "mechanisms": ["arkhai.payments.v1"],
+            "minimum_dispute_window_seconds": 0,
+            "minimum_case_hold_seconds": None,
         },
     }
 

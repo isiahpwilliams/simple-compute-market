@@ -1,9 +1,9 @@
-"""Metered admission at the inference service: reserve, settle, and the signed usage reports.
+"""Metered admission at the inference service: reserve, settle, the signed usage reports, and a grant cancelled meanwhile.
 
 Application integration: the service composed as it starts, with signed
 authentication, driven through the typed clients its callers use — the gate's
 tokens client in the meter's `service` role for reserve and settle, the
-family's authority client for issuance and the report read.
+family's authority client for issuance, a cancellation and the report read.
 """
 
 from __future__ import annotations
@@ -116,6 +116,23 @@ async def _settled(app, issued, request: str) -> None:
 def _holds(directory: Path) -> int:
     with sqlite3.connect(directory / "inference.db") as connection:
         return connection.execute("SELECT count(*) FROM usage_holds").fetchone()[0]
+
+
+async def test_a_grant_is_cancelled_around_a_request_in_flight(app):
+    """Of 100 bought, 3 are held: the rest is cancelled once, and the request settles from its hold."""
+    issued = await _issued(app)
+    await meter_client(app).reserve(key_id=issued.key_id, metered_request_id="req-1", bound=BOUND, **SCOPE)
+    storefront = _authority_client(app)
+    reversal = {"reason": "payment_reversed", "reference": "tx-1:events:7"}
+
+    cancelled = (await storefront.cancel_grant(issued.fulfillment_id, **reversal)).cancellation
+    await _settled(app, issued, "req-1")
+    repeated = (await storefront.cancel_grant(issued.fulfillment_id, **reversal)).cancellation
+
+    assert (cancelled.key_id, cancelled.cancelled, cancelled.balance) == (issued.key_id, 97, 3)
+    assert (repeated.cancelled, repeated.balance) == (97, 1)
+    with pytest.raises(AuthorityError, match="grant_not_found"):
+        await storefront.cancel_grant("f-unknown", **reversal)
 
 
 async def test_a_request_is_held_settled_and_reported_under_the_service_s_signature(app):

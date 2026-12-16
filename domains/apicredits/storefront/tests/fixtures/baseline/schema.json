@@ -8,6 +8,7 @@
     "20261111_002_negotiation_negotiated_scalar",
     "20261111_003_listing_availability",
     "20261214_001_usage_ledger",
+    "20261215_001_payment_reversals",
     "authenticated_requests_0001_replay_table",
     "20261129_001_drop_auth_replay_reservations"
   ],
@@ -173,6 +174,80 @@
       "sql": "CREATE TABLE api_credit_issuance_progress (\n          negotiation_id TEXT PRIMARY KEY,\n          public_ref TEXT NOT NULL UNIQUE,\n          status TEXT NOT NULL CHECK(status IN ('provisioning', 'ready', 'failed')),\n          fulfillment_uid TEXT,\n          public_result TEXT NOT NULL DEFAULT '{}',\n          credentials_ref TEXT,\n          reason TEXT,\n          delivery_started_at TEXT,\n          created_at TEXT NOT NULL,\n          updated_at TEXT NOT NULL\n        )",
       "triggers": []
     },
+    "api_credit_payment_reversals": {
+      "columns": [
+        {
+          "default": null,
+          "name": "negotiation_id",
+          "not_null": false,
+          "primary_key": 1,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "reference",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "observed_at",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "state",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "cancelled",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "answer_record",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "answer_body",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "BLOB"
+        },
+        {
+          "default": null,
+          "name": "resolved_at",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        }
+      ],
+      "foreign_keys": [],
+      "indexes": [
+        {
+          "columns": [
+            "negotiation_id"
+          ],
+          "name": "sqlite_autoindex_api_credit_payment_reversals_1",
+          "origin": "pk",
+          "sql": null,
+          "unique": true
+        }
+      ],
+      "sql": "CREATE TABLE api_credit_payment_reversals (\n          negotiation_id TEXT PRIMARY KEY,\n          reference TEXT NOT NULL,\n          observed_at TEXT NOT NULL,\n          state TEXT NOT NULL CHECK(state IN ('observed', 'cancelled', 'nothing_issued')),\n          cancelled TEXT,\n          answer_record TEXT,\n          answer_body BLOB,\n          resolved_at TEXT,\n          CHECK((state = 'cancelled') = (cancelled IS NOT NULL)),\n          CHECK((state = 'observed') = (resolved_at IS NULL))\n        )",
+      "triggers": []
+    },
     "api_credit_private_results": {
       "columns": [
         {
@@ -303,6 +378,20 @@
           "not_null": true,
           "primary_key": 0,
           "type": "TEXT"
+        },
+        {
+          "default": null,
+          "name": "reversals_read_at",
+          "not_null": false,
+          "primary_key": 0,
+          "type": "TEXT"
+        },
+        {
+          "default": "1",
+          "name": "reversals_open",
+          "not_null": true,
+          "primary_key": 0,
+          "type": "INTEGER"
         }
       ],
       "foreign_keys": [],
@@ -326,7 +415,7 @@
           "unique": true
         }
       ],
-      "sql": "CREATE TABLE api_credit_settlement_evidence (\n          negotiation_id TEXT PRIMARY KEY,\n          mechanism TEXT NOT NULL,\n          agreement_digest TEXT NOT NULL,\n          settlement_ref TEXT UNIQUE,\n          status TEXT NOT NULL CHECK(status IN ('pending', 'verified', 'failed', 'refunding', 'refunded')),\n          evidence TEXT NOT NULL\n        )",
+      "sql": "CREATE TABLE api_credit_settlement_evidence (\n          negotiation_id TEXT PRIMARY KEY,\n          mechanism TEXT NOT NULL,\n          agreement_digest TEXT NOT NULL,\n          settlement_ref TEXT UNIQUE,\n          status TEXT NOT NULL CHECK(status IN ('pending', 'verified', 'failed', 'refunding', 'refunded')),\n          evidence TEXT NOT NULL\n        , reversals_read_at TEXT, reversals_open INTEGER NOT NULL DEFAULT 1)",
       "triggers": []
     },
     "api_credit_usage_ledger": {

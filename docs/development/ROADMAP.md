@@ -429,12 +429,21 @@ model through the meter, and is charged the stub's usage at the option's rates. 
 lane proves each charge by the buyer's own balance read, to the unit, and by the
 storefront's ledger; tells each refusal apart by its status, code and body, none of
 them reaching the model server; shows a stream relayed as it is produced, and a failed
-answer and a settle sent twice costing nothing more; and waits on no duration. The
+answer and a settle sent twice costing nothing more; and waits on no duration. A second
+seller in the lane offers the same model at another quantization and higher rates: a
+buyer finds both by model, tells them apart by the registry's filters, which are the
+whole comparison since nothing ranks sellers, and buys from each, every key accepted and
+charged by its own seller alone. The
 meter is the upstream a deployment's own ingress forwards to, one meter for every
 route the deployment serves, and it proxies nothing but the model's interface. Before
 a request reaches the model server the meter has the authority hold an upper bound of
 its charge against the key's allowance, and afterwards settles what was measured,
-streams, disconnects and cut-offs included. The authority prices both from the key's
+streams, disconnects and cut-offs included. Requests arriving together are admitted only
+while the key's free allowance covers their bounds, a key revoked while its request runs
+is charged for that request and refused the next, and a top-up counts from the next
+request. How the meter reads usage, a cut-short stream of several choices or prompts
+included, is verified against a running vLLM by a target a developer runs by hand. The
+authority prices both from the key's
 pinned price, debits no more than the key can cover, and signs a report of each
 settled request; the storefront reads the reports, derives each charge for itself, and
 keeps a commercial ledger of what each key was charged, which a buyer's key read
@@ -448,7 +457,12 @@ keys through the storefront it bought from, which relays the authority's record 
 each key the buyer's principal owns — its balance, scope, recent usage, and its
 route's current address and whether the route is enabled — and the `keys` command
 lists them for every storefront the buyer's runs record; a gate's refusal for
-exhausted credit states the balance the authority's refusal carried. API credits
+exhausted credit states the balance the authority's refusal carried. The inference
+buyer plugin runs the same profile cases as the VM, API-credits and bare-metal ones,
+and meets all but one check: neither it nor the API-credits plugin can resume an open
+Alkahest negotiation, so such a purchase is started again. Only the Python gate meters:
+the TypeScript and Rust gates offer no reserve or settle. No change owns either limit.
+API credits
 meters nothing: it consumes one configured fixed amount per admitted request, and that
 domain's architecture companion records that variable-cost metering is not established
 there.
@@ -468,7 +482,9 @@ metering service and the storefront from one document, and checks from the selle
 that the stack is selling. The seller brings the model server, the wallet and the
 ingress. A target a developer runs by hand generates one on locally built images beside
 the development registry and chain, and requires that it publishes its model, takes a
-change and stops in order. No purchase is made from a generated stack, and nothing
+change, sells a key to a buyer and charges the request made with it, and, told to stop
+while it serves a stream, ends the stream whole, stops in order and charges it. No
+scheduled run exercises a generated stack, and nothing
 proves the tool's install from PyPI, or a stack on published images or on the Linux host
 the seller's instructions ask for. The public repository of those images is recorded
 nowhere, so a seller has to be told it.
@@ -495,7 +511,6 @@ goal's changes and their readiness.
 |---|---|
 | An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
 | Inference settles only through Alkahest, so a buyer cannot pay by card | [`settle-inference-through-arkhai-payments`](../../openspec/changes/settle-inference-through-arkhai-payments/) |
-| No multi-seller, concurrency, cancellation, lifecycle, late-usage, buyer-profile, or cross-language evidence, and none of a purchase from a generated seller stack or of a request charged as that stack stops; the per-domain deal path is not release-qualified | [`qualify-inference-market`](../../openspec/changes/qualify-inference-market/) |
 
 Two shapes are anticipated and unowned, by a scope decision of 2026-09-16
 that confined this campaign to the marketplace repository: an Arkhai-hosted

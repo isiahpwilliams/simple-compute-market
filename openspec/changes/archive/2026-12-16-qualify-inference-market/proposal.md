@@ -194,4 +194,4 @@ already; the design cites the tests and adds none (D6).
 
 ## Status
 
-Planned; implementation waits for `strengthen-inference-end-to-end`'s merge (D2).
+Implemented and closed out. Both proofs run by hand passed, so none left the change (D11).

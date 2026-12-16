@@ -447,6 +447,85 @@ One round of three sessions, reviewed once:
 Rejected: two reviewed rounds, since the pieces are largely independent; and two sessions,
 since the Helm work is larger than the settings it was first taken for.
 
+## What implementation settled
+
+Choices the decisions left open, each with its reason.
+
+**The Helm release (D2).**
+
+- The stub's chart takes `controlTokenSecret`, and derives `MODEL_STUB_CONTROL_TOKEN_FILE`
+  in its ConfigMap beside the settings the container reads through `envFrom`. The chart so
+  sets no `env` entry, and the pod rolls when the setting changes. A value the chart does
+  not read and the derived setting are refused by name; the retired
+  `MODEL_STUB_CHUNK_DELAY_SECONDS` is ignored, having no successor (review 13, F4).
+- The release's operator is account 10 of the development mnemonic and the lane's is
+  account 9, which is release 2's provisioning signer. A setting copied between the two
+  names the wrong principal.
+- `helm/tests/test_release_topology.py` reads the settings the release owes from
+  `scenarios/inference/` alone, so `helpers/inference_lane.py` reads none.
+
+**The second seller (D3).**
+
+- Its services are written out in the lane's overlay rather than extended from the first
+  seller's: the checks read an overlay as plain YAML, where `extends` and `!reset` say
+  nothing. `test_lane_compose.py` holds each to the first seller's image, health check,
+  memory limit, platform and start order.
+- Its rates are 300000000000000.25 and 3000000000000000 base units a token, so its charges
+  too lie past 2^53, and most prompts leave a fraction to round up.
+- The storefront hold takes no fixture: it builds a client for every storefront `lane_time`
+  names, which on the Helm release includes Bob's and the API-credits one.
+- Its inference service takes its time source and trusted principals as container
+  variables, as the first seller's and the credits service do. How those services are
+  configured is not this change's.
+- Nothing ranks sellers, so a purchase whose query matches both takes whichever the
+  registry returns first: a scenario that buys names one seller by a filter only it meets.
+
+**The meter's tests (D4, D5).** A request that ought to be refused is sent with the model
+server answering at once, and bounded, and a held stream is released in a `finally`. A
+wrongly admitted request would otherwise hang the test, as would a failure while a stream
+is held, since the meter's shutdown waits for it.
+
+**The profile cases (D9).**
+
+- `PluginRun` carries the exit code, so a refusal is proved and not only silence; counts an
+  unsigned or wrongly signed request among those sent; and must have shown something, so
+  output not captured never passes for output without a secret.
+- The credential is sought in everything the case's buyer holds but its credential files,
+  as itself, a Python literal, hex and both base64 alphabets, through a terminal's wrapping
+  and JSON's escaping. The keys are derived, so that no wheel holds the canary.
+- `core_buyer/fixtures/loopback_market.py` ships beside the cases: one registry and one
+  storefront on loopback HTTP. The VM and family commands have no factories to replace, so
+  a suite drives them through their real clients, and the suites would otherwise each hold
+  this double. It takes `/api/v1/` alone for the storefront's, so a resume refused after a
+  registry read does not count as reaching its seller.
+- `negotiate --from` refuses every open Alkahest run of the API-credit and inference
+  plugins. The defect is in the family's buying library and predates this change; repairing
+  it needs a decision on what a run records of the stage that opened it, so it is an
+  unowned row. The bare-metal buyer has no defect the cases find.
+
+**The running vLLM (D7).**
+
+- `v0.35.0` did not start in the stack's profile as it stood. Its processes share 160 MiB,
+  past a container's default 64 MiB of shared memory, so the profile states `shm_size`; and
+  it refuses to reserve more key-value cache than is free, so the profile reserves 1 GiB,
+  some 45 whole contexts of the model.
+- The test's key is priced at one base unit a prompt token, a thousand a completion token
+  and one a request, so a charge shows both counts.
+- The harness refuses a service stating anything it does not give the container, so the
+  container cannot drift from the stack's.
+
+**The generated stack (D8).**
+
+- The buyer creates its profile with `market profile create`, which imports a key by
+  reference; `market profile import` takes a legacy `[Identity]` file. `market` reads only a
+  credential file its user alone may, so the container copies the mounted one for itself.
+- The stub is programmed from its own container, which holds the token, and the key is read
+  and used inside the buyer's, so neither is in a command the run states. A purchase that
+  fails after the key is delivered prints it with the rest of what `market` said, of a stack
+  that is then removed.
+- The release follows the meter's signal by well under a second, so the stream never nears
+  the meter's own limits.
+
 ## Risks
 
 - **The lane grows by three services.** A hosted runner that cannot hold them fails the
@@ -461,3 +540,33 @@ since the Helm work is larger than the settings it was first taken for.
 ## Open Questions
 
 None.
+
+## Design promotion record
+
+| Accepted decision | Permanent location |
+|---|---|
+| D1 | None: `docs/guidance/engineering/test-levels.md` already states the rule |
+| D2 | `docs/development/DEPLOYMENT_AND_CONFIG.md#release-topology`; `docs/development/TESTING.md#lane-time`; `docs/guidance/repository/chart-render-tests.md` |
+| D3 | `openspec/specs/test-compatibility/spec.md`, "Two inference sellers of one model run in the inference lane", "The inference lane runs every party on lane time" and "Scenarios hold shared services for the whole module" (archive); `openspec/specs/test-compatibility/architecture.md`, "Lane time and the doubles' controls" and "Current limits"; `openspec/specs/inference/spec.md`, "Inference state is isolated" (archive); `docs/guidance/repository/deterministic-tests.md#pause-the-loop-then-advance-it-explicitly`; `docs/development/TESTING.md`, "System Integration Tests (End-to-End)"; `docs/development/DEPLOYMENT_AND_CONFIG.md#per-domain-stack-composition`; `dev-env/identities/README.md`, "The inference stack" |
+| D4, D5 | `openspec/specs/inference/spec.md`, "A key's allowance and standing bind each request at its reserve" (archive) |
+| D6 | None: the tests it cites, and their requirements, exist |
+| D7 | `openspec/specs/test-compatibility/spec.md`, "The meter's reading of usage is verified against a running vLLM" (archive); `openspec/specs/inference/architecture.md#what-a-response-is-charged`; `openspec/specs/inference/testing.md#the-meters-reading-of-vllms-usage`; `docs/guidance/repository/test-placement.md#test-file-layout`; `docs/development/TESTING.md`, "Integration Tests"; `docs/development/VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests`; `docs/inference-seller-quickstart.md#a-vllm-server-in-the-stack` |
+| D8 | `openspec/specs/test-compatibility/spec.md`, "A generated inference seller's stack is proven to sell and to charge through its stop" (archive); `openspec/specs/deployment-state/spec.md`, "Evidence"; `docs/development/TESTING.md`, "Smoke Tests (Deployment Validation)"; `docs/development/VALIDATION_RUNBOOK.md#5-optional-environment-dependent-local-tests`; `docs/guidance/repository/compose-stacks.md#a-stacks-configuration-lives-in-committed-files`; `docs/development/DEPLOYMENT_AND_CONFIG.md#per-domain-stack-composition`; `dev-env/identities/README.md` |
+| D9 | `openspec/specs/test-compatibility/spec.md`, "Buyer profile compatibility is deterministic across domains" (archive); `openspec/specs/marketplace-identity/testing.md`, "Marketplace Identity Verification"; `docs/guidance/repository/test-placement.md#integration-tests` |
+| D10 | `docs/development/TESTING.md`, the inference lane; the gap, an unowned row of `openspec/changes/README.md` |
+| D11 | `docs/development/TESTING.md`, the inference lane's table of runs; the absent scheduled run, an unowned row of `openspec/changes/README.md` |
+| D12, D13, D14 | None: where requirements sit, what compatibility was owed, and the cadence are change history |
+| D2, D8, as shipped | `openspec/specs/deployment-state/spec.md`, the scenario "The local release completes an inference deal" and "Evidence", and `openspec/specs/test-compatibility/spec.md`, "A run uses one time source throughout", each corrected after the archive |
+| What implementation settled | The code, configuration and tests it describes; no document states more than they do |
+
+Roadmap: `docs/development/ROADMAP.md`, "Goal 10 — Sell metered inference as its own market
+domain", loses this change's gap row, the result absorbed into the goal's current state. The
+goal stays open on the two gaps other changes own.
+
+Change index: this change's row in Goal 10's campaign, `in closeout`, its notes current and
+its link the archived directory; the campaign's dependency graph is unchanged until archive
+cleanup. The row of `add-persistent-buyer-profiles` says where the profile matrix is. That of
+`hold-the-api-credit-lane-timers` already says its delta keeps both inference storefronts'
+holds. The unowned rows this change's work opened stand: the non-Python gates (D10), the
+refused Alkahest resume (D9), the generated stack's absent scheduled run (D11), the one-shot
+buyers' unread configuration, and the buyer template's capitalized tables.

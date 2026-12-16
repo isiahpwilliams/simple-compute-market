@@ -622,6 +622,19 @@ project of its own:
   The gate operations the meter admits and settles through are pinned apart from the
   lane, by the metered conformance trace the Python gate's own suite replays
   ([`contract-conformance.md`](../guidance/repository/contract-conformance.md#cross-language-contract-conformance)).
+  No other gate replays it: the TypeScript and Rust gates verify a key and consume its
+  credits, and offer no reserve or settle, so neither can stand in front of a metered
+  service.
+
+  Beside `make test`'s suites, these runs exercise the inference market. The last two are
+  no lane's, and nothing else exercises what they do:
+
+  | Run | What it exercises |
+  |---|---|
+  | The nightly E2E workflow, and the same workflow dispatched by a change's validation | the lane, with `e2e_inference_deal` and `e2e_inference_two_sellers` |
+  | Validation's Helm release | `e2e_inference_deal` with its lane-time stage blocked; `e2e_inference_two_sellers` is not run |
+  | `make test-inference-seller-stack`, by hand | a stack the seller's tool generates: a sale, and a charge through its stop ([Smoke Tests](#3-smoke-tests-deployment-validation)) |
+  | `make test-inference-meter-vllm`, by hand | the meter's reading of a running vLLM's usage ([Integration Tests](#2-integration-tests)) |
 
 Each lane also runs the payments double and the mediation double
 (`compose.payments-double.yml`): its payment storefront — Bob, the bare-metal

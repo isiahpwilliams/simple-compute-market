@@ -857,22 +857,43 @@ Notes for the next session:
 Delivers the statements D10 and D11 owe, and the check that the documents agree with the
 runs; implements no requirement of its own. Touches `docs/development/TESTING.md`.
 
-- [ ] 8.1 `docs/development/TESTING.md`, the inference lane: only the Python gate replays
+- [x] 8.1 `docs/development/TESTING.md`, the inference lane: only the Python gate replays
       the metered trace, since the TypeScript and Rust gates offer no reserve or settle,
       linking
       [`contract-conformance.md`](../../../docs/guidance/repository/contract-conformance.md#cross-language-contract-conformance).
       Confirm the unowned row in `openspec/changes/README.md` still says so of the gates'
       code. Verified by reading both gates' public operations. (D10)
-- [ ] 8.2 The same document says which inference evidence each kind of run gives: the nightly
+      Done. Both clients offer verify, consume and batch consume (`TokensApi`, and the Rust
+      client's trait), and both gates authorize a request and flush batched charges; neither
+      offers a reserve or a settle of a metered request. The row says so and stands.
+- [x] 8.2 The same document says which inference evidence each kind of run gives: the nightly
       run and validation both scenarios, the Helm release the one-seller deal, and the two
       targets by hand. Verified against `e2e-tests/Makefile`, `.github/workflows/e2e.yml`
       and `HELM_SCENARIOS`. (D11)
-- [ ] 8.3 Confirm that each target's recorded pass still stands: a commit after it that
+      Done, as a table in the inference lane's entry. `E2E_INFERENCE_MODULE` selects both
+      scenarios and the workflow runs the lane's target without overriding it;
+      `HELM_SCENARIOS` holds `e2e_inference_deal` alone of the two.
+- [x] 8.3 Confirm that each target's recorded pass still stands: a commit after it that
       changed what the target exercises is followed by another run, recorded beside the
       first. Verified by `git diff --stat` from each recorded commit, in the notes. (D11)
-- [ ] 8.4 Verification point. `make check-doc-citations CHANGE=qualify-inference-market`,
+      Both stand, and neither was run again. Each ran on its section's tree before the
+      commit, and what its section changed after the run is in its notes (6.4, 6.6 and 7.6):
+      documents, docstrings, a comment, a variable filter in a Compose test and a pytest
+      option of `make test`, none of which either target exercises. 6.4's pass is recorded
+      with section 6, `fc5c37f6d`: since that, `git diff --stat fc5c37f6d -- domains kit core e2e-tests compose.inference.yml
+      compose.dev.yml` is empty, and what else changed is the generated stack's script,
+      overlay, inputs and tests, and documents. 7.6's is recorded with section 7, `4fcb8bc32`:
+      since that, only `docs/development/TESTING.md` and this file changed.
+- [x] 8.4 Verification point. `make check-doc-citations CHANGE=qualify-inference-market`,
       `make check-guidance`, and `change-workflow run pre-commit qualify-inference-market`.
       (D10, D11, D12)
+      Done: the first two pass. Pre-commit ran no relock and no suite, the section changing
+      inert paths only, and failed on the skills check 1.7 names and on nothing else.
+      A fresh-context check reported six places. Five are corrected: the table's claim to be
+      the whole evidence, a repeated sentence, and the notes of 8.1, 8.3 and this task. The
+      sixth, that the table belongs in `openspec/specs/inference/testing.md`, is declined:
+      it says which run executes which scenario and target, which is `TESTING.md`'s, and
+      the design and the plan put it there. It was not run again.
       End-to-end: none is owed; the section changes documents alone.
 
 ## 9. Closeout

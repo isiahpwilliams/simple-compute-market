@@ -106,7 +106,9 @@ already; the design cites the tests and adds none (D6).
 - `domains/inference/storefront/storefront.inference.lane-second.toml`
 - `domains/inference/meter-service/tests/vllm/`
 - `core/buyer/src/core_buyer/profile_conformance.py`
+- `core/buyer/src/core_buyer/fixtures/loopback_market.py`
 - `core/buyer/tests/unit/test_profile_conformance.py`
+- `core/buyer/tests/integration/test_loopback_market.py`
 - `domains/vms/buyer/tests/test_profile_conformance.py`
 - `domains/apicredits/buyer/tests/test_profile_conformance.py`
 - `domains/inference/buyer/tests/test_profile_conformance.py`
@@ -128,6 +130,10 @@ already; the design cites the tests and adds none (D6).
       generated stack's committed inputs.
 - [x] `docs/guidance/repository/chart-render-tests.md` — what the model stub's and the
       release's render tests assert of the stub's control token and the authority's operator.
+- [x] `docs/guidance/repository/test-placement.md` — how a buyer command without factories
+      is tested.
+- [x] `openspec/specs/marketplace-identity/testing.md` — the plugins that share the profile
+      cases.
 - [x] `docs/inference-seller-quickstart.md` — the vLLM version its example names.
 - [x] `dev-env/identities/README.md` — the second seller's development identities.
 - [x] `docs/development/ROADMAP.md` — Goal 10's completion and its gap row.
@@ -162,7 +168,9 @@ already; the design cites the tests and adds none (D6).
   Environment-Dependent Local Tests"; `docs/guidance/repository/compose-stacks.md`, "A
   stack's configuration lives in committed files".
 - D9: `openspec/specs/test-compatibility/spec.md`, "Buyer profile compatibility is
-  deterministic across domains".
+  deterministic across domains"; `openspec/specs/marketplace-identity/testing.md`,
+  "Marketplace Identity Verification"; `docs/guidance/repository/test-placement.md`,
+  "Integration tests".
 - D10: the unowned row in `openspec/changes/README.md`; `docs/development/TESTING.md`, the
   inference lane;
   `docs/guidance/repository/contract-conformance.md` already states which gate replays

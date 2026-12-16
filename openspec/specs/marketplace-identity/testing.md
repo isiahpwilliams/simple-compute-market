@@ -119,9 +119,12 @@ and a recorded retry older than the retention (a signed 410).
   installed payments kit's generated wire models and never import the
   payments service implementation. How they obtain signed receipts is
   [`test-compatibility`'s "Payment Receipts in Tests"](../test-compatibility/testing.md#payment-receipts-in-tests).
-- VM and API-credit plugin conformance uses the same selected-primary and
-  retained-principal recovery fixtures. Discovery rejects any plugin missing
-  `core.resolved-buyer-identity.v1` before command registration.
+- The VM, API-credit, inference and bare-metal plugins run the same
+  selected-primary and retained-principal recovery cases, which
+  `core_buyer.profile_conformance` ships and each plugin's
+  `tests/test_profile_conformance.py` runs through that plugin's commands.
+  Discovery rejects any plugin missing `core.resolved-buyer-identity.v1` before
+  command registration.
 - Secret-canary scans
   ([`repository-content.md`, "Published artifacts are checked with canaries"](../../../docs/guidance/engineering/repository-content.md#published-artifacts-are-checked-with-canaries))
   include profile JSON, run-log JSONL, human/JSON CLI output, exceptions/reprs,

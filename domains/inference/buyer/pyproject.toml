@@ -23,6 +23,8 @@ inference = "arkhai_inference_buyer.cli:domain"
 [dependency-groups]
 dev = [
   "pytest>=8.0.0",
+  # The version shipping core_buyer.profile_conformance, which the profile tests run.
+  "arkhai-core-buyer>=0.13.0",
   # Test-only: types the tests build and the filter-spec reader.
   "arkhai-kit-identity==0.8.0",
   "arkhai-core-registry-client>=0.12.0",

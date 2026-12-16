@@ -500,7 +500,7 @@ Delivers `core_buyer.profile_conformance` and the four suites that run it (D9, D
 implements `test-compatibility`, "Buyer profile compatibility is deterministic across
 domains". Touches `core/buyer/`, the four plugins' tests and test dependencies, and locks.
 
-- [ ] 5.1 Write `core/buyer/src/core_buyer/profile_conformance.py` in the form of
+- [x] 5.1 Write `core/buyer/src/core_buyer/profile_conformance.py` in the form of
       `core/src/market_core/domain_conformance.py`: a frozen case object with the two hooks
       D9 gives, and one function per case — fresh signs as the selected profile and follows
       a change of selection; recovery signs as the recorded profile; a missing and a
@@ -508,29 +508,124 @@ domains". Touches `core/buyer/`, the four plugins' tests and test dependencies, 
       absent from run log, configuration, output and errors. It raises `AssertionError` and
       imports no test framework. `arkhai-core-buyer` takes a minor version. Verified with
       5.2. (D9, D13)
-- [ ] 5.2 `core/buyer/tests/unit/test_profile_conformance.py`: the functions pass on an
+      `PreparedProfiles` is what a case gives a hook: the profile store, the run-log
+      directory, and the environment naming both and a home directory of the case's own.
+      `PluginRun` is what a hook returns and `ProfileConformanceCase` the two hooks.
+      `arkhai-core-buyer` is 0.13.0.
+      What the code adds to D9's form. `PluginRun` carries the exit code, so that a
+      refusal is proved and not only silence; a request unsigned or wrongly signed counts
+      among those sent, so that a refusal sends nothing at all; a run log that continues a
+      resumed run must name the recorded profile too, which the VM and API-credit commands
+      write and the other two do not; and what a run showed must not be empty. The
+      credential is sought in everything the case's buyer holds but its credential files,
+      its configuration directory and bare metal's purchase evidence included; as itself,
+      a Python literal, hex and both base64 alphabets, through a terminal's wrapping and
+      JSON's escaping; after a fresh run, a resumed run, and a resume refused because the
+      credential file holds another key. The keys are derived, so that the canary itself
+      is in no wheel.
+      Beyond the task, the package ships `core_buyer/fixtures/loopback_market.py`: one
+      registry and one storefront on loopback HTTP, recording each request and then
+      admitting it on the checks of the shared admission core, and `run_command`, which
+      runs a plugin's command whole and returns a `PluginRun`. The VM and family commands
+      have no factories to replace, so a suite drives them through their real clients, and
+      four suites would otherwise each hold this double. Its docstring states what of that
+      admission it does not stand in for.
+- [x] 5.2 `core/buyer/tests/unit/test_profile_conformance.py`: the functions pass on an
       adapter that behaves, and each one fails, naming its case, on an adapter wrong in that
       one way. Verified by `make -C core/buyer test`. (D9)
-- [ ] 5.3 Run the matrix through each plugin's own commands:
+      Unit: `core/buyer/tests/unit/test_profile_conformance.py`. The five functions pass
+      on a buyer that behaves; seventeen buyers each wrong in one way fail the case meant
+      for them, the message naming the case and the reason checked. Wrong signer: the
+      first profile it ever resolved; the selected profile on a resume; whomever the
+      recorded profile holds now; itself with no profile. Wrong record: another principal,
+      or a resume recorded as the selected profile. Wrong refusal: a request sent first,
+      exit 0, or nothing shown. Credential: printed, in hex, and in hex a table wrapped;
+      in its run log, as text and as a Python literal; beside its run logs; in its
+      configuration directory; or in its refusal.
+      Integration, the double served over HTTP:
+      `core/buyer/tests/integration/test_loopback_market.py`. Its checks of the operation,
+      the audience, the instant and the role, its counter, its record of an unverified
+      request and what `run_command` reports were each broken once, each failing its own
+      test. `make -C core/buyer test`: 403 passed.
+- [x] 5.3 Run the matrix through each plugin's own commands:
       `domains/vms/buyer/tests/test_profile_conformance.py`,
       `domains/apicredits/buyer/tests/test_profile_conformance.py` and
       `domains/inference/buyer/tests/test_profile_conformance.py`. Each suite's test
       dependencies require the version of `arkhai-core-buyer` 5.1 gives; no plugin's
       runtime bound moves. Verified by `make -C domains test-vms-buyer test-inference-buyer`
       and `make -C domains/apicredits/buyer test`. (D9)
-- [ ] 5.4 `domains/bare_metal/buyer/tests/test_profile_conformance.py`: an adapter over the
+      Application integration, the plugin's command application in process and its real
+      clients over HTTP to the loopback market: `make -C domains test-vms-buyer
+      test-inference-buyer`, 355 passed, and 34 passed with 1 expected failure; `make -C
+      domains/apicredits/buyer test`, 81 passed. Every suite runs the five cases over its
+      plugin's `negotiate` and `negotiate --from`, with a real configuration file and
+      nothing inside the plugin replaced. The VM and API-credit suites negotiate an
+      `arkhai.payments.v1` option, inference's an Alkahest one, the only mechanism it
+      composes. The test dependencies require `arkhai-core-buyer>=0.13.0`; no runtime
+      bound moved.
+      Each suite also requires that a resumed run's last request is its seller's next
+      round, since the cases would accept a registry read alone. Inference's does not
+      reach it: `negotiate --from` refuses every open Alkahest run of the API-credit and
+      inference plugins, which records no settlement selection, after reading the run's
+      publisher. So inference's recovery case covers that signed registry read and no
+      request to the seller, the resumed run its credential case reads is a refusal, and
+      the suite holds the rest as a strict expected failure. The defect is in the family's
+      buying library and predates this change, and repairing it needs a decision on what a
+      run records of the stage that opened it, so it is an unowned row in
+      `openspec/changes/README.md`, under the goal 5.4 names.
+      Each suite broken twice, in the plugin's code or the family library it installs.
+      Resolving the selected profile on a resume fails the recovery case, the run log
+      refusing the other profile before a request is sent. Printing the signing key fails
+      the credential case.
+- [x] 5.4 `domains/bare_metal/buyer/tests/test_profile_conformance.py`: an adapter over the
       plugin's commands with `fresh_identity` and `recovery_identity` left in place, and its
       other factories replaced at their own module. A defect it finds is fixed here only
       when trivial; otherwise it becomes an unowned row in `openspec/changes/README.md`,
       "Roadmap goal — Sell metered inference as its own market domain", and the suite marks
       the case an expected failure naming the defect, strict, so it fails once repaired.
       Verified by `make -C domains/bare_metal/buyer test`. (D9)
-- [ ] 5.5 Verification point. `make lock`, every lock naming `arkhai-core-buyer` following
+      Application integration, as 5.3: `make -C domains/bare_metal/buyer test`, 94 passed.
+      `buy` and `access` run whole, `fresh_identity` and `recovery_identity` left in
+      place. Only `payment_approval` is replaced: `registry_client` reads the loopback
+      registry, so it stays real as well. The storefront answers as
+      `test_run_log_recovery.py`'s seller does, imported from there; that module's
+      configuration helper takes the registry's address and authority for it.
+      The matrix finds no defect in the bare-metal buyer, so no case is an expected
+      failure. Broken twice as in 5.3, at its own two factories, with the same two
+      failures.
+- [x] 5.5 Verification point. `make lock`, every lock naming `arkhai-core-buyer` following
       it, the `market` binary's included; 5.2 to 5.4's suites again from the relocked
       environments; `make check-packaging`. `change-workflow run pre-commit
       qualify-inference-market`. (D9, D13)
+      `make lock`: fifteen locks name `arkhai-core-buyer` 0.13.0, the `market` binary's
+      among them, and the diff holds that version and the four plugins' test requirement
+      alone. From the relocked environments 5.2 to 5.4's suites give the counts above. The
+      other suites whose locks moved pass as well: the family's buying libraries 102, 36
+      and 10; the buyer lifecycle kit 65; the API-credit storefront 313, the inference
+      storefront 150, the bare-metal storefront 788, the VM storefront 1170 with 1 skipped
+      and 747; `make test-e2e-unit` 1831 with 1 skipped, 8 and 78.
+      Static configuration: `make check-packaging` passes. Its first run refused the
+      loopback market for reading the wall clock, and it now reads the process time
+      source. Written with the section, at the destinations the proposal now names for D9:
+      `docs/guidance/repository/test-placement.md`, "Integration tests", and the plugins'
+      bullet in `marketplace-identity`'s `testing.md`.
+      Pre-commit: `change-workflow run pre-commit qualify-inference-market` exits 1 on the
+      two commands 1.7 names, for the same causes and with the same counts. Every other
+      hook command passed, and the relock changed nothing further. `make test` ran no
+      suite after it, so the suites covering this section were run by themselves, as
+      above.
       End-to-end: none runs the matrix, and none is owed; every lane's buyer signs as a
       selected profile, which is the matrix's first case alone.
+
+A buyer command with no factories is driven through
+`core_buyer.fixtures.loopback_market`. `LoopbackMarket` takes the storefront's answers as
+a function of method, path and body; `countering_storefront` leaves a run open for a
+resume; `requests` holds the last command's requests alone. When the inference defect is
+repaired its expected failure fails as strict, and the marker is what to remove.
+
+`make -C <plugin> test` installs the wheel in `.dist`, and does not build it: after an
+edit in `core/buyer/src`, run `make dist-arkhai-core-buyer` first, or the suite runs the
+previous build of the same version.
 
 ## 6. The meter's reading of usage is held to a running vLLM
 

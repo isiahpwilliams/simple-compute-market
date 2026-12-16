@@ -717,6 +717,12 @@ No change owns this yet. It was found in `qualify-inference-market`'s design rev
 |---|---|
 | The TypeScript and Rust gates (`domains/api/gate-ports/`) offer no reserve or settle, so neither can stand in front of a metered service or replay the metered conformance trace (`domains/api/gate-ports/conformance/metered.json`); only the Python gate does. `sign-multi-language-credits-middleware` signs the three operations they have — verify, consume and batch consume — and not these. Its trigger is a gate in either language being wanted in front of a metered service | `qualify-inference-market` design review 03, F2 |
 
+No change owns this yet. It was found in `qualify-inference-market`'s section 5.
+
+| Item | Origin |
+|---|---|
+| A buyer of API credits or inference cannot resume an open Alkahest negotiation: `negotiate --from <run>` refuses any run that records no settlement selection (`domains/api/buying/src/arkhai_api_buying/negotiate.py`), while an Alkahest opening carries an escrow proposal and the storefront's counter answers it with `accepted_escrow_proposal` alone (`acceptance_artifacts`, `domains/api/selling/src/arkhai_api_selling/negotiation.py`), so every such run is refused after its publisher is read and before its next round is sent. An `arkhai.payments.v1` run, whose counter carries the selection, resumes. `buy --from` on such a run points its buyer at that command, so the purchase has to be started again. Repairing it means deciding what a run records of the stage that opened it. The inference buyer's `tests/test_profile_conformance.py` holds it as a strict expected failure, `test_a_resumed_run_sends_its_seller_the_next_round` | `qualify-inference-market` section 5 |
+
 ## Lesser goal — POOLS capacity and fulfillment foundation
 
 **What it adds up to.** The durable capacity and fulfillment substrate every roadmap goal builds on: a central Settlement Record, transactional scheduling and assignment, pull-correct fulfillment results, recovery, and the projections a storefront consumes instead of owning hardware itself. POOLS-1 through POOLS-6's foundations are archived. This is not a roadmap goal because it changes how the system is built rather than what the market can do — but nearly every goal has a dependency edge into it.

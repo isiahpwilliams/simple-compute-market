@@ -123,7 +123,7 @@ wheels = [
 
 [[package]]
 name = "arkhai-core-buyer"
-version = "0.12.0"
+version = "0.13.0"
 source = { registry = "../../../.dist" }
 dependencies = [
     { name = "arkhai-core" },
@@ -140,7 +140,7 @@ dependencies = [
     { name = "typer" },
 ]
 wheels = [
-    { path = "arkhai_core_buyer-0.12.0-py3-none-any.whl" },
+    { path = "arkhai_core_buyer-0.13.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -498,6 +498,7 @@ rl = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "arkhai-core-buyer" },
     { name = "arkhai-core-registry-client" },
     { name = "arkhai-vms-settlement" },
     { name = "httpx" },
@@ -538,6 +539,7 @@ provides-extras = ["rl"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "arkhai-core-buyer", specifier = ">=0.13.0" },
     { name = "arkhai-core-registry-client", specifier = ">=0.15.0" },
     { name = "arkhai-vms-settlement", specifier = ">=0.3.0" },
     { name = "httpx", specifier = ">=0.27.0" },

@@ -263,14 +263,16 @@ def _served(seller: _Seller) -> Iterator[str]:
         thread.join(timeout=5)
 
 
-def _config_file(path: Path) -> Path:
+def _config_file(
+    path: Path, *, registry_url: str = _REGISTRY_URL, registry_authority: str = _REGISTRY_AUTHORITY,
+) -> Path:
     identity = _REGISTRY.identity
     service = _PAYMENTS_SERVICE.identity
     path.write_text(
         f"""
 [bare_metal]
-registry_url = "{_REGISTRY_URL}/"
-registry_authority = "{_REGISTRY_AUTHORITY}"
+registry_url = "{registry_url}/"
+registry_authority = "{registry_authority}"
 registry_principals = [{{scheme = "{identity.scheme.value}", identifier = "{identity.identifier}"}}]
 payer_account = "{_PAYER_ACCOUNT}"
 

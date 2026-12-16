@@ -964,6 +964,17 @@ test` runs no suite. Run by themselves, `make check-packaging`, `make check-repo
 exercises what the fixes change but the stub's chart, which the Helm release renders; its
 render is unchanged, since the release does not state the retired setting.
 
+Pre-closeout triage, review 20, both findings' edits to documents alone:
+
+- F1: the `test-compatibility` companion described one inference seller in two places, its
+  account of the lanes' holds and its "Current limits". Both now cover the two sellers; the
+  proposal's documentation impact and 9.9 name the companion.
+- F2: the delta's "Buyer profile compatibility is deterministic across domains" now states
+  what the shared recovery cases check, that a resumed run reaches its seller, and that the
+  inference plugin's does not. The API-credits plugin refuses an open Alkahest run too, but
+  its suite resumes an `arkhai.payments.v1` run and passes; the defect's row in
+  `openspec/changes/README.md` covers both.
+
 ## 9. Closeout
 
 Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
@@ -1009,8 +1020,10 @@ returns the change to implementation.
 - [ ] 9.9 **Promotion.** Confirm the documents sections 1–8 wrote, at the destinations the
       proposal's "Knowledge to promote" names; the deltas to
       `openspec/specs/test-compatibility/spec.md` and `openspec/specs/inference/spec.md` are
-      merged by 9.12. No capability or companion is new, so `openspec/specs/README.md` needs
-      no row, and neither capability has an `index.md`. Complete a "Design promotion record"
+      merged by 9.12. Confirm that `openspec/specs/test-compatibility/architecture.md`,
+      "Lane time and the doubles' controls" and "Current limits", describes both inference
+      sellers, as the requirements it links do. No capability or companion is new, so
+      `openspec/specs/README.md` needs no row, and neither capability has an `index.md`. Complete a "Design promotion record"
       in `design.md` with each of D1–D14 and its location, D1, D6 and D12 to D14 having
       none. `make check-spec-index CHANGE=qualify-inference-market` and `make
       check-capability-index`.

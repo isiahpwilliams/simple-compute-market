@@ -118,7 +118,7 @@ already; the design cites the tests and adds none (D6).
 ## Permanent documentation impact
 
 - [x] Existing subsystem specification — `inference`, `test-compatibility`, and the
-      `inference` companion.
+      companion of each.
 - [x] `docs/development/TESTING.md` — the inference lane's second seller, the generated
       stack's run, the live vLLM test, and the gates that cannot replay the metered trace.
 - [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — what the inference lane's overlay
@@ -150,10 +150,12 @@ already; the design cites the tests and adds none (D6).
   the release's wall-time parties.
 - D3: `openspec/specs/test-compatibility/spec.md`, "Two inference sellers of one model
   run in the inference lane", "The inference lane runs every party on lane time" and
-  "Scenarios hold shared services for the whole module"; `openspec/specs/inference/spec.md`,
-  "Inference state is isolated"; `docs/guidance/repository/deterministic-tests.md`, "Pause
-  the loop, then advance it explicitly"; `docs/development/TESTING.md`, "System Integration
-  Tests (End-to-End)", the inference lane; `docs/development/DEPLOYMENT_AND_CONFIG.md`,
+  "Scenarios hold shared services for the whole module";
+  `openspec/specs/test-compatibility/architecture.md`, "Lane time and the doubles' controls"
+  and "Current limits"; `openspec/specs/inference/spec.md`, "Inference state is isolated";
+  `docs/guidance/repository/deterministic-tests.md`, "Pause the loop, then advance it
+  explicitly"; `docs/development/TESTING.md`, "System Integration Tests (End-to-End)", the
+  inference lane; `docs/development/DEPLOYMENT_AND_CONFIG.md`,
   "Per-domain stack composition"; `dev-env/identities/README.md`, "The inference stack".
 - D4: `openspec/specs/inference/spec.md`, "A key's allowance and standing bind each
   request at its reserve".

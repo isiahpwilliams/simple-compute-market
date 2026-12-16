@@ -125,7 +125,7 @@ duration.
 
 Focused tests MUST exercise versioned profile creation/import/selection/update/rotation/retirement/deletion, every exact credential provider, strict ownership and permissions, malformed and interrupted stores, missing secrets, principal mismatch, duplicate profile/principal, rotation overlap, run and binding blockers, and coordinated multi-run migration rollback.
 
-The VM, API-credit, inference and bare-metal plugins MUST run against the same selected-primary and retained-recovery matrix, one set of cases the buyer core package ships and each plugin's own suite runs through that plugin. Secret canaries MUST be absent from JSONL, TOML, stdout/stderr, exception and object reprs, Compose/Helm renders, ConfigMaps, images, wheels, and evidence.
+The VM, API-credit, inference and bare-metal plugins MUST run against the same selected-primary and retained-recovery matrix, one set of cases the buyer core package ships and each plugin's own suite runs through that plugin. The recovery cases MUST require that a request of the resumed run reaches the run's seller, so that a plugin refusing the run after a registry read fails them. The inference plugin, whose one settlement mechanism is Alkahest, does not meet that: it refuses to resume an open Alkahest run once it has read the run's publisher at the registry, signing as the run's principal. Its suite MUST hold the recovery cases as strict expected failures at that check alone, so that a resume signed as any other principal still fails. Secret canaries MUST be absent from JSONL, TOML, stdout/stderr, exception and object reprs, Compose/Helm renders, ConfigMaps, images, wheels, and evidence.
 
 #### Scenario: One plugin attempts legacy fallback
 
@@ -140,7 +140,7 @@ The VM, API-credit, inference and bare-metal plugins MUST run against the same s
 #### Scenario: Each plugin runs the shared matrix
 
 - **WHEN** the VM, API-credit, inference and bare-metal buyer suites run the shared cases
-- **THEN** through each plugin a fresh run signs as the selected profile, a resumed run signs as the profile it recorded though another is selected since and as the principal it recorded though that profile has rotated since, and a missing or mismatched profile is refused before any authenticated effect
+- **THEN** through each plugin a fresh run signs as the selected profile, a resumed run signs as the profile it recorded though another is selected since and as the principal it recorded though that profile has rotated since, a request of each resumed run reaches the run's seller through every plugin but inference's, and a missing or mismatched profile is refused before any authenticated effect
 - **AND** no case leaves the credential canary in the run log, the configuration, the output or an error
 
 ### Requirement: The inference lane runs every party on lane time

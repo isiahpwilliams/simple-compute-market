@@ -371,7 +371,15 @@ only an answer to the delivery's own buyer takes, repeats the issuance for a
 `ready` new-key delivery whose public result names its key — the request
 `prepare_issuance_request` builds from the recorded evidence, with the
 addressed result version and no capacity reservation, which the digest does
-not cover — and passes the answer's secret through, writing nothing. The
+not cover — and passes the answer's secret through, writing nothing. Reads of
+one delivery made while its repeat is in flight join that repeat
+(`_shared_repeat`, keyed by fulfillment identity) and carry its answer, so two
+overlapping reads carry one secret and no earlier rotation's answer can reach
+its read after a later rotation's; a read that goes away leaves the repeat to
+the reads still awaiting it, and a read made after it settled repeats again.
+The repeats in flight are the process's own, which suffices because an
+api-family storefront runs as one process over its single-writer SQLite
+database. The
 escrow stage's settle and status, and the payment stage's settle and status
 routes, answer the owner and take it; the payment reconciliation, which
 advances deals with no buyer request open, does not, so no rotation happens
@@ -534,8 +542,14 @@ place a proof format attaches.
   may keep admitting it until its cached verification expires
   (`verify_ttl_seconds`), and with batched flushes its charges reach the
   authority later. Reads through two stores — one principal on two machines —
-  are not serialized: the store whose read rotated last holds the working
-  secret, and while the key is unused a read through either re-delivers one.
+  are not serialized by the buyer: reads that overlap at the storefront share
+  one repeat and carry the same secret, but of reads made in turn the store
+  whose read rotated last holds the working secret, and while the key is
+  unused a read through either re-delivers one.
+- The storefront shares a repeat only among reads in its own process, so the
+  guarantee that overlapping reads carry one secret holds while an api-family
+  storefront runs as one process, as its single-writer SQLite database
+  requires.
 - Until the buyer first uses the key, the seller's storefront can obtain its
   secret by repeating the issuance; once the key has been used, no party can.
 - The storefront cannot tell a used key from an unused one without asking, so

@@ -1579,7 +1579,11 @@ fulfillment identity and request digest before the delivery is `ready`, and
 MUST drop the secret its answer carries, so the delivery's first `ready` owner
 read carries the secret the authority accepts.
 Where the authority's answer carries no secret, because the key has been used,
-the read MUST answer without one. Where the repeat gives no readable answer — a
+the read MUST answer without one. Owner reads of one delivery made while its
+repeat is in flight MUST share that repeat and its answer rather than repeat
+the issuance again, so overlapping reads carry the same secret and the last
+one answered carries the secret the authority accepts.
+Where the repeat gives no readable answer — a
 transport failure, an answer whose status decided nothing (a server error,
 `408`, `425` or `429`), an answer not verifiably the authority's, or an answer
 that does not parse or does not answer the request, its key included — the
@@ -1617,6 +1621,14 @@ key_authority_refused`, naming the authority's reason. No read MAY be answered
   repeat it committed and refuses the earlier one, and a gate that verified the
   earlier one before the rotation may admit it until its cached verification
   expires
+
+#### Scenario: Two reads of one delivery arrive while its repeat is in flight
+
+- **WHEN** a second owner read of one unused key's delivery arrives while the
+  first read's repeat is in flight, and the first read's answer completes last
+- **THEN** both reads share the one repeat and carry the same secret, so the
+  read answered last carries the secret the authority accepts, and a read that
+  goes away leaves the repeat to the read still awaiting it
 
 #### Scenario: A buyer reads a delivery after using the key
 

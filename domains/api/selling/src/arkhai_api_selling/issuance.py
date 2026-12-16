@@ -14,6 +14,7 @@ and returns the new one, and once it has been used it returns none.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -614,6 +615,38 @@ async def project_progress(
     return result
 
 
+# The repeat in flight for each fulfillment identity, which a read arriving
+# while it runs joins rather than rotating the secret again. It holds the
+# secret only for as long as the repeat's own readers await it.
+_REPEATS: dict[str, asyncio.Future[IssuanceResult]] = {}
+
+
+def _settled(fulfillment: str, repeat: asyncio.Future[IssuanceResult]) -> None:
+    if _REPEATS.get(fulfillment) is repeat:
+        del _REPEATS[fulfillment]
+    if not repeat.cancelled():
+        # Retrieved here, so a repeat whose readers all went away logs nothing.
+        repeat.exception()
+
+
+async def _shared_repeat(credits_client: AuthorityClient, request: IssuanceRequest) -> IssuanceResult:
+    """The answer to the delivery's repeat, shared by every read made while it runs.
+
+    Two repeats in flight at once would each rotate an unused key's secret, and
+    the answer carrying the first could reach its buyer last. So concurrent
+    reads of one delivery share one repeat and carry the same secret, and a
+    read made after it settled starts the next; a read that goes away leaves
+    the repeat to the reads still awaiting it.
+    """
+    fulfillment = request.fulfillment_id
+    repeat = _REPEATS.get(fulfillment)
+    if repeat is None or repeat.get_loop() is not asyncio.get_running_loop():
+        repeat = asyncio.ensure_future(credits_client.submit_issuance(request))
+        _REPEATS[fulfillment] = repeat
+        repeat.add_done_callback(lambda done: _settled(fulfillment, done))
+    return await asyncio.shield(repeat)
+
+
 async def redeliver(
     contributions: SellingContributions,
     db: Any,
@@ -633,7 +666,9 @@ async def redeliver(
     request digest, the addressed result version, and no capacity reservation,
     which the digest does not cover — and the authority answers it from the
     grant: an unused key's secret rotated, or no secret once the key has been
-    used. The answer's secret is passed through and nothing is written. A
+    used. Reads of one delivery made while its repeat runs share that repeat
+    and its answer (:func:`_shared_repeat`), so they carry one secret. The
+    answer's secret is passed through and nothing is written. A
     delivery it would re-deliver whose evidence names another owner than
     ``owner`` is refused before the authority is asked; any other read
     returns the projection it was given, which its projection already
@@ -667,7 +702,7 @@ async def redeliver(
         )
 
     try:
-        result = await credits_client.submit_issuance(request)
+        result = await _shared_repeat(credits_client, request)
     except AuthorityAuthenticationError as error:
         # Something answered, but not verifiably the authority: it said nothing.
         raise unavailable(f"its answer is unverified, {error.reason}") from error

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -772,6 +773,86 @@ async def test_two_reads_answered_in_turn_carry_two_secrets_and_only_the_later_w
     earlier, later = first["tenant_credentials"]["secret"], second["tenant_credentials"]["secret"]
     assert earlier != later
     assert authority.accepts(later) and not authority.accepts(earlier)
+
+
+class _SlowAnswers(_Rotating):
+    """The rotating authority whose answers wait, once committed, until the test
+    releases them, so an earlier repeat's answer can reach its read last."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gates: list[asyncio.Event] = []
+
+    async def submit_issuance(self, request):
+        result = await super().submit_issuance(request)
+        gate = asyncio.Event()
+        self.gates.append(gate)
+        await gate.wait()
+        return result
+
+
+class _SignallingEvidence(_EvidenceOnly):
+    """The evidence store, telling the test each time a read has loaded its evidence.
+
+    A read runs on from the load without yielding until it waits on the
+    authority's answer, so a test woken by the signal finds the read waiting."""
+
+    def __init__(self, evidence: SettlementEvidence) -> None:
+        super().__init__(evidence)
+        self.loads = asyncio.Queue()
+
+    async def load_settlement_evidence(self, *, negotiation_id):
+        evidence = await super().load_settlement_evidence(negotiation_id=negotiation_id)
+        self.loads.put_nowait(negotiation_id)
+        return evidence
+
+
+async def _bounded(awaitable):
+    return await asyncio.wait_for(awaitable, timeout=5)
+
+
+async def test_overlapping_reads_share_one_repeat_so_the_last_read_answered_carries_the_working_secret():
+    authority = _SlowAnswers()
+    store = _SignallingEvidence(_evidence())
+    answered: list[dict] = []
+
+    async def read():
+        answer = await redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
+        answered.append(answer)
+
+    first = asyncio.ensure_future(read())
+    await _bounded(store.loads.get())
+    second = asyncio.ensure_future(read())
+    await _bounded(store.loads.get())
+    # Answer the later repeat first, so an earlier repeat's answer reaches its read last.
+    for gate in reversed(authority.gates):
+        gate.set()
+    await _bounded(asyncio.gather(first, second))
+
+    assert len(authority.requests) == 1
+    assert [answer["tenant_credentials"]["secret"] for answer in answered] == ["ak_new.rotation-1"] * 2
+    assert authority.accepts(answered[-1]["tenant_credentials"]["secret"])
+
+
+async def test_a_read_that_goes_away_leaves_the_repeat_to_a_read_sharing_it():
+    authority = _SlowAnswers()
+    store = _SignallingEvidence(_evidence())
+
+    first = asyncio.ensure_future(
+        redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
+    )
+    await _bounded(store.loads.get())
+    second = asyncio.ensure_future(
+        redeliver(EXAMPLE, store, _read(), owner=BUYER, credits_client=authority)
+    )
+    await _bounded(store.loads.get())
+    first.cancel()
+    for gate in authority.gates:
+        gate.set()
+    answer = await _bounded(second)
+
+    assert first.cancelled() and len(authority.requests) == 1
+    assert authority.accepts(answer["tenant_credentials"]["secret"])
 
 
 async def test_a_read_for_another_principal_is_refused_before_the_authority_is_asked():

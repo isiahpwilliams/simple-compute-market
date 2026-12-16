@@ -1,0 +1,443 @@
+# Tasks
+
+Implementation waits for `strengthen-inference-end-to-end` (D2). Before section 1 starts,
+the orchestrating session merges its branch into this one and resolves the conflicts D2
+names. Every file, helper and setting below is named as that merge leaves it.
+
+Each section ends at its verification point, where its last task records the results in
+the section's notes. Every section runs `change-workflow run pre-commit
+qualify-inference-market` before its commit. That command fails its skills check on a
+missing `.codex/skills/` link, an unowned row of `openspec/changes/README.md`; any other
+failure is the section's. A distribution or chart whose shipped contents change takes one
+version step for the whole change, which `make check-version-bumps` holds
+([`package-versions.md`, "Versioning policy"](../../../docs/guidance/repository/package-versions.md#versioning-policy));
+tests and test dependencies ship in no wheel and take none (D13). Locks follow with
+`make lock`.
+
+A new check is broken once on purpose while it is written, and its notes say how it
+failed.
+
+## 1. The Helm release passes the strengthened deal
+
+Delivers a release that serves `e2e_inference_deal` as the merged lane states it (D2);
+implements `test-compatibility`, "Two inference sellers of one model run in the inference
+lane", its Helm scenario's premise of one working seller. Touches
+`helm/charts/inference-model-stub/`, `helm/Chart.yaml`, `helm/local-values.yaml`,
+`helm/Makefile`, `helm/scripts/topology-secrets.sh`, `helm/tests/test_release_topology.py`
+and two description documents. Part of it may already be in the merge commit; the section
+holds the release to the whole list either way.
+
+- [ ] 1.1 Confirm the merge: `git merge-base --is-ancestor
+      fork/feat/strengthen-inference-end-to-end HEAD` succeeds, `change-workflow check
+      index` passes with this change's row naming no archived dependency, and `make
+      test-e2e-unit` passes before any edit. Without the merge, stop. (D2)
+- [ ] 1.2 The model stub's chart: `templates/deployment.yaml` mounts a named Secret's key
+      as the control-token file and sets `MODEL_STUB_CONTROL_TOKEN_FILE` to its path, both
+      present when the value names a Secret and both absent otherwise; `values.yaml` and
+      `values.schema.json` gain that value and lose `MODEL_STUB_CHUNK_DELAY_SECONDS`.
+      Extend `tests/test_render.py`: the mount, the volume and the setting asserted
+      together, present and absent; the removed setting and an unknown key refused by
+      name. Step the chart's version and the umbrella's, with its dependency row, once.
+      Verified by `make -C helm test-render`. (D2, D13)
+- [ ] 1.3 The release's Secrets: `helm/scripts/topology-secrets.sh` and `helm/Makefile`
+      create the stub's control-token Secret from the committed
+      `dev-env/identities/model-stub-control-token`, and add to `config-e2e-secret.yml`'s
+      `inference` section the stub's control token, the meter's credential and the
+      operator's, under the names the scenario's `conftest.py` reads. The operator is a
+      development account stated as `DEV_ACCOUNT_INFERENCE_OPERATOR`. Verified with 1.5.
+      (D2)
+- [ ] 1.4 `helm/local-values.yaml`: the stub names its Secret and drops the delay; the
+      authority's `trusted_principals` gain the operator as `admin`; the first offer's
+      prompt rate is the lane's `100000000000000250000`; the end-to-end profile gains the
+      stub's address and whatever else the scenario reads that is not a credential, and
+      drops `stub_chunk_delay_seconds`; the `lane_time` parties gain the inference
+      authority on wall time, and the comment saying why the authorities are left out names
+      API credits' alone. Verified with 1.5. (D2)
+- [ ] 1.5 `helm/tests/test_release_topology.py`: the stub's settings compared without the
+      delay; the control-token Secret mounted where the stub reads it; the secret settings
+      of `test_release_ones_inference_deal_settings_are_the_release_s_own` as 1.3 leaves
+      them; the operator the one `admin` the authority trusts and the account
+      `topology-secrets` derives its credential from; the authority among the wall-time
+      parties. The offers are still held equal to the lane's. Verified by `make -C helm
+      test-render` with the loader environments the validation runbook's section 5 lists,
+      so that no check prints `skip:`. (D2)
+- [ ] 1.6 `docs/development/DEPLOYMENT_AND_CONFIG.md`: "Release topology" says what Secret
+      carries the stub's control token and whom the authority trusts as its operator, and
+      the Secrets `topology-secrets` writes include them. `docs/development/TESTING.md`,
+      "Lane time": the parties the release names on wall time. Verified by `make
+      check-doc-citations CHANGE=qualify-inference-market`. (D2)
+- [ ] 1.7 Verification point. Static configuration: `make -C helm test-render`, no skip.
+      Unit: `make test-e2e-unit`. System: `make validate-helm
+      CHANGE=qualify-inference-market` on the section's commit, `e2e_inference_deal`
+      passing there, its attempt recorded; where the session cannot reach the cluster, the
+      notes say so and the `helm` evidence validation gathers for the round's commit is
+      this section's proof. `change-workflow run pre-commit qualify-inference-market`.
+      (D2)
+      End-to-end: `e2e_inference_deal`, on the Helm release and in the inference lane.
+
+## 2. A second seller runs in the inference lane
+
+Delivers the second seller's three services, on lane time and held, with nothing yet
+buying from them (D3, D12); implements `test-compatibility`, "The inference lane runs
+every party on lane time" and "Scenarios hold shared services for the whole module", and
+`inference`, "Inference state is isolated", through the second seller's own volumes.
+Touches `compose.inference-lane.yml`, `domains/inference/`, `dev-env/`,
+`e2e-tests/config/`, the inference scenario's `conftest.py` and helpers, and the checks
+that hold them.
+
+- [ ] 2.1 Compare the delta's two MODIFIED requirements this section implements with the
+      permanent text the merge brought, and write into the delta whatever that text has and
+      the delta lacks, adding only the second seller. Verified by a diff recorded in the
+      notes, and `change-workflow openspec validate qualify-inference-market --strict`.
+      (D12)
+- [ ] 2.2 The second seller's identities, as obvious fixtures:
+      `dev-env/identities/second-inference-service.ed25519` and
+      `dev-env/identities/second-inference-meter.ed25519`, derived from labels as the first
+      seller's are; `dev-env/identities/second-inference.identity.env` and
+      `dev-env/identities/second-inference.storefront.secrets.toml`, for a development
+      account no other component of the lane signs or sends as. `dev-env/identities/README.md`,
+      "The inference stack" and its account table, states each, whose it is, and where it
+      is pinned. Verified by `make test-release-tooling
+      TESTS=scripts/tests/test_committed_stack_values.py`, extended to hold each pin to its
+      credential. (D3)
+- [ ] 2.3 Its configuration: `domains/inference/routes.inference.lane-second.yaml`, the
+      first seller's `model_id` and served name at another quantization (`int8`), registered at the
+      second meter's address; `domains/inference/storefront/storefront.inference.lane-second.toml`,
+      one offer in the same asset at a higher prompt and a higher completion rate, on lane
+      time; `dev-env/inference-meter/config-second-seller.yml`, the second authority, market
+      addresses and route, in front of the one stub. Verified with 2.6. (D3)
+- [ ] 2.4 `compose.inference-lane.yml`: `second-inference-service`,
+      `second-inference-meter` and `second-inference-storefront`, on the first seller's
+      images, health checks and memory limits, each stateful one on a volume of its own, all
+      on injected time, with no host port, the operator trusted as `admin`. Nothing is added
+      to the full local stack or the generated seller's market. Verified with 2.6. (D3)
+- [ ] 2.5 The runner: `e2e-tests/config/config-inference-lane.yml` names the three among
+      its lane-time parties and gains an `inference_second` section with the second seller's
+      addresses, pins and credentials. `helpers/lane_time.py` gains the storefronts a
+      `lane_time` section names, beside `registry_admins_from`, and the inference
+      `conftest.py`'s `storefront_loops_held` holds each of them through
+      `compute_deal.storefront_loops_held`, releasing in reverse. The deal module lists the
+      fixtures it lists today. Verified with 2.6, and a unit case of the new helper over a
+      section keyed by name and one that is a list. (D3)
+- [ ] 2.6 The checks: `scripts/tests/test_lane_compose.py` (the lane alone runs the second
+      seller; its services share no volume or credential with the first's);
+      `e2e-tests/tests/unit/test_lane_time_profiles.py` (its parties, where each one's
+      injected time comes from, and the credential each is set with);
+      `e2e-tests/tests/unit/test_domain_stack_configuration.py` (the new section, the second
+      route held to the offer that sells it, the same `model_id` and asset, another
+      quantization, both rates higher);
+      `e2e-tests/tests/unit/test_lane_identity_settings.py`;
+      `e2e-tests/tests/unit/test_scenario_lane_holds.py` and
+      `e2e-tests/tests/unit/test_scenario_holds.py` (the storefront hold covers every
+      storefront the lane's profile names, so a second seller left out of the profile's
+      parties, or out of the hold, fails). Verified by `make test-e2e-unit` and `make
+      test-release-tooling TESTS=scripts/tests/test_lane_compose.py`. (D3)
+- [ ] 2.7 `docs/guidance/repository/deterministic-tests.md`, "Pause the loop, then advance
+      it explicitly": the inference lane's storefronts, both held;
+      `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack composition", the
+      overlay's row. Verified by `make check-guidance` and `make check-doc-citations
+      CHANGE=qualify-inference-market`. (D3, D12)
+- [ ] 2.8 Verification point. Unit and static configuration: 2.6's suites. System: `make -C
+      e2e-tests test-e2e-inference` from a fresh stack, the existing deal unchanged and
+      passing with both sellers up and held, and each party at lane time; record the peak
+      memory of the lane's containers, since the lane grows by three services.
+      `change-workflow run pre-commit qualify-inference-market`. (D3)
+      End-to-end: `e2e_inference_deal`.
+
+## 3. A buyer tells two sellers apart and deals with each
+
+Delivers the two-seller scenario in the lane's pipeline selection (D3, D11); implements
+`test-compatibility`, "Two inference sellers of one model run in the inference lane", and
+`inference`, "Inference state is isolated", "Two sellers serve one model". Touches
+`e2e-tests/` and `scripts/tests/test_validate_slice.py`.
+
+- [ ] 3.1 Move what the two modules share from
+      `e2e-tests/tests/e2e/roles/scenarios/inference/test_inference_deal_buyer_cli.py` to
+      `helpers/inference_lane.py`, beside the lane-time helper: the deal's query, the purchase,
+      the bought key, the request, and the reads that assert a charge, a refusal and the
+      journal. The deal's stages, query, literals and fixtures stay as they are. Verified by
+      `make test-e2e-unit`, with `test_inference_deal_stages.py`'s refusal of a charge read
+      from an answer or the stub's table covering the helper too. (D3)
+- [ ] 3.2 `conftest.py`: the second seller's storefront administrator and its buyer's key
+      read, from `inference_second`, each beside the first seller's. Verified with 3.4. (D3)
+- [ ] 3.3 Write `test_inference_two_sellers_buyer_cli.py`, beside the deal's module,
+      under the marker `e2e_inference_two_sellers`, declared in `e2e-tests/pyproject.toml`,
+      taking the lane's holds. It steps `alkahest-chain-probe` and `listing-derivation` at
+      each storefront, then:
+      - searches by `model_id` and finds both listings, by a rate bound only the first
+        seller meets and finds its alone, by the second's quantization and finds that alone,
+        and by the deal's own query and finds the first seller's alone;
+      - buys a key from each, each delivering its own seller's address;
+      - presents the first seller's key at the second's meter: `401`, no journal entry, both
+        balances unchanged;
+      - sends one request at each seller, each charged that seller's literal, worked out in
+        a comment from the stub's table and the seller's rates, the other's key unchanged.
+
+      Each balance is read through the storefront that sold the key, and no stage waits for
+      a duration. Verified with 3.5. (D3)
+- [ ] 3.4 `e2e-tests/Makefile`: `E2E_INFERENCE_MODULE` selects both markers, so the nightly
+      run and validation do. Extend `test_inference_deal_stages.py`'s literal-charge check
+      to the new module, and `scripts/tests/test_validate_slice.py` with a lane selecting
+      both, whose Helm summary lists `e2e_inference_two_sellers` as not run; `HELM_SCENARIOS`
+      does not change. Verified by `make test-e2e-unit` and `make test-release-tooling
+      TESTS=scripts/tests/test_validate_slice.py`. (D11)
+- [ ] 3.5 `docs/development/TESTING.md`, "System Integration Tests (End-to-End)", the
+      inference lane: the second seller, what the scenario proves, that both storefronts are
+      held, and that the Helm release runs one seller and reports the scenario as not run.
+      Then the verification point. Unit: `make test-e2e-unit`. System: `make -C e2e-tests
+      test-e2e-inference` from a fresh stack, and the two modules once more on the same
+      stack, so neither depends on the other having run or not. `change-workflow run
+      pre-commit qualify-inference-market`. (D3, D11)
+      End-to-end: `e2e_inference_two_sellers`, which this section adds, and
+      `e2e_inference_deal`.
+
+## 4. A key's allowance and standing bind each request at the meter
+
+Delivers three integration tests of the meter against the real authority
+(D4, D5); implements `inference`, "A key's allowance and standing bind each request at its
+reserve". Touches `domains/inference/meter-service/tests/integration/` alone; a failure
+that is a defect of the meter or the authority is fixed here when its fix is small.
+
+- [ ] 4.1 `authority.py`, beside `issue` and `balance`: a revocation and a top-up of an
+      issued key through the authority's own routes and typed client. Verified with 4.3.
+      (D5)
+- [ ] 4.2 `test_meter_against_authority.py`: N requests at once on a key covering the bounds
+      of k, the model server holding its answers. Wait for the k arrivals and the N−k
+      answers; assert exactly k bodies at the server and N−k `402 insufficient_credits` with
+      the purchase pointer while the k are held; release them, and assert k answers and a
+      balance lower by exactly k charges. Nothing waits on a duration, and nothing stays
+      held when the test ends. Verified with 4.4. (D4)
+- [ ] 4.3 `test_streams.py`: a key revoked after its stream's first chunk, whose stream
+      completes and is charged its reported usage and whose next request is `403
+      key_revoked` reaching no server; and a key whose second request is refused `402` while
+      a held first one takes most of its allowance, topped up, its second request then
+      admitted with the first still held, each settled once by the authority's record.
+      Verified with 4.4. (D5)
+- [ ] 4.4 Verification point. Application integration: `make -C domains
+      test-inference-meter`, and the three tests repeated twenty times in one session with
+      no failure. `change-workflow run pre-commit qualify-inference-market`. D6's cited
+      tests pass unchanged in the same runs, the meter's here and the authority's with `make
+      -C domains/api/authority test`; record them by name. (D4, D5, D6)
+      End-to-end: none exercises these cases, and none is owed; each needs one service and
+      the authority it asks, which run in process (D1).
+
+## 5. One profile matrix for the four buyer plugins
+
+Delivers `core_buyer.profile_conformance` and the four suites that run it (D9, D13);
+implements `test-compatibility`, "Buyer profile compatibility is deterministic across
+domains". Touches `core/buyer/`, the four plugins' tests and test dependencies, and locks.
+
+- [ ] 5.1 Write `core/buyer/src/core_buyer/profile_conformance.py` in the form of
+      `core/src/market_core/domain_conformance.py`: a frozen case object with the two hooks
+      D9 gives, and one function per case — fresh signs as the selected profile and follows
+      a change of selection; recovery signs as the recorded profile; a missing and a
+      mismatched profile refused before any authenticated effect; the credential canary
+      absent from run log, configuration, output and errors. It raises `AssertionError` and
+      imports no test framework. `arkhai-core-buyer` takes a minor version. Verified with
+      5.2. (D9, D13)
+- [ ] 5.2 `core/buyer/tests/unit/test_profile_conformance.py`: the functions pass on an
+      adapter that behaves, and each one fails, naming its case, on an adapter wrong in that
+      one way. Verified by `make -C core/buyer test`. (D9)
+- [ ] 5.3 Run the matrix through each plugin's own commands:
+      `domains/vms/buyer/tests/test_profile_conformance.py`,
+      `domains/apicredits/buyer/tests/test_profile_conformance.py` and
+      `domains/inference/buyer/tests/test_profile_conformance.py`. Each suite's test
+      dependencies require the version of `arkhai-core-buyer` 5.1 gives; no plugin's
+      runtime bound moves. Verified by `make -C domains test-vms-buyer test-inference-buyer`
+      and `make -C domains/apicredits/buyer test`. (D9)
+- [ ] 5.4 `domains/bare_metal/buyer/tests/test_profile_conformance.py`: an adapter over the
+      plugin's commands with `fresh_identity` and `recovery_identity` left in place, and its
+      other factories replaced at their own module. A defect it finds is fixed here only
+      when trivial; otherwise it becomes an unowned row in `openspec/changes/README.md`,
+      "Roadmap goal — Sell metered inference as its own market domain", and the suite marks
+      the case an expected failure naming the defect, strict, so it fails once repaired.
+      Verified by `make -C domains/bare_metal/buyer test`. (D9)
+- [ ] 5.5 Verification point. `make lock`, every lock naming `arkhai-core-buyer` following
+      it, the `market` binary's included; 5.2 to 5.4's suites again from the relocked
+      environments; `make check-packaging`. `change-workflow run pre-commit
+      qualify-inference-market`. (D9, D13)
+      End-to-end: none runs the matrix, and none is owed; every lane's buyer signs as a
+      selected profile, which is the matrix's first case alone.
+
+## 6. The meter's reading of usage is held to a running vLLM
+
+Delivers the live test, its target and the version the stack, the quickstart and the
+companion name (D7, D11); implements `test-compatibility`, "The meter's reading of usage
+is verified against a running vLLM". Touches `domains/inference/compose.yml`,
+`domains/inference/meter-service/`, the root `Makefile` and the documents 6.5 names.
+
+- [ ] 6.1 `domains/inference/compose.yml`, the `vllm` profile: `vllm/vllm-openai-cpu:v0.35.0`
+      pinned by its multi-architecture digest, the model pinned by revision, the command
+      checked against that version. `scripts/tests/test_lane_compose.py` requires both pins
+      beside the served name it requires today. Verified by `make test-release-tooling
+      TESTS=scripts/tests/test_lane_compose.py`. (D7)
+- [ ] 6.2 The harness, `domains/inference/meter-service/tests/vllm/`, in the form of
+      `tools/frp-grant-admission/tests/frp/`: it reads the image, environment and command
+      from the rendered Compose configuration, with the variables that could name another
+      build unset; runs the container on a loopback port; removes it whatever happens; and
+      prints the image and revision it ran. `VLLM_GATE=1` turns a skip, an empty collection,
+      or Docker, the image or the model missing into a failure naming it. Without it every
+      test there skips, naming the target. Verified by `make -C domains test-inference-meter`
+      (skipped, named) and the gate run with Docker out of reach (failed, named). (D7)
+- [ ] 6.3 The four requests, as D7 gives them, in
+      `domains/inference/meter-service/tests/vllm/test_usage.py`, with the meter and
+      authority helpers of `tests/integration/`: one prompt with several choices and several
+      prompts, each cut once every choice's first chunk has reached the client, settled
+      `cancelled`; an unstreamed answer and a stream read to its end, settled `completed`
+      with vLLM's usage in the stub's two forms. The expected counts come from the bytes the
+      meter read, through `logprobs`, and each prompt's own unstreamed answer, never from
+      the cumulative usage. Each charge is the fall in the key's balance. Verified with 6.4.
+      (D7)
+- [ ] 6.4 Targets: `test-vllm` in the meter's `Makefile` and `test-inference-meter-vllm` in
+      the root's, neither part of `make test`. Run it to a pass, and record the commit, the
+      host's architecture, the image digest, the model's revision, and each request's counts
+      and charge. Where vLLM answers otherwise than the meter assumes, fix the meter here if
+      the fix is small, with a case for it in `tests/integration/test_streams.py`; otherwise
+      stop and report it. Where the target cannot be made to pass on any machine at hand,
+      the notes say what was tried, and the round's triage takes D11's withdrawal. (D7, D11)
+- [ ] 6.5 Once it has passed: `docs/inference-seller-quickstart.md`, "A vLLM server in the
+      stack", names the same version of vLLM's own GPU image, its command checked against
+      that version; `openspec/specs/inference/architecture.md`, "What a response is
+      charged", states the version the reading is verified against and that the stub's two
+      forms are vLLM's; `docs/development/TESTING.md`, "Integration Tests", describes the
+      test and who runs it; `docs/development/VALIDATION_RUNBOOK.md`, "5. Optional
+      Environment-Dependent Local Tests", says how to run it, what it downloads and what it
+      needs. Verified by `make check-doc-citations CHANGE=qualify-inference-market`. (D7,
+      D12)
+- [ ] 6.6 Verification point. External-process integration: 6.4's recorded pass.
+      Application integration: `make -C domains test-inference-meter`. Static configuration:
+      6.1's. `change-workflow run pre-commit qualify-inference-market`. (D7, D11)
+      End-to-end: none runs vLLM, and none is owed (D7, D11); `e2e_inference_deal` and
+      `e2e_inference_two_sellers` rest on the stub's forms this section verifies.
+
+## 7. The generated stack sells, and charges through its stop
+
+Delivers the sale and the charge through the stop (D8, D11); implements
+`test-compatibility`, "A generated inference seller's stack is proven to sell and to
+charge through its stop". Touches `scripts/inference_seller_stack.py`, its tests,
+`compose.inference-seller.yml`, `dev-env/inference-seller/` and the documents 7.5 names.
+
+- [ ] 7.1 `compose.inference-seller.yml` binds the stub's controls to the committed
+      `dev-env/identities/model-stub-control-token`. Verified by `make test-release-tooling
+      TESTS=scripts/tests/test_inference_seller_compose.py`, extended to it. (D8)
+- [ ] 7.2 The buyer: `dev-env/inference-seller/buyer.config.toml`, pinning the development
+      registry and the chain's address book, with a development account's wallet; and a step
+      of the script that runs an amd64 container of its own on the market's network,
+      installs `arkhai-core-buyer` with `arkhai-inference-buyer` there from the wheelhouse as
+      a buyer does, and imports its profile from `dev-env/identities/buyer.eip191`. The
+      container is removed with the tool's. Verified with 7.4. (D8)
+- [ ] 7.3 The steps, once the stack sells again after its changed limit: buy a key and call
+      the model at the delivered address, the balance read by the buyer's `keys` command
+      falling by the literal charge; program the stub to hold a stream after its first
+      chunk, begin one, start `docker compose stop`, follow Docker's events until the meter
+      is recorded told to stop, release the stream, and require that it ends whole and that
+      the meter exited before the authority was told; start the stack again on its volumes
+      and require the balance lower by the stream's literal charge. Every wait is for an
+      event, bounded. Each literal is worked out in a comment from the stub's token table
+      and `seller.toml`'s prices. The module's docstring and closing line say what it proves.
+      Verified with 7.4. (D8)
+- [ ] 7.4 `scripts/tests/test_inference_seller_stack.py`, over its `Docker` and `Clock`
+      doubles: the stream is released only after the meter's recorded signal; a stream cut
+      short, a balance that did not fall by the literal, and a meter whose signal is never
+      recorded each fail naming their step; the buyer's container is removed however the run
+      ends. Verified by `make test-release-tooling
+      TESTS=scripts/tests/test_inference_seller_stack.py`. (D8)
+- [ ] 7.5 `docs/development/TESTING.md`, "Smoke Tests (Deployment Validation)": what the run
+      proves of a sale and of the stop, in place of what it did not show;
+      `docs/development/VALIDATION_RUNBOOK.md`, "5. Optional Environment-Dependent Local
+      Tests": its entry; `docs/guidance/repository/compose-stacks.md`, "A stack's
+      configuration lives in committed files": the buyer's configuration among the committed
+      inputs; `dev-env/identities/README.md`: where the account is used. Verified by `make
+      check-doc-citations CHANGE=qualify-inference-market` and `make check-guidance`. (D8,
+      D12)
+- [ ] 7.6 Verification point. System: `make test-inference-seller-stack` run to a pass, its
+      commit, the host's architecture, the Compose version, both charges and the stop's two
+      times recorded. Unit and static configuration: `make test-release-tooling` over 7.1's
+      and 7.4's files. `change-workflow run pre-commit qualify-inference-market`. Where the
+      target cannot be made to pass, as 6.4. (D8, D11)
+      End-to-end: none runs a generated stack, and none is owed (D8); its run is this
+      section's.
+
+## 8. What is release-qualified, and by which run
+
+Delivers the statements D10 and D11 owe, and the check that the documents agree with the
+runs; implements no requirement of its own. Touches `docs/development/TESTING.md`.
+
+- [ ] 8.1 `docs/development/TESTING.md`, the inference lane: only the Python gate replays
+      the metered trace, since the TypeScript and Rust gates offer no reserve or settle,
+      linking
+      [`contract-conformance.md`](../../../docs/guidance/repository/contract-conformance.md#cross-language-contract-conformance).
+      Confirm the unowned row in `openspec/changes/README.md` still says so of the gates'
+      code. Verified by reading both gates' public operations. (D10)
+- [ ] 8.2 The same document says which inference evidence each kind of run gives: the nightly
+      run and validation both scenarios, the Helm release the one-seller deal, and the two
+      targets by hand. Verified against `e2e-tests/Makefile`, `.github/workflows/e2e.yml`
+      and `HELM_SCENARIOS`. (D11)
+- [ ] 8.3 Confirm that each target's recorded pass still stands: a commit after it that
+      changed what the target exercises is followed by another run, recorded beside the
+      first. Verified by `git diff --stat` from each recorded commit, in the notes. (D11)
+- [ ] 8.4 Verification point. `make check-doc-citations CHANGE=qualify-inference-market`,
+      `make check-guidance`, and `change-workflow run pre-commit qualify-inference-market`.
+      (D10, D11, D12)
+      End-to-end: none is owed; the section changes documents alone.
+
+## 9. Closeout
+
+Per `arkhai-change-workflow`'s guidance, "Closeout", with this repository's parts in
+[`openspec/README.md`, "This repository's closeout parts"](../../README.md#this-repositorys-closeout-parts),
+in that guidance's order. Closeout changes documentation only; a part needing a code edit
+returns the change to implementation.
+
+- [ ] 9.1 **Comment hygiene.** `change-workflow check change-names
+      qualify-inference-market`, `change-workflow check task-references
+      qualify-inference-market`, and `make check-comment-hygiene`.
+- [ ] 9.2 **Import placement.** Every import sections 1–8 and their review rounds added is
+      module-level, or its note records why not: `make check-local-imports
+      CHANGE_BASE=<landing branch>`, the branch `change-workflow find --json
+      qualify-inference-market` gives as `base`.
+- [ ] 9.3 **Documentation compliance.** Re-check D1–D14 against the placement rules and the
+      destinations 9.9 names; the deltas and the documents sections 1–8 wrote state current
+      behaviour and no decision history. Bring the proposal's "Status" up to date.
+- [ ] 9.4 **Narrative compression.** Shorten the notes of sections 1–8 and their review
+      rounds to what a later reader needs, keeping each target's recorded run whole.
+- [ ] 9.5 **Roadmap currency.** `docs/development/ROADMAP.md`, "Goal 10 — Sell metered
+      inference as its own market domain": remove this change's gap row and absorb the
+      result into the current state — two sellers of one model told apart and kept apart,
+      concurrent requests without overdraft, the meter read against a running vLLM, a sale
+      and a charge through the stop of a generated stack. A proof withdrawn under D11 keeps
+      its gap there, and the goal is then not recorded as complete. Say what is still
+      unproven: the tool's install from PyPI, published images, and a Linux host. Name the
+      update in the design-promotion record.
+- [ ] 9.6 **Campaign index currency.** This change's row in `openspec/changes/README.md`,
+      status `in closeout`, its notes current, and the dependency graph. The row of
+      `add-persistent-buyer-profiles` says where the profile matrix is; that of
+      `hold-the-api-credit-lane-timers` still says its delta carries both inference
+      storefronts' holds; the non-Python gates' row stands. `make check-change-index`. Name
+      the update in the design-promotion record.
+- [ ] 9.7 **Packaging.** `make check-packaging`, then `make check-architecture-change
+      CHANGE=qualify-inference-market`; `make check-agent-skills` only if the change touched
+      `.agents/`, `.claude/` or `.codex/`.
+- [ ] 9.8 **End-to-end pipeline.** Record the latest passing validation's pipeline run, its
+      result, and `e2e_inference_deal` and `e2e_inference_two_sellers` in the inference
+      lane; its Helm attempt, with `e2e_inference_deal` passed and
+      `e2e_inference_two_sellers` not run; and 6.4's and 7.6's recorded passes, each with
+      its commit and what has since changed in what it exercises. Record the TypeScript and
+      Rust gates as not run against the metered trace, naming the index row (D10).
+- [ ] 9.9 **Promotion.** Confirm the documents sections 1–8 wrote, at the destinations the
+      proposal's "Knowledge to promote" names; the deltas to
+      `openspec/specs/test-compatibility/spec.md` and `openspec/specs/inference/spec.md` are
+      merged by 9.12. No capability or companion is new, so `openspec/specs/README.md` needs
+      no row, and neither capability has an `index.md`. Complete a "Design promotion record"
+      in `design.md` with each of D1–D14 and its location, D1, D6 and D12 to D14 having
+      none. `make check-spec-index CHANGE=qualify-inference-market` and `make
+      check-capability-index`.
+- [ ] 9.10 **Guidance placement.** `make check-guidance`. The guidance this change writes is
+      `deterministic-tests.md`'s inference-lane holds and `compose-stacks.md`'s committed
+      inputs; confirm both are this repository's and span its systems.
+- [ ] 9.11 **Documentation citations.** `make check-doc-citations
+      CHANGE=qualify-inference-market`, then `change-workflow openspec validate
+      qualify-inference-market --strict`.
+- [ ] 9.12 **Archival.** `change-workflow openspec archive qualify-inference-market -y`,
+      merging both deltas; then read each merged specification against the lane, the tests
+      and the targets as shipped, correct text that says less than they do, and bring its
+      "Evidence" section up to date where it has one.

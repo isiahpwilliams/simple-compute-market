@@ -92,16 +92,40 @@ already; the design cites the tests and adds none (D6).
   settings and render tests.
 - Wire: none. Database: none. Deployment: none beyond the development lane.
 
+## New paths
+
+- `dev-env/identities/model-stub-control-token` (`strengthen-inference-end-to-end`'s, which
+  its merge brings)
+- `dev-env/identities/second-inference-service.ed25519`
+- `dev-env/identities/second-inference-meter.ed25519`
+- `dev-env/identities/second-inference.identity.env`
+- `dev-env/identities/second-inference.storefront.secrets.toml`
+- `dev-env/inference-meter/config-second-seller.yml`
+- `dev-env/inference-seller/buyer.config.toml`
+- `domains/inference/routes.inference.lane-second.yaml`
+- `domains/inference/storefront/storefront.inference.lane-second.toml`
+- `domains/inference/meter-service/tests/vllm/`
+- `core/buyer/src/core_buyer/profile_conformance.py`
+- `core/buyer/tests/unit/test_profile_conformance.py`
+- `domains/vms/buyer/tests/test_profile_conformance.py`
+- `domains/apicredits/buyer/tests/test_profile_conformance.py`
+- `domains/inference/buyer/tests/test_profile_conformance.py`
+- `domains/bare_metal/buyer/tests/test_profile_conformance.py`
+
 ## Permanent documentation impact
 
 - [x] Existing subsystem specification — `inference`, `test-compatibility`, and the
       `inference` companion.
 - [x] `docs/development/TESTING.md` — the inference lane's second seller, the generated
       stack's run, the live vLLM test, and the gates that cannot replay the metered trace.
+- [x] `docs/development/DEPLOYMENT_AND_CONFIG.md` — what the inference lane's overlay
+      binds for the second seller, and the model stub's control token in the release.
 - [x] `docs/development/VALIDATION_RUNBOOK.md` — running the live vLLM test and the
       generated stack's proofs.
 - [x] `docs/guidance/repository/deterministic-tests.md` — the second storefront among the
       holds an inference-lane module takes.
+- [x] `docs/guidance/repository/compose-stacks.md` — the buyer's configuration among the
+      generated stack's committed inputs.
 - [x] `docs/inference-seller-quickstart.md` — the vLLM version its example names.
 - [x] `dev-env/identities/README.md` — the second seller's development identities.
 - [x] `docs/development/ROADMAP.md` — Goal 10's completion and its gap row.
@@ -110,14 +134,16 @@ already; the design cites the tests and adds none (D6).
 
 - D1: no permanent destination — `docs/guidance/engineering/test-levels.md` already
   states the rule.
-- D2: no permanent destination — it orders this change's work; what the Helm deal needs is
-  in the charts, the release's values and `docs/development/TESTING.md`, "System
-  Integration Tests (End-to-End)".
+- D2: `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Release topology", the model stub's
+  control token and the authority's operator; `docs/development/TESTING.md`, "Lane time",
+  the release's wall-time parties.
 - D3: `openspec/specs/test-compatibility/spec.md`, "Two inference sellers of one model
   run in the inference lane", "The inference lane runs every party on lane time" and
   "Scenarios hold shared services for the whole module"; `openspec/specs/inference/spec.md`,
   "Inference state is isolated"; `docs/guidance/repository/deterministic-tests.md`, "Pause
-  the loop, then advance it explicitly"; `docs/development/TESTING.md`, the inference lane.
+  the loop, then advance it explicitly"; `docs/development/TESTING.md`, "System Integration
+  Tests (End-to-End)", the inference lane; `docs/development/DEPLOYMENT_AND_CONFIG.md`,
+  "Per-domain stack composition"; `dev-env/identities/README.md`, "The inference stack".
 - D4: `openspec/specs/inference/spec.md`, "A key's allowance and standing bind each
   request at its reserve".
 - D5: `openspec/specs/inference/spec.md`, "A key's allowance and standing bind each
@@ -129,9 +155,10 @@ already; the design cites the tests and adds none (D6).
   `docs/development/VALIDATION_RUNBOOK.md`, "Optional Environment-Dependent Local Tests";
   `docs/inference-seller-quickstart.md`, "A vLLM server in the stack".
 - D8: `openspec/specs/test-compatibility/spec.md`, "A generated inference seller's stack
-  is proven to sell and to charge through its stop"; `docs/development/TESTING.md`, the
-  generated stack's run; `docs/development/VALIDATION_RUNBOOK.md`, "Optional
-  Environment-Dependent Local Tests".
+  is proven to sell and to charge through its stop"; `docs/development/TESTING.md`, "Smoke
+  Tests (Deployment Validation)"; `docs/development/VALIDATION_RUNBOOK.md`, "Optional
+  Environment-Dependent Local Tests"; `docs/guidance/repository/compose-stacks.md`, "A
+  stack's configuration lives in committed files".
 - D9: `openspec/specs/test-compatibility/spec.md`, "Buyer profile compatibility is
   deterministic across domains".
 - D10: the unowned row in `openspec/changes/README.md`; `docs/development/TESTING.md`, the
@@ -146,4 +173,4 @@ already; the design cites the tests and adds none (D6).
 
 ## Status
 
-Design settled; design review 03 triaged.
+Planned; implementation waits for `strengthen-inference-end-to-end`'s merge (D2).

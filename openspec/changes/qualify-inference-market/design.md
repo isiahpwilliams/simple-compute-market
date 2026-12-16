@@ -111,6 +111,10 @@ is more than settings:
 - **The scenario's settings.** The end-to-end profile and its secret profile gain the
   stub's address and control token, the administrator settings of the storefront's and
   registries' holds, and the meter's and operator's credentials.
+- **The authority's time.** The release leaves its inference authority out of the parties
+  it requires to be on wall time because that authority names no administrator to read its
+  status. With the operator that reason is gone, so the release names it. The meter stays
+  out: on wall time it serves no time control to read.
 
 This is this change's first section, whether or not the merge commit carries part of it:
 the section holds the release to this list and to a passing Helm deal.
@@ -137,6 +141,20 @@ module starts depends on whether its storefront derived it before the hold. The 
 steps `listing-derivation` at each storefront before it searches. The existing deal's
 module steps the first storefront alone and is not changed: its query matches one listing
 either way, so it proves nothing about the second.
+
+Three things follow from leaving that module's stages, query and literals as they are, and
+from the Helm release running it with one inference seller:
+
+- The storefront hold takes every storefront the run's `lane_time` section names, as the
+  registry hold already takes every registry it names. The module keeps the fixtures it
+  lists; the lane holds both sellers' storefronts, and the release the inference one with
+  the other domains' it names, until the module ends. A setting that named the second
+  storefront alone would leave its absence unnoticed.
+- The second seller's settings are a section of their own, `inference_second`, so the
+  release owes none of them: its render test requires every `inference` setting the
+  scenarios read.
+- What the two modules share — the query, the purchase, the request and the reads that
+  assert a charge — moves to `helpers/inference_lane.py`, and the deal module imports it.
 
 A module of its own, under its own marker, proves:
 
@@ -384,7 +402,10 @@ leaves two incomplete statements of one rule.
 
 `marketplace-v0.4.0` carries no inference domain, and this change alters no wire form,
 stored record or configuration key a release shipped. `arkhai-core-buyer` takes a minor
-version for the fixture it ships.
+version for the cases it ships (D9). The model stub's chart and the umbrella chart that
+packages it each take one version step for D2's template and schema. The metering service
+and the buyer plugins change only in their tests and test dependencies, which no wheel
+carries, so they keep their versions.
 
 ### D14 — Implementation cadence
 

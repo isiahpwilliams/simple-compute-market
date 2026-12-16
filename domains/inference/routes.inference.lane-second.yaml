@@ -1,0 +1,28 @@
+# The inference end-to-end lane's second seller's route: the model the first
+# seller serves, under the same names, at another quantization, so a buyer finds
+# both by model and tells them apart by a filter. Applied by the second inference
+# service at startup. Deterministic development values; DO NOT use them on any
+# public network.
+#
+# The registered address is the second seller's own metering service's. Both
+# sellers' meters stand in front of the one model stub, whose answers no
+# quantization changes.
+routes:
+  - route_id: stub-instruct-int8-quota
+    pool_id: default
+    # As large as the first seller's, so a purchase beyond 2^53 credits leaves
+    # the listing in discovery.
+    capacity: {units: 1000000000000000000}
+    enabled: true
+    endpoint: {base_url: "http://second-inference-meter:8090/v1"}
+    resource:
+      kind: inference.route.v1
+      model_id: arkhai/stub-instruct
+      served_model_name: stub-instruct
+      artifact_ref: "dev://arkhai/stub-instruct-int8"
+      api_style: openai.v1
+      context_length: 8192
+      quantization: int8
+      architecture: {modality: "text->text", instruct_type: chat}
+      supported_parameters: [max_tokens, temperature, stream]
+      provenance: self-hosted

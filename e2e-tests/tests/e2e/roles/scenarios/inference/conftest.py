@@ -27,7 +27,11 @@ from tests.e2e.roles.buyer_cli import (
     create_profiled_buyer_cli,
 )
 from tests.e2e.roles.helpers import compute_deal
-from tests.e2e.roles.helpers.lane_time import lane_time_settings, registry_admins_from
+from tests.e2e.roles.helpers.lane_time import (
+    lane_time_settings,
+    registry_admins_from,
+    storefront_admins_from,
+)
 
 log = logging.getLogger(__name__)
 
@@ -203,15 +207,20 @@ def inference_meter_settle() -> Callable[..., SettleResult]:
 
 
 @pytest.fixture(scope="module")
-def storefront_loops_held(inference_storefront_admin):
-    """The inference storefront's lifecycle loops, held for the module.
+def storefront_loops_held():
+    """The lifecycle loops of every storefront the run's ``lane_time`` section
+    names, held for the module: in the lane both sellers', whichever of them the
+    module deals with. Released in the reverse order.
 
-    The storefront probes its chains, derives its listings and reads the
+    A storefront probes its chains, derives its listings and reads its
     authority's usage reports on timers. Held, each happens only when a stage
     steps it.
     """
-    with compute_deal.storefront_loops_held(inference_storefront_admin) as held:
-        yield held
+    with ExitStack() as stack:
+        yield [
+            stack.enter_context(compute_deal.storefront_loops_held(storefront.client))
+            for storefront in storefront_admins_from(lane_time_settings(settings))
+        ]
 
 
 @pytest.fixture(scope="module")

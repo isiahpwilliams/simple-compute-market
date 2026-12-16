@@ -1,6 +1,13 @@
-# The inference end-to-end lane's own services and bindings: a compute-schema
-# registry, an API-credit-schema registry, the lane profiles on every registry
-# and on the meter, and the model stub's controls.
+# The inference end-to-end lane's own services and bindings: a second inference
+# seller, a compute-schema registry, an API-credit-schema registry, the lane
+# profiles on every registry and on the first seller's meter, and the model stub's
+# controls.
+#
+# The second seller is a whole one: an inference service, a metering service and a
+# storefront, each with an identity of its own and each store in a volume of its
+# own, since one service sells through one storefront. It shares the inference
+# registry, the chain and the model stub with the first, and sells the same model
+# at another quantization and higher rates.
 #
 # The inference scenario's schema filter is shown routing discovery to the
 # inference registry and leaving the other two alone. In the full local stack
@@ -62,6 +69,88 @@ services:
     volumes:
       - ./dev-env/identities/model-stub-control-token:/run/secrets/arkhai/model-stub-control-token:ro
 
+  # The second seller. Each of its services runs the first seller's image, health
+  # check and memory limit, and publishes no host port: the buyer and the runner
+  # reach it on the lane's network.
+  second-inference-service:
+    image: arkhai:inference-service${IMAGE_SUFFIX:-}
+    environment:
+      - INFERENCE_TIME__SOURCE=injected
+      - INFERENCE_SITE_SIGNING_KEY_FILE=/run/secrets/arkhai/inference-service/credential
+      - INFERENCE_ROUTE_DEFINITIONS_PATH=/etc/arkhai/routes.yaml
+      # Its own storefront (Anvil 7) and its own meter, so neither of the first
+      # seller's may call it, and the lane's operator, `admin` (Anvil 9):
+      # development keys never for a public network.
+      - INFERENCE_TRUSTED_PRINCIPALS=@json {"seller":[{"scheme":"eip191","identifier":"0x14dc79964da2c08b23698b3d3cc7ca32193d9955"}],"service":[{"scheme":"ed25519","identifier":"KNwnTJwx89_pNk0CkMXGNMi1sNZ0Yd8uzvP2fGW7Nlk"}],"admin":[{"scheme":"eip191","identifier":"0xa0ee7a142d267c1f36714e4a8f75612f20a79720"}]}
+    volumes:
+      - second-inference-service-data:/app/data
+      - ./dev-env/identities/second-inference-service.ed25519:/run/secrets/arkhai/inference-service/credential:ro
+      - ./domains/inference/routes.inference.lane-second.yaml:/etc/arkhai/routes.yaml:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8086/health')\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # Its own profile in place of the stack's, then the lane's injected time and the
+  # time control's token, which the lane gives both meters. Its image's health
+  # check reports it.
+  second-inference-meter:
+    image: arkhai:inference-meter${IMAGE_SUFFIX:-}
+    depends_on:
+      second-inference-service:
+        condition: service_healthy
+    environment:
+      - ACTIVE_PROFILES=second-seller,lane-time,lane-control
+    volumes:
+      - ./dev-env/inference-meter:/app/config:ro
+      - ./dev-env/identities/second-inference-meter.ed25519:/run/secrets/arkhai/meter-identity:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+  second-inference-storefront:
+    image: arkhai:inference-storefront${IMAGE_SUFFIX:-}
+    platform: linux/amd64
+    depends_on:
+      anvil:
+        condition: service_healthy
+      inference-registry:
+        condition: service_healthy
+      second-inference-service:
+        condition: service_healthy
+    env_file:
+      - ./dev-env/identities/second-inference.identity.env
+    environment:
+      - XDG_CONFIG_HOME=/etc
+    volumes:
+      - second-inference-storefront-data:/app/data
+      - ./domains/inference/storefront/storefront.inference.lane-second.toml:/etc/arkhai/storefront.toml:ro
+      # The wallet key.
+      - ./dev-env/identities/second-inference.storefront.secrets.toml:/etc/arkhai/storefront.secrets.toml:ro
+      # The dev chain's deployed Alkahest contract addresses, as the first
+      # seller's storefront reads them.
+      - ./kit/alkahest/src/market_alkahest/data/alkahest_anvil_addresses.json:/app/alkahest_anvil_addresses.json:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
   compute-registry:
     # The registry image's default filter specification is the compute one.
     image: arkhai:registry${IMAGE_SUFFIX:-}
@@ -111,3 +200,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  second-inference-service-data:
+  second-inference-storefront-data:

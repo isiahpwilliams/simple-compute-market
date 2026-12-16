@@ -105,9 +105,9 @@ only the dev chain and messages no storefront or provisioning service, so it tak
 none.
 
 Every scenario module the inference lane selects holds its lane's timers by the same
-rule: the inference storefront's lifecycle loops and the lifecycle loops of the lane's
-three registries. The lane runs no provisioning service, so it has none of that
-service's timers to hold.
+rule: the lifecycle loops of both its sellers' storefronts, whichever of them the module
+deals with, and the lifecycle loops of the lane's three registries. The lane runs no
+provisioning service, so it has none of that service's timers to hold.
 
 With event delivery held, a lease's signed end report and its capacity-released
 callback leave the site only by a step, as
@@ -138,7 +138,8 @@ The hold helpers are `storefront_loops_held`, `fulfillment_convergence_held`,
 compute lane's `conftest.py` builds its fixtures of the same names on them, its
 `registry_loops_held` holding every registry its run's `lane_time` section names
 (`registry_admins_from` in `helpers/lane_time.py`), as the inference lane's builds its
-`storefront_loops_held` and `registry_loops_held`, and the VM lane adds
+`storefront_loops_held`, holding every storefront that section names
+(`storefront_admins_from` there), and its `registry_loops_held`, and the VM lane adds
 `alice_loops_held` for Alice's storefront and `alice_provisioning_held`, which holds
 Alice's provisioning service's four timers through the same helpers. A stage reads a
 hold back through live system status (`assert_storefront_loops_held`,
@@ -159,7 +160,9 @@ inference lanes and refuses a hold released before the module's other cleanup.
 expression from `e2e-tests/Makefile`, where lane membership is written once, collects
 the setup plan pytest resolves for it as the lane's own run collects, with skip marks
 unevaluated so a module skipped where the check runs is still held to the rule, and
-refuses a module missing one of its lane's holds, naming the module and the hold. A
+refuses a module missing one of its lane's holds, naming the module and the hold.
+`test_scenario_holds.py` also holds the inference lane's storefront hold to the
+storefronts its Compose files run, so one its profile leaves out of `lane_time` fails. A
 module joining a lane, from any directory, comes under the rule with no second list to
 update. A module killed by `helm
 test`'s timeout runs no finaliser, and only a restart clears its pause; modules in a

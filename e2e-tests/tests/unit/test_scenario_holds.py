@@ -6,16 +6,23 @@ hold helpers in ``helpers/compute_deal.py``, which release the hold in a
 ``finally``. A pause sent anywhere else is released only if the module reaches
 its resume, and a persistent deployment keeps whatever a stopped module left.
 Read from source, so every scenario module is checked without its lane's
-services.
+services. The inference lane's storefront hold is run over the lane's merged
+profile instead, since which storefronts it holds is that profile's to name.
 """
 
 from __future__ import annotations
 
 import ast
+import importlib
 import re
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+import yaml
+
+from e2e_harness import settings as settings_module
+from tests.e2e.roles.helpers import compute_deal
 
 TESTS = Path(__file__).resolve().parents[1]
 ROLES = TESTS / "e2e" / "roles"
@@ -241,3 +248,39 @@ def test_each_lane_conftest_holds_through_the_helpers():
                 if isinstance(node, ast.Call)
             }
             assert helpers & HOLD_HELPER_NAMES, (lane, name)
+
+
+def test_the_inference_lane_s_storefront_hold_covers_every_storefront_its_overlays_run(monkeypatch):
+    """The fixture holds the storefronts the run's ``lane_time`` section names, so
+    the section is held to the storefronts the lane's own Compose files run: one
+    left out of either would run its timers through every module."""
+    repository = TESTS.parents[1]
+    run = {
+        f"http://{name}:8000"
+        for compose in ("domains/inference/compose.yml", "compose.inference-lane.yml")
+        for name in yaml.safe_load((repository / compose).read_text())["services"]
+        if name.endswith("-storefront")
+    }
+    inference = importlib.import_module("tests.e2e.roles.scenarios.inference.conftest")
+    monkeypatch.setattr(inference, "settings", settings_module._load_bootstrap({
+        "CONFIG_DIRECTORY": str(TESTS.parent / "config"),
+        "ACTIVE_PROFILES": "docker,payments-lane,inference-lane",
+    }).settings)
+    events: list[tuple[str, str]] = []
+
+    @contextmanager
+    def held(client):
+        events.append(("held", client._base))
+        yield {}
+        events.append(("released", client._base))
+
+    monkeypatch.setattr(compute_deal, "storefront_loops_held", held)
+    fixture = inference.storefront_loops_held.__wrapped__()
+    next(fixture)
+    taken = [url for _, url in events]
+    with pytest.raises(StopIteration):
+        next(fixture)
+
+    assert run == {"http://inference-storefront:8000", "http://second-inference-storefront:8000"}
+    assert set(taken) == run and len(taken) == len(run)
+    assert events[len(taken):] == [("released", url) for url in reversed(taken)]

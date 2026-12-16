@@ -146,6 +146,14 @@ service_authority_identifier    = ""   # the inference service's ed25519 princip
 service_admin_credential        = ""   # the inference service's operator, its `admin` principal
 seller_marketplace_credential   = ""   # the storefront's seller signer, for a second listing
 
+# The inference lane's second seller, which shares the first's registry and stub.
+[default.inference_second]
+storefront_url                  = ""   # its storefront
+service_url                     = ""   # its inference service
+meter_url                       = ""   # its metering service
+service_authority_identifier    = ""   # its inference service's ed25519 principal
+seller_marketplace_credential   = ""   # its storefront's seller signer and administrator
+
 # ---------------------------------------------------------------------------
 # Arkhai payments target shared by the payment scenarios. A blank service_url
 # means no target, and the scenarios report blocked and skip, as they do for an

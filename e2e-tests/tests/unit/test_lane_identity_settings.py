@@ -207,3 +207,19 @@ def test_the_inference_lane_signs_as_the_meter_and_the_operator_the_authority_tr
     assert trusted["admin"] == [{"scheme": operator.scheme.value, "identifier": operator.identifier}]
     # The authority both call, and the identity its answers are pinned to.
     assert lane.SERVICE_URL and lane.SERVICE_AUTHORITY_IDENTIFIER
+
+
+def test_the_inference_lane_s_second_seller_signs_as_its_own_storefront():
+    """The credential the runner steps the second storefront's loops with is the
+    one that storefront signs with, and neither the first seller's nor the buyer's."""
+    settings = settings_module._load_bootstrap({
+        "CONFIG_DIRECTORY": str(CONFIG), "ACTIVE_PROFILES": "docker,payments-lane,inference-lane",
+    }).settings
+    identity = CONFIG.parents[1] / "dev-env/identities/second-inference.identity.env"
+    second = settings.INFERENCE_SECOND.SELLER_MARKETPLACE_CREDENTIAL
+
+    assert f"ARKHAI_IDENTITY_CREDENTIAL={second}" in identity.read_text().splitlines()
+    assert second not in {
+        settings.INFERENCE.SELLER_MARKETPLACE_CREDENTIAL, settings.BUYER.MARKETPLACE_CREDENTIAL,
+    }
+    assert settings.INFERENCE_SECOND.SERVICE_AUTHORITY_IDENTIFIER != settings.INFERENCE.SERVICE_AUTHORITY_IDENTIFIER

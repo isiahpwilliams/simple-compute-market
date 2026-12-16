@@ -739,7 +739,7 @@ configuration only the lanes load: the registries' lane profile
 (`dev-env/provisioning/config-lane-time.yml`, layered through `ACTIVE_PROFILES`), the
 inference metering service's (`dev-env/inference-meter/config-lane-time.yml`, its
 control token in `config-lane-control.yml` beside it), each storefront's lane
-configuration (`storefront.*.lane.toml`, and the bare-metal lane's
+configuration (`storefront.*.lane*.toml`, and the bare-metal lane's
 `storefront.dev.toml`), and the environment of the services configured by it — the
 credits service, the inference service, the sample app and the doubles — in the lanes'
 own overlays. The full local stack stays on wall time, as does the local Helm release.

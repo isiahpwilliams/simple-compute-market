@@ -166,12 +166,19 @@ Touches `compose.inference-lane.yml`, `domains/inference/`, `dev-env/`,
 `e2e-tests/config/`, the inference scenario's `conftest.py` and helpers, and the checks
 that hold them.
 
-- [ ] 2.1 Compare the delta's two MODIFIED requirements this section implements with the
+- [x] 2.1 Compare the delta's two MODIFIED requirements this section implements with the
       permanent text the merge brought, and write into the delta whatever that text has and
       the delta lacks, adding only the second seller. Verified by a diff recorded in the
       notes, and `change-workflow openspec validate qualify-inference-market --strict`.
       (D12)
-- [ ] 2.2 The second seller's identities, as obvious fixtures:
+      Done, no edit. `git diff --no-index --word-diff` of each of the two requirements,
+      the delta's against the permanent specification's, differs only by the second
+      seller: the parties the lane-time requirement lists, "each storefront and inference
+      service" and "each meter", "both sellers'" in its scenario, and in the holds
+      requirement both sellers' storefronts' loops, in its text and its inference
+      scenario. The delta lacks nothing the permanent text has. `change-workflow openspec
+      validate qualify-inference-market --strict` passes.
+- [x] 2.2 The second seller's identities, as obvious fixtures:
       `dev-env/identities/second-inference-service.ed25519` and
       `dev-env/identities/second-inference-meter.ed25519`, derived from labels as the first
       seller's are; `dev-env/identities/second-inference.identity.env` and
@@ -181,18 +188,37 @@ that hold them.
       is pinned. Verified by `make test-release-tooling
       TESTS=scripts/tests/test_committed_stack_values.py`, extended to hold each pin to its
       credential. (D3)
-- [ ] 2.3 Its configuration: `domains/inference/routes.inference.lane-second.yaml`, the
+      Done. The account is 7, which no other component of the lane signs or sends as; it
+      is Alice's administrator in the VM stack and the Helm release's inference
+      storefront, as the README says. Static configuration:
+      `test_committed_stack_values.py` holds the pins of each seller's service, meter and
+      storefront, its administrator's among them, to the credential its stack binds, for
+      the first seller in both its stacks too. It also holds the second seller's
+      identities and wallet apart from every one the stack's files give another party, and
+      from the operator's. The lane doubles' identities are in their images and are not
+      compared.
+- [x] 2.3 Its configuration: `domains/inference/routes.inference.lane-second.yaml`, the
       first seller's `model_id` and served name at another quantization (`int8`), registered at the
       second meter's address; `domains/inference/storefront/storefront.inference.lane-second.toml`,
       one offer in the same asset at a higher prompt and a higher completion rate, on lane
       time; `dev-env/inference-meter/config-second-seller.yml`, the second authority, market
       addresses and route, in front of the one stub. Verified with 2.6. (D3)
-- [ ] 2.4 `compose.inference-lane.yml`: `second-inference-service`,
+      Done. The second seller's rates are `300000000000000250000` and
+      `3000000000000000000000` a million tokens, 300000000000000.25 and 3000000000000000 a
+      token, so its charges too lie past 2^53, and one for a prompt of other than a
+      multiple of four tokens has a fraction to round up. The tests hold the rates above
+      the first seller's and nothing more.
+- [x] 2.4 `compose.inference-lane.yml`: `second-inference-service`,
       `second-inference-meter` and `second-inference-storefront`, on the first seller's
       images, health checks and memory limits, each stateful one on a volume of its own, all
       on injected time, with no host port, the operator trusted as `admin`. Nothing is added
       to the full local stack or the generated seller's market. Verified with 2.6. (D3)
-- [ ] 2.5 The runner: `e2e-tests/config/config-inference-lane.yml` names the three among
+      Done. The services are written out rather than extended from the first seller's: the
+      checks read an overlay as plain YAML, where `extends` and `!reset` say nothing.
+      `test_lane_compose.py` holds each to the first seller's image, health check, memory
+      limit, platform and start order instead. Both meters take the lane's one
+      time-control token.
+- [x] 2.5 The runner: `e2e-tests/config/config-inference-lane.yml` names the three among
       its lane-time parties and gains an `inference_second` section with the second seller's
       addresses, pins and credentials. `helpers/lane_time.py` gains the storefronts a
       `lane_time` section names, beside `registry_admins_from`, and the inference
@@ -200,7 +226,10 @@ that hold them.
       `compute_deal.storefront_loops_held`, releasing in reverse. The deal module lists the
       fixtures it lists today. Verified with 2.6, and a unit case of the new helper over a
       section keyed by name and one that is a list. (D3)
-- [ ] 2.6 The checks: `scripts/tests/test_lane_compose.py` (the lane alone runs the second
+      Done. `storefront_loops_held` now takes no fixture: it builds a client for every
+      storefront `lane_time` names. On the Helm release that is also Bob's and the
+      API-credits one, as section 1's handoff says; no Helm run was made here.
+- [x] 2.6 The checks: `scripts/tests/test_lane_compose.py` (the lane alone runs the second
       seller; its services share no volume or credential with the first's);
       `e2e-tests/tests/unit/test_lane_time_profiles.py` (its parties, where each one's
       injected time comes from, and the credential each is set with);
@@ -213,17 +242,74 @@ that hold them.
       storefront the lane's profile names, so a second seller left out of the profile's
       parties, or out of the hold, fails). Verified by `make test-e2e-unit` and `make
       test-release-tooling TESTS=scripts/tests/test_lane_compose.py`. (D3)
-- [ ] 2.7 `docs/guidance/repository/deterministic-tests.md`, "Pause the loop, then advance
+      Done. Differs from the plan: `test_scenario_lane_holds.py` is unchanged, since it
+      checks which holds a module's setup plan takes, which did not change. What the
+      storefront hold covers is checked in `test_scenario_holds.py`, by running the
+      fixture over the lane's merged profile against the storefronts the lane's Compose
+      files run.
+      Broken once each. In `test_committed_stack_values.py`, the test of each seller's
+      pins failed with another authority pinned in the second meter's profile, another
+      administrator in its storefront's, and, with the test of its identities, the first
+      seller's meter credential or storefront identity on the second's services, or the
+      buyer's key in its wallet. In `test_lane_compose.py`, the test it names failed with
+      the first seller's volume on the second's service, a host port on its meter, and its
+      meter in the full stack's overlay.
+      In the unit suite, the test of injected time failed with the second authority on
+      wall time; the operator's test with it trusting none; the storefront hold's test
+      with the second storefront not a storefront party, and with the hold taking the
+      first alone; the helper's unit case with the helper returning the first alone; and
+      `test_domain_stack_configuration.py`'s three with the first seller's quantization,
+      its prompt rate, or a storefront setting of one seller changed. The first seller's
+      credential in `inference_second` failed there and in
+      `test_lane_identity_settings.py`.
+- [x] 2.7 `docs/guidance/repository/deterministic-tests.md`, "Pause the loop, then advance
       it explicitly": the inference lane's storefronts, both held;
       `docs/development/DEPLOYMENT_AND_CONFIG.md`, "Per-domain stack composition", the
       overlay's row. Verified by `make check-guidance` and `make check-doc-citations
       CHANGE=qualify-inference-market`. (D3, D12)
-- [ ] 2.8 Verification point. Unit and static configuration: 2.6's suites. System: `make -C
+      Done. `make check-guidance` and `make check-doc-citations
+      CHANGE=qualify-inference-market` pass. The time-settings row of the same table names
+      the second seller's files too.
+- [x] 2.8 Verification point. Unit and static configuration: 2.6's suites. System: `make -C
       e2e-tests test-e2e-inference` from a fresh stack, the existing deal unchanged and
       passing with both sellers up and held, and each party at lane time; record the peak
       memory of the lane's containers, since the lane grows by three services.
       `change-workflow run pre-commit qualify-inference-market`. (D3)
-      End-to-end: `e2e_inference_deal`.
+      Unit: `make test-e2e-unit`, 1827 passed and 1 skipped, with the harness's 8
+      integration and the stub's 78. Static configuration: `make test-release-tooling`
+      over 2.2's and 2.6's files, 124 passed; `make -C helm test-render`, 313 checks, none
+      printing `skip:`.
+      System: `make -C e2e-tests test-e2e-inference` from a fresh stack, 2 passed
+      (`test_inference_full_deal`, `test_inference_metering`), the deal's module
+      unchanged, every party `lane_time` names set to one instant and both storefronts
+      held. This host is arm64, where the target needs
+      `DOCKER_DEFAULT_PLATFORM=linux/amd64`, as the validation runbook says: without it
+      the stack did not start. Each container's `memory.peak`, sampled every ten seconds
+      through the run, under amd64 emulation: the first seller's storefront 256 MiB,
+      service 246 and meter 211; the second's 243, 192 and 156; the three registries 200,
+      197 and 151; anvil 129, the payments double 124, the mediation double 116, the stub
+      113. They sum to 2.3 GiB, of which the second seller is 0.6.
+      Pre-commit: `change-workflow run pre-commit qualify-inference-market` exits 1 on the
+      two commands 1.7 names, for the same causes: the skills check's missing link, and
+      `make validate-local` stopping at `test-bare-metal-iac` with the same counts (2
+      failed, 42 passed, 82 errors). Every other hook command passed, and no lock changed.
+      `make test` ran no suite after it, so those covering this section's files were run
+      by themselves: the suites above, and `make test-release-tooling` whole, 1699 passed
+      and 22 skipped.
+      End-to-end: `e2e_inference_deal`, in the inference lane, as above. Nothing in it
+      deals with the second seller; section 3 does.
+
+Fresh-context check: its findings were fixed, but for one. Fixed: the administrator's pin
+and the wallets, which no test held; what 2.2, 2.3 and 2.6 claimed; and what named the
+lane's one seller in `TESTING.md`'s "Lane time", `compose.inference-local.yml`,
+`e2e-tests/Makefile` and `e2e-tests/settings.toml`. Declined: the second service takes
+its time source and trusted principals as container variables, as the first seller's and
+the credits service do, and how those services are configured is not this change's.
+
+Handoff. Nothing yet shows the second storefront deriving or publishing its listing: the
+lane's run shows its services healthy, on lane time and held. Its HELLO charge, from the
+stub's 12 prompt and 5 completion tokens, is 18600000000000003. A setting of the second
+seller's is read as `INFERENCE_SECOND.…`.
 
 ## 3. A buyer tells two sellers apart and deals with each
 

@@ -32,6 +32,17 @@ inference:
   api_credits_registry_scheme:       "ed25519"
   api_credits_registry_identifier:   "_NUDENxVX6u4cMd0xzoYyQAt10QDI47bfnYnu2lTVho"
 
+# The lane's second inference seller, which compose.inference-lane.yml alone runs:
+# a section of its own, so a target running one seller states none of it.
+inference_second:
+  storefront_url: "http://second-inference-storefront:8000"
+  service_url:    "http://second-inference-service:8086"
+  meter_url:      "http://second-inference-meter:8090"
+  # Its inference service's own principal.
+  service_authority_identifier: "tLfbmT9kW2eoAQ747qWcDXIkEEAXesNXSypy_Gvefr8"
+  # Its storefront's seller signer (Anvil 7), which is also its administrator.
+  seller_marketplace_credential: "0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356"
+
 # The lane's time: its mode and every party the fixture sets and reads. The
 # model stub is not one: it reads no time a party checks. Every credential is
 # a public development value from the lane's committed configuration, never
@@ -94,6 +105,24 @@ lane_time:
     - name: inference-meter
       kind: control
       url: "http://inference-meter:8090"
+      token: inference-meter-lane-control-public-development-token
+    - name: second-inference-storefront
+      kind: storefront
+      url: "http://second-inference-storefront:8000"
+      admin_scheme: eip191
+      admin_credential: "0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356"
+      publisher_scheme: eip191
+      publisher_identifier: "0x14dc79964da2c08b23698b3d3cc7ca32193d9955"
+    - name: second-inference-service
+      kind: inference
+      url: "http://second-inference-service:8086"
+      admin_scheme: eip191
+      admin_credential: "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6"
+      authority_scheme: ed25519
+      authority_identifier: "tLfbmT9kW2eoAQ747qWcDXIkEEAXesNXSypy_Gvefr8"
+    - name: second-inference-meter
+      kind: control
+      url: "http://second-inference-meter:8090"
       token: inference-meter-lane-control-public-development-token
     - name: anvil
       kind: chain

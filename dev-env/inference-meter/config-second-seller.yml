@@ -1,0 +1,20 @@
+# The metering service's profile for the inference lane's second seller, in place
+# of config-inference-stack.yml and config-model-stub.yml: that seller's own
+# authority, where its refused buyer buys more, and its one route, in front of the
+# model stub both sellers serve. Only compose.inference-lane.yml loads it.
+# Deterministic public development values; never for a public network. See
+# dev-env/identities/README.md, "The inference stack".
+authority:
+  service_url: "http://second-inference-service:8086"
+  # The second meter's signing credential, mounted by the lane's overlay.
+  identity_credential_file: /run/secrets/arkhai/meter-identity
+  # The second inference service's public identity, whose signed answers alone
+  # this meter accepts.
+  principals:
+    - {scheme: ed25519, identifier: "tLfbmT9kW2eoAQ747qWcDXIkEEAXesNXSypy_Gvefr8"}
+market:
+  storefront_url: "http://second-inference-storefront:8000"
+  registry_url: "http://inference-registry:8080"
+routes:
+  - route_id: stub-instruct-int8-quota
+    upstream_base_url: "http://model-stub:8000/v1"

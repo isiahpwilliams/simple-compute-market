@@ -1,0 +1,108 @@
+# The second inference seller in the inference end-to-end lane: a storefront of
+# its own, over its own inference service, selling the model the first seller
+# sells (storefront.inference.lane.toml) on terms a buyer can filter apart. A unit
+# test holds the two files to differing in the seller's own values alone.
+# Deterministic local chain; DO NOT use these values on any public network.
+# See dev-env/identities/README.md for the identities.
+
+agent_id      = "secondinferenceseller"
+port          = 8000
+base_url      = "http://second-inference-storefront:8000/"
+db_path       = "/app/data/storefront.db"
+
+# Stated explicitly because this profile replaces the shipped defaults rather
+# than layering over them, and `server.py` reads the key unconditionally.
+enable_registry_discovery = true
+
+[identity]
+scheme     = "eip191"
+identifier = "0x14dc79964da2c08b23698b3d3cc7ca32193d9955"
+
+[identity.admin_principals]
+identities = [
+  { scheme = "eip191", identifier = "0x14dc79964da2c08b23698b3d3cc7ca32193d9955" },
+]
+
+[wallet]
+address     = "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955"
+private_key = "" # stated in the secret overlay, storefront.secrets.toml
+
+# Alkahest is the only mechanism this storefront composes; naming another
+# here refuses startup.
+[settlement]
+schema_version = 1
+priority = ["alkahest.v1"]
+
+[settlement.alkahest]
+enabled = true
+address_books = { anvil = "/app/alkahest_anvil_addresses.json" }
+release_models = ["recipient"]
+trusted_oracle_addresses = []
+
+[chains.anvil]
+rpc_url  = "ws://anvil:8545"
+chain_id = 31337
+
+[registry]
+# Only the inference registry: this seller's listings speak the inference
+# schema, and the buyer plugin's schema filter routes discovery to it.
+urls              = ["http://inference-registry:8080"]
+discovery_timeout = 5.0
+
+[registry.authorities."http://inference-registry:8080"]
+authority = "inference-registry"
+identities = [
+  { scheme = "ed25519", identifier = "QpkX0mKYYK2PMdhAweeYEpDGzdX_htGTGmZq-L0e9r8" },
+]
+
+[credits]
+# The inference authority this storefront sells for; it also hosts the quota
+# ledger selected below.
+service_url = "http://second-inference-service:8086"
+
+[capacity]
+poll_interval = 1
+
+[capacity.sites.default]
+url = "http://second-inference-service:8086"
+
+[capacity.sites.default.expected_authorities]
+# The inference authority, pinned again under [credits.expected_authorities]:
+# this key is the capacity-publication subsystem's merged list, and appending
+# to it must not widen what the issuance boundary accepts.
+identities = [
+  { scheme = "ed25519", identifier = "tLfbmT9kW2eoAQ747qWcDXIkEEAXesNXSypy_Gvefr8" },
+]
+
+[credits.expected_authorities]
+identities = [
+  { scheme = "ed25519", identifier = "tLfbmT9kW2eoAQ747qWcDXIkEEAXesNXSypy_Gvefr8" },
+]
+
+[negotiation]
+# Empty: the family's guards prepend automatically; the terminal default is
+# listed_price.
+policies = []
+
+[pricing]
+default_min_price = "1"
+
+# What the storefront sells its route's model for, keyed by the route's
+# served_model_name; what is served is the route's, registered at the second
+# inference service (domains/inference/routes.inference.lane-second.yaml).
+[[offers]]
+served_model_name = "stub-instruct"
+display_name      = "Arkhai stub instruct int8"
+# One option in the first seller's asset, priced one base unit per credit, at a
+# higher prompt rate and a higher completion rate than the first seller's
+# (storefront.inference.lane.toml), so a bound at the first seller's rates leaves
+# this listing out: a quarter of a base unit over 3 * 10^14 a prompt token and
+# 3 * 10^15 a completion token.
+settlement_clauses = [
+  { mechanism = "alkahest.v1", asset = "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0", rate = "0.000000000000000001", per = "credit", usage = [{ per = "million_prompt_tokens", value = "300000000000000250000" }, { per = "million_completion_tokens", value = "3000000000000000000000" }, { per = "request", value = "0" }], mechanism_input = { chain = "anvil", escrow_kind = "erc20_escrow_obligation_default" } },
+]
+
+# Every party of the lane runs one injected time, which the lane-time fixture
+# sets.
+[Time]
+source = "injected"

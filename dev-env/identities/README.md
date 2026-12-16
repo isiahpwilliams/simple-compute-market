@@ -52,7 +52,7 @@ names the model server the metering service forwards to.
 |---|---|---|---|---|
 | VM lane | `compose.vms.yml` (with `compose.dev.yml` and `domains/vms/compose.yml`), `compose.vms-local.yml`, `compose.payments-double.yml`, `compose.vms-lane.yml` | `registry-a`, `registry-b`, each with `payments-lane` | `vms-bob-site`, `vms-alice-site` | `bob.storefront.secrets.toml`, `alice.storefront.secrets.toml` |
 | API-credit lane | `compose.apicredits.yml` (with `compose.dev.yml` and `domains/apicredits/compose.yml`), `compose.apicredits-local.yml`, `compose.payments-double.yml`, `compose.apicredits-lane.yml` | `api-credits-registry`, `compute-registry`, each with `payments-lane` | — | `api-credits.storefront.secrets.toml` |
-| Inference lane | `compose.inference.yml` (with `compose.dev.yml` and `domains/inference/compose.yml`), `compose.inference-local.yml`, `compose.inference-lane.yml` | `inference-registry`, `compute-registry`, `api-credits-registry` | — | `inference.storefront.secrets.toml` |
+| Inference lane | `compose.inference.yml` (with `compose.dev.yml` and `domains/inference/compose.yml`), `compose.inference-local.yml`, `compose.inference-lane.yml` | `inference-registry`, `compute-registry`, `api-credits-registry` | — | `inference.storefront.secrets.toml`, `second-inference.storefront.secrets.toml` |
 | Bare-metal lane | `compose.bare-metal.yml`, `compose.dev.yml`, `compose.payments-double.yml`, `compose.bare-metal-local.yml` | `bare-metal-registry` with `payments-lane` | `bare-metal-site` | `bare-metal.storefront.secrets.toml` |
 | Generated inference seller | `compose.inference.yml`, `compose.inference-seller.yml`, of which only the chain, the registry and the model stub start; then the stack `arkhai-inference` renders from `dev-env/inference-seller/seller.toml`, then from `seller.changed.toml` beside it, with that directory's `compose.override.yml` | `inference-registry` with `inference-seller` | — | `dev-env/inference-seller/storefront.secrets.toml` |
 | Full local stack | `docker-compose.yml`, `compose.vms-local.yml`, `compose.apicredits-local.yml`, `compose.inference-local.yml` | `registry-a`, `registry-b`, `api-credits-registry`, `inference-registry` | `vms-bob-site`, `vms-alice-site` | `bob.storefront.secrets.toml`, `alice.storefront.secrets.toml`, `api-credits.storefront.secrets.toml`, `inference.storefront.secrets.toml` |
@@ -107,6 +107,8 @@ credential its stack binds:
 | `bare-metal.storefront.secrets.toml` | 2 (`0x3C44CdDd…`) | `[Wallet].address` in `domains/bare_metal/storefront/storefront.dev.toml` |
 | `inference.identity.env` | 0 (`0xf39fd6e5…`) | `[identity]` in `storefront.inference.toml` |
 | `inference.storefront.secrets.toml` | 0 (`0xf39Fd6e5…`) | `[wallet].address` in `storefront.inference.toml` |
+| `second-inference.identity.env` | 7 (`0x14dc7996…`) | `[identity]` in `storefront.inference.lane-second.toml` |
+| `second-inference.storefront.secrets.toml` | 7 (`0x14dC7996…`) | `[wallet].address` in `storefront.inference.lane-second.toml` |
 | `dev-env/inference-seller/storefront.secrets.toml` | 0 (`0xf39Fd6e5…`) | not pinned; the generated seller's wallet alone, since its storefront signs with the key `init` creates |
 
 The three administrator credentials are separate principals from the sellers
@@ -311,6 +313,26 @@ which authenticates a different role, so sharing the development key lets
 neither stand in for the other. It signs toward the inference authority as
 `seller`, so the stack has no admin key.
 
+The inference lane alone runs a second seller, whose service and meter are ed25519
+identities derived the same way, from the labels
+`arkhai-development-second-inference-service-v1` and
+`arkhai-development-second-inference-meter-v1`:
+
+| Credential | Public identifier | Role |
+|---|---|---|
+| `second-inference-service.ed25519` | `tLfbmT9kW2eoAQ747qWcDXIkEEAXesNXSypy_Gvefr8` | the second seller's inference authority — signs every response |
+| `second-inference-meter.ed25519` | `KNwnTJwx89_pNk0CkMXGNMi1sNZ0Yd8uzvP2fGW7Nlk` | `service` at that authority alone — the second seller's metering service |
+
+The second authority's identifier is pinned in
+`dev-env/inference-meter/config-second-seller.yml` and in
+`storefront.inference.lane-second.toml`'s `[credits.expected_authorities]` and
+capacity site; the second meter's in the second authority's `service` trust set in
+`compose.inference-lane.yml`. The second seller's **storefront** is Anvil 7, which no
+other party of the lane signs or sends as; that authority alone trusts it as `seller`.
+In other stacks the same account is Alice's storefront administrator and the local Helm
+release's inference storefront. Neither seller's authority trusts a party of the
+other's, and each keeps its keys in a database of its own.
+
 The inference lane (`compose.inference-lane.yml`) runs a compute registry and an
 API-credit registry of its own for the schema-filter scenario, under the
 `compute-registry` and `api-credits-registry` profiles with each descriptor
@@ -324,11 +346,12 @@ authority.
 
 The lane runs every party on injected lane time, which the lane-time fixture
 sets, so the fixture needs a credential at each. `compose.inference-lane.yml`
-adds the lane's operator, Anvil 9, to the inference authority's trusted
+adds the lane's operator, Anvil 9, to each inference authority's trusted
 principals as `admin`, the role its time route takes; the full local stack
-trusts no `admin`. The storefront's time route takes its administrator, the
-storefront's own Anvil 0 principal. The meter's time control takes the bearer
-token `inference-meter-lane-control-public-development-token`, which its secret
+trusts no `admin`. Each storefront's time route takes its administrator, the
+storefront's own principal, Anvil 0 or Anvil 7. Both meters' time control takes the
+lane's one bearer token,
+`inference-meter-lane-control-public-development-token`, which the secret
 profile `dev-env/inference-meter/config-lane-control.yml` holds and the same
 overlay selects, and each registry's administrator route takes the
 `REGISTRY_ADMIN_API_KEY` of its profile under `dev-env/registry/`.

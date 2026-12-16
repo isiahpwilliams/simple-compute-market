@@ -12,6 +12,8 @@ import tomllib
 import pytest
 import yaml
 
+import inference_seller_stack
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOUBLE_FIXTURES = REPO_ROOT / "tools/payments-lane-double/fixtures"
@@ -92,6 +94,14 @@ INFERENCE_SERVICES = {
     "inference-storefront",
     "model-stub",
     "inference-buyer-cli",
+}
+
+# The second inference seller, which the inference lane alone runs, each service
+# beside the first seller's of the same role.
+SECOND_INFERENCE_SELLER = {
+    "second-inference-service": "inference-service",
+    "second-inference-meter": "inference-meter",
+    "second-inference-storefront": "inference-storefront",
 }
 
 VM_SERVICES = {"registry", "registry-b", "bob-storefront", "alice-storefront", "provisioning"}
@@ -192,7 +202,7 @@ def test_the_api_credit_lane_composes_its_own_compute_registry() -> None:
 
 def test_the_inference_lane_composes_its_own_compute_and_api_credit_registries() -> None:
     services = _render("inference")["services"]
-    assert set(services) == INFERENCE_SERVICES | {
+    assert set(services) == INFERENCE_SERVICES | set(SECOND_INFERENCE_SELLER) | {
         "anvil", "compute-registry", "api-credits-registry", "payments-double", "mediation-double",
     }
     assert not set(services) & (VM_SERVICES | API_CREDIT_SERVICES - {"api-credits-registry"})
@@ -227,6 +237,50 @@ def test_the_inference_lane_composes_its_own_compute_and_api_credit_registries()
     assert _mounts(storefront)["/etc/arkhai/storefront.secrets.toml"] == str(
         REPO_ROOT / "dev-env/identities/inference.storefront.secrets.toml"
     )
+
+
+@pytest.mark.parametrize(("second", "first"), sorted(SECOND_INFERENCE_SELLER.items()))
+def test_the_second_inference_seller_runs_as_the_first_does_on_no_host_port(second: str, first: str) -> None:
+    services = _render("inference")["services"]
+    ours, theirs = services[second], services[first]
+
+    assert not ours.get("ports")
+    for key in ("image", "healthcheck", "deploy", "restart", "platform"):
+        assert ours.get(key) == theirs.get(key), key
+    # It starts after what the first does, its own seller's service in the first's place.
+    own = {theirs: ours for ours, theirs in SECOND_INFERENCE_SELLER.items()}
+    assert ours.get("depends_on", {}) == {
+        own.get(name, name): condition for name, condition in theirs.get("depends_on", {}).items()
+    }
+
+
+def test_the_two_inference_sellers_share_no_volume_and_no_credential() -> None:
+    """What both mount is public: the meters' profile directory, of which each
+    loads its own, and the chain's contract addresses."""
+    services = _render("inference")["services"]
+    second, first = (
+        {(name, volume["type"], volume["source"]) for name in names for volume in services[name]["volumes"]}
+        for names in (SECOND_INFERENCE_SELLER, SECOND_INFERENCE_SELLER.values())
+    )
+    stores = {source for _, kind, source in second if kind == "volume"}
+
+    assert stores == {"second-inference-service-data", "second-inference-storefront-data"}
+    assert {source for *_, source in second} & {source for *_, source in first} == {
+        str(REPO_ROOT / "dev-env/inference-meter"),
+        str(REPO_ROOT / "kit/alkahest/src/market_alkahest/data/alkahest_anvil_addresses.json"),
+    }
+    credentials = [
+        services[name]["environment"]["ARKHAI_IDENTITY_CREDENTIAL"]
+        for name in ("inference-storefront", "second-inference-storefront")
+    ]
+    assert len(set(credentials)) == 2
+
+
+def test_only_the_inference_lane_runs_the_second_inference_seller() -> None:
+    for stack in sorted(set(STACKS) - {"inference"}):
+        assert not set(_render(stack)["services"]) & set(SECOND_INFERENCE_SELLER), stack
+    market = _render_files("simple-market-inference-seller", inference_seller_stack.MARKET_FILES)
+    assert not set(market["services"]) & set(SECOND_INFERENCE_SELLER)
 
 
 def _meter_profiles(meter: dict) -> dict[str, dict]:
@@ -287,6 +341,19 @@ def test_the_inference_meter_runs_its_deployed_gate_settings_and_sends_no_upstre
                 "service_url", "identity_credential_file", "principals"}, (stack, name)
             for route in profile.get("routes", []):
                 assert "upstream_credential_file" not in route, (stack, name)
+
+
+def test_the_second_inference_meter_loads_its_own_seller_s_profile_and_the_lane_s() -> None:
+    meter = _render("inference")["services"]["second-inference-meter"]
+    profiles = _meter_profiles(meter)
+
+    assert list(profiles) == ["second-seller", "lane-time", "lane-control"]
+    assert set(meter["environment"]) == {"ACTIVE_PROFILES"}
+    assert set(profiles["second-seller"]) == {"authority", "market", "routes"}
+    # In front of the first seller's model server, with no upstream credential.
+    assert profiles["second-seller"]["routes"] == [
+        {"route_id": "stub-instruct-int8-quota", "upstream_base_url": "http://model-stub:8000/v1"},
+    ]
 
 
 def test_only_the_inference_lane_gives_the_model_stub_a_control_token() -> None:
@@ -633,6 +700,7 @@ def test_the_vm_lane_buyer_trusts_the_account_double_under_the_lane_ca_the_runne
     ("stack", "authority", "variable", "document"),
     [
         ("inference", "inference-service", "INFERENCE_ROUTE_DEFINITIONS_PATH", "domains/inference/routes.inference.lane.yaml"),
+        ("inference", "second-inference-service", "INFERENCE_ROUTE_DEFINITIONS_PATH", "domains/inference/routes.inference.lane-second.yaml"),
         ("full", "inference-service", "INFERENCE_ROUTE_DEFINITIONS_PATH", "domains/inference/routes.inference.yaml"),
         ("apicredits", "credits-service", "APICREDITS_ROUTE_DEFINITIONS_PATH", "domains/apicredits/routes.credits.yaml"),
         ("full", "credits-service", "APICREDITS_ROUTE_DEFINITIONS_PATH", "domains/apicredits/routes.credits.yaml"),

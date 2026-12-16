@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 from arkhai_api_gate import PurchasePointer
 from arkhai_api_gateway import GatewayOffering
-from arkhai_inference.listings import accepted_terms, coerce_resource_dict, non_request_priced_rate
+from arkhai_inference.listings import coerce_resource_dict
 from arkhai_inference.schema import InferenceListing
 from pydantic import ValidationError
 from storefront_client.client import StorefrontClient, StorefrontClientError
@@ -66,7 +66,13 @@ def _names(listing: ListingSummary, settings: GatewaySettings) -> bool:
 
 
 def project(listing: ListingSummary, settings: GatewaySettings) -> GatewayOffering:
-    """The offering for ``listing``: its model, scope, charge, purchase pointer, and current terms."""
+    """The offering for ``listing``: its model, scope and purchase pointer.
+
+    A listing's options may charge different request rates, and each key's
+    grant pins the rate of the option its buyer selected, so the offering
+    charges no default and states no current terms: a key whose verification
+    pins no charge is charged nothing, and no listing-wide terms are compared.
+    """
     try:
         card = InferenceListing.model_validate(
             {"listing_resource": coerce_resource_dict(listing.listing_resource)},
@@ -75,15 +81,11 @@ def project(listing: ListingSummary, settings: GatewaySettings) -> GatewayOfferi
         raise OfferingUnavailable(
             f"listing {listing.listing_id} is not a valid inference listing: {error}"
         ) from error
-    if (field := non_request_priced_rate(card.rate_card)) is not None:
-        raise OfferingUnavailable(
-            f"listing {listing.listing_id} is not priced per request: {field}"
-        )
     return GatewayOffering(
         service=card.served_model_name,
         scope_service=card.served_model_name,
         scope_resource_id=card.resource_id,
-        default_charge=card.rate_card.request_credits,
+        default_charge=0,
         purchase=PurchasePointer(
             service_name=card.served_model_name,
             listing_id=listing.listing_id,
@@ -92,5 +94,4 @@ def project(listing: ListingSummary, settings: GatewaySettings) -> GatewayOfferi
         ),
         upstream_base_url=settings.upstream_base_url,
         upstream_credential_file=settings.upstream_credential_file,
-        current_terms=accepted_terms(card),
     )

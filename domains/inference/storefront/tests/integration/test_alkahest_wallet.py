@@ -20,9 +20,11 @@ async def test_a_seller_stating_only_a_key_publishes_the_keys_account_as_recipie
             await derive(clients.admin)
             listing = await open_listing(clients.public)
 
-    assert [demand["demand_data"] for demand in listing.extra["demands"]] == [
-        {"recipient": SELLER_WALLET.lower()}
-    ]
+    # The listing publishes no top-level demand: each option carries its own.
+    assert [
+        option["settlement"]["accepted_escrow"]["demand"]["demand_data"]
+        for option in listing.extra["settlement_options"]
+    ] == [{"recipient": SELLER_WALLET.lower()}]
 
 
 async def test_an_address_naming_another_account_starts_and_publishes_no_alkahest_option(

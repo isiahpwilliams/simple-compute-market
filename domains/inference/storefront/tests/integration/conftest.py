@@ -27,6 +27,7 @@ from arkhai_api_selling.publication import RegistryPublication
 from arkhai_inference.routes import INFERENCE_ROUTE_KIND
 from core_storefront.aggregation import AggregateCapacityClient
 from core_storefront.multi_registry_client import RegistryListings
+from market_capacity_publication import CapacityProjection
 from market_alkahest.dev_chain import anvil_address_book_path
 from market_config.config_loader import ChainConfig
 from market_identity import Ed25519Signer, TrustedIdentitySet
@@ -42,7 +43,7 @@ from inference_storefront import container, server
 from inference_storefront.domain_runtime import get_market_domain_contract
 from inference_storefront.migrate import CHAIN
 from inference_storefront.utils import config as storefront_config
-from tests.cards import rate_card, route_view
+from tests.cards import ASSET, CHAIN_ID, DECIMALS, OTHER_ASSET, clause, route_view
 
 SEED = b"\x22" * 32
 SELLER_SIGNER = Ed25519Signer(SEED)
@@ -53,12 +54,6 @@ AUTHORITY_URL = "http://inference-authority.test"
 SELLER_WALLET = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 SELLER_WALLET_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 SITE = "tokens"
-ESCROW = {
-    "chain_name": "anvil",
-    "escrow_address": "0x" + "11" * 20,
-    "literal_fields": {"token": "0x" + "01" * 20},
-    "rates": [{"field": "amount", "per": "credit", "value": "1"}],
-}
 ANVIL = ChainConfig(name="anvil", rpc_url="http://anvil.test", chain_id=31337)
 
 
@@ -164,9 +159,8 @@ class QuotaSite:
     def set_topology_error_handler(self, _handler: Any) -> None:
         return None
 
-    async def availability(self) -> dict[tuple[str, str], int]:
-        self._raise()
-        return {(SITE, rid): units for rid, units in self.units.items()}
+    async def projections(self) -> tuple[CapacityProjection, ...]:
+        return (CapacityProjection(SITE, tuple(await self.snapshot())),)
 
     def client(self) -> AggregateCapacityClient:
         return AggregateCapacityClient({SITE: self})
@@ -179,19 +173,35 @@ class QuotaSite:
     async def snapshot(self) -> list[dict[str, Any]]:
         self._raise()
         return [
-            {"resource_id": rid, "available_units": units} for rid, units in self.units.items()
+            {"resource_id": rid, "available": {"units": units}} for rid, units in self.units.items()
         ]
 
 
-def offer(served_model_name: str = "stub-instruct", *, request_credits: int = 3, **terms: Any) -> dict[str, Any]:
-    """One ``[[offers]]`` table: what the storefront sells ``served_model_name`` for."""
+def offer(served_model_name: str = "stub-instruct", *, request: str = "3", **terms: Any) -> dict[str, Any]:
+    """One ``[[offers]]`` table: what the storefront sells ``served_model_name`` for, in one clause."""
     return {
         "served_model_name": served_model_name,
         "display_name": f"{served_model_name} (development)",
-        "rate_card": rate_card(request_credits),
-        "accepted_escrows": [dict(ESCROW)],
+        "settlement_clauses": [clause(request)],
         **terms,
     }
+
+
+def token_cache(path: Path) -> str:
+    """A cache home whose token cache states ``ASSET``'s and ``OTHER_ASSET``'s decimals on the development chain.
+
+    An Alkahest clause compiles its rate through the token's decimals, which
+    the mechanism reads from this cache before it would ask the chain.
+    """
+    tokens = path / "arkhai" / "tokens"
+    tokens.mkdir(parents=True, exist_ok=True)
+    (tokens / f"{CHAIN_ID}.json").write_text(json.dumps({
+        ASSET: {"symbol": "TKN", "contract_address": ASSET, "decimals": DECIMALS, "chain_id": CHAIN_ID},
+        OTHER_ASSET: {
+            "symbol": "TKO", "contract_address": OTHER_ASSET, "decimals": DECIMALS, "chain_id": CHAIN_ID,
+        },
+    }))
+    return str(path)
 
 
 def set_offers(*offers: dict[str, Any]) -> None:
@@ -270,6 +280,7 @@ def storefront(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path
     monkeypatch.setenv(
         "ARKHAI_IDENTITY_CREDENTIAL", base64.urlsafe_b64encode(SEED).rstrip(b"=").decode()
     )
+    monkeypatch.setenv("XDG_CACHE_HOME", token_cache(tmp_path / "cache"))
     # The process's database client is created by the first startup; each test
     # starts from none and leaves none behind.
     monkeypatch.setattr(container, "_sqlite_client", None)

@@ -50,9 +50,9 @@ function configFrom(session: Session, serviceUrl: string): GateConfig {
   return gateConfig({
     serviceUrl,
     adminKey: "conformance-admin-key",
-    amountPerRequest: (c.amount_per_request as number) ?? 1,
+    amountPerRequest: BigInt((c.amount_per_request as number | string) ?? 1),
     verifyTtlSeconds: (c.verify_ttl_seconds as number) ?? 30,
-    lowBalanceThreshold: (c.low_balance_threshold as number) ?? 0,
+    lowBalanceThreshold: BigInt((c.low_balance_threshold as number | string) ?? 0),
     flushIntervalSeconds: (c.flush_interval_seconds as number) ?? 0,
     purchase: {
       serviceName: p.service_name,

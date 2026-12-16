@@ -205,13 +205,24 @@ def test_alice_s_lane_configuration_is_her_full_stack_one_with_the_lane_s_time()
 
 
 def test_the_inference_lane_configuration_is_its_full_stack_one_with_the_lane_s_time() -> None:
-    """The lane's file adds its time and the offer for its second route alone."""
+    """The lane's file adds its time, its first offer's request rate and its second route's offer alone."""
     storefront = REPO / "domains/inference/storefront"
     lane = tomllib.loads((storefront / "storefront.inference.lane.toml").read_text())
     full = tomllib.loads((storefront / "storefront.inference.toml").read_text())
 
     assert lane.pop("Time") == {"source": "injected"}
     offers = lane.pop("offers")
+    [(lane_rate, full_rate)] = [
+        (lane_usage, full_usage)
+        for lane_offer, full_offer in zip(offers, full["offers"])
+        for lane_clause, full_clause in zip(lane_offer["settlement_clauses"], full_offer["settlement_clauses"])
+        for lane_usage, full_usage in zip(lane_clause["usage"], full_clause["usage"])
+        if lane_usage != full_usage
+    ]
+    assert (lane_rate, full_rate) == (
+        {"per": "request", "value": "10000000000000000"}, {"per": "request", "value": "1"},
+    )
+    lane_rate["value"] = full_rate["value"]
     assert offers[: len(full["offers"])] == full.pop("offers")
     assert [offer["served_model_name"] for offer in offers[len(offers) - 1 :]] == ["other-instruct"]
     assert lane == full

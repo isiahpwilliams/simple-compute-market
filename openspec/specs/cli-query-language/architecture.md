@@ -46,6 +46,8 @@ A seller publication clause carries one complete mechanism option request. Commo
 
 Rates remain human asset quantities until the owning mechanism normalizes them exactly once. Arkhai payments uses the explicit asset scale (for example `USD/2`); Alkahest applies authoritative token decimals. The shared layer never rounds, guesses an asset scale, or reuses one scalar as two mechanism prices.
 
+A clause may also state usage rates, the prices of consumption an option's `price.usage` list carries, each as a `usage.<per>=<value>` term — `usage.million_prompt_tokens=7.5`, say — whose value is exact decimal text already in base units of the clause's asset, which no mechanism normalizes. They are stated per clause because a clause is one option: two clauses in one asset, one token on two chains, may price consumption differently. The mechanism that compiles the clause copies them into the option's price before it derives the option's identity, and fills no obligation field from them.
+
 ## Semantic pushdown and explanation
 
 Resource compilation pushes declared semantics to the existing registry query contract and binds the filter-spec ETag. This says where a predicate is evaluated, not whether an index exists. Settlement predicates remain buyer-local until a future filter specification can represent one correlated option-element predicate atomically.

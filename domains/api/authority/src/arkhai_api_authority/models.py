@@ -9,11 +9,19 @@ address is an endpoint record keyed by the route, which is the site ledger's
 resource; the ledger holds everything else a route states. A grant issued
 over a route has one ``grant_addresses`` row: the address its result carried,
 which a repeat returns whatever the route's has become.
+
+Every balance, quantity, consumed amount and pinned charge is stored as
+decimal-digit text and read as a Python integer, exact at any magnitude the
+family carries: an SQLite ``INTEGER`` holds at most 2^63 - 1, and the
+arithmetic over these values is done in Python under the authority's lock,
+never in SQL.
 """
 
 from __future__ import annotations
 
 import injected_time
+from typing import Any
+
 from sqlalchemy import (
     Column,
     DateTime,
@@ -21,6 +29,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
 )
 from sqlalchemy.orm import declarative_base
@@ -32,6 +41,23 @@ Base = declarative_base()
 _utcnow = injected_time.now_datetime
 
 
+class ExactInteger(TypeDecorator[int]):
+    """An integer stored as its decimal text: an adjustment's grant row is negative."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError("an exact integer column stores an integer")
+        return str(value)
+
+    def process_result_value(self, value: Any, dialect: Any) -> int | None:
+        return None if value is None else int(value)
+
+
 class ApiKey(Base):
     __tablename__ = "api_keys"
 
@@ -40,7 +66,7 @@ class ApiKey(Base):
     owner_scheme = Column(String, nullable=True)  # "eip191" | "ed25519" | None
     owner_id = Column(String, nullable=True)
     status = Column(String, nullable=False, default="active")  # active | revoked
-    balance = Column(Integer, nullable=False, default=0)
+    balance = Column(ExactInteger, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at = Column(
         DateTime(timezone=True),
@@ -65,8 +91,8 @@ class CreditGrant(Base):
     owner_id = Column(String, nullable=True)
     request_digest = Column(String, nullable=True)
     capacity_reservation_id = Column(String, nullable=True)
-    result_balance = Column(Integer, nullable=True)
-    quantity = Column(Integer, nullable=False)
+    result_balance = Column(ExactInteger, nullable=True)
+    quantity = Column(ExactInteger, nullable=False)
     reason = Column(
         String, nullable=False, default="issuance"
     )  # issuance | admin_adjustment
@@ -81,7 +107,7 @@ class GrantTerms(Base):
     grant_id = Column(Integer, ForeignKey("credit_grants.id"), primary_key=True)
     accepted_terms = Column(Text, nullable=False)
     terms_digest = Column(String, nullable=False)
-    request_charge = Column(Integer, nullable=False)
+    request_charge = Column(ExactInteger, nullable=False)
 
 
 class ConsumptionEvent(Base):
@@ -89,7 +115,7 @@ class ConsumptionEvent(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     key_id = Column(String, ForeignKey("api_keys.key_id"), nullable=False, index=True)
-    amount = Column(Integer, nullable=False)
+    amount = Column(ExactInteger, nullable=False)
     idempotency_key = Column(String, nullable=True)
     occurred_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 

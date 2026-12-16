@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from market_site.projections import (
     ProjectionRevisionTracker,
     SiteProjectionService,
@@ -65,6 +67,11 @@ def test_a_resource_recording_no_pool_is_in_neither_projection(caplog):
 
 def test_canonical_digest_ignores_mapping_order():
     assert canonical_digest([{"b": 2, "a": 1}]) == canonical_digest([{"a": 1, "b": 2}])
+
+
+def test_canonical_digest_tells_amounts_past_28_digits_apart():
+    assert canonical_digest([{"a": Decimal(10**30)}]) != canonical_digest([{"a": Decimal(10**30 + 7)}])
+    assert canonical_digest([{"a": Decimal("2.50")}]) == canonical_digest([{"a": Decimal("2.5")}])
 
 
 def test_resource_pool_projection_preserves_individual_inventory():

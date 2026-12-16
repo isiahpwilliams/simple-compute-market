@@ -136,7 +136,7 @@ def test_a_repeated_issuance_waits_for_the_registration_and_returns_the_routes_a
     authority: Authority, monkeypatch
 ):
     authority.ledger.register_resource(
-        resource_id="weather", pool_id="default", total_units=100, resource_type="example.units"
+        resource_id="weather", pool_id="default", capacity={"units": 100}, resource_type="example.units"
     )
 
     def purchase() -> dict:
@@ -159,7 +159,7 @@ def test_the_sites_declaration_waits_for_the_registration_and_is_refused(authori
     outcomes = interleave(
         authority,
         lambda: authority.ledger.register_resource(
-            resource_id="weather", pool_id="default", total_units=1, resource_type="example.units"
+            resource_id="weather", pool_id="default", capacity={"units": 1}, resource_type="example.units"
         ),
         authority.ledger,
         monkeypatch,

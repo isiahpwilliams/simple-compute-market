@@ -319,6 +319,52 @@ def test_publication_builder_preserves_option_identity_and_rate_units(
     }
 
 
+def _per_credit_clause(usage: list[dict[str, str]] | None) -> SettlementPublicationClause:
+    return SettlementPublicationClause.model_validate({
+        "mechanism": ARKHAI_PAYMENTS_MECHANISM, "asset": "USD/2", "rate": "1", "per": "credit",
+        **({"usage": usage} if usage is not None else {}),
+        "mechanism_input": {"payee_account": PAYEE, "asset": "USD/2", "window": "P7D",
+                            "dispute_window_seconds": 604800},
+    })
+
+
+def _build_payment_option(monkeypatch: pytest.MonkeyPatch, clause: SettlementPublicationClause) -> dict:
+    monkeypatch.setenv(API_KEY_ENV, "test-secret")
+    config = _config()
+    readiness = asyncio.run(arkhai_payments_preflight(config, {}, "seller"))
+    (option,) = arkhai_payments_option_builder(
+        config, readiness, _resources(clause), "seller",
+    )["settlement_options"]
+    return option
+
+
+#: Fractional base units of ``USD/2``: $0.075 per million prompt tokens is 7.5 cents.
+USAGE = [{"per": "million_prompt_tokens", "value": "7.5"},
+         {"per": "million_completion_tokens", "value": "30"}]
+
+
+def test_a_clause_s_usage_rates_enter_the_payment_option_and_its_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    option = _build_payment_option(monkeypatch, _per_credit_clause(USAGE))
+    assert option["price"]["usage"] == USAGE
+    assert option["price"]["rates"] == [{"field": "amount", "per": "credit", "value": "1"}]
+    assert option["option_id"] == derive_settlement_option_id(
+        price=option["price"], settlement=option["settlement"], lifecycle=option["lifecycle"],
+    )
+    assert "usage" not in json.dumps(option["settlement"])
+    cheaper = [{**USAGE[0], "value": "5"}, USAGE[1]]
+    assert _build_payment_option(monkeypatch, _per_credit_clause(cheaper))["option_id"] != option["option_id"]
+
+
+def test_a_clause_without_usage_compiles_to_the_payment_option_it_did(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    option = _build_payment_option(monkeypatch, _per_credit_clause(None))
+    assert "usage" not in option["price"]
+    assert _build_payment_option(monkeypatch, _per_credit_clause([])) == option
+
+
 @pytest.mark.parametrize(("pool", "configured", "published"), [
     (None, 900, 900),
     (1200, 900, 900),

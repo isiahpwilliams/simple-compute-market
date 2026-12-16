@@ -402,7 +402,7 @@ buyers at once; a buyer compares sellers per model on context length,
 quantization, and price per token, buys credits through any settlement
 mechanism the marketplace supports, and receives a bearer credential for an
 OpenAI-compatible endpoint. The domain supplies the shapes a buyer compares on
-— a model card, a rate card, a usage record — which the API-credits listing does
+— a model card, usage rates, a usage record — which the API-credits listing does
 not carry; what a storefront sells and charges stays the storefront's, and
 whether listings are comparable across sellers is the registry operator's to
 enforce. That vocabulary gap is why it is a domain rather than a field.
@@ -411,11 +411,19 @@ enforce. That vocabulary gap is why it is a domain rather than a field.
 completes at a flat charge per request.
 `arkhai-inference-domain` defines the `inference.v1` contract: a model card
 carrying a seller-asserted `model_id` with a derivation rule sellers should
-share, a rate card in base units of the settlement asset, provenance, an
-enumerated quantization, and an opaque attestation envelope nothing verifies;
-purchase priced at one base unit per credit; the usage record and its
-deterministic charge; secret-free signed usage evidence; and the `inference`
-filter specification, which the registry image carries. A storefront, an
+share, provenance, an enumerated quantization, and an opaque attestation
+envelope nothing verifies, and no price of its own; each settlement option's
+price states the listing's usage rates per million tokens, per image unit and
+per request, as exact decimal text in base units of that option's asset, so a
+listing's options may settle in different assets and a fiat rate below one base
+unit is expressible; purchase priced at one base unit per credit; the usage
+record and its charge, one exact ceiling over the sum; secret-free signed usage
+evidence; and the `inference` filter specification, version 3, which bounds an
+option's rates within its asset and which the registry image carries. A grant
+pins the price of the option its buyer selected. Quantities, balances and
+charges are exact across the `api` family beyond 2^53, on the wire, in digests,
+at rest and in the gate ports, so an eighteen-decimal-token purchase is bought
+and charged to the unit. A storefront, an
 authority service, a gateway in front of a model server, and a buyer plugin
 compose the `api` family kit; a local stack runs them with a deterministic
 model stub; and the inference end-to-end lane buys credits, calls the model
@@ -450,7 +458,6 @@ goal's changes and their readiness.
 
 | Open gap | Owned by |
 |---|---|
-| A price is stated twice, in the option and in an integer rate card with its own asset, and integers cannot carry a fraction of a base unit or a fiat price | [`price-api-family-options-in-shared-envelope`](../../openspec/changes/price-api-family-options-in-shared-envelope/) |
 | An api-family storefront keeps every delivered key's secret in plain text | [`deliver-api-family-keys-without-storing`](../../openspec/changes/deliver-api-family-keys-without-storing/) |
 | A buyer learns its balance only from a refusal | [`report-api-family-balances-to-buyers`](../../openspec/changes/report-api-family-balances-to-buyers/) |
 | Every request costs the same; the request path is a reverse proxy bound to one listing, which cannot run behind a deployment's own ingress; no usage is measured, reported or priced | [`meter-inference-usage`](../../openspec/changes/meter-inference-usage/) |
@@ -477,14 +484,17 @@ was archived on 2026-09-24, and version-1 inference listings carry the backed
 value — quota as a sales cap, not capacity — so admitting the unbacked value is
 an inference filter-specification bump when a seller needs it, since a model
 server's supply is not finite the way a GPU is. And a monetary `asking_rate` per
-million tokens: [`publish-indicative-listing-rates`](../../openspec/changes/archive/2026-10-01-publish-indicative-listing-rates/)
-has delivered the exact-decimal filter value type and declarative
-co-requirements, and the inference specification already uses the latter to
-pair each rate bound with its settlement asset; it compares on integer base-unit
-rates within an asset and leaves a monetary rate to a later version.
+million tokens: the inference specification bounds an option's usage rates as
+exact decimal text, each bound co-requiring the option's asset and held with it
+in one option, through the exact-decimal value type and declarative
+co-requirements of
+[`publish-indicative-listing-rates`](../../openspec/changes/archive/2026-10-01-publish-indicative-listing-rates/).
+A rate on a fiat asset is already a monetary rate within that asset, in its base
+units; a rate comparable across assets needs an exchange rate the registry is no
+authority on, and stays with the client.
 
 **Completion test.** Two independent sellers list the same model at different
-rate cards; a buyer discovers both on an inference registry, buys credits from
+usage rates; a buyer discovers both on an inference registry, buys credits from
 one through the ordinary CLI, calls the OpenAI-compatible endpoint including a
 cancelled stream, is charged the derived amount and no more, exhausts the key,
 tops it up, and calls again — with the API-credits domain's behavior, digests,

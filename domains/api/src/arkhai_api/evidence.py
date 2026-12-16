@@ -24,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 
+from arkhai_api.amounts import PositiveAmount
 from arkhai_api.issuance import RequestCharge, omit_unset
 from arkhai_api.labels import IssuanceLabel
 
@@ -55,7 +56,7 @@ class IssuanceEvidenceBodyV1(_EvidenceContract):
     grant_id: str = Field(min_length=1, max_length=320)
     service: str = Field(min_length=1, max_length=255)
     resource_id: str = Field(min_length=1, max_length=255)
-    quantity: int = Field(ge=1)
+    quantity: PositiveAmount
     key_mode: Literal["new", "existing"]
     key_id: str = Field(min_length=1, max_length=255)
     owner: Identity
@@ -123,7 +124,7 @@ class ExpectedIssuanceEvidenceV1(_EvidenceContract):
     grant_id: str
     service: str
     resource_id: str
-    quantity: int = Field(ge=1)
+    quantity: PositiveAmount
     key_mode: Literal["new", "existing"]
     key_id: str
     owner: Identity

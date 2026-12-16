@@ -46,7 +46,7 @@ export interface GateDecision {
 interface KeyState {
   verify: VerifyResult;
   verifyExpires: number; // monotonic seconds
-  estimatedBalance: number;
+  estimatedBalance: bigint;
   secretFingerprint: Uint8Array;
   verifiedTicket: number;
   pending: ConsumeItem[];
@@ -193,9 +193,10 @@ export class TokenGate {
     if (existing) {
       // Keep the running estimate (it may be ahead of the verify-reported
       // balance because of un-flushed charges).
-      const estimated = existing.pending.length
-        ? Math.min(existing.estimatedBalance, verify.balance)
-        : verify.balance;
+      const estimated =
+        existing.pending.length && existing.estimatedBalance < verify.balance
+          ? existing.estimatedBalance
+          : verify.balance;
       existing.verify = verify;
       existing.verifyExpires = now + this.cfg.verifyTtlSeconds;
       existing.estimatedBalance = estimated;
@@ -274,16 +275,19 @@ export class TokenGate {
     for (let i = 0; i < owners.length; i++) {
       const state = this.states.get(owners[i]);
       const result = results[i];
-      if (!state || !result) continue;
+      if (!state) continue;
+      if (!result) {
+        // An item the answer left out is unanswered, and requeued as one.
+        state.pending.push(items[i]);
+        continue;
+      }
       if (result.ok) {
         state.estimatedBalance = result.balance;
       } else if (result.reason === "batch_unavailable") {
-        // Transport hiccup — requeue so the charge isn't lost.
-        state.pending.push({
-          key_id: owners[i],
-          amount: this.cfg.amountPerRequest,
-          idempotency_key: randomIdempotencyKey(),
-        });
+        // The service may have applied a charge whose answer was lost or
+        // unreadable, so it is requeued unchanged: its idempotency key keeps
+        // the resend from debiting twice.
+        state.pending.push(items[i]);
       } else {
         state.estimatedBalance = result.balance;
         state.exhausted = true;

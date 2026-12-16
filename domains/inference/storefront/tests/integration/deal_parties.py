@@ -27,7 +27,6 @@ from inference_storefront.services import credits_service_client
 from inference_storefront.utils import config as storefront_config
 from tests.integration.conftest import (
     ADMIN_SIGNER,
-    ESCROW,
     SELLER_SIGNER,
     QuotaSite,
     app,
@@ -54,8 +53,8 @@ class NegotiableQuotaSite(QuotaSite):
             {
                 "resource_id": rid,
                 "resource_type": "inference",
-                "available_units": units,
-                "total_units": units,
+                "capacity": {"units": units},
+                "available": {"units": units},
                 "state": "available",
             }
             for rid, units in self.units.items()
@@ -135,9 +134,10 @@ async def running(monkeypatch, chain: ScriptedChain, authority: ScriptedAuthorit
             )
 
 
-async def offered_listing(parties: Parties, request_credits: int = 3) -> Any:
-    """The listing a derivation pass publishes, or refreshes, for the offer at ``request_credits``."""
-    set_offers(offer(request_credits=request_credits))
+async def offered_listing(parties: Parties, request: str = "3") -> Any:
+    """The listing a derivation pass publishes, or refreshes, for the offer whose
+    one clause charges ``request`` base units per request."""
+    set_offers(offer(request=request))
     await derive(parties.admin)
     return await open_listing(parties.public)
 
@@ -151,19 +151,28 @@ def provision_terms(quantity: int = QUANTITY) -> dict[str, Any]:
 
 
 async def open_negotiation(
-    parties: Parties, listing: Any, *, amount: int = QUANTITY, buyer: StorefrontClient | None = None
+    parties: Parties,
+    listing: Any,
+    *,
+    amount: int = QUANTITY,
+    buyer: StorefrontClient | None = None,
+    offered: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Open a negotiation on a published listing, as a buyer's client does."""
-    (release_condition,) = listing.extra["demands"]
+    """Open a negotiation proposing an option's escrow under its release condition,
+    as a buyer's Alkahest stage does: ``offered``, else the published listing's one
+    option. At one base unit per credit the amount is the quantity."""
+    if offered is None:
+        (offered,) = listing.extra["settlement_options"]
+    escrow = offered["settlement"]["accepted_escrow"]
     return await (buyer or parties.buyer).negotiate_new(
         listing_id=listing.listing_id,
         initial_amount=amount,
         provision_terms=provision_terms(),
-        proposal_fields={"token": ESCROW["literal_fields"]["token"]},
-        chain_name="anvil",
-        escrow_address=ESCROW["escrow_address"],
+        proposal_fields={"token": escrow["literal_fields"]["token"]},
+        chain_name=escrow["chain_name"],
+        escrow_address=escrow["escrow_address"],
         escrow_expiration_unix=1_900_000_000,
-        literal_fields=ESCROW["literal_fields"],
-        rates=ESCROW["rates"],
-        demands=[release_condition],
+        literal_fields=escrow["literal_fields"],
+        rates=escrow["rates"],
+        demands=[escrow["demand"]],
     )

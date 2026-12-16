@@ -18,6 +18,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from arkhai_api.amounts import write_amount
 from arkhai_api_contracts import models, refusals
 from arkhai_api_contracts.routes import SERVICE_ROLE, route
 from arkhai_api_gate import client, signing
@@ -221,3 +222,30 @@ async def test_a_scoped_gate_sends_its_scope_on_every_batched_item():
     (batch,) = sent
     assert len(models.ConsumeBatchRequest.model_validate(batch).items) == 2
     assert [(item["service"], item["resource_id"]) for item in batch["items"]] == [("svc", "quota")] * 2
+
+
+async def test_an_amount_beyond_the_canonical_integer_domain_is_the_declared_form_both_ways():
+    large = 10**20
+    sent: list[dict] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.read()))
+        answer = models.ConsumeOutcome(ok=True, consumed=large, balance=2**53 + 1)
+        return httpx.Response(200, content=answer.model_dump_json().encode(), headers={"Content-Type": "application/json"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        result = await client.TokensClient(service_url="http://authority", http=http).consume(
+            key_id="ak_x", amount=large, idempotency_key="idem-1"
+        )
+
+    # The contracts' model reads the gate's body, and the gate reads the model's answer, exactly.
+    assert models.ConsumeRequest.model_validate(sent[0]).amount == large
+    assert sent[0]["amount"] == "100000000000000000000"
+    assert (result.consumed, result.balance) == (large, 2**53 + 1)
+
+
+@pytest.mark.parametrize(
+    "value", [0, 1, 2**53 - 1, 2**53, 10**20, 2**256 - 1, -(2**53 - 1), -(2**53), -(10**20)]
+)
+def test_the_gates_amount_rule_is_the_familys(value):
+    assert client._wire_amount(value) == write_amount(value)

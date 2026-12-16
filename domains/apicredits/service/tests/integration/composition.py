@@ -270,7 +270,7 @@ async def seed_quota(app: Any, resource_id: str = "svc-quota", units: int = 1000
 
     return await capacity_client(app).register_resource(
         resource_id,
-        total_units=units,
+        capacity={"units": units},
         resource_type="api.credits",
         attributes={"service": "weather-api"},
         pool_id="default",

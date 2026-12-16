@@ -9,10 +9,11 @@ import enum
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from arkhai_api.issuance import IssuanceResult
 from arkhai_api.labels import IssuanceLabel
+from market_core.schemas import SettlementOption
 from market_negotiation_runtime import Acceptance
 from pydantic import BaseModel
 
@@ -46,14 +47,30 @@ class IssuanceSubject:
 
 @dataclass(frozen=True)
 class DeliveryContext:
-    """The settlement a delivery issues from: the agreed mechanism and its stage's reference."""
+    """The settlement a delivery issues from: the agreed mechanism, its stage's
+    reference, and the settlement option the accepted Agreement selected, absent
+    where the stored evidence records none."""
 
     mechanism: str
     settlement_ref: str | None
+    settlement_option: SettlementOption | None = None
 
 
-IssuanceProjection = Callable[[Mapping[str, Any]], IssuanceSubject]
-"""Maps a listing's ``listing_resource`` to its issuance subject."""
+class IssuanceProjection(Protocol):
+    """Maps a listing's ``listing_resource``, and the settlement option the
+    accepted Agreement selected, to its issuance subject.
+
+    The option is present where a delivery issues and absent where a caller
+    reads only the subject's service and resource, such as publication and
+    carry-over; a domain whose subject does not depend on it ignores it.
+    """
+
+    def __call__(
+        self,
+        listing_resource: Mapping[str, Any],
+        settlement_option: SettlementOption | None = None,
+        /,
+    ) -> IssuanceSubject: ...
 
 
 @dataclass(frozen=True)
@@ -131,6 +148,11 @@ class SellingContributions:
     publication_guards: tuple[PublicationGuard, ...] = ()
     acceptance_hook: AcceptanceHook | None = None
     public_result_extension: PublicResultExtension | None = None
+    # Set, the domain's projection pins the option the accepted Agreement
+    # selected, so a delivery whose evidence records none is refused before
+    # anything is issued; unset, such evidence issues, as a released
+    # storefront's stored evidence does.
+    pins_selected_option: bool = False
     refusal_noun: str = "credit"
     # Unset, the storefront derives no listing, and no listing is judged
     # against a route.

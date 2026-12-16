@@ -9,6 +9,7 @@ a ``MockTransport`` instead of a live authority.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -90,12 +91,32 @@ def _flag(data: dict[str, Any], name: str, *, required: bool = False) -> bool:
     return value
 
 
+#: The api family's rule for an amount -- a balance, a consumed amount, a
+#: request charge -- spelled locally, as the routes are, and held equal to the
+#: family's by `tests/test_contract_parity.py`: a JSON integer while
+#: it lies within RFC 8785's integer domain and decimal-digit text beyond it,
+#: so a canonical body signs at any magnitude and no reader parsing numbers as
+#: floats loses digits. Either form is read; nothing else is coerced.
+_CANONICAL_INTEGER_MAX = 2**53 - 1
+_UINT256_MAX = 2**256 - 1
+_DIGITS = re.compile(r"[0-9]{1,78}")
+
+
+def _wire_amount(value: int) -> int | str:
+    """``value`` as the authority reads it: an integer at magnitude within 2^53 - 1, text beyond."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("an amount is an integer")
+    return value if abs(value) <= _CANONICAL_INTEGER_MAX else str(value)
+
+
 def _whole(data: dict[str, Any], name: str) -> int:
     value = data.get(name)
     if value is None:
         return 0
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{name} is not an integer")
+    if isinstance(value, str) and _DIGITS.fullmatch(value):
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _UINT256_MAX:
+        raise ValueError(f"{name} is not an amount")
     return value
 
 
@@ -257,7 +278,7 @@ class TokensClient:
         the caller gives none.
         """
         body: dict[str, Any] = {
-            "amount": int(amount),
+            "amount": _wire_amount(amount),
             "idempotency_key": idempotency_key or _new_idempotency_key(),
         }
         body.update(scope_fields(service, resource_id))
@@ -296,7 +317,11 @@ class TokensClient:
         An item without an idempotency key is given one.
         """
         items = [
-            item if item.get("idempotency_key") else {**item, "idempotency_key": _new_idempotency_key()}
+            {
+                **item,
+                **({"amount": _wire_amount(item["amount"])} if "amount" in item else {}),
+                "idempotency_key": item.get("idempotency_key") or _new_idempotency_key(),
+            }
             for item in items
         ]
         body = {"items": items}

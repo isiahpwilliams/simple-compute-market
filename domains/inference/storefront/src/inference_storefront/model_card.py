@@ -13,18 +13,17 @@ from arkhai_inference.routes import InferenceRouteResource
 SERVED_FACTS = frozenset(InferenceRouteResource.model_fields) - {"kind", "served_model_name"}
 
 
-def route_model_card(
-    view: Mapping[str, Any], terms: Mapping[str, Any], source: RouteSource, *, escrow_settings: frozenset[str]
-) -> dict[str, Any]:
+def route_model_card(view: Mapping[str, Any], terms: Mapping[str, Any], source: RouteSource) -> dict[str, Any]:
     """The card a route's view and its offer's terms yield, bound to the route's resource.
 
-    What is served is the route's; the offer states the display name, the rate
-    card and the seller's own assertions, and the settings its escrow is
-    built from, which the card does not carry.
+    What is served is the route's; the offer states the display name and the
+    seller's own assertions. Its prices are its settlement clauses', which the
+    selling library reads apart from these terms, so a term the card does not
+    know, a rate card or an escrow's token among them, is refused with it.
     """
     served = InferenceRouteResource.model_validate(dict(view))
     card = {
-        **{key: value for key, value in terms.items() if key not in escrow_settings},
+        **terms,
         **served.model_dump(mode="json", exclude={"kind"}, exclude_none=True),
         "resource_id": source.resource_id,
         "capacity_site_id": source.site_id,

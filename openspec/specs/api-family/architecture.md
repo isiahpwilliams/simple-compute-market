@@ -101,7 +101,7 @@ valid, so a domain supplies no placeholder.
 | `label` | `api-credits`, with the grant prefix `api-credit-fulfillment.v1` | `inference`, with the grant prefix `inference-fulfillment.v1` |
 | `kind` | `api_credits.v1` | `inference.v1` |
 | `offering_mode`, `contribution_id`, `table_prefix` | `api_credits`, `apicredits`, `api_credit` | `inference`, `inference`, `inference` |
-| `listing_schema`, `route_publication` | the named-service listing; its route's view is `api_credits.route.v1`, keyed by `service`, whose served fact `openapi_url` it carries beside the configured offer's description | the model-card listing; its route's view is `inference.route.v1`, keyed by `served_model_name`, whose served facts fill the card beside the configured offer's display name and rate card |
+| `listing_schema`, `route_publication` | the named-service listing; its route's view is `api_credits.route.v1`, keyed by `service`, whose served fact `openapi_url` it carries beside the configured offer's description | the model-card listing; its route's view is `inference.route.v1`, keyed by `served_model_name`, whose served facts fill the card beside the configured offer's display name, its prices being the options its settlement clauses compile |
 | `issuance_projection` | service from `service_name`, resource from `resource_id` | service from the card's `served_model_name`, resource from `resource_id`, with the accepted terms, their digest, and the request charge |
 | `publication_guards`, `acceptance_hook`, `public_result_extension` | one guard refusing a listing that states `base_url`; no acceptance hook; no extension | one guard refusing a card that is not request-priced; no acceptance hook; an extension placing the contract's materialization in the public result |
 | `consumption_rule` | a fixed amount per request, configured at the gate | the accepted card's `request_credits` per request, charged by the gateway |
@@ -158,6 +158,24 @@ change the schema baseline, and the Agreement's listing hash cannot stand in
 for it: it covers the stored row's status and timestamps, which change after
 acceptance.
 
+The projection also receives the settlement option the accepted Agreement
+selected. The settlement stage reads it from the Agreement its evidence names
+and carries it in the `Delivery` (`arkhai_api_selling.contributions`), and the
+settlement evidence every family purchase stores records it as the delivery's
+`settlement_option`, under the same schema version. A domain that prices
+consumption by the option reads its price there: inference pins the option's
+price as the grant's accepted terms. Reading the Agreement by digest from the
+projection would give a pure function I/O, and handing it every option's terms
+would leave it to guess which the buyer chose. The field is optional in the
+`Delivery`, permanently: settlement evidence is read for its purchase's life,
+by the status projection and a re-driven delivery, and `marketplace-v0.4.0`'s
+API-credits storefront stored its evidence under the same kind and version with
+no option, so no release can be named after which none is read. Such evidence
+still issues, API credits' projection pinning nothing. A domain whose
+projection pins the option sets its bundle's `pins_selected_option`, and its
+delivery then refuses evidence naming no option before anything is issued;
+inference sets it, its evidence never having been released without one.
+
 The address a buyer calls is resolved at issuance. A key is scoped by its first
 grant, which names a service and a resource; with the route id as the resource
 and the route's service identity as the service, that grant binds the key to
@@ -204,7 +222,17 @@ reads every domain-specific choice from the bundle:
 - **Escrow handling.** `selling` knows no mechanism, so escrow
   canonicalization at opening, the `EscrowAcceptance` that offers and accepts
   an escrow, and the mechanism a listing's accepted escrows publish under are
-  injected by the escrow stage.
+  injected by the escrow stage. A storefront naming no escrow mechanism
+  (`escrow_mechanism=None`, `OfferSettlementTerms` in
+  `arkhai_api_selling.listings`) publishes no accepted escrow: none its offer
+  supplies, and none a settlement clause compiles. The Alkahest option builder
+  returns the escrow wire it compiles from a clause beside the option, and with
+  no mechanism named the library drops those wires and their demands, each
+  option keeping its own under `settlement.accepted_escrow`. The inference
+  storefront names none, since an escrow carries no price and its listing prices
+  only through options; API credits names Alkahest and publishes its compiled
+  escrows, which equal its options'. The builder does not drop the wires itself,
+  because API credits' released listings carry them.
 - **Derivation.** A storefront holds its authority's site projections in the
   publication kit's per-process state and runs the family's own reconcile cycle
   (`ListingDerivation` in `arkhai_api_selling.derivation`) over the kit's
@@ -299,6 +327,42 @@ route-definitions document; a document that cannot be applied stops startup, and
 the root reports healthy only once it has run. The profile carries the domain's
 route resource model, which the registry validates a block against.
 
+The authority holds every amount exactly. A key's balance, a grant's quantity
+and result balance, a consumption's amount and a pinned request charge are
+decimal-digit `TEXT` columns, which the chain's `20261213_001_exact_amounts`
+rebuilds from the `INTEGER` columns a released database holds, carrying every
+row's value unchanged. Arithmetic stays in Python under the key service's lock,
+and issuance, top-up and `adjust` refuse a result beyond the uint256 domain,
+naming it. The rebuild is one step, not expand and contract: that pattern lets
+two versions of a service share a database while one replaces the other, and
+here none does — a deployment stops the old version before the new one opens
+the database, and the migrations after a chain's baseline fail forward from the
+backup taken before every upgrade
+([`migrations-at-startup.md`](../../../docs/guidance/repository/migrations-at-startup.md)).
+That contract is what admits a non-additive rebuild, and the migration-chain
+test from the released API-credits schema proves every amount reads back
+unchanged.
+
+Quota holds credits only as a dimension. The site ledger's `capacity` and
+`dimensions` maps are its source of truth and carry any integer exactly, while
+its scalar mirrors, a bucket's `total_units` and a reservation's `units`, are
+`INTEGER` columns of `kit/site`'s released schema. So the ledger a root composes
+(`arkhai_api_authority.route_ledger`) mirrors a dimension no route declares,
+and credits are claimed under `units` in the claim's `dimensions` alone, through
+one vocabulary function, `credit_claim` in `arkhai_api.purchase`, which the
+issuance and a storefront's purchase-time hold both build their claim with, so
+the hold an issuance commits cannot differ from the claim it makes. A snapshot
+row reports a credit resource's availability in its `available` map and no
+scalar `available_units`, and the selling library's quota guard, listing-source
+check and derivation read it there (`available_credits` in
+`arkhai_api_selling.capacity`). Widening the mirrors to `TEXT` would rebuild a
+released schema at every compute site for a value no compute site holds, and
+bounding `INTEGER` mirrors would cap an eighteen-decimal purchase near 9.2
+tokens; holding credits as a dimension changes no site schema, and no compute
+site migrates. Released quota rows carry their `capacity` and `dimensions`,
+which the migration-chain test proves from the released schema, so none falls
+back to the mirror, which names a dimension no route declares.
+
 The root admits the operator alone on the site's capacity resource declaration,
 in the family's own route table (`capacity_route_contracts` in
 `arkhai_api_authority.admission`), so a storefront holding the seller role
@@ -355,6 +419,66 @@ builder over the library's; its `services/fulfillment_service.py` only binds
 the storefront's process-wide objects to the library's functions, which is
 wiring and belongs in its composition root.
 
+Alkahest accepts a purchase only on its escrow path, which reads a listing's
+`accepted_escrows` and top-level `demands`; its registration has no
+accepted-obligation builder, so a buyer's selection of an Alkahest option is
+refused `settlement_selection_requires_plan`. A listing that publishes options
+only, as an inference listing does, has neither. The API family's own Alkahest
+packages therefore read such a listing through a view (`negotiation_listing` in
+each package's `listing_view`): for a listing carrying `alkahest.v1` options
+and no accepted escrow, a copy whose `accepted_escrows` are the options'
+`settlement.accepted_escrow` entries, in option order, and whose `demands` are
+those entries' demands, deduplicated in order. A listing with accepted escrows
+is its own view, so API credits — whose compiled escrows equal its options' —
+takes the path it always took, and its Agreement and its buyer's
+release-conditions record are byte for byte what they were. The view is never
+stored, hashed or published: the record is what the seller stores, hashes into
+the Agreement's `listing_hash`, and records as the accepted listing. Each
+package holds its own one-function copy, and both are tested over one
+options-only fixture to give the same view.
+
+The view reaches the shared escrow guards through one hook on each side. The
+selling library's `EscrowAcceptance` has `negotiation_listing(record)`, the
+listing its policies negotiate against, which the Alkahest acceptance answers
+with the view; the library hands it to the negotiation runtime as its `listing`
+and the stored record as its `listing_record`, so the round-zero
+normalization, the seller's reference amount, `escrow_shape_guard` and
+`accept_exact_listing` read the options' escrows as accepted escrows, and refuse
+any other proposal as they refuse one on a listing with accepted escrows. The
+buying library's `BuyerStage` has the twin hook, which the Alkahest stage
+answers with the view: the `buy` command's `select_settlement_for_matches`
+resolves a proposal against it and keeps a copy of it, so an options-only
+listing is neither skipped nor kept without its options' release conditions,
+and a resumed run records the selected option's release condition and derives
+its escrow from it. `kit/alkahest`'s functions, shared with the VMs and bare
+metal, take the view wherever they take a listing, and know nothing of it.
+
+On the view's path, the Agreement's settlement is the listing option whose
+accepted escrow the authorized proposal is — the same chain, escrow contract and
+literal fields, and a demand equal to the authorized release condition
+(`accepted_escrow_artifacts` in `arkhai_api_selling_alkahest.negotiation`) —
+and its selection names that option's `option_id`, so the delivery carries the
+option's price and usage rates. A proposal matching more than one option is
+refused `escrow_option_ambiguous` before anything is recorded; one pairing an
+option's escrow with another option's release condition passes the guards,
+since the view lists every escrow and every demand, and is refused
+`escrow_not_in_accepted_set` at acceptance. Two kinds of pair cannot both be
+bought: two options on one chain and escrow contract whose literal fields
+differ, since `kit/policy` holds a proposal to the first entry on its chain and
+contract, and two options equal in chain, contract, literal fields and demand.
+`unbuyable_option_pairs` names them, and a storefront publishing options only
+refuses a listing that has one. Two options differing only in demand — one
+clause offering two release models — are bought apart, the Agreement's match
+telling them apart by the demand.
+
+The listing does not publish the compiled escrows beside its options, since an
+escrow carries no price and would be a price-less term beside each option.
+Alkahest has no accepted-obligation builder for a buyer's selection, which would
+reach `kit/alkahest`, the buyer's selection path and the escrow verification
+shared with the VMs. The view is not inside `kit/alkahest`, whose VM and
+bare-metal listings would gain a path they never take, and it is not stored as
+the listing, which would change `listing_hash` and the published listing.
+
 On the buyer side, every step that differs by mechanism is a method of the
 stage the selected or accepted option names (`BuyerStage` in
 `arkhai_api_buying.stages`): selection and negotiation pricing, the acceptance
@@ -404,6 +528,29 @@ The Python, TypeScript, and Rust gates implement all three. The shared
 conformance trace under `domains/api/gate-ports/conformance/` pins the
 first two for every gate, and each gate's own tests pin the ordering.
 
+Every amount the family carries is exact, and the family writes it by one rule
+(`write_amount` in `arkhai_api.amounts`): a JSON integer within RFC 8785's
+integer domain, 2⁵³ − 1, and decimal-digit text beyond it. The rule covers the
+authority's responses, the request bodies a party signs canonically — the
+storefront client's issuance and adjust requests, the gates' verify, consume and
+batched consume bodies — the issuance request digest, the signed issuance
+evidence, the provision terms and the accepted-terms digest's input. A
+canonical JSON encoder refuses a larger integer, so without text a large
+issuance or consume would fail at signing. Keeping the integer within range
+keeps every response, digest and signature a released stack computed
+byte-identical: the released API-credits storefront reads an issuance result
+through a strict model with integer `quantity` and `balance`, and every
+recorded issuance pin recomputes. Text at every magnitude would break both, and
+a versioned digest would need machinery to accept both versions. Every reader — the authority's requests, the purchase shape, and every
+family client, gate and buyer reading a response — accepts either form and
+refuses a boolean, a fraction, a sign, an exponent or surrounding space. That is
+the family's permanent reading of the two forms its own rule writes, not a
+compatibility path, so no retirement is owed. The gates hold what they read
+exactly: the Python gate in integers, the TypeScript port as `bigint`, the Rust
+port as a 256-bit unsigned integer (`ethnum::U256`) with no `i64` or `f64` path, each refusing a value it cannot
+carry rather than rounding it; the buying library and its Alkahest stage scale
+prices by the quantity in integer arithmetic, never through `float`.
+
 The Python gate verifies and charges in separable steps beside `authorize`, so
 a caller that must decide something between the two — the gateway's model
 check and its verification hook — charges only what it admitted. The split
@@ -448,8 +595,11 @@ so an unserved name would be charged before it was refused.
 The library understands one value, `GatewayOffering`: the service name it
 admits, the key scope it enforces, the default charge, the purchase pointer a
 refusal names, the upstream address and credential reference, and the current
-terms it hands the verification hook. A domain's executable validates its own
-listing and projects it to an offering, so the library imports no domain.
+terms it hands the verification hook, if any. A domain's executable validates
+its own listing and projects it to an offering, so the library imports no
+domain. An inference offering states no default charge and no current terms:
+a listing's options may charge different request rates, every inference grant
+pins its option's, and each key is charged its own.
 
 The gateway sends its offering's service and resource with every verify and
 consume, and the authority refuses, uncharged, a key whose first grant names
@@ -458,8 +608,8 @@ check and no scope leaves the authority. The charge a request pays is the one
 the key's first grant pinned, which verification returns; the offering's
 default applies only to a key that pins none.
 
-The verification hook receives the offering's current terms, the key's
-accepted terms, and their digest, after the key is verified and before it is
+The verification hook receives the offering's current terms, absent where the
+offering states none, the key's accepted terms, and their digest, after the key is verified and before it is
 charged, so a refusal costs the buyer nothing. It admits everything; it is the
 place a proof format attaches.
 

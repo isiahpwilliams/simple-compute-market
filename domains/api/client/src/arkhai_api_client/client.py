@@ -50,6 +50,7 @@ from market_identity import (
 
 from arkhai_api_contracts import operations
 from arkhai_api_contracts.models import (
+    AdjustRequest,
     IssuanceLabel,
     IssuanceRequest,
     IssuanceResult,
@@ -61,6 +62,7 @@ from arkhai_api_contracts.models import (
     RouteListResponse,
     issuance_request_model,
     issuance_result_model,
+    read_amount,
 )
 from arkhai_api_contracts.routes import SELLER_ROLE, route
 
@@ -324,7 +326,9 @@ def _key_adjust(key_id: str, delta: int, reason: str, timeout: float) -> _Call:
     return _call(
         operations.KEY_ADJUST,
         key_id=key_id,
-        body={"delta": int(delta), "reason": reason},
+        # The wire model writes the delta by the family's rule, so a signed
+        # body carries any delta the family admits.
+        body=AdjustRequest(delta=delta, reason=reason).model_dump(mode="json"),
         timeout=timeout,
     )
 
@@ -426,7 +430,7 @@ def _json(response: httpx.Response) -> dict[str, Any]:
 
 def _rollback_target(issuance: Mapping[str, Any]) -> tuple[str, int, dict[str, Any]]:
     key_id = str(issuance.get("key_id") or "")
-    quantity = int(issuance.get("quantity") or 0)
+    quantity = read_amount(issuance.get("quantity") or 0)
     outcome: dict[str, Any] = {"key_id": key_id, "rolled_back": False}
     if not key_id or quantity <= 0:
         outcome["reason"] = "nothing_to_roll_back"

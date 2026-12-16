@@ -22,10 +22,10 @@ import { tokenGateMiddleware, withTokenGate } from "../src/adapter.ts";
 
 class FakeClient implements TokensApi {
   verifyCalls = 0;
-  consumeCalls: { keyId: string; amount: number }[] = [];
+  consumeCalls: { keyId: string; amount: bigint }[] = [];
   batchCalls: ConsumeItem[][] = [];
-  private balance: number;
-  constructor(balance: number) {
+  private balance: bigint;
+  constructor(balance: bigint) {
     this.balance = balance;
   }
 
@@ -33,15 +33,15 @@ class FakeClient implements TokensApi {
     this.verifyCalls += 1;
     return { valid: true, status: "active", balance: this.balance };
   }
-  async consume(keyId: string, amount: number): Promise<ConsumeResult> {
+  async consume(keyId: string, amount: bigint): Promise<ConsumeResult> {
     this.consumeCalls.push({ keyId, amount });
-    this.balance = Math.max(0, this.balance - amount);
+    this.balance = this.balance > amount ? this.balance - amount : 0n;
     return { ok: true, balance: this.balance, consumed: amount, duplicate: false, reason: null };
   }
   async consumeBatch(items: ConsumeItem[]): Promise<ConsumeResult[]> {
     this.batchCalls.push([...items]);
     return items.map((item) => {
-      this.balance = Math.max(0, this.balance - item.amount);
+      this.balance = this.balance > item.amount ? this.balance - item.amount : 0n;
       return { ok: true, balance: this.balance, consumed: item.amount, duplicate: false, reason: null };
     });
   }
@@ -50,17 +50,17 @@ class FakeClient implements TokensApi {
 function cfg(partial: Partial<GateConfig> = {}): GateConfig {
   return gateConfig({
     serviceUrl: "http://svc",
-    amountPerRequest: 1,
+    amountPerRequest: 1n,
     flushIntervalSeconds: 0,
-    lowBalanceThreshold: 0,
+    lowBalanceThreshold: 0n,
     purchase: { listingId: "lst-1" },
     ...partial,
   });
 }
 
 test("batched charges accumulate then flush once", async () => {
-  const client = new FakeClient(10);
-  const gate = new TokenGate(cfg({ flushIntervalSeconds: 60, lowBalanceThreshold: 1 }), client);
+  const client = new FakeClient(10n);
+  const gate = new TokenGate(cfg({ flushIntervalSeconds: 60, lowBalanceThreshold: 1n }), client);
 
   for (let i = 0; i < 3; i++) {
     const d = await gate.authorize("Bearer ak_live.s");
@@ -76,9 +76,9 @@ test("batched charges accumulate then flush once", async () => {
 });
 
 test("charge goes synchronous near exhaustion", async () => {
-  const client = new FakeClient(3);
+  const client = new FakeClient(3n);
   // threshold 2: a charge that would leave <= 2 estimated is synchronous.
-  const gate = new TokenGate(cfg({ flushIntervalSeconds: 60, lowBalanceThreshold: 2 }), client);
+  const gate = new TokenGate(cfg({ flushIntervalSeconds: 60, lowBalanceThreshold: 2n }), client);
 
   const d = await gate.authorize("Bearer ak_live.s"); // 3 -> est 2 <= 2 => sync
   assert.ok(d.allowed);
@@ -86,18 +86,76 @@ test("charge goes synchronous near exhaustion", async () => {
   assert.deepEqual(client.batchCalls, []);
 });
 
+test("a balance beyond 2^53 is estimated exactly", async () => {
+  // 2^53 + 1 less one charge is 2^53, above a threshold of 2^53 - 1, so the
+  // charge is batched; through a float the balance would read 2^53 and the
+  // charge would go synchronous.
+  const client = new FakeClient(2n ** 53n + 1n);
+  const gate = new TokenGate(cfg({ flushIntervalSeconds: 60, lowBalanceThreshold: 2n ** 53n - 1n }), client);
+
+  assert.ok((await gate.authorize("Bearer ak_live.s")).allowed);
+
+  assert.deepEqual(client.consumeCalls, []);
+  await gate.flush();
+  assert.deepEqual(client.batchCalls[0].map((item) => item.amount), [1n]);
+});
+
+test("a batched charge left unanswered is resent under its own idempotency key", async () => {
+  // The first flush is applied but its answer cannot be read; the resend
+  // carries the same key, so the service recognises it and debits once.
+  class UnansweredOnceClient extends FakeClient {
+    private answered = false;
+    override async consumeBatch(items: ConsumeItem[]): Promise<ConsumeResult[]> {
+      const results = await super.consumeBatch(items);
+      if (this.answered) return results;
+      this.answered = true;
+      return items.map(() => ({ ok: false, balance: 0n, consumed: 0n, duplicate: false, reason: "batch_unavailable" }));
+    }
+  }
+  const client = new UnansweredOnceClient(10n);
+  const gate = new TokenGate(cfg({ flushIntervalSeconds: 60, lowBalanceThreshold: 1n }), client);
+
+  assert.ok((await gate.authorize("Bearer ak_live.s")).allowed);
+  await gate.flush();
+  await gate.flush();
+
+  const [first, resend] = client.batchCalls;
+  assert.deepEqual(resend, first);
+});
+
+test("a batched charge the answer leaves out is requeued", async () => {
+  class ShortAnswerOnceClient extends FakeClient {
+    private answered = false;
+    override async consumeBatch(items: ConsumeItem[]): Promise<ConsumeResult[]> {
+      if (this.answered) return super.consumeBatch(items);
+      this.answered = true;
+      this.batchCalls.push([...items]);
+      return [];
+    }
+  }
+  const client = new ShortAnswerOnceClient(10n);
+  const gate = new TokenGate(cfg({ flushIntervalSeconds: 60, lowBalanceThreshold: 1n }), client);
+
+  assert.ok((await gate.authorize("Bearer ak_live.s")).allowed);
+  await gate.flush();
+  await gate.flush();
+
+  const [first, resend] = client.batchCalls;
+  assert.deepEqual(resend, first);
+});
+
 test("connect middleware allows valid and 402s exhausted", async () => {
-  let balance = 1;
+  let balance = 1n;
   const client: TokensApi = {
     async verify() {
       return { valid: true, status: "active", balance };
     },
     async consume() {
-      if (balance >= 1) {
-        balance -= 1;
-        return { ok: true, balance, consumed: 1, duplicate: false, reason: null };
+      if (balance >= 1n) {
+        balance -= 1n;
+        return { ok: true, balance, consumed: 1n, duplicate: false, reason: null };
       }
-      return { ok: false, balance: 0, consumed: 0, duplicate: false, reason: "insufficient_credits" };
+      return { ok: false, balance: 0n, consumed: 0n, duplicate: false, reason: "insufficient_credits" };
     },
     async consumeBatch() {
       return [];
@@ -150,10 +208,10 @@ test("connect middleware allows valid and 402s exhausted", async () => {
 test("fetch adapter returns 401 on a missing key", async () => {
   const client: TokensApi = {
     async verify() {
-      return { valid: true, status: "active", balance: 5 };
+      return { valid: true, status: "active", balance: 5n };
     },
     async consume() {
-      return { ok: true, balance: 4, consumed: 1, duplicate: false, reason: null };
+      return { ok: true, balance: 4n, consumed: 1n, duplicate: false, reason: null };
     },
     async consumeBatch() {
       return [];
@@ -198,7 +256,7 @@ class HeldVerificationClient extends FakeClient {
   private readonly released = new Promise<void>((resolve) => (this.releaseHeld = resolve));
 
   constructor(held: string, accepted: string) {
-    super(10);
+    super(10n);
     this.held = held;
     this.accepted = accepted;
   }
@@ -213,11 +271,11 @@ class HeldVerificationClient extends FakeClient {
       this.holding = true;
       this.markStarted();
       await this.released;
-      return { valid: true, status: "active", balance: 10 };
+      return { valid: true, status: "active", balance: 10n };
     }
     return secret === this.accepted
-      ? { valid: true, status: "active", balance: 10 }
-      : { valid: false, status: null, balance: 0 };
+      ? { valid: true, status: "active", balance: 10n }
+      : { valid: false, status: null, balance: 0n };
   }
 }
 

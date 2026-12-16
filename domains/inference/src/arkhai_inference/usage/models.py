@@ -1,18 +1,28 @@
 """Inference usage records and charge derivation.
 
 A record is what one request consumed; ``derive_charge`` is the domain's
-deterministic interpretation of it against the grant's pinned rate card, so
+deterministic interpretation of it against the price the grant pins, so
 independent gates agree on the integer. ``prompt_tokens`` excludes the cached
 prompt tokens counted separately.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Literal, get_args
 
+from market_core.schemas import SettlementPrice
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from arkhai_inference.listings.models import MAX_BASE_UNIT_AMOUNT, InferenceRateCard
+from arkhai_inference.listings.models import MAX_BASE_UNIT_AMOUNT
+from arkhai_inference.listings.pricing import (
+    CACHED_PROMPT_RATE,
+    COMPLETION_RATE,
+    IMAGE_RATE,
+    PROMPT_RATE,
+    REQUEST_RATE,
+    usage_rates,
+)
 
 UsageOutcome = Literal["completed", "cancelled", "failed"]
 USAGE_OUTCOMES: tuple[str, ...] = get_args(UsageOutcome)
@@ -34,18 +44,24 @@ class InferenceUsageRecord(BaseModel):
     outcome: UsageOutcome
 
 
-def derive_charge(record: InferenceUsageRecord, rate_card: InferenceRateCard) -> int:
-    """Base units one record costs under one card; zero when the upstream failed."""
+def derive_charge(record: InferenceUsageRecord, price: SettlementPrice) -> int:
+    """Base units one record costs under one price; zero when the upstream failed.
+
+    The sum is exact and rounded up once, to a whole base unit: rounding each
+    part up would charge 3 for parts of 0.75, 0.75 and 0.5 that sum to 2, and
+    two implementations rounding in different places would disagree.
+    """
     if record.outcome == "failed":
         return 0
-    per_million = (
-        record.prompt_tokens * rate_card.prompt_credits_per_million
-        + record.completion_tokens * rate_card.completion_credits_per_million
-        + record.cached_prompt_tokens * (rate_card.cached_prompt_credits_per_million or 0)
+    rates = usage_rates(price)
+    tokens = (
+        record.prompt_tokens * rates[PROMPT_RATE]
+        + record.cached_prompt_tokens * rates[CACHED_PROMPT_RATE]
+        + record.completion_tokens * rates[COMPLETION_RATE]
     )
-    token_charge = -(-per_million // _TOKENS_PER_UNIT)
-    image_charge = record.image_units * (rate_card.image_credits_per_unit or 0)
-    charge = token_charge + image_charge + rate_card.request_credits
+    charge = math.ceil(
+        tokens / _TOKENS_PER_UNIT + record.image_units * rates[IMAGE_RATE] + rates[REQUEST_RATE]
+    )
     if charge > MAX_BASE_UNIT_AMOUNT:
         raise ValueError("derived charge exceeds uint256")
     return charge

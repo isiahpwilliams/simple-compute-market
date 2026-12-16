@@ -63,8 +63,15 @@ class ScriptedAuthority:
         )
 
 
-def evidence(accepted_card: dict[str, Any], *, negotiation_id: str = "neg-1", quantity: int = 40) -> SettlementEvidence:
-    """Verified Alkahest evidence whose delivery carries ``accepted_card``."""
+def evidence(
+    accepted_card: dict[str, Any],
+    settlement_option: dict[str, Any],
+    *,
+    negotiation_id: str = "neg-1",
+    quantity: int = 40,
+) -> SettlementEvidence:
+    """Verified Alkahest evidence whose delivery carries ``accepted_card`` and the
+    option the Agreement selected."""
     return SettlementEvidence(
         negotiation_id,
         "alkahest.v1",
@@ -82,6 +89,7 @@ def evidence(accepted_card: dict[str, Any], *, negotiation_id: str = "neg-1", qu
                 "key_mode": "new",
                 "key_id": None,
                 "listing_id": "L-1",
+                "settlement_option": settlement_option,
             },
         },
     )

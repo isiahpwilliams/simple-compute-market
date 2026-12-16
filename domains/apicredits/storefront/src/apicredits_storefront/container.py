@@ -51,6 +51,7 @@ from core_storefront.stage_log import stage_event
 from market_alkahest import RECIPIENT_RELEASE
 from market_capacity_publication import SiteDerivationLog, SiteProjectionState
 from market_core import SettlementStageTable
+from market_core.schemas import SettlementOption
 from market_identity import Identity
 from market_storefront_kit import TradingPause
 
@@ -74,8 +75,13 @@ if TYPE_CHECKING:
     from market_storefront_kit import StorefrontLoopController
 
 
-def _issuance_subject(listing_resource: Mapping[str, Any]) -> IssuanceSubject:
-    """A listing sells its named service, against the quota resource it was created over."""
+def _issuance_subject(
+    listing_resource: Mapping[str, Any], _settlement_option: SettlementOption | None = None, /,
+) -> IssuanceSubject:
+    """A listing sells its named service, against the quota resource it was created over.
+
+    Its subject pins no terms, so the selected option is not read.
+    """
     resource_id = listing_resource.get("resource_id")
     return IssuanceSubject(
         service=str(listing_resource.get("service_name") or ""),
@@ -280,7 +286,7 @@ LISTING_DERIVATION = ListingDerivation(
             resolved_settlement_composition, escrows, readiness=readiness
         ),
     ),
-    availability=lambda: QUOTA_CAPACITY.runtime(lambda: resolved_sqlite_client).availability(),
+    availability=lambda: QUOTA_CAPACITY.availability(lambda: resolved_sqlite_client),
     seller_principal=lambda: config.resolve_identity_config().principal,
     storefront_url=lambda: config.BASE_URL_OVERRIDE,
     stage_event=stage_event,

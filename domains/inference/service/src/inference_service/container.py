@@ -54,8 +54,9 @@ def build_capacity_ledger(
     no host, so no pool needs one and admission is host-agnostic. Its provider
     declares no default delivery deadline, and a quota commit names no lease
     end, so the ledger records no activation deadline on one. No eligibility
-    invariant either, since quota resources carry no host, and a quota is
-    counted in the ledger's neutral ``units``.
+    invariant either, since quota resources carry no host. A quota is
+    counted in credits, held only in the ledger's exact dimension maps
+    (``arkhai_api_authority.route_ledger``).
     """
     return RouteLedger(
         session_factory=session_factory,

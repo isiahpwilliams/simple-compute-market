@@ -32,6 +32,7 @@ from market_site.db import Base as SiteBase
 from market_site.migrations import CAPACITY_BUCKET_HOST_INDEX
 from market_site.migrations import MIGRATIONS as SITE_MIGRATIONS
 from sqlalchemy import Engine, create_engine, inspect, text
+from sqlalchemy.orm import Session
 
 from arkhai_api_authority import (
     IncompatibleDatabase,
@@ -42,8 +43,8 @@ from arkhai_api_authority import (
     require_migrated,
 )
 from arkhai_api_authority import migrate as migrate_command
-from arkhai_api_authority.migrations import GRANT_ADDRESSES, GRANT_TERMS, ROUTES
-from arkhai_api_authority.models import Base
+from arkhai_api_authority.migrations import EXACT_AMOUNTS, GRANT_ADDRESSES, GRANT_TERMS, ROUTES
+from arkhai_api_authority.models import ApiKey, Base, CreditGrant
 
 from tests.integration.profiles import CHAIN, COMMAND
 
@@ -118,7 +119,7 @@ def _behind(path: Path) -> Path:
 
 
 class TestTheChain:
-    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table(self):
+    def test_the_site_ledgers_migrations_precede_the_authoritys_own_then_the_replay_table_then_the_rebuild(self):
         assert CHAIN.migrations == (
             *SITE_MIGRATIONS,
             CAPACITY_BUCKET_HOST_INDEX,
@@ -126,6 +127,7 @@ class TestTheChain:
             ROUTES,
             GRANT_ADDRESSES,
             SQLALCHEMY_REPLAY_TABLE_MIGRATION,
+            EXACT_AMOUNTS,
         )
 
     def test_each_root_names_its_own_service_and_command(self):
@@ -377,3 +379,104 @@ class TestCreateDbEngineIsSqliteOnly:
     def test_accepts_a_sqlite_url(self):
         engine = create_db_engine("sqlite:///:memory:", is_sqlite=True)
         assert engine is not None
+
+
+def _before_exact_amounts(path: Path) -> Path:
+    """A database the chain built up to, and not including, the amounts' rebuild."""
+    engine = _engine(path)
+    try:
+        with engine.connect() as connection:
+            migrate(
+                Chain(
+                    service=CHAIN.service,
+                    command=CHAIN.command,
+                    baselines=CHAIN.baselines,
+                    migrations=tuple(m for m in CHAIN.migrations if m.id != EXACT_AMOUNTS.id),
+                    floor=CHAIN.floor,
+                ),
+                SqlAlchemyMigrationConnection(connection),
+            )
+    finally:
+        engine.dispose()
+    return path
+
+
+class TestTheExactAmountsRebuild:
+    """Every amount column becomes decimal text, each row's value unchanged."""
+
+    # Values an INTEGER column held: past 2^53, the largest it can, and an
+    # operator adjustment's negative quantity.
+    BALANCE = 2**63 - 1
+    QUANTITY = 2**53 + 1
+    ADJUSTMENT = -7
+
+    def _populated(self, path: Path) -> Path:
+        _before_exact_amounts(path)
+        _execute(
+            path,
+            "INSERT INTO api_keys (key_id, secret_hash, status, balance, created_at, updated_at) "
+            f"VALUES ('k1', 'hash', 'active', {self.BALANCE}, '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, fulfillment_id, negotiation_id, result_balance, quantity, "
+            f"reason, granted_at) VALUES (1, 'k1', 'f1', 'n1', {self.BALANCE}, {self.QUANTITY}, 'issuance', "
+            "'2026-01-01 00:00:00')",
+            "INSERT INTO credit_grants (id, key_id, quantity, reason, granted_at) "
+            f"VALUES (2, 'k1', {self.ADJUSTMENT}, 'admin_adjustment', '2026-01-01 00:00:00')",
+            "INSERT INTO grant_terms (grant_id, accepted_terms, terms_digest, request_charge) "
+            f"VALUES (1, '{{}}', 'sha256:{'a' * 64}', {self.QUANTITY})",
+            "INSERT INTO grant_addresses (grant_id, base_url) VALUES (1, 'https://api.provider.example')",
+            "INSERT INTO consumption_events (id, key_id, amount, idempotency_key, occurred_at) "
+            f"VALUES (1, 'k1', {self.QUANTITY}, 'i1', '2026-01-01 00:00:00')",
+        )
+        return path
+
+    def test_every_value_reads_back_unchanged_as_decimal_text(self, tmp_path):
+        path = _migrated(self._populated(tmp_path / "authority.db"))
+
+        connection = sqlite3.connect(path)
+        try:
+            rows = {
+                "balance": connection.execute("SELECT balance, typeof(balance) FROM api_keys").fetchall(),
+                "grants": connection.execute(
+                    "SELECT id, result_balance, quantity, typeof(quantity) FROM credit_grants ORDER BY id"
+                ).fetchall(),
+                "charge": connection.execute("SELECT request_charge, typeof(request_charge) FROM grant_terms").fetchall(),
+                "amount": connection.execute("SELECT amount, typeof(amount) FROM consumption_events").fetchall(),
+                "address": connection.execute("SELECT grant_id FROM grant_addresses").fetchall(),
+                "indexes": sorted(
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'ix_%'"
+                    )
+                ),
+            }
+        finally:
+            connection.close()
+
+        assert rows["balance"] == [(str(self.BALANCE), "text")]
+        assert rows["grants"] == [
+            (1, str(self.BALANCE), str(self.QUANTITY), "text"),
+            (2, None, str(self.ADJUSTMENT), "text"),
+        ]
+        assert rows["charge"] == [(str(self.QUANTITY), "text")]
+        assert rows["amount"] == [(str(self.QUANTITY), "text")]
+        assert rows["address"] == [(1,)]
+        assert {"ix_credit_grants_key_id", "ix_consumption_events_key_id"} <= set(rows["indexes"])
+        assert check_database(_engine(path), CHAIN).compatible
+
+    def test_a_balance_beyond_2_63_is_stored_afterwards(self, tmp_path):
+        path = _migrated(self._populated(tmp_path / "authority.db"))
+        engine = _engine(path)
+        try:
+            with Session(engine) as db:
+                key = db.get(ApiKey, "k1")
+                assert key.balance == self.BALANCE
+                key.balance = 10**20 + 1
+                db.commit()
+            with Session(engine) as db:
+                assert db.get(ApiKey, "k1").balance == 10**20 + 1
+                assert [grant.quantity for grant in db.query(CreditGrant).order_by(CreditGrant.id)] == [
+                    self.QUANTITY,
+                    self.ADJUSTMENT,
+                ]
+        finally:
+            engine.dispose()

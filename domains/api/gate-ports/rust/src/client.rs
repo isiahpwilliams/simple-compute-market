@@ -13,6 +13,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+pub use ethnum::U256;
 use serde_json::{json, Value};
 
 // Service reason vocabulary (mirrors services.keys_service constants).
@@ -24,7 +25,7 @@ pub const INSUFFICIENT_CREDITS: &str = "insufficient_credits";
 pub struct VerifyResult {
     pub valid: bool,
     pub status: Option<String>,
-    pub balance: u128,
+    pub balance: U256,
 }
 
 /// A consumption's result, or its refusal; `balance` is `None` when a refusal
@@ -32,8 +33,8 @@ pub struct VerifyResult {
 #[derive(Clone, Debug)]
 pub struct ConsumeResult {
     pub ok: bool,
-    pub balance: Option<u128>,
-    pub consumed: u128,
+    pub balance: Option<U256>,
+    pub consumed: U256,
     pub duplicate: bool,
     /// Set when `ok` is false.
     pub reason: Option<String>,
@@ -42,7 +43,7 @@ pub struct ConsumeResult {
 #[derive(Clone, Debug)]
 pub struct ConsumeItem {
     pub key_id: String,
-    pub amount: u128,
+    pub amount: U256,
     pub idempotency_key: String,
 }
 
@@ -55,7 +56,7 @@ pub trait TokensApi: Send + Sync {
     fn consume(
         &self,
         key_id: &str,
-        amount: u128,
+        amount: U256,
         idempotency_key: Option<&str>,
     ) -> impl Future<Output = ConsumeResult> + Send;
     fn consume_batch(
@@ -67,20 +68,21 @@ pub trait TokensApi: Send + Sync {
 // The api family's rule for an amount -- a balance, a consumed amount, a
 // charge: a JSON integer while it lies within 2^53 - 1, which every JSON
 // reader holds exactly, and decimal-digit text beyond it. Either form is read
-// exactly into a `u128`; a fraction, a sign, an exponent, or a value beyond
-// what a `u128` carries is refused rather than rounded or truncated.
-const MAX_SAFE: u128 = (1 << 53) - 1;
+// exactly into a `U256`, so every amount of the family's uint256 domain is
+// carried; a fraction, a sign, an exponent, or a value beyond 2^256 - 1 is
+// refused rather than rounded or truncated.
+const MAX_SAFE: U256 = U256::new((1 << 53) - 1);
 
 /// `value` as an exact amount, an absent one zero, as the reference gate reads
 /// it; `None` where it is not an amount the port can carry.
-fn read_amount(value: Option<&Value>) -> Option<u128> {
+fn read_amount(value: Option<&Value>) -> Option<U256> {
     match value {
-        None | Some(Value::Null) => Some(0),
-        Some(Value::Number(n)) => n.as_u64().map(u128::from),
+        None | Some(Value::Null) => Some(U256::ZERO),
+        Some(Value::Number(n)) => n.as_u64().map(U256::from),
         Some(Value::String(text))
             if (1..=78).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()) =>
         {
-            text.parse().ok()
+            U256::from_str_radix(text, 10).ok()
         }
         Some(_) => None,
     }
@@ -90,7 +92,7 @@ fn read_amount(value: Option<&Value>) -> Option<u128> {
 /// omitted or unreadable balance states nothing, so it is carried as absent
 /// rather than read as `0`, which would state a balance the service never
 /// gave; the refusal itself still stands, settled by its reason.
-fn refusal_balance(value: Option<&Value>) -> Option<u128> {
+fn refusal_balance(value: Option<&Value>) -> Option<U256> {
     match value? {
         Value::Null => None,
         stated => read_amount(Some(stated)),
@@ -98,9 +100,9 @@ fn refusal_balance(value: Option<&Value>) -> Option<u128> {
 }
 
 /// `value` as the service reads it: a JSON integer within 2^53 - 1, text beyond.
-pub(crate) fn wire_amount(value: u128) -> Value {
+pub(crate) fn wire_amount(value: U256) -> Value {
     if value <= MAX_SAFE {
-        json!(value as u64)
+        json!(value.as_u64())
     } else {
         Value::String(value.to_string())
     }
@@ -110,7 +112,7 @@ const fn denied() -> VerifyResult {
     VerifyResult {
         valid: false,
         status: None,
-        balance: 0,
+        balance: U256::ZERO,
     }
 }
 
@@ -118,7 +120,7 @@ fn batch_unavailable() -> ConsumeResult {
     ConsumeResult {
         ok: false,
         balance: None,
-        consumed: 0,
+        consumed: U256::ZERO,
         duplicate: false,
         reason: Some("batch_unavailable".to_string()),
     }
@@ -141,7 +143,7 @@ fn read_result(data: &Value, ok: bool, named: Option<String>) -> Option<ConsumeR
         ConsumeResult {
             ok: false,
             balance: named.as_ref().and_then(|_| refusal_balance(data.get("balance"))),
-            consumed: 0,
+            consumed: U256::ZERO,
             duplicate: false,
             reason: Some(named.unwrap_or_else(|| INSUFFICIENT_CREDITS.to_string())),
         }
@@ -218,7 +220,7 @@ impl TokensApi for TokensClient {
     async fn consume(
         &self,
         key_id: &str,
-        amount: u128,
+        amount: U256,
         idempotency_key: Option<&str>,
     ) -> ConsumeResult {
         // The service requires an idempotency key on every consumption, by
@@ -240,7 +242,7 @@ impl TokensApi for TokensClient {
         read_result(&data, ok, named).unwrap_or_else(|| ConsumeResult {
             ok: false,
             balance: None,
-            consumed: 0,
+            consumed: U256::ZERO,
             duplicate: false,
             reason: Some(INSUFFICIENT_CREDITS.to_string()),
         })
@@ -304,17 +306,37 @@ fn fresh_idempotency_key() -> String {
 mod tests {
     use super::*;
 
+    // 2^128, the first amount beyond a `u128`, and 2^256 - 1, the last of the
+    // family's uint256 domain, and 2^256, the first beyond it.
+    const TWO_POW_128: &str = "340282366920938463463374607431768211456";
+    const UINT256_MAX: &str =
+        "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+    const TWO_POW_256: &str =
+        "115792089237316195423570985008687907853269984665640564039457584007913129639936";
+
     #[test]
     fn a_balance_beyond_2_53_is_read_exactly_from_its_text() {
         let answer = json!({ "balance": "9007199254740993" });
-        assert_eq!(read_amount(answer.get("balance")), Some(9_007_199_254_740_993));
+        assert_eq!(
+            read_amount(answer.get("balance")),
+            Some(U256::new(9_007_199_254_740_993))
+        );
+    }
+
+    #[test]
+    fn every_amount_of_the_uint256_domain_is_read_exactly() {
+        assert_eq!(
+            read_amount(Some(&json!(TWO_POW_128))),
+            Some(U256::new(u128::MAX) + 1)
+        );
+        assert_eq!(read_amount(Some(&json!(UINT256_MAX))), Some(U256::MAX));
     }
 
     #[test]
     fn an_integer_or_an_absent_amount_is_read() {
-        assert_eq!(read_amount(Some(&json!(2))), Some(2));
-        assert_eq!(read_amount(Some(&Value::Null)), Some(0));
-        assert_eq!(read_amount(None), Some(0));
+        assert_eq!(read_amount(Some(&json!(2))), Some(U256::new(2)));
+        assert_eq!(read_amount(Some(&Value::Null)), Some(U256::ZERO));
+        assert_eq!(read_amount(None), Some(U256::ZERO));
     }
 
     #[test]
@@ -324,11 +346,13 @@ mod tests {
             json!(-1),
             json!("1.5"),
             json!("-1"),
+            json!("+1"),
             json!("1e3"),
             json!(" 1"),
             json!(""),
             json!(true),
-            json!((u128::MAX).to_string() + "0"),
+            json!(TWO_POW_256),
+            json!(UINT256_MAX.to_string() + "0"),
         ] {
             assert_eq!(read_amount(Some(&value)), None, "{value}");
         }
@@ -336,19 +360,26 @@ mod tests {
 
     #[test]
     fn a_charge_is_written_as_an_integer_within_2_53_and_as_text_beyond() {
-        assert_eq!(wire_amount(2), json!(2));
+        assert_eq!(wire_amount(U256::new(2)), json!(2));
         assert_eq!(wire_amount(MAX_SAFE), json!(9_007_199_254_740_991_u64));
         assert_eq!(wire_amount(MAX_SAFE + 1), json!("9007199254740992"));
-        assert_eq!(wire_amount(10_000_000_000_000_000), json!("10000000000000000"));
+        assert_eq!(
+            wire_amount(U256::new(10_000_000_000_000_000)),
+            json!("10000000000000000")
+        );
+        assert_eq!(wire_amount(U256::new(u128::MAX) + 1), json!(TWO_POW_128));
+        assert_eq!(wire_amount(U256::MAX), json!(UINT256_MAX));
     }
 
     #[test]
     fn a_result_with_an_amount_it_cannot_carry_is_no_result() {
         let unreadable = json!({ "ok": true, "consumed": 1, "balance": "x" });
         assert!(read_result(&unreadable, true, None).is_none());
-        let readable = json!({ "ok": true, "consumed": 1, "balance": "99990000000000000000" });
+        let overflowing = json!({ "ok": true, "consumed": 1, "balance": TWO_POW_256 });
+        assert!(read_result(&overflowing, true, None).is_none());
+        let readable = json!({ "ok": true, "consumed": 1, "balance": UINT256_MAX });
         let result = read_result(&readable, true, None).expect("readable");
-        assert_eq!((result.balance, result.consumed), (Some(99_990_000_000_000_000_000), 1));
+        assert_eq!((result.balance, result.consumed), (Some(U256::MAX), U256::ONE));
     }
 
     #[test]
@@ -356,7 +387,10 @@ mod tests {
         let named = || Some(INSUFFICIENT_CREDITS.to_string());
         let beyond = json!({ "error": "insufficient_credits", "balance": "9007199254740993" });
         let read = read_result(&beyond, false, named()).expect("a refusal is read");
-        assert_eq!((read.ok, read.balance), (false, Some(9_007_199_254_740_993)));
+        assert_eq!((read.ok, read.balance), (false, Some(U256::new(9_007_199_254_740_993))));
+        let top = json!({ "error": "insufficient_credits", "balance": UINT256_MAX });
+        let read = read_result(&top, false, named()).expect("a refusal is read");
+        assert_eq!(read.balance, Some(U256::MAX));
         let unreadable = json!({ "error": "insufficient_credits", "balance": "x" });
         let read = read_result(&unreadable, false, named()).expect("a refusal is read");
         assert_eq!((read.reason.as_deref(), read.balance), (Some(INSUFFICIENT_CREDITS), None));
